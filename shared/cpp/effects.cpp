@@ -2661,7 +2661,13 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
         for (const LayerEffect& e : layer.effects) {
             if (e.hidden) continue;
             const Definition* d = find(e.id);
-            if (d && d->glXml) {
+            if (!d) {
+                if (e.id.rfind("nova.effect.", 0) == 0) {
+                    SetXmlFxError("XML FX not registered in C++: " + e.id);
+                }
+                continue;
+            }
+            if (d->glXml) {
                 glFx = &e;
                 glDef = d;
                 break;
@@ -2670,20 +2676,32 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
         if (glFx && glDef) {
             auto* direct = rec->asDirectContext();
             if (!direct || direct->backend() != GrBackendApi::kOpenGL) {
-                SetXmlFxError("XML effect requires OpenGL backend (active backend is not GL)");
+                SetXmlFxError("XML FX skipped: backend != GL");
             } else if (area.isFinite() && !area.isEmpty()) {
-                const int w = std::max(1, static_cast<int>(std::ceil(area.width())));
-                const int h = std::max(1, static_cast<int>(std::ceil(area.height())));
+                SkRect workRect = area;
+                SkRect padded = area.makeOutset(std::max(128.0f, area.width()), std::max(128.0f, area.height()));
+                SkRect clipBounds;
+                if (canvas->getLocalClipBounds(&clipBounds) && clipBounds.isFinite() && !clipBounds.isEmpty()) {
+                    if (padded.intersect(clipBounds)) {
+                        workRect = padded;
+                    }
+                    workRect.join(area);
+                } else {
+                    workRect = padded;
+                }
+                const int w = std::max(1, static_cast<int>(std::ceil(workRect.width())));
+                const int h = std::max(1, static_cast<int>(std::ceil(workRect.height())));
                 const SkImageInfo info = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
                 if (sk_sp<SkSurface> surf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info)) {
                     SkCanvas* sc = surf->getCanvas();
                     sc->clear(SK_ColorTRANSPARENT);
-                    sc->translate(-area.left(), -area.top());
+                    sc->translate(-workRect.left(), -workRect.top());
                     source(sc);
                     if (sk_sp<SkImage> srcImg = surf->makeImageSnapshot()) {
                         if (sk_sp<SkImage> outImg = RunGlXmlEffect(direct, *glDef->glXml, srcImg, *glFx, layer.localTime(timeMs), w, h)) {
+                            SetXmlFxError("XML FX active OK");
                             SkPaint paint;
-                            canvas->drawImageRect(outImg, area, SkSamplingOptions(SkFilterMode::kLinear), &paint);
+                            canvas->drawImageRect(outImg, workRect, SkSamplingOptions(SkFilterMode::kLinear), &paint);
                             return true;
                         }
                     } else {
@@ -2692,6 +2710,15 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                 } else {
                     SetXmlFxError("XML effect: SkSurfaces::RenderTarget failed");
                 }
+            } else {
+                SetXmlFxError("XML FX skipped: empty or non-finite area");
+            }
+        }
+    } else {
+        for (const LayerEffect& e : layer.effects) {
+            if (!e.hidden && e.id.rfind("nova.effect.", 0) == 0) {
+                SetXmlFxError("XML FX skipped: null recordingContext");
+                break;
             }
         }
     }
