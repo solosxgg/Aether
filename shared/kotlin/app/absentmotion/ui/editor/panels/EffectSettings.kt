@@ -195,7 +195,7 @@ private fun EffectRow(state: EditorState, layer: Layer, instance: XmlNode, defin
 private val MovesTheLayer = setOf("autoshake", "echo", "facetrack", "movealongpath", "objecttrack", "offset", "oscillate", "parenthelper", "pulseopacity", "pulsesize",
     "randomdisplace", "randomjitter", "rastertransform", "scaleassist", "shutterblur", "spin", "stabilizer", "stretchaxis", "swing", "timequant", "spritecontroller", "collider2d")
 
-private val EffectParam.tall: Boolean get() = kind == "float" || kind == "angle" || kind == "point"
+private val EffectParam.tall: Boolean get() = kind == "float" || kind == "angle" || kind == "point" || kind == "xyz"
 
 internal object EffectSections {
     private val open = globalState { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
@@ -296,7 +296,7 @@ internal fun Modifier.keyframeMark(keyed: Boolean?): Modifier = if (keyed == nul
 @Composable
 internal fun EffectNumbers(state: EditorState, param: EffectParam, raw: String, enabled: Boolean, active: Boolean,
                           select: () -> Unit, keyframed: Boolean? = null, set: (String, Boolean) -> Unit) {
-    val count = if (param.kind == "point") 2 else 1
+    val count = when (param.kind) { "point" -> 2; "xyz" -> 3; else -> 1 }
     val parsed = raw.split(',').map { it.trim().finiteFloat() ?: 0f }
     fun stored(v: List<Float>) = v.joinToString(",")
     val values = List(count) { parsed.getOrElse(it) { 0f } }
@@ -314,7 +314,7 @@ internal fun EffectNumbers(state: EditorState, param: EffectParam, raw: String, 
     val decimals = param.step.toBigDecimal().stripTrailingZeros().scale().coerceAtLeast(0).let { if (percent) (it - 2).coerceAtLeast(0) else it }
     val unit = if (percent) "%" else if (param.kind == "angle") "\u00BA" else param.unit
     fun keypad(index: Int) {
-        state.keypad = KeypadRequest(values.mapIndexed { i, v -> KeypadField(if (count == 1) param.label else listOf("X", "Y")[i], v * factor, unit, param.min * factor, param.max * factor) }, index) { next ->
+        state.keypad = KeypadRequest(values.mapIndexed { i, v -> KeypadField(if (count == 1) param.label else listOf("X", "Y", "Z")[i], v * factor, unit, param.min * factor, param.max * factor) }, index) { next ->
             set(stored(next.map { v -> (v/factor).coerceIn(param.min, param.max) }), false)
         }
     }
@@ -330,7 +330,7 @@ internal fun EffectNumbers(state: EditorState, param: EffectParam, raw: String, 
                 } else {
                     values.forEachIndexed { i, value ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(if (i == 0) "X" else "Y", color = if (i == component && active) Am.Accent else Am.Caption, fontSize = 12.sp)
+                            Text(listOf("X", "Y", "Z")[i], color = if (i == component && active) Am.Accent else Am.Caption, fontSize = 12.sp)
                             ValueBox(formatFixed(value * factor, decimals), i == component, active && i == component, Modifier.widthIn(min = 58.dp).height(32.dp), 6f, enabled, { type(i) }) { type(i) }
                         }
                     }
@@ -353,7 +353,7 @@ internal fun EffectNumbers(state: EditorState, param: EffectParam, raw: String, 
         return
     }
     val label = Modifier.width(75.dp).height(45.dp).keyframeMark(keyframed)
-    Row(Modifier.fillMaxWidth().height(57.dp - LocalRowCut.current)
+    Row(Modifier.fillMaxWidth().height((if (count == 3) 76.dp else 57.dp) - LocalRowCut.current)
         .then(if (scalarRuler) Modifier.padding(start = 3.dp) else Modifier.padding(3.dp))
         .alpha(if (enabled) 1f else 0.35f), verticalAlignment = Alignment.CenterVertically) {
         PropertyLabel(param.label, active, enabled, label, select)
@@ -379,7 +379,7 @@ internal fun EffectNumbers(state: EditorState, param: EffectParam, raw: String, 
         Column(Modifier.padding(horizontal = 2.dp, vertical = 4.dp).fillMaxHeight(), Arrangement.spacedBy(2.dp)) {
             values.forEachIndexed { i, value ->
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (i == 0) "X:" else "Y:", Modifier.padding(end = 5.dp), color = Am.Caption, fontSize = deskSp(10f))
+                    Text("${listOf("X", "Y", "Z")[i]}:", Modifier.padding(end = 5.dp), color = Am.Caption, fontSize = deskSp(10f))
                     ValueBox(formatFixed(value * factor, decimals), i == component, active && i == component, Modifier.width(55.dp).fillMaxHeight(), 5.5f, enabled, { type(i) }) { type(i) }
                 }
             }

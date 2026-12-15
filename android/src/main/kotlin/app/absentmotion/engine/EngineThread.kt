@@ -230,16 +230,65 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         } }
     }
     @Volatile private var effectJob: Job? = null
+    @Volatile private var readCatalog: EffectCatalog? = null
+    private val loadedXmlIds = HashSet<String>()
+
+    private fun ensureSceneXmlEffectsLoadedSync(native: NativeEngine, root: app.absentmotion.model.XmlNode) {
+        val ctx = appContext ?: return
+        val used = collectUsedEffectIds(root)
+        if (used.isEmpty()) return
+        val catalog = readCatalog ?: effectCatalog.value
+        val unresolved = HashSet<String>()
+        for (id in used) {
+            if (id in loadedXmlIds) continue
+            val def = catalog.find(id)
+            if (def != null) {
+                if (!def.isXmlEffect) continue
+                val xml = EffectCatalog.readXmlSource(ctx, def) ?: continue
+                val res = runCatching { native.loadEffect(xml) }.getOrElse { e -> "shader error: ${e.message}" }
+                loadedXmlIds.add(id)
+                val firstLine = res.substringBefore('\n')
+                if (firstLine != "ok") showXmlFxDebugToast("load [$id]: $firstLine")
+            } else if (id.startsWith("nova.effect.") || !id.startsWith("absent.")) {
+                unresolved.add(id)
+            }
+        }
+        if (unresolved.isNotEmpty()) {
+            val assetXmls = EffectCatalog.findXmlSourcesById(ctx, unresolved)
+            for ((id, xml) in assetXmls) {
+                if (id in loadedXmlIds) continue
+                val res = runCatching { native.loadEffect(xml) }.getOrElse { e -> "shader error: ${e.message}" }
+                loadedXmlIds.add(id)
+                unresolved.remove(id)
+                val firstLine = res.substringBefore('\n')
+                if (firstLine != "ok") showXmlFxDebugToast("load [$id]: $firstLine")
+            }
+            if (unresolved.isNotEmpty()) {
+                val addedDefs = runCatching { AddedEffectStore(ctx).definitions() }.getOrDefault(emptyList())
+                for (def in addedDefs) {
+                    if (def.id !in unresolved || def.id in loadedXmlIds) continue
+                    val xml = EffectCatalog.readXmlSource(ctx, def) ?: def.runtimeXml()
+                    val res = runCatching { native.loadEffect(xml) }.getOrElse { e -> "shader error: ${e.message}" }
+                    loadedXmlIds.add(def.id)
+                    val firstLine = res.substringBefore('\n')
+                    if (firstLine != "ok") showXmlFxDebugToast("load [${def.id}]: $firstLine")
+                }
+            }
+        }
+        drainXmlFxErrorToast()
+    }
 
     @Synchronized private fun ensureEffects() {
         if (closed || effectJob != null) return
         val app = appContext ?: return
         effectJob = mediaScope.launch {
             val catalog = EffectCatalog.read(app)
+            readCatalog = catalog
             val used = (mediaScene ?: scene)?.node?.let(::collectUsedEffectIds).orEmpty()
-            val ordered = catalog.definitions.sortedBy { if (it.id in used) 0 else 1 }
-            val sources = ordered.map { it.runtimeXml() }
-            val ids = ordered.map { it.id }
+            val nonXml = catalog.definitions.filter { !it.isXmlEffect }
+                .sortedBy { if (it.id in used) 0 else 1 }
+            val sources = nonXml.map { it.runtimeXml() }
+            val ids = nonXml.map { it.id }
             val status = HashMap<String, String>()
             var made = -1
             var at = 0
@@ -263,11 +312,6 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                         native.loadEffect(sources[at])
                     }.getOrElse { e -> "shader error: ${e.message}" }
                     status[sources[at]] = result
-                    if (ids[at].startsWith("nova.effect.") || sources[at].contains("<shader")) {
-                        val firstLine = result.substringBefore('\n')
-                        if (firstLine != "ok") showXmlFxDebugToast("load [${ids[at]}]: $firstLine")
-                        drainXmlFxErrorToast()
-                    }
                     at++
                 }
                 if (!urgent && at % 4 == 0) kotlinx.coroutines.delay(4)
@@ -290,6 +334,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         }
         return engine ?: startEngine().also { next ->
             engine = next
+            loadedXmlIds.clear()
             app.absentmotion.library.CrashLogs.gpu = app.absentmotion.library.gpuText(next.info)
             if (lost) {
                 lost = false
@@ -299,15 +344,13 @@ class EngineThread(private val background: Int, context: Context? = null, privat
             }
             scene?.let { document ->
                 val prepared = fonts?.prepareText(document, textTime) ?: document.node
+                ensureSceneXmlEffectsLoadedSync(next, prepared)
                 next.setScene(prepared, gpuCache)
                 installed = prepared
             }
             val loaded = effectCatalog.value.loadInto(next::loadEffect)
             if (loaded.definitions.isNotEmpty()) {
                 effectCatalog.value = loaded
-                loaded.definitions.filter { (it.rawXml != null || it.id.startsWith("nova.effect.")) && !it.available }.forEach { def ->
-                    showXmlFxDebugToast("load [${def.id}]: ${def.status}")
-                }
             }
             drainXmlFxErrorToast()
         }
@@ -681,6 +724,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         val native = engine()
         val prepared = fonts?.prepareText(document, timeMs) ?: document.node
         if (prepared !== installed) {
+            ensureSceneXmlEffectsLoadedSync(native, prepared)
             native.setScene(prepared, gpuCache, keepHeld)
             installed = prepared
         } else if (!keepHeld) native.forgetHeld()

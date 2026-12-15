@@ -1833,6 +1833,7 @@ std::string EffectRuntime::load(const std::string& xml) {
     if (auto glDef = ParseGlXmlEffect(*root, &error)) {
         d.glXml = std::move(glDef);
         d.defaults = d.glXml->defaults;
+        d.below = d.glXml->needsBackdrop;
         fDefinitions[id] = std::move(d);
         return "ok";
     }
@@ -2036,7 +2037,7 @@ bool EffectRuntime::spills(const Layer& layer, double timeMs) const {
 bool EffectRuntime::needs(const Layer& layer, bool Definition::*input) const {
     return std::any_of(layer.effects.begin(), layer.effects.end(), [&](const LayerEffect& e) {
         const Definition* d = e.hidden ? nullptr : find(e.id);
-        return d && (d->shader || BuiltIn(e.id)) && d->*input;
+        return d && (d->shader || d->glXml || BuiltIn(e.id)) && d->*input;
     });
 }
 
@@ -2670,8 +2671,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
     }
     SkRect frame = SkRect::MakeIWH(scene.width, scene.height);
     if (auto* rec = canvas->recordingContext()) {
-        const LayerEffect* glFx = nullptr;
-        const Definition* glDef = nullptr;
+        bool hasGlXml = false;
         for (const LayerEffect& e : layer.effects) {
             if (e.hidden) continue;
             const Definition* d = find(e.id);
@@ -2686,18 +2686,18 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                 continue;
             }
             if (d->glXml) {
-                glFx = &e;
-                glDef = d;
-                break;
+                hasGlXml = true;
             }
         }
-        if (glFx && glDef) {
+        if (hasGlXml) {
             auto* direct = rec->asDirectContext();
             if (!direct || direct->backend() != GrBackendApi::kOpenGL) {
                 SetXmlFxError("XML FX skipped: backend != GL");
             } else if (area.isFinite() && !area.isEmpty()) {
+                const float padX = std::max(256.0f, std::min(area.width(), 512.0f));
+                const float padY = std::max(256.0f, std::min(area.height(), 512.0f));
                 SkRect workRect = area;
-                SkRect padded = area.makeOutset(std::max(128.0f, area.width()), std::max(128.0f, area.height()));
+                SkRect padded = area.makeOutset(padX, padY);
                 SkRect clipBounds;
                 if (canvas->getLocalClipBounds(&clipBounds) && clipBounds.isFinite() && !clipBounds.isEmpty()) {
                     if (padded.intersect(clipBounds)) {
@@ -2715,15 +2715,107 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                     sc->clear(SK_ColorTRANSPARENT);
                     sc->translate(-workRect.left(), -workRect.top());
                     source(sc);
-                    if (sk_sp<SkImage> srcImg = surf->makeImageSnapshot()) {
-                        if (sk_sp<SkImage> outImg = RunGlXmlEffect(direct, *glDef->glXml, srcImg, *glFx, layer.localTime(timeMs), w, h)) {
-                            SetXmlFxError("XML FX active OK");
-                            SkPaint paint;
-                            canvas->drawImageRect(outImg, workRect, SkSamplingOptions(SkFilterMode::kLinear), &paint);
-                            return true;
-                        }
-                    } else {
+                    sk_sp<SkImage> currentImg = surf->makeImageSnapshot();
+                    if (!currentImg) {
                         SetXmlFxError("XML effect: surf->makeImageSnapshot() failed");
+                    } else {
+                        tVisible = canvas->getLocalClipBounds();
+                        tNearFrame = false;
+
+                        sk_sp<SkImage> backdropImg;
+                        bool backdropCaptured = false;
+                        auto getBackdropImg = [&]() -> sk_sp<SkImage> {
+                            if (backdropCaptured) return backdropImg;
+                            backdropCaptured = true;
+                            if (!below) return nullptr;
+                            if (sk_sp<SkSurface> bSurf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr)) {
+                                SkCanvas* bc = bSurf->getCanvas();
+                                bc->clear(SK_ColorTRANSPARENT);
+                                bc->translate(-workRect.left(), -workRect.top());
+                                below(bc);
+                                backdropImg = bSurf->makeImageSnapshot();
+                            }
+                            return backdropImg;
+                        };
+
+                        const SkRect workLocal = workRect.makeOffset(-area.left(), -area.top());
+                        auto runNativeSegment = [&](int segStart, int segEnd) {
+                            if (segStart >= segEnd) return;
+                            bool hasNative = false;
+                            for (int j = segStart; j < segEnd; ++j) {
+                                const LayerEffect& le = layer.effects[j];
+                                if (le.hidden || le.id == kLift || (layer.video && le.id == "absent.datamosh")) continue;
+                                const Definition* ld = find(le.id);
+                                if (BuiltIn(le.id) || le.id == kPuppet || (ld && ld->shader)) {
+                                    hasNative = true;
+                                    break;
+                                }
+                            }
+                            if (!hasNative) return;
+                            sk_sp<SkImageFilter> underFilter;
+                            if (below && needs(layer, &Definition::below)) {
+                                if (sk_sp<SkImage> bImg = getBackdropImg()) {
+                                    underFilter = SkImageFilters::Image(std::move(bImg), SkRect::MakeWH(w, h), workLocal, SkSamplingOptions(SkFilterMode::kLinear));
+                                }
+                            }
+                            sk_sp<SkImageFilter> segFilter = this->chain(
+                                scene, layer, timeMs, area, workRect, workLocal, placed,
+                                nullptr, std::move(underFilter), segEnd, segStart);
+                            if (!segFilter) return;
+                            if (sk_sp<SkSurface> nextSurf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr)) {
+                                SkCanvas* nc = nextSurf->getCanvas();
+                                nc->clear(SK_ColorTRANSPARENT);
+                                nc->translate(-workRect.left(), -workRect.top());
+                                SkPaint segPaint;
+                                segPaint.setImageFilter(std::move(segFilter));
+                                nc->saveLayer(&workRect, &segPaint);
+                                nc->drawImageRect(currentImg, workRect, SkSamplingOptions(SkFilterMode::kLinear));
+                                nc->restore();
+                                if (sk_sp<SkImage> nextImg = nextSurf->makeImageSnapshot()) {
+                                    currentImg = std::move(nextImg);
+                                }
+                            }
+                        };
+
+                        GlXmlFrameInfo frameInfo;
+                        frameInfo.localTimeMs = layer.localTime(timeMs);
+                        frameInfo.timeMs = static_cast<float>(timeMs);
+                        frameInfo.layerStartMs = static_cast<float>(layer.startTime);
+                        frameInfo.layerEndMs = static_cast<float>(layer.endTime);
+                        frameInfo.fps = static_cast<float>(scene.fps > 0 ? scene.fps : 30);
+                        frameInfo.sceneW = scene.width;
+                        frameInfo.sceneH = scene.height;
+                        frameInfo.workLeft = workRect.left();
+                        frameInfo.workTop = workRect.top();
+                        frameInfo.workW = workRect.width();
+                        frameInfo.workH = workRect.height();
+                        frameInfo.areaLeft = area.left();
+                        frameInfo.areaTop = area.top();
+                        frameInfo.areaW = area.width();
+                        frameInfo.areaH = area.height();
+                        frameInfo.baseW = w;
+                        frameInfo.baseH = h;
+
+                        int segStart = 0;
+                        const int totalEffects = static_cast<int>(layer.effects.size());
+                        for (int k = 0; k < totalEffects; ++k) {
+                            const LayerEffect& e = layer.effects[k];
+                            if (e.hidden) continue;
+                            const Definition* d = find(e.id);
+                            if (!d || !d->glXml) continue;
+
+                            runNativeSegment(segStart, k);
+                            sk_sp<SkImage> bImg = d->glXml->needsBackdrop ? getBackdropImg() : nullptr;
+                            if (sk_sp<SkImage> outImg = RunGlXmlEffect(direct, *d->glXml, currentImg, bImg, e, frameInfo)) {
+                                currentImg = std::move(outImg);
+                            }
+                            segStart = k + 1;
+                        }
+                        runNativeSegment(segStart, totalEffects);
+
+                        SkPaint paint;
+                        canvas->drawImageRect(currentImg, workRect, SkSamplingOptions(SkFilterMode::kLinear), &paint);
+                        return true;
                     }
                 } else {
                     SetXmlFxError("XML effect: SkSurfaces::RenderTarget failed");

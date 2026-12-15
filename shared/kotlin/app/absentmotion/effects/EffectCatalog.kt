@@ -111,7 +111,9 @@ data class EffectCatalog(
     }
 
     fun loadInto(load: (String) -> String): EffectCatalog {
-        val status = definitions.associate { it.id to load(it.runtimeXml()).substringBefore('\n') }
+        val status = definitions.associate { def ->
+            def.id to if (def.isXmlEffect) def.status else load(def.runtimeXml()).substringBefore('\n')
+        }
         return copy(definitions = definitions.map { it.copy(status = status.getValue(it.id)) })
     }
 
@@ -138,14 +140,53 @@ data class EffectCatalog(
                     .filter { it.endsWith(".xml", ignoreCase = true) }
                     .mapNotNull { file ->
                         val key = file.removeSuffix(".xml")
-                        val xml = context.assets.open("xml_effects/$file").bufferedReader().use { it.readText() }
-                        EffectDefinition.parseXmlEffect(xml, key)
+                        val assetPath = "xml_effects/$file"
+                        context.assets.open(assetPath).bufferedReader().use { reader ->
+                            EffectDefinition.parseXmlEffectMetadata(reader, key, assetPath)
+                        }
                     }
             }.getOrDefault(emptyList())
             return parse(tag) { app.absentmotion.i18n.LanguagePacks.open(context, tag, "effects/$it") }
                 .let { cat -> if (xmlDefs.isEmpty()) cat else cat.copy(definitions = cat.definitions + xmlDefs) }
                 .let { if (it.message != null) it.copy(message = context.getString(R.string.effects_not_loaded)) else it }
                 .withAdded(AddedEffectStore(context))
+        }
+
+        fun readXmlSource(context: Context, def: EffectDefinition): String? =
+            def.rawXml ?: def.xmlAsset?.let { path ->
+                runCatching { context.assets.open(path).bufferedReader().use { it.readText() } }.getOrNull()
+            }
+
+        fun findXmlSourcesById(context: Context, wantedIds: Set<String>): Map<String, String> {
+            if (wantedIds.isEmpty()) return emptyMap()
+            val found = HashMap<String, String>(wantedIds.size)
+            val remaining = HashSet(wantedIds)
+            val files = runCatching { context.assets.list("xml_effects").orEmpty() }.getOrDefault(emptyArray())
+            val factory = org.xmlpull.v1.XmlPullParserFactory.newInstance()
+            for (file in files) {
+                if (remaining.isEmpty()) break
+                if (!file.endsWith(".xml", ignoreCase = true)) continue
+                val path = "xml_effects/$file"
+                val id = runCatching {
+                    context.assets.open(path).bufferedReader().use { reader ->
+                        val parser = factory.newPullParser()
+                        parser.setInput(reader)
+                        var event = parser.eventType
+                        while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                            if (event == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "effect") {
+                                return@use parser.getAttributeValue(null, "id").orEmpty()
+                            }
+                            event = parser.next()
+                        }
+                        ""
+                    }
+                }.getOrNull().orEmpty()
+                if (id.isNotEmpty() && remaining.remove(id)) {
+                    runCatching { context.assets.open(path).bufferedReader().use { it.readText() } }
+                        .getOrNull()?.let { found[id] = it }
+                }
+            }
+            return found
         }
 
         fun parse(language: String = "en", open: (String) -> InputStream): EffectCatalog = runCatching {

@@ -18,22 +18,34 @@ struct XmlNode;
 struct GlXmlTexture {
     std::string id;
     bool isContent = false;
+    bool isBackdrop = false;
+    bool isSrgb = false;
     float scale = 1.0f;
+    int width = 0;
+    int height = 0;
+    int margin = 0;
+    unsigned int filter = 0x2600; // GL_NEAREST
+    unsigned int wrap = 0x812F;   // GL_CLAMP_TO_EDGE
 };
 
 struct GlXmlParam {
-    enum class Kind { Slider, Switch, Selector, Color };
+    enum class Kind { Slider, Switch, Selector, Color, Point, Xyz };
     std::string id;
     Kind kind = Kind::Slider;
     Anim defaultAnim;
     float defaultFloat = 0.0f;
     bool defaultBool = false;
     int defaultInt = 0;
-    float defaultColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float defaultVec[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    std::vector<int> selectorValues;
 };
 
 struct GlXmlPass {
-    std::string target; // empty = final output texture
+    std::vector<std::string> targets; // empty = final output texture
+    std::vector<std::string> skipIfZero;
+    std::pair<std::string, std::string> skipIfDifferent;
+    std::pair<std::string, std::string> skipIfEqual;
+    bool additive = false;
 };
 
 struct GlXmlEffectDef {
@@ -43,6 +55,28 @@ struct GlXmlEffectDef {
     std::vector<GlXmlPass> passes;
     std::string shaderBody;
     std::map<std::string, Anim> defaults;
+    bool needsBackdrop = false;
+    int maxOutputs = 1;
+};
+
+struct GlXmlFrameInfo {
+    float localTimeMs = 0.0f;
+    float timeMs = 0.0f;
+    float layerStartMs = 0.0f;
+    float layerEndMs = 0.0f;
+    float fps = 30.0f;
+    int sceneW = 0;
+    int sceneH = 0;
+    float workLeft = 0.0f;
+    float workTop = 0.0f;
+    float workW = 0.0f;
+    float workH = 0.0f;
+    float areaLeft = 0.0f;
+    float areaTop = 0.0f;
+    float areaW = 0.0f;
+    float areaH = 0.0f;
+    int baseW = 0;
+    int baseH = 0;
 };
 
 // Parses an XML effect definition (<effect> with <params>, <passes>, <shader>).
@@ -56,10 +90,9 @@ sk_sp<SkImage> RunGlXmlEffect(
     GrDirectContext* grContext,
     const GlXmlEffectDef& def,
     const sk_sp<SkImage>& sourceImage,
+    const sk_sp<SkImage>& backdropImage,
     const LayerEffect& layerEffect,
-    float localTimeMs,
-    int baseW,
-    int baseH);
+    const GlXmlFrameInfo& frame);
 
 void SetXmlFxError(const std::string& msg);
 std::string PopXmlFxError();
