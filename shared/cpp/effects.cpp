@@ -2680,7 +2680,6 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                     if (sk_sp<SkImage> srcImg = surf->makeImageSnapshot()) {
                         if (sk_sp<SkImage> outImg = RunGlXmlEffect(direct, *glDef->glXml, srcImg, *glFx, layer.localTime(timeMs), w, h)) {
                             SkPaint paint;
-                            paint.setFilterQuality(SkSamplingOptions(SkFilterMode::kLinear));
                             canvas->drawImageRect(outImg, area, SkSamplingOptions(SkFilterMode::kLinear), &paint);
                             return true;
                         }
