@@ -60,6 +60,12 @@ bool BuiltIn(const std::string& id) {
     return id == "absent.blur" || id == "absent.boxblur" || id == "absent.gaussianblur" || id == "absent.glow" || id == "absent.smear" || id == "absent.outline" || id == "absent.volumetricclouds" || id == "absent.pixelsort" || id == kLift || id == kPuppet;
 }
 
+bool IsXmlEffectId(const std::string& id) {
+    return id.rfind("nova.effect.", 0) == 0 ||
+           id.rfind("nv.effect.", 0) == 0 ||
+           id.rfind("gm.custom.", 0) == 0;
+}
+
 bool TilesLayer(const std::string& id) {
     return id == "absent.tiles" || id == "absent.tile" || id == "absent.tileshift" || id == "absent.tilerotate" || id == "absent.hexagontiling" ||
            id == "absent.hexagontileshift" || id == "absent.hexagontilerotate";
@@ -1808,6 +1814,8 @@ std::string EffectRuntime::load(const std::string& xml) {
     auto root = ParseXml(xml, &error);
     if (!root || root->name != "effect" || !root->attr("id")) {
         const bool isXmlCandidate = xml.find("nova.effect.") != std::string::npos ||
+                                    xml.find("nv.effect.") != std::string::npos ||
+                                    xml.find("gm.custom.") != std::string::npos ||
                                     xml.find("<shader") != std::string::npos ||
                                     xml.find("<passes") != std::string::npos;
         if (isXmlCandidate) {
@@ -1829,7 +1837,7 @@ std::string EffectRuntime::load(const std::string& xml) {
         NoteOrientedEffect(id, false);
         return "ok";
     }
-    const bool isXmlEffect = root->child("shader") != nullptr || root->child("passes") != nullptr || id.rfind("nova.effect.", 0) == 0;
+    const bool isXmlEffect = root->child("shader") != nullptr || root->child("passes") != nullptr || IsXmlEffectId(id);
     if (auto glDef = ParseGlXmlEffect(*root, &error)) {
         d.glXml = std::move(glDef);
         d.defaults = d.glXml->defaults;
@@ -2008,7 +2016,7 @@ bool EffectRuntime::active(const Layer& layer) const {
     return std::any_of(layer.effects.begin(), layer.effects.end(), [&](const LayerEffect& e) {
         if (e.hidden) return false;
         const Definition* d = find(e.id);
-        return BuiltIn(e.id) || pieces3d::IsEffect(e.id) || (d && (d->shader || d->glXml)) || e.id.rfind("nova.effect.", 0) == 0;
+        return BuiltIn(e.id) || pieces3d::IsEffect(e.id) || (d && (d->shader || d->glXml)) || IsXmlEffectId(e.id);
     });
 }
 
@@ -2676,12 +2684,12 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
             if (e.hidden) continue;
             const Definition* d = find(e.id);
             if (!d) {
-                if (e.id.rfind("nova.effect.", 0) == 0) {
+                if (IsXmlEffectId(e.id)) {
                     SetXmlFxError("XML FX not registered in C++: " + e.id);
                 }
                 continue;
             }
-            if (!d->glXml && e.id.rfind("nova.effect.", 0) == 0) {
+            if (!d->glXml && IsXmlEffectId(e.id)) {
                 SetXmlFxError("XML FX loaded without glXml: " + e.id);
                 continue;
             }
@@ -2826,7 +2834,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
         }
     } else {
         for (const LayerEffect& e : layer.effects) {
-            if (!e.hidden && e.id.rfind("nova.effect.", 0) == 0) {
+            if (!e.hidden && IsXmlEffectId(e.id)) {
                 SetXmlFxError("XML FX skipped: null recordingContext");
                 break;
             }

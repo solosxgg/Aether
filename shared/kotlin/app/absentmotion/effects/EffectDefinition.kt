@@ -137,7 +137,7 @@ data class EffectDefinition(
 ) {
     val available: Boolean get() = status == "ok"
     val isAdded: Boolean get() = id.startsWith(AddedEffectPrefix)
-    val isXmlEffect: Boolean get() = rawXml != null || xmlAsset != null || id.startsWith("nova.effect.")
+    val isXmlEffect: Boolean get() = rawXml != null || xmlAsset != null || id.startsWith("nova.effect.") || id.startsWith("nv.effect.") || id.startsWith("gm.custom.")
     val thumbnail: String get() = xmlThumb ?: if (isAdded) addedPicture ?: "added/$key.webp" else if (isXmlEffect) "" else "thumb/${shortcut ?: key}.webp"
     val hero: String get() = if (isAdded) addedHero ?: thumbnail else if (isXmlEffect) thumbnail else "thumb/${shortcut ?: key}.hero.avif"
 
@@ -303,7 +303,7 @@ data class EffectDefinition(
             val key = file.removeSuffix(".xml")
             val name = json.optNonNullString("name") ?: key
             val desc = json.optNonNullString("desc").orEmpty()
-            val category = json.optNonNullString("category")
+            val category = EffectCatalog.normalizeCategory(json.optNonNullString("category") ?: "other")
             val pack = json.optNonNullString("pack")
             val thumb = json.optNonNullString("thumb")
             val tagsArr = json.optJSONArray("tags")
@@ -338,7 +338,7 @@ data class EffectDefinition(
                 id = id,
                 key = key,
                 name = name,
-                category = category,
+                category = EffectCatalog.normalizeCategory(category ?: "other"),
                 description = desc,
                 params = params,
                 aliases = tags,
@@ -598,7 +598,7 @@ data class EffectDefinition(
                 id = id,
                 key = fileKey,
                 name = name,
-                category = category,
+                category = EffectCatalog.normalizeCategory(category ?: "other"),
                 description = desc,
                 params = params,
                 aliases = tags,

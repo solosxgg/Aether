@@ -436,7 +436,30 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def) {
         hdr += p.id;
         hdr += ";\n";
     }
-    hdr += def.shaderBody;
+    if (def.shaderBody.find("gl_FragColor") != std::string::npos) {
+        hdr += "#define gl_FragColor fragColor\n";
+    }
+    if (def.shaderBody.find("texture2DCv") != std::string::npos) {
+        hdr += "#define texture2DCv texture\n";
+    }
+    if (def.shaderBody.find("gmLum") != std::string::npos &&
+        def.shaderBody.find("float gmLum") == std::string::npos) {
+        hdr += "float gmLum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }\n";
+    }
+    if (def.shaderBody.find(".texture") != std::string::npos) {
+        std::string body = def.shaderBody;
+        for (const auto& t : def.textures) {
+            const std::string needle = t.id + ".texture";
+            size_t pos = 0;
+            while ((pos = body.find(needle, pos)) != std::string::npos) {
+                body.replace(pos, needle.size(), t.id);
+                pos += t.id.size();
+            }
+        }
+        hdr += body;
+    } else {
+        hdr += def.shaderBody;
+    }
     return hdr;
 }
 
@@ -573,8 +596,11 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
     const XmlNode* shaderNode = FindChild(root, "shader");
     const XmlNode* passesNode = FindChild(root, "passes");
     const char* id = root.attr("id");
-    const bool isNovaXml = id && std::strncmp(id, "nova.effect.", 12) == 0;
-    if (!shaderNode && !passesNode && !isNovaXml) {
+    const bool isKnownXmlPrefix = id && (
+        std::strncmp(id, "nova.effect.", 12) == 0 ||
+        std::strncmp(id, "nv.effect.", 10) == 0 ||
+        std::strncmp(id, "gm.custom.", 10) == 0);
+    if (!shaderNode && !passesNode && !isKnownXmlPrefix) {
         return nullptr;
     }
     if (!id || !*id) {
@@ -587,10 +613,6 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
     }
     if (shaderNode->text.find_first_not_of(" \t\r\n") == std::string::npos) {
         if (error) *error = "xml effect <shader> is empty";
-        return nullptr;
-    }
-    if (!passesNode) {
-        if (error) *error = "xml effect missing <passes>";
         return nullptr;
     }
 
@@ -746,30 +768,32 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
         }
     }
 
-    for (const auto& c : passesNode->children) {
-        if (c->name != "pass") continue;
-        GlXmlPass pass;
-        if (const char* tgt = c->attr("target")) {
-            pass.targets = SplitDelim(tgt, ',');
-            if (static_cast<int>(pass.targets.size()) > def->maxOutputs) {
-                def->maxOutputs = std::min<int>(4, static_cast<int>(pass.targets.size()));
+    if (passesNode) {
+        for (const auto& c : passesNode->children) {
+            if (c->name != "pass") continue;
+            GlXmlPass pass;
+            if (const char* tgt = c->attr("target")) {
+                pass.targets = SplitDelim(tgt, ',');
+                if (static_cast<int>(pass.targets.size()) > def->maxOutputs) {
+                    def->maxOutputs = std::min<int>(4, static_cast<int>(pass.targets.size()));
+                }
             }
+            if (const char* sZero = c->attr("skipIfZero")) {
+                pass.skipIfZero = SplitDelim(sZero, ',');
+            }
+            if (const char* sDiff = c->attr("skipIfDifferent")) {
+                auto pair = SplitDelim(sDiff, ',');
+                if (pair.size() >= 2) pass.skipIfDifferent = {pair[0], pair[1]};
+            }
+            if (const char* sEq = c->attr("skipIfEqual")) {
+                auto pair = SplitDelim(sEq, ',');
+                if (pair.size() >= 2) pass.skipIfEqual = {pair[0], pair[1]};
+            }
+            if (const char* blend = c->attr("blend")) {
+                pass.additive = (std::strcmp(blend, "additive") == 0);
+            }
+            def->passes.push_back(std::move(pass));
         }
-        if (const char* sZero = c->attr("skipIfZero")) {
-            pass.skipIfZero = SplitDelim(sZero, ',');
-        }
-        if (const char* sDiff = c->attr("skipIfDifferent")) {
-            auto pair = SplitDelim(sDiff, ',');
-            if (pair.size() >= 2) pass.skipIfDifferent = {pair[0], pair[1]};
-        }
-        if (const char* sEq = c->attr("skipIfEqual")) {
-            auto pair = SplitDelim(sEq, ',');
-            if (pair.size() >= 2) pass.skipIfEqual = {pair[0], pair[1]};
-        }
-        if (const char* blend = c->attr("blend")) {
-            pass.additive = (std::strcmp(blend, "additive") == 0);
-        }
-        def->passes.push_back(std::move(pass));
     }
 
     if (def->shaderBody.find("fragColor3") != std::string::npos) {
@@ -781,8 +805,9 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
     }
 
     if (def->passes.empty()) {
-        if (error) *error = "xml effect has no passes";
-        return nullptr;
+        // Single-pass XML effects omit <passes>; synthesize a default pass targeting final output (acPass = 0).
+        GlXmlPass defaultPass;
+        def->passes.push_back(std::move(defaultPass));
     }
 
     return def;

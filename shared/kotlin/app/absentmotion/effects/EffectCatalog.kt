@@ -81,11 +81,25 @@ data class EffectCatalog(
         val (named, rest) = tiles.partition { e -> matchesSearch(query, e.name) || e.aliases.any { matchesSearch(query, it) } }
         val byName = named.map { e -> Triple(e, (e.aliases + e.name).minOf { searchRank(query, it) }, e.name.lowercase()) }
             .sortedWith(compareBy({ it.second }, { it.third })).map { it.first }
-        return byName + rest.filter { matchesSearch(query, it.name, it.description, *it.aliases.toTypedArray()) }.sortedBy { it.name.lowercase() }
+        return byName + rest.filter { e ->
+            if (e.isXmlEffect) {
+                val catLabel = categoryNames[e.category] ?: AllCategories[e.category].orEmpty()
+                val pack = packInfo(e.xmlPack)
+                matchesSearch(query, e.name, e.description, catLabel, pack?.label.orEmpty(), pack?.badge.orEmpty(), *e.aliases.toTypedArray())
+            } else {
+                matchesSearch(query, e.name, e.description, *e.aliases.toTypedArray())
+            }
+        }.sortedBy { it.name.lowercase() }
     }
 
     val categories: List<Pair<String, String>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        (EffectCategories.take(Categories.size) + (if (definitions.any(::isNew)) listOf("new" to "New") else emptyList()) + EffectCategories.drop(Categories.size))
+        val hasXml = definitions.any { it.isXmlEffect }
+        val extraXml = if (hasXml) {
+            XmlCategories.entries.filter { (k, _) -> definitions.any { it.category == k } }.map { it.key to it.value }
+        } else emptyList()
+        (EffectCategories.take(Categories.size) + extraXml +
+            (if (definitions.any(::isNew)) listOf("new" to "New") else emptyList()) +
+            EffectCategories.drop(Categories.size))
             .map { (k, v) -> k to (categoryNames[k] ?: v) }
     }
 
@@ -127,12 +141,84 @@ data class EffectCatalog(
             shownAddedEffects = previous.shownAddedEffects, shownAddedCreators = previous.shownAddedCreators, mergedPacks = previous.mergedPacks)
     }
 
+    data class EffectPackInfo(
+        val id: String,
+        val label: String,
+        val badge: String,
+        val colorHex: Long,
+    )
+
     companion object {
         internal fun mergedKey(slug: String, category: String?) = "$slug|$category"
 
         val Categories = linkedMapOf("color" to "Color & Light", "drawing" to "Drawing & Edge", "blur" to "Blur", "distort" to "Distortion/Warp",
             "procedural" to "Procedural", "3d" to "3D", "move" to "Move/Transform", "repeat" to "Repeat", "key" to "Matte/Mask/Key",
             "opacity" to "Opacity/Visibility", "text" to "Text", "other" to "Other")
+
+        val XmlCategories = linkedMapOf(
+            "stylize" to "Stylize",
+            "transition" to "Transition",
+            "nodevideo" to "Node Video",
+            "capcut" to "CapCut",
+            "custom" to "Custom",
+        )
+
+        val AllCategories: Map<String, String> = Categories + XmlCategories
+
+        val CategoryThumbs: Map<String, String> = mapOf(
+            "stylize" to "xml_effects/thumb/deep-glow-ae.webp",
+            "transition" to "xml_effects/thumb/ae-radial-wipe.webp",
+            "nodevideo" to "xml_effects/thumb/nv-nodevideo-assetstore-chromatic-aberration.webp",
+            "capcut" to "xml_effects/thumb/capcut-3d-shake.webp",
+            "custom" to "xml_effects/thumb/gm-aurora.webp",
+        )
+
+        val Packs: List<EffectPackInfo> = listOf(
+            EffectPackInfo("ae", "After Effects", "AE", 0xFF9999FF),
+            EffectPackInfo("nodevideo", "Node Video", "NV", 0xFF38BDF8),
+            EffectPackInfo("capcut", "CapCut", "CC", 0xFF2DD4BF),
+            EffectPackInfo("borisfx", "Boris FX", "BCC", 0xFFEF4444),
+            EffectPackInfo("redgiant", "Red Giant", "RG", 0xFFF97316),
+            EffectPackInfo("blurrr", "Blurrr", "BL", 0xFFA855F7),
+            EffectPackInfo("gold", "Gold Motion", "GM", 0xFFFACC15),
+            EffectPackInfo("alight", "Alight Motion", "AM", 0xFF22C55E),
+            EffectPackInfo("nova", "Nova", "NOVA", 0xFFEC4899),
+            EffectPackInfo("classic", "Classic", "AM", 0xFF60A5FA),
+        )
+
+        private val packsById = Packs.associateBy { it.id }
+
+        fun packInfo(packId: String?): EffectPackInfo? = packId?.let(packsById::get)
+
+        fun packIdFor(effect: EffectDefinition): String? = when {
+            effect.xmlPack != null -> effect.xmlPack
+            !effect.isAdded && !effect.isXmlEffect -> "classic"
+            else -> null
+        }
+
+        fun normalizeCategory(raw: String?): String? {
+            val key = raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+            return when (key) {
+                "color", "cc", "looks", "light" -> "color"
+                "drawing" -> "drawing"
+                "blur" -> "blur"
+                "distort" -> "distort"
+                "procedural", "generate", "noise" -> "procedural"
+                "3d" -> "3d"
+                "motion", "move" -> "move"
+                "repeat" -> "repeat"
+                "matte", "key" -> "key"
+                "opacity" -> "opacity"
+                "text" -> "text"
+                "stylize" -> "stylize"
+                "transition" -> "transition"
+                "nodevideo" -> "nodevideo"
+                "capcut" -> "capcut"
+                "custom" -> "custom"
+                "other", "utility", "video", "time", "expressao" -> "other"
+                else -> "other"
+            }
+        }
 
         private fun readXmlIndex(context: Context): JSONArray? = runCatching {
             context.assets.open("xml_effects/index.json").bufferedReader().use { JSONArray(it.readText()) }
