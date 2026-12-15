@@ -13,6 +13,7 @@
 #include "include/gpu/ganesh/gl/GrGLTypes.h"
 
 #include <GLES3/gl3.h>
+#include <EGL/egl.h>
 #include <android/log.h>
 
 #include <algorithm>
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -120,12 +122,17 @@ struct GlRunnerState {
     GLuint premulProg = 0;
     GLint premulTexLoc = -1;
     std::unordered_map<std::string, CachedProgram> programs;
-    std::vector<TexBuffer> pool;
+    std::deque<TexBuffer> pool;
 };
 
 GlRunnerState& GetState() {
-    static GlRunnerState s;
-    return s;
+    static std::mutex mapMutex;
+    static std::unordered_map<EGLContext, std::unique_ptr<GlRunnerState>> states;
+    EGLContext ctx = eglGetCurrentContext();
+    std::lock_guard<std::mutex> lock(mapMutex);
+    auto& ptr = states[ctx];
+    if (!ptr) ptr = std::make_unique<GlRunnerState>();
+    return *ptr;
 }
 
 std::mutex& ErrorMutex() {
@@ -178,9 +185,24 @@ void main() {
 }
 )";
 
+std::string TrimAndTruncateLog(const std::string& raw, size_t maxLen = 180) {
+    size_t end = raw.size();
+    while (end > 0 && (raw[end - 1] == '\0' || raw[end - 1] == '\n' || raw[end - 1] == '\r' || raw[end - 1] == ' ')) {
+        --end;
+    }
+    std::string clean = raw.substr(0, end);
+    if (clean.size() > maxLen) {
+        clean.resize(maxLen);
+    }
+    return clean;
+}
+
 GLuint CompileShader(GLenum type, const char* src, const char* label) {
     GLuint shader = glCreateShader(type);
-    if (!shader) return 0;
+    if (!shader) {
+        SetXmlFxError(std::string("glCreateShader failed (") + label + ")");
+        return 0;
+    }
     glShaderSource(shader, 1, &src, nullptr);
     glCompileShader(shader);
     GLint ok = 0;
@@ -190,8 +212,9 @@ GLuint CompileShader(GLenum type, const char* src, const char* label) {
         glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &len);
         std::string log(len > 0 ? len : 1, '\0');
         if (len > 0) glGetShaderInfoLog(shader, len, nullptr, &log[0]);
-        LOGE("Shader compile failed (%s): %s", label, log.c_str());
-        SetXmlFxError(std::string("Shader compile failed (") + label + "): " + log);
+        std::string shortLog = TrimAndTruncateLog(log, 180);
+        LOGE("Shader compile failed (%s): %s", label, shortLog.c_str());
+        SetXmlFxError(std::string("Shader compile failed (") + label + "): " + shortLog);
         glDeleteShader(shader);
         return 0;
     }
@@ -207,6 +230,12 @@ GLuint LinkProgram(const char* vertSrc, const char* fragSrc, const char* label) 
         return 0;
     }
     GLuint prog = glCreateProgram();
+    if (!prog) {
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        SetXmlFxError(std::string("glCreateProgram failed (") + label + ")");
+        return 0;
+    }
     glAttachShader(prog, vs);
     glAttachShader(prog, fs);
     glLinkProgram(prog);
@@ -219,8 +248,9 @@ GLuint LinkProgram(const char* vertSrc, const char* fragSrc, const char* label) 
         glGetProgramiv(prog, GL_INFO_LOG_LENGTH, &len);
         std::string log(len > 0 ? len : 1, '\0');
         if (len > 0) glGetProgramInfoLog(prog, len, nullptr, &log[0]);
-        LOGE("Program link failed (%s): %s", label, log.c_str());
-        SetXmlFxError(std::string("Program link failed (") + label + "): " + log);
+        std::string shortLog = TrimAndTruncateLog(log, 180);
+        LOGE("Program link failed (%s): %s", label, shortLog.c_str());
+        SetXmlFxError(std::string("Program link failed (") + label + "): " + shortLog);
         glDeleteProgram(prog);
         return 0;
     }
@@ -230,6 +260,10 @@ GLuint LinkProgram(const char* vertSrc, const char* fragSrc, const char* label) 
 bool EnsureCommonResources(GlRunnerState& st) {
     if (!st.vao) {
         glGenVertexArrays(1, &st.vao);
+        if (!st.vao) {
+            SetXmlFxError("glGenVertexArrays failed");
+            return false;
+        }
     }
     if (!st.unpremulProg) {
         st.unpremulProg = LinkProgram(kFullscreenVert, kUnpremulFrag, "unpremul");
@@ -358,12 +392,25 @@ void DrawFullscreen(GLuint fbo, int w, int h, GLuint vao) {
 std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::string* error) {
     const XmlNode* shaderNode = FindChild(root, "shader");
     const XmlNode* passesNode = FindChild(root, "passes");
-    if (!shaderNode || !passesNode) {
+    const char* id = root.attr("id");
+    const bool isNovaXml = id && std::strncmp(id, "nova.effect.", 12) == 0;
+    if (!shaderNode && !passesNode && !isNovaXml) {
         return nullptr;
     }
-    const char* id = root.attr("id");
     if (!id || !*id) {
         if (error) *error = "xml effect missing id";
+        return nullptr;
+    }
+    if (!shaderNode) {
+        if (error) *error = "xml effect missing <shader>";
+        return nullptr;
+    }
+    if (shaderNode->text.find_first_not_of(" \t\r\n") == std::string::npos) {
+        if (error) *error = "xml effect <shader> is empty";
+        return nullptr;
+    }
+    if (!passesNode) {
+        if (error) *error = "xml effect missing <passes>";
         return nullptr;
     }
 
@@ -416,7 +463,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                     p.defaultColor[2] = 1.0f;
                     p.defaultColor[3] = 1.0f;
                 }
-                p.defaultAnim.value = {p.defaultColor[0], p.defaultColor[1], p.defaultColor[2], p.defaultColor[3]};
+                p.defaultAnim.value = {p.defaultColor[3], p.defaultColor[0], p.defaultColor[1], p.defaultColor[2]};
                 def->defaults[p.id] = p.defaultAnim;
                 def->params.push_back(std::move(p));
             }
@@ -471,7 +518,6 @@ sk_sp<SkImage> RunGlXmlEffect(
     std::lock_guard<std::mutex> lock(st.mutex);
 
     if (!EnsureCommonResources(st)) {
-        SetXmlFxError("EnsureCommonResources failed");
         grContext->resetContext();
         return nullptr;
     }
@@ -490,6 +536,11 @@ sk_sp<SkImage> RunGlXmlEffect(
         return nullptr;
     }
 
+    struct BufferGuard {
+        GlRunnerState& state;
+        ~BufferGuard() { ReleaseAllBuffers(state); }
+    } bufferGuard{st};
+
     // Reset raw GL state that Skia Ganesh GL leaves dirty
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
@@ -507,7 +558,6 @@ sk_sp<SkImage> RunGlXmlEffect(
         int th = t.isContent ? baseH : std::max(1, static_cast<int>(std::floor(baseH * t.scale)));
         TexBuffer* buf = AcquireBuffer(st, tw, th);
         if (!buf) {
-            ReleaseAllBuffers(st);
             grContext->resetContext();
             return nullptr;
         }
@@ -515,7 +565,6 @@ sk_sp<SkImage> RunGlXmlEffect(
     }
     TexBuffer* finalRawBuf = AcquireBuffer(st, baseW, baseH);
     if (!finalRawBuf) {
-        ReleaseAllBuffers(st);
         grContext->resetContext();
         return nullptr;
     }
@@ -523,7 +572,9 @@ sk_sp<SkImage> RunGlXmlEffect(
     // 1) Unpremultiply Skia source texture into content texture(s)
     for (const auto& t : def.textures) {
         if (!t.isContent) continue;
-        TexBuffer* dst = texMap[t.id];
+        auto dstIt = texMap.find(t.id);
+        if (dstIt == texMap.end() || !dstIt->second) continue;
+        TexBuffer* dst = dstIt->second;
         glUseProgram(st.unpremulProg);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, srcGlInfo.fID);
@@ -576,21 +627,26 @@ sk_sp<SkImage> RunGlXmlEffect(
                 break;
             }
             case GlXmlParam::Kind::Color: {
-                float r = evalParam(p.id, 0, p.defaultColor[0]);
-                float g = evalParam(p.id, 1, p.defaultColor[1]);
-                float b = evalParam(p.id, 2, p.defaultColor[2]);
-                float a = evalParam(p.id, 3, p.defaultColor[3]);
+                float a = evalParam(p.id, 0, p.defaultColor[3]);
+                float r = evalParam(p.id, 1, p.defaultColor[0]);
+                float g = evalParam(p.id, 2, p.defaultColor[1]);
+                float b = evalParam(p.id, 3, p.defaultColor[2]);
                 glUniform4f(loc, r, g, b, a);
                 break;
             }
         }
     }
 
-    const size_t maxUnits = std::min<size_t>(def.textures.size(), 16);
+    const size_t maxUnits = std::min<size_t>(def.textures.size(), static_cast<size_t>(std::max<GLint>(0, maxTexUnits)));
     for (size_t passIdx = 0; passIdx < def.passes.size(); ++passIdx) {
         const GlXmlPass& pass = def.passes[passIdx];
-        TexBuffer* targetBuf = pass.target.empty() ? finalRawBuf : texMap[pass.target];
-        if (!targetBuf) targetBuf = finalRawBuf;
+        TexBuffer* targetBuf = finalRawBuf;
+        if (!pass.target.empty()) {
+            auto it = texMap.find(pass.target);
+            if (it != texMap.end() && it->second) {
+                targetBuf = it->second;
+            }
+        }
 
         if (prog->locAcPass >= 0) {
             glUniform1i(prog->locAcPass, static_cast<int>(passIdx));
@@ -606,7 +662,8 @@ sk_sp<SkImage> RunGlXmlEffect(
             if (!pass.target.empty() && t.id == pass.target) {
                 glBindTexture(GL_TEXTURE_2D, 0);
             } else {
-                glBindTexture(GL_TEXTURE_2D, texMap[t.id]->tex);
+                auto it = texMap.find(t.id);
+                glBindTexture(GL_TEXTURE_2D, (it != texMap.end() && it->second) ? it->second->tex : 0);
             }
             if (prog->texLocs[ti] >= 0) {
                 glUniform1i(prog->texLocs[ti], static_cast<int>(ti));
@@ -642,7 +699,6 @@ sk_sp<SkImage> RunGlXmlEffect(
         glBindTexture(GL_TEXTURE_2D, 0);
         glDeleteFramebuffers(1, &outFbo);
         glDeleteTextures(1, &outTex);
-        ReleaseAllBuffers(st);
         grContext->resetContext();
         return nullptr;
     }
@@ -659,8 +715,6 @@ sk_sp<SkImage> RunGlXmlEffect(
     glBindVertexArray(0);
     glUseProgram(0);
     glDeleteFramebuffers(1, &outFbo);
-
-    ReleaseAllBuffers(st);
 
     // Reset Skia's GL state cache after raw GL calls
     grContext->resetContext();
@@ -696,7 +750,11 @@ void SetXmlFxError(const std::string& msg) {
     if (msg.empty()) return;
     std::lock_guard<std::mutex> lock(ErrorMutex());
     if (ReportedErrors().insert(msg).second) {
-        LastError() = msg;
+        if (LastError().empty()) {
+            LastError() = msg;
+        } else if (LastError().size() < 360) {
+            LastError() += " | " + msg;
+        }
     }
 }
 

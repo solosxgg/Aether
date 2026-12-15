@@ -1806,7 +1806,15 @@ void Diffuse(std::vector<uint8_t>* rgba, int w, int h, const Palette& palette, i
 std::string EffectRuntime::load(const std::string& xml) {
     std::string error;
     auto root = ParseXml(xml, &error);
-    if (!root || root->name != "effect" || !root->attr("id")) return "shader error: bad definition " + error;
+    if (!root || root->name != "effect" || !root->attr("id")) {
+        const bool isXmlCandidate = xml.find("nova.effect.") != std::string::npos ||
+                                    xml.find("<shader") != std::string::npos ||
+                                    xml.find("<passes") != std::string::npos;
+        if (isXmlCandidate) {
+            SetXmlFxError("XML load failed [unknown]: bad definition " + error);
+        }
+        return "shader error: bad definition " + error;
+    }
     Definition d;
     for (const auto& c : root->children) {
         if (c->name != "param" || !c->attr("name")) continue;
@@ -1821,11 +1829,17 @@ std::string EffectRuntime::load(const std::string& xml) {
         NoteOrientedEffect(id, false);
         return "ok";
     }
+    const bool isXmlEffect = root->child("shader") != nullptr || root->child("passes") != nullptr || id.rfind("nova.effect.", 0) == 0;
     if (auto glDef = ParseGlXmlEffect(*root, &error)) {
         d.glXml = std::move(glDef);
         d.defaults = d.glXml->defaults;
         fDefinitions[id] = std::move(d);
         return "ok";
+    }
+    if (isXmlEffect) {
+        if (error.empty()) error = "invalid XML GLSL effect";
+        SetXmlFxError("XML load failed [" + id + "]: " + error);
+        return "shader error: " + error;
     }
     if (!error.empty()) return "shader error: " + error;
     const char* sksl = root->attr("sksl");
@@ -1993,7 +2007,7 @@ bool EffectRuntime::active(const Layer& layer) const {
     return std::any_of(layer.effects.begin(), layer.effects.end(), [&](const LayerEffect& e) {
         if (e.hidden) return false;
         const Definition* d = find(e.id);
-        return BuiltIn(e.id) || pieces3d::IsEffect(e.id) || (d && d->shader);
+        return BuiltIn(e.id) || pieces3d::IsEffect(e.id) || (d && (d->shader || d->glXml)) || e.id.rfind("nova.effect.", 0) == 0;
     });
 }
 
@@ -2076,7 +2090,7 @@ bool EffectRuntime::reaches(const Layer& layer) const {
         if (e.hidden || e.id == kLift) return false;
         if (BuiltIn(e.id)) return true;
         const Definition* d = find(e.id);
-        return d && d->shader && (!d->pointwise || d->blurred);
+        return d && (d->glXml || (d->shader && (!d->pointwise || d->blurred)));
     });
 }
 
@@ -2237,7 +2251,7 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
             if (next.hidden || next.id == kLift || (layer.video && next.id == "absent.datamosh")) continue;
             if (next.id == kPuppet || BuiltIn(next.id)) return false;
             const Definition* d = find(next.id);
-            if (d && d->shader && (!d->pointwise || d->blurred)) return false;
+            if (d && (d->glXml || (d->shader && (!d->pointwise || d->blurred)))) return false;
         }
         return true;
     };
@@ -2249,7 +2263,7 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
             const LayerEffect& next = layer.effects[j];
             if (next.hidden || next.id == kLift || (layer.video && next.id == "absent.datamosh")) continue;
             const Definition* d = find(next.id);
-            if (!BuiltIn(next.id) && !(d && d->shader)) continue;
+            if (!BuiltIn(next.id) && !(d && (d->shader || d->glXml))) continue;
             float r = 0;
             if (!TightEffectReach(next, d ? &d->defaults : nullptr, t, area, scene, &r) || !std::isfinite(r)) return reach;
             sum += r;
@@ -2667,6 +2681,10 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                 }
                 continue;
             }
+            if (!d->glXml && e.id.rfind("nova.effect.", 0) == 0) {
+                SetXmlFxError("XML FX loaded without glXml: " + e.id);
+                continue;
+            }
             if (d->glXml) {
                 glFx = &e;
                 glDef = d;
@@ -2692,7 +2710,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                 const int w = std::max(1, static_cast<int>(std::ceil(workRect.width())));
                 const int h = std::max(1, static_cast<int>(std::ceil(workRect.height())));
                 const SkImageInfo info = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
-                if (sk_sp<SkSurface> surf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info)) {
+                if (sk_sp<SkSurface> surf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr)) {
                     SkCanvas* sc = surf->getCanvas();
                     sc->clear(SK_ColorTRANSPARENT);
                     sc->translate(-workRect.left(), -workRect.top());
@@ -3139,7 +3157,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
         const auto bare = [&](int from, int to) {
             for (int j = std::max(from, 0); j < to; j++) {
                 const Definition* dx = layer.effects[j].hidden ? nullptr : find(layer.effects[j].id);
-                if (dx && (dx->shader || BuiltIn(layer.effects[j].id))) return false;
+                if (dx && (dx->shader || dx->glXml || BuiltIn(layer.effects[j].id))) return false;
             }
             return true;
         };
@@ -3347,7 +3365,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
             const LayerEffect& e = layer.effects[k];
             if (e.hidden || e.id == kLift || (layer.video && e.id == "absent.datamosh")) continue;
             const Definition* d = find(e.id);
-            if (!BuiltIn(e.id) && !(d && d->shader)) continue;
+            if (!BuiltIn(e.id) && !(d && (d->shader || d->glXml))) continue;
             float r = 0;
             if (!TightEffectReach(e, d ? &d->defaults : nullptr, t, at, scene, &r) || !std::isfinite(r)) {
                 ok = false;
@@ -3388,7 +3406,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
         bool glowOnly = true;
         for (const LayerEffect& e : layer.effects) {
             const Definition* d = find(e.id);
-            if (e.hidden || !(BuiltIn(e.id) || (d && d->shader))) continue;
+            if (e.hidden || !(BuiltIn(e.id) || (d && (d->shader || d->glXml)))) continue;
             if (e.id != "absent.glow") { glowOnly = false; break; }
             reach += GlowExtent([&](const char* name, int i, float fallback) { return Value(e, d ? &d->defaults : nullptr, name, i, t, fallback); });
         }
@@ -3448,7 +3466,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                 const LayerEffect& e = layer.effects[k];
                 if (e.hidden || e.id == kLift || (layer.video && e.id == "absent.datamosh")) continue;
                 const Definition* d = find(e.id);
-                if (!BuiltIn(e.id) && !(d && d->shader)) continue;
+                if (!BuiltIn(e.id) && !(d && (d->shader || d->glXml))) continue;
                 if (PreservesAlphaId(e.id)) continue;
                 if (e.id == "absent.channelremap" && std::lround(Value(e, d ? &d->defaults : nullptr, "a", 0, t, 3)) == 3) continue;
                 preservesAlpha = false;

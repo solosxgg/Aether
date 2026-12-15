@@ -263,6 +263,11 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                         native.loadEffect(sources[at])
                     }.getOrElse { e -> "shader error: ${e.message}" }
                     status[sources[at]] = result
+                    if (ids[at].startsWith("nova.effect.") || sources[at].contains("<shader")) {
+                        val firstLine = result.substringBefore('\n')
+                        if (firstLine != "ok") showXmlFxDebugToast("load [${ids[at]}]: $firstLine")
+                        drainXmlFxErrorToast()
+                    }
                     at++
                 }
                 if (!urgent && at % 4 == 0) kotlinx.coroutines.delay(4)
@@ -297,7 +302,14 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 next.setScene(prepared, gpuCache)
                 installed = prepared
             }
-            effectCatalog.value.loadInto(next::loadEffect)
+            val loaded = effectCatalog.value.loadInto(next::loadEffect)
+            if (loaded.definitions.isNotEmpty()) {
+                effectCatalog.value = loaded
+                loaded.definitions.filter { (it.rawXml != null || it.id.startsWith("nova.effect.")) && !it.available }.forEach { def ->
+                    showXmlFxDebugToast("load [${def.id}]: ${def.status}")
+                }
+            }
+            drainXmlFxErrorToast()
         }
     }
 
@@ -703,6 +715,20 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         handler.postDelayed({ if (watchedFrames > 0 && !watchPaused && engine?.failed != true) { watchedFrames = -1; gpuCheck?.survived() } }, SURVIVE_MS)
     }
 
+    private fun showXmlFxDebugToast(message: String) {
+        if (!app.absentmotion.BuildConfig.DEBUG) return
+        Log.e("AMGlXmlFx", message)
+        val ctx = appContext ?: return
+        Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(ctx, "XML FX: $message", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun drainXmlFxErrorToast() {
+        if (!app.absentmotion.BuildConfig.DEBUG) return
+        NativeEngine.popXmlFxError()?.let(::showXmlFxDebugToast)
+    }
+
     private fun renderNow() {
         if (closed || capturing) return
         if (mediaJob?.isActive == true) return pauseWatch()
@@ -726,16 +752,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 } finally {
                     drawing = null
                 }
-                if (app.absentmotion.BuildConfig.DEBUG) {
-                    NativeEngine.popXmlFxError()?.let { err ->
-                        Log.e("AMGlXmlFx", err)
-                        appContext?.let { ctx ->
-                            Handler(android.os.Looper.getMainLooper()).post {
-                                android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }
-                }
+                drainXmlFxErrorToast()
                 if (failed) {
                     Log.e("AMEngine", "preview rendering failed")
                 } else {
