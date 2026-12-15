@@ -36,7 +36,7 @@ jobs:
       - name: Configure Gradle JDK
         run: echo 'org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64' >> gradle.properties
       - name: Build Skia (compat)
-        run: tools/build_skia.sh --compat
+        run: tools/build_skia.sh compat
       - name: Build compatDebug APK
         run: ./gradlew :app:assembleCompatDebug --no-daemon
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
