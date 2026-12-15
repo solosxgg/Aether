@@ -1,5 +1,6 @@
 #include "effects.h"
 #include "depth.h"
+#include "gl_xml_fx.h"
 
 #include "particles.h"
 #include "pieces3d.h"
@@ -1820,6 +1821,13 @@ std::string EffectRuntime::load(const std::string& xml) {
         NoteOrientedEffect(id, false);
         return "ok";
     }
+    if (auto glDef = ParseGlXmlEffect(*root, &error)) {
+        d.glXml = std::move(glDef);
+        d.defaults = d.glXml->defaults;
+        fDefinitions[id] = std::move(d);
+        return "ok";
+    }
+    if (!error.empty()) return "shader error: " + error;
     const char* sksl = root->attr("sksl");
     if (!sksl || !*sksl) {
         if (!BuiltIn(id) && !pieces3d::IsEffect(id) && !MotionEffect(id) && !RepeatEffect(id) && !TextEffect(id) && !DrawingEffect(id) && !ParticleEffect(id)) return "shader error: no shader and no built-in called " + id;
@@ -2647,6 +2655,40 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
         return done;
     }
     SkRect frame = SkRect::MakeIWH(scene.width, scene.height);
+    if (auto* rec = canvas->recordingContext()) {
+        if (auto* direct = rec->asDirectContext(); direct && direct->backend() == GrBackendApi::kOpenGL) {
+            const LayerEffect* glFx = nullptr;
+            const Definition* glDef = nullptr;
+            for (const LayerEffect& e : layer.effects) {
+                if (e.hidden) continue;
+                const Definition* d = find(e.id);
+                if (d && d->glXml) {
+                    glFx = &e;
+                    glDef = d;
+                    break;
+                }
+            }
+            if (glFx && glDef && area.isFinite() && !area.isEmpty()) {
+                const int w = std::max(1, static_cast<int>(std::ceil(area.width())));
+                const int h = std::max(1, static_cast<int>(std::ceil(area.height())));
+                const SkImageInfo info = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
+                if (sk_sp<SkSurface> surf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info)) {
+                    SkCanvas* sc = surf->getCanvas();
+                    sc->clear(SK_ColorTRANSPARENT);
+                    sc->translate(-area.left(), -area.top());
+                    source(sc);
+                    if (sk_sp<SkImage> srcImg = surf->makeImageSnapshot()) {
+                        if (sk_sp<SkImage> outImg = RunGlXmlEffect(direct, *glDef->glXml, srcImg, *glFx, layer.localTime(timeMs), w, h)) {
+                            SkPaint paint;
+                            paint.setFilterQuality(SkSamplingOptions(SkFilterMode::kLinear));
+                            canvas->drawImageRect(outImg, area, SkSamplingOptions(SkFilterMode::kLinear), &paint);
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
     if (InsideGroup() && area.isFinite()) frame.join(area);
     const auto wrapAt = std::find_if(layer.effects.begin(), layer.effects.end(), [](const LayerEffect& e) { return !e.hidden && WrapsLayer(e.id); });
     if (layer.projected && wrapAt != layer.effects.end()) {

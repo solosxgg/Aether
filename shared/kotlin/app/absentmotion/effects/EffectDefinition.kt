@@ -128,6 +128,7 @@ data class EffectDefinition(
     val images: Map<String, String> = emptyMap(),
     val repeat: String? = null,
     val condition: Pair<String, Float>? = null,
+    val rawXml: String? = null,
 ) {
     val available: Boolean get() = status == "ok"
     val isAdded: Boolean get() = id.startsWith(AddedEffectPrefix)
@@ -188,7 +189,7 @@ data class EffectDefinition(
         }
     }
 
-    fun runtimeXml(): String = XmlNode("effect", listOfNotNull("id" to id, sksl?.let { "sksl" to it }, repeat?.let { "repeat" to it },
+    fun runtimeXml(): String = rawXml ?: XmlNode("effect", listOfNotNull("id" to id, sksl?.let { "sksl" to it }, repeat?.let { "repeat" to it },
         condition?.let { "when" to it.first }, condition?.let { "above" to it.second.toString() }).toMap(),
         params.map { XmlNode("param", mapOf("name" to it.id, "value" to it.missingDefault)) } +
             passes.map { p ->
@@ -285,5 +286,124 @@ data class EffectDefinition(
             }
             return EffectPreset(name, values, keys)
         }
+
+        fun parseXmlEffect(xml: String, fileKey: String): EffectDefinition? = runCatching {
+            val factory = org.xmlpull.v1.XmlPullParserFactory.newInstance()
+            val parser = factory.newPullParser()
+            parser.setInput(java.io.StringReader(xml))
+            var id = ""
+            var name = ""
+            var desc = ""
+            var category: String? = null
+            var tags = emptyList<String>()
+            val params = mutableListOf<EffectParam>()
+            var inParams = false
+            var event = parser.eventType
+            while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                when (event) {
+                    org.xmlpull.v1.XmlPullParser.START_TAG -> when (parser.name) {
+                        "effect" -> {
+                            id = parser.getAttributeValue(null, "id").orEmpty()
+                            name = parser.getAttributeValue(null, "name-en")
+                                ?: parser.getAttributeValue(null, "name")
+                                ?: fileKey
+                            desc = parser.getAttributeValue(null, "desc-en")
+                                ?: parser.getAttributeValue(null, "desc")
+                                ?: ""
+                            category = parser.getAttributeValue(null, "category")?.takeIf { it.isNotBlank() }
+                            tags = parser.getAttributeValue(null, "tags")
+                                ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+                        }
+                        "params" -> inParams = true
+                        "slider" -> if (inParams) {
+                            val pid = parser.getAttributeValue(null, "id").orEmpty()
+                            if (pid.isNotEmpty()) {
+                                val label = parser.getAttributeValue(null, "label-en")
+                                    ?: parser.getAttributeValue(null, "label") ?: pid
+                                val def = parser.getAttributeValue(null, "default")?.toFloatOrNull() ?: 0f
+                                val min = parser.getAttributeValue(null, "min")?.toFloatOrNull() ?: 0f
+                                val max = parser.getAttributeValue(null, "max")?.toFloatOrNull() ?: 100f
+                                val step = parser.getAttributeValue(null, "step")?.toFloatOrNull() ?: 0.01f
+                                val group = parser.getAttributeValue(null, "group")?.takeIf { it.isNotBlank() }
+                                params += EffectParam(
+                                    id = pid,
+                                    label = label,
+                                    kind = "float",
+                                    default = formatFloats(floatArrayOf(def)),
+                                    min = min,
+                                    max = max,
+                                    step = step,
+                                    section = group,
+                                )
+                            }
+                        }
+                        "switch" -> if (inParams) {
+                            val pid = parser.getAttributeValue(null, "id").orEmpty()
+                            if (pid.isNotEmpty()) {
+                                val label = parser.getAttributeValue(null, "label-en")
+                                    ?: parser.getAttributeValue(null, "label") ?: pid
+                                val def = parser.getAttributeValue(null, "default") == "true"
+                                val group = parser.getAttributeValue(null, "group")?.takeIf { it.isNotBlank() }
+                                params += EffectParam(
+                                    id = pid,
+                                    label = label,
+                                    kind = "switch",
+                                    default = def.toString(),
+                                    section = group,
+                                )
+                            }
+                        }
+                        "selector" -> if (inParams) {
+                            val pid = parser.getAttributeValue(null, "id").orEmpty()
+                            if (pid.isNotEmpty()) {
+                                val label = parser.getAttributeValue(null, "label-en")
+                                    ?: parser.getAttributeValue(null, "label") ?: pid
+                                val def = parser.getAttributeValue(null, "default")?.toIntOrNull() ?: 0
+                                val opts = parser.getAttributeValue(null, "options")
+                                    ?.split('|')?.map { it.trim() } ?: emptyList()
+                                val group = parser.getAttributeValue(null, "group")?.takeIf { it.isNotBlank() }
+                                params += EffectParam(
+                                    id = pid,
+                                    label = label,
+                                    kind = "choice",
+                                    default = def.toString(),
+                                    options = opts,
+                                    section = group,
+                                )
+                            }
+                        }
+                        "color" -> if (inParams) {
+                            val pid = parser.getAttributeValue(null, "id").orEmpty()
+                            if (pid.isNotEmpty()) {
+                                val label = parser.getAttributeValue(null, "label-en")
+                                    ?: parser.getAttributeValue(null, "label") ?: pid
+                                val raw = (parser.getAttributeValue(null, "default") ?: "#ffffff").lowercase(Locale.US)
+                                val hex = if (raw.length == 7) "#ff" + raw.drop(1) else raw
+                                val group = parser.getAttributeValue(null, "group")?.takeIf { it.isNotBlank() }
+                                params += EffectParam(
+                                    id = pid,
+                                    label = label,
+                                    kind = "color",
+                                    default = hex,
+                                    section = group,
+                                )
+                            }
+                        }
+                    }
+                    org.xmlpull.v1.XmlPullParser.END_TAG -> if (parser.name == "params") inParams = false
+                }
+                event = parser.next()
+            }
+            if (id.isEmpty()) null else EffectDefinition(
+                id = id,
+                key = fileKey,
+                name = name,
+                category = category,
+                description = desc,
+                params = params,
+                aliases = tags,
+                rawXml = xml,
+            )
+        }.getOrNull()
     }
 }

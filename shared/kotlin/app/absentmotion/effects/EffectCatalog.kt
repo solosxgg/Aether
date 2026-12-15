@@ -133,7 +133,17 @@ data class EffectCatalog(
         fun read(context: Context): EffectCatalog {
             val tag = currentLanguage(context).tag
             app.absentmotion.i18n.LanguagePacks.prepare(context, tag)
+            val xmlDefs = runCatching {
+                context.assets.list("xml_effects").orEmpty()
+                    .filter { it.endsWith(".xml", ignoreCase = true) }
+                    .mapNotNull { file ->
+                        val key = file.removeSuffix(".xml")
+                        val xml = context.assets.open("xml_effects/$file").bufferedReader().use { it.readText() }
+                        EffectDefinition.parseXmlEffect(xml, key)
+                    }
+            }.getOrDefault(emptyList())
             return parse(tag) { app.absentmotion.i18n.LanguagePacks.open(context, tag, "effects/$it") }
+                .let { cat -> if (xmlDefs.isEmpty()) cat else cat.copy(definitions = cat.definitions + xmlDefs) }
                 .let { if (it.message != null) it.copy(message = context.getString(R.string.effects_not_loaded)) else it }
                 .withAdded(AddedEffectStore(context))
         }

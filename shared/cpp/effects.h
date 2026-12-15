@@ -20,6 +20,7 @@ class SkImageFilter;
 namespace am {
 
 struct Palette;
+struct GlXmlEffectDef;
 
 using Grab = std::function<bool(int, int, const std::function<void(SkCanvas*)>&, std::vector<uint8_t>*)>;
 using Upload = std::function<sk_sp<SkImage>(const sk_sp<SkImage>&)>;
@@ -75,6 +76,7 @@ private:
         bool glyphs = false;
         std::map<std::string, Anim> defaults;
         std::map<std::string, std::string> texts;
+        std::shared_ptr<GlXmlEffectDef> glXml;
     };
     const Definition* find(const std::string& id) const;
     int liftAt(const Layer& layer) const;
