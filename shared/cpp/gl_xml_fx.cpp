@@ -361,7 +361,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 p.id = pid;
                 p.kind = GlXmlParam::Kind::Slider;
                 p.defaultFloat = ParseFloatAttr(c->attr("default"), 0.0f);
-                p.defaultAnim.base = p.defaultFloat;
+                p.defaultAnim.value = {p.defaultFloat};
                 def->defaults[p.id] = p.defaultAnim;
                 def->params.push_back(std::move(p));
             } else if (c->name == "switch") {
@@ -369,7 +369,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 p.id = pid;
                 p.kind = GlXmlParam::Kind::Switch;
                 p.defaultBool = ParseBoolAttr(c->attr("default"), false);
-                p.defaultAnim.base = p.defaultBool ? 1.0f : 0.0f;
+                p.defaultAnim.value = {p.defaultBool ? 1.0f : 0.0f};
                 def->defaults[p.id] = p.defaultAnim;
                 def->params.push_back(std::move(p));
             } else if (c->name == "selector") {
@@ -377,7 +377,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 p.id = pid;
                 p.kind = GlXmlParam::Kind::Selector;
                 p.defaultInt = ParseIntAttr(c->attr("default"), 0);
-                p.defaultAnim.base = static_cast<float>(p.defaultInt);
+                p.defaultAnim.value = {static_cast<float>(p.defaultInt)};
                 def->defaults[p.id] = p.defaultAnim;
                 def->params.push_back(std::move(p));
             } else if (c->name == "color") {
@@ -390,8 +390,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                     p.defaultColor[2] = 1.0f;
                     p.defaultColor[3] = 1.0f;
                 }
-                p.defaultAnim.base = p.defaultColor[0];
-                p.defaultAnim.values = {p.defaultColor[0], p.defaultColor[1], p.defaultColor[2], p.defaultColor[3]};
+                p.defaultAnim.value = {p.defaultColor[0], p.defaultColor[1], p.defaultColor[2], p.defaultColor[3]};
                 def->defaults[p.id] = p.defaultAnim;
                 def->params.push_back(std::move(p));
             }
@@ -489,31 +488,43 @@ sk_sp<SkImage> RunGlXmlEffect(
     }
 
     // Bind animated parameters
+    auto evalParam = [&](const std::string& name, int idx, float fallback) -> float {
+        if (auto d = def.defaults.find(name); d != def.defaults.end()) {
+            fallback = d->second.get(idx, localTimeMs, fallback);
+        }
+        for (const Property& prop : layerEffect.props) {
+            if (prop.name != name) continue;
+            const float v = prop.anim.get(idx, localTimeMs, fallback);
+            return std::isfinite(v) ? v : fallback;
+        }
+        return fallback;
+    };
+
     for (size_t i = 0; i < def.params.size(); ++i) {
         GLint loc = prog->paramLocs[i];
         if (loc < 0) continue;
         const GlXmlParam& p = def.params[i];
         switch (p.kind) {
             case GlXmlParam::Kind::Slider: {
-                float v = Value(layerEffect, &def.defaults, p.id, 0, localTimeMs, p.defaultFloat);
+                float v = evalParam(p.id, 0, p.defaultFloat);
                 glUniform1f(loc, v);
                 break;
             }
             case GlXmlParam::Kind::Switch: {
-                float v = Value(layerEffect, &def.defaults, p.id, 0, localTimeMs, p.defaultBool ? 1.0f : 0.0f);
+                float v = evalParam(p.id, 0, p.defaultBool ? 1.0f : 0.0f);
                 glUniform1i(loc, v > 0.5f ? 1 : 0);
                 break;
             }
             case GlXmlParam::Kind::Selector: {
-                float v = Value(layerEffect, &def.defaults, p.id, 0, localTimeMs, static_cast<float>(p.defaultInt));
+                float v = evalParam(p.id, 0, static_cast<float>(p.defaultInt));
                 glUniform1i(loc, static_cast<int>(std::lround(v)));
                 break;
             }
             case GlXmlParam::Kind::Color: {
-                float r = Value(layerEffect, &def.defaults, p.id, 0, localTimeMs, p.defaultColor[0]);
-                float g = Value(layerEffect, &def.defaults, p.id, 1, localTimeMs, p.defaultColor[1]);
-                float b = Value(layerEffect, &def.defaults, p.id, 2, localTimeMs, p.defaultColor[2]);
-                float a = Value(layerEffect, &def.defaults, p.id, 3, localTimeMs, p.defaultColor[3]);
+                float r = evalParam(p.id, 0, p.defaultColor[0]);
+                float g = evalParam(p.id, 1, p.defaultColor[1]);
+                float b = evalParam(p.id, 2, p.defaultColor[2]);
+                float a = evalParam(p.id, 3, p.defaultColor[3]);
                 glUniform4f(loc, r, g, b, a);
                 break;
             }
