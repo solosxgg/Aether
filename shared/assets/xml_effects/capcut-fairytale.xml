@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fairytale (CapCut) — pastel quente, brilho leve, saturação baixa nos escuros.
+  O filtro "Fada" do CapCut com ar de conto.
+-->
+<effect
+    id="nova.effect.capcut.fairytale"
+    name="Fairytale (CapCut)"
+    name-en="Fairytale (CapCut)"
+    desc="Pastel quente e brilhante, estilo conto de fadas do CapCut."
+    desc-en="Warm pastel look, CapCut-style fairytale."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,fada,pastel,romantico,sonho,quente,look">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="warmth" label="Calor" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="bloom" label="Brilho" default="0.25" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 rgb = src.rgb;
+
+    vec3 warm = rgb * vec3(1.08, 1.02, 0.92) + vec3(0.04, 0.02, 0.0) * warmth;
+    float y = dot(rgb, vec3(0.299, 0.587, 0.114));
+    float highlight = smoothstep(0.55, 1.0, y);
+    vec3 lifted = mix(warm, warm + vec3(0.15, 0.10, 0.08), highlight * bloom);
+
+    // Lavagem pastel: puxa saturacao pra baixo nos escuros
+    float sat = mix(0.78, 1.05, y);
+    float gray = dot(lifted, vec3(0.299, 0.587, 0.114));
+    vec3 pastel = mix(vec3(gray), lifted, sat);
+
+    fragColor = vec4(mix(rgb, pastel, intensity), src.a);
+}
+
+    ]]></shader>
+</effect>

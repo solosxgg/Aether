@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_DIGITALDAMAGE — o Digital Damage do Sapphire (Boris FX)
+  ============================================================================
+
+  Item 59 da docs/LISTA-100-EFEITOS-AE.md (usado em 14 presets, destrava 1).
+
+  ATENCAO — ESTE EFEITO E APROXIMADO, NAO MEDIDO (04/12/2026).
+
+  Digital Damage = defeitos de video DIGITAL (diferente do S_TVDamage que e analogico): macroblocking (blocos
+  de pixels iguais onde deveria haver gradiente), chroma smear (cor atrasada em relacao a luma), block loss
+  (pedacos de linha com cor errada ou preto), compression ghosts. O visual de streaming ruim, decodificador
+  de TV caixa, VHS digital.
+
+  Nocao do shader:
+   - macroblock: downsample para blocos NxN, com N controlavel + opcao de "freeze" (reusa o pixel de uma
+     celula diferente por hash);
+   - chromaSmear: mistura da crominancia da imagem com a de uma amostra deslocada;
+   - blockLoss: faixas aleatorias de linhas ficam saturadas / escuras.
+
+  Rodar `tools/sapphire/extrair.py DigitalDamage` para fechar.
+-->
+<effect
+    id="nova.effect.sdigitaldamage"
+    name="S_DigitalDamage"
+    name-en="S_DigitalDamage"
+    desc="O Digital Damage do Sapphire: macroblocking, chroma smear e block loss — defeitos de video DIGITAL (streaming ruim). APROXIMADO."
+    desc-en="Sapphire's Digital Damage: macroblocking, chroma smear and block loss — DIGITAL video artifacts (bad streaming). APPROXIMATE."
+    category="distort"
+    blend="mode"
+    tags="s_digitaldamage,digital damage,macroblock,streaming,compressao,glitch,digital,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="blockSize"    label="Block Size"    default="12.0" min="1.0" max="64.0" step="1.0" snap="8.0,16.0" />
+        <slider id="blockAmount"  label="Block Amount"  default="0.5"  min="0.0" max="1.0" step="0.01" snap="0.0,0.5" />
+        <slider id="chromaSmear"  label="Chroma Smear"  default="0.3"  min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="blockLoss"    label="Block Loss"    default="0.15" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="speed"        label="Speed"         default="1.0"  min="0.0" max="4.0" step="0.05" snap="1.0" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="blockAmount" value="0.6" />
+    </preview>
+
+    <shader><![CDATA[
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float t = acTime * speed;
+
+    // 1) Macroblock: arredonda a uv para a grade de blocos.
+    vec2 bloco = max(vec2(blockSize), vec2(1.0)) / max(acResolution, vec2(1.0));
+    vec2 uvBlock = (floor(uv / bloco) + 0.5) * bloco;
+    vec4 cBlock = texture(inputImg, uvBlock);
+    vec4 cFull  = texture(inputImg, uv);
+    vec4 c = mix(cFull, cBlock, clamp(blockAmount, 0.0, 1.0));
+
+    // 2) Chroma smear: a cor de um bloco "atrasa" — amostra desviada.
+    vec2 desvio = bloco * vec2(1.0, 0.0);
+    vec4 cromaSrc = texture(inputImg, clamp(uvBlock + desvio, 0.0, 1.0));
+    float lumaC = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+    float lumaS = dot(cromaSrc.rgb, vec3(0.299, 0.587, 0.114));
+    c.rgb = mix(c.rgb, c.rgb + (cromaSrc.rgb - vec3(lumaS)) - (c.rgb - vec3(lumaC)), clamp(chromaSmear, 0.0, 1.0));
+
+    // 3) Block loss: em certas FAIXAS de linhas, perde cor ou vai pro preto.
+    float faixa = floor(uv.y * (acResolution.y / max(blockSize, 1.0)));
+    float rngLoss = hash21(vec2(faixa, floor(t * 3.0)));
+    if (rngLoss < blockLoss * 0.15) {
+        // Preto esporadico.
+        c.rgb *= rngLoss * 2.0;
+    }
+
+    fragColor = c;
+}
+
+    ]]></shader>
+</effect>

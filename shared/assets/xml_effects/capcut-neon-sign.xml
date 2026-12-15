@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Neon Sign (CapCut) — contorno neon colorido com brilho ao redor (sobel + expansão gaussiana aproximada).
+  Cor do neon, Força do brilho e Espessura do traço.
+-->
+<effect
+    id="nova.effect.capcut.neon-sign"
+    alcance="0"
+    name="Neon Sign (CapCut)"
+    name-en="Neon Sign (CapCut)"
+    desc="Contorno estilo letreiro neon com brilho colorido."
+    desc-en="Neon-sign outline with colored glow."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,neon,sign,letreiro,contorno,glow">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color  id="neonColor" label="Cor" default="#FF4CFF" />
+        <slider id="glow" label="Brilho" default="1.4" min="0.0" max="3.0" step="0.01" />
+        <slider id="thickness" label="Espessura" default="1.2" min="0.3" max="3.0" step="0.05" />
+    </params>
+
+    <shader><![CDATA[
+float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 px = thickness / vec2(textureSize(inputImg, 0));
+    vec4 c = texture(inputImg, uv);
+
+    float tl = lum(texture(inputImg, uv + vec2(-px.x,  px.y)).rgb);
+    float t  = lum(texture(inputImg, uv + vec2(   0.0, px.y)).rgb);
+    float tr = lum(texture(inputImg, uv + vec2( px.x,  px.y)).rgb);
+    float l  = lum(texture(inputImg, uv + vec2(-px.x, 0.0)).rgb);
+    float r  = lum(texture(inputImg, uv + vec2( px.x, 0.0)).rgb);
+    float bl = lum(texture(inputImg, uv + vec2(-px.x, -px.y)).rgb);
+    float b  = lum(texture(inputImg, uv + vec2(  0.0, -px.y)).rgb);
+    float br = lum(texture(inputImg, uv + vec2( px.x, -px.y)).rgb);
+
+    float gx = -tl - 2.0 * l - bl + tr + 2.0 * r + br;
+    float gy =  tl + 2.0 * t  + tr - bl - 2.0 * b  - br;
+    float edge = sqrt(gx * gx + gy * gy);
+
+    vec3 core = neonColor.rgb * clamp(edge, 0.0, 2.0);
+    vec3 halo = neonColor.rgb * clamp(edge * 0.4, 0.0, 1.0) * glow;
+    fragColor = vec4(core + halo, c.a);
+}
+    ]]></shader>
+</effect>

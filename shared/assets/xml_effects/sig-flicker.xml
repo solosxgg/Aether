@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PISCADA (Flicker) — preset do Signal (model/Sinal.kt, 0.920.0).
+  Opacidade que pisca por uma onda quadrada (liga/desliga) ou seno (suave). A
+  Intensidade diz o quanto ela some. Multiplica a opacidade no compositor
+  (SceneRenderer.opacidadeDaCamada), ao lado da Opacidade do pulso.
+  stage="transform": não desenha pixel.
+-->
+<effect
+    id="nova.effect.sig-flicker"
+    name="Piscada"
+    name-en="Flicker"
+    desc="A opacidade da camada pisca ao longo do tempo, sem quadro-chave (preset do Signal)."
+    desc-en="The layer's opacity flickers over time, keyframeless (Signal preset)."
+    category="distort"
+    stage="transform"
+    tags="piscada,piscar,flicker,opacidade,sumir,blink,strobe,estroboscópico,signal,sinal,automático">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <spinner id="freq" label="Frequência" label-en="Frequency" default="6.0" min="0.0" max="30.0" step="0.01"
+            ticks="2.0,4.0,6.0,10.0,15.0" type="hz" />
+        <spinner id="strength" label="Intensidade" label-en="Strength" default="1.0" min="0.0" max="1.0" step="0.01" />
+        <selector id="wave" label="Onda" label-en="Wave" options="Quadrada|Seno" default="0" />
+        <spinner id="phase" label="Fase" label-en="Phase" default="0.0" min="-1000.0" max="1000.0" step="0.01" />
+        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

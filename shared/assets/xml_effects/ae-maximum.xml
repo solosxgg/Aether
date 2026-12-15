@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Maximum (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Channel):
+    Morfologia 'dilate': saida = max do pixel e dos vizinhos de raio N em pixels.
+    Simetrico ao Minimum.
+-->
+<effect
+    id="nova.effect.ae.maximum"
+    name="Maximum"
+    name-en="Maximum"
+    desc="O Maximum do AE: dilate — pixel vira o maior valor da vizinhanca de raio N. EXATO."
+    desc-en="AE's Maximum: dilate — pixel becomes the largest value in a radius-N neighborhood. EXACT."
+    category="stylize"
+    tags="maximum,dilate,morph,grow,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="radius"  label="Radius (px)"  default="1.0" min="1.0" max="10.0" step="1.0" snap="1.0,2.0,3.0" />
+        <slider id="channel" label="Channel (0=Color 1=Alpha 2=RGB 3=R 4=G 5=B)" default="0.0" min="0.0" max="5.0" step="1.0" snap="0.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 px = 1.0 / max(acResolution, vec2(1.0));
+    int R = int(clamp(radius, 1.0, 10.0));
+    vec4 m = vec4(0.0);
+    for (int y = -10; y <= 10; y++) {
+        if (y < -R || y > R) continue;
+        for (int x = -10; x <= 10; x++) {
+            if (x < -R || x > R) continue;
+            vec4 c = texture(inputImg, clamp(acScreenNorm + vec2(float(x), float(y)) * px, 0.0, 1.0));
+            m = max(m, c);
+        }
+    }
+    int ch = int(clamp(channel, 0.0, 5.0));
+    vec4 saida = src;
+    if (ch == 0) saida = vec4(m.rgb, src.a);
+    else if (ch == 1) saida.a = m.a;
+    else if (ch == 2) saida.rgb = m.rgb;
+    else if (ch == 3) saida.r = m.r;
+    else if (ch == 4) saida.g = m.g;
+    else saida.b = m.b;
+    fragColor = saida;
+}
+    ]]></shader>
+</effect>

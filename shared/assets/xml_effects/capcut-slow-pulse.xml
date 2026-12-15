@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Slow Pulse (CapCut) — respiração lenta de zoom + saturação.
+-->
+<effect
+    id="nova.effect.capcut.slow.pulse"
+    name="Slow Pulse (CapCut)"
+    name-en="Slow Pulse (CapCut)"
+    desc="Respiração lenta de zoom e saturação."
+    desc-en="Slow breathing zoom and saturation."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,pulse,breath,zoom,saturacao">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="rate" label="Velocidade" default="0.4" min="0.05" max="2.0" step="0.05" />
+        <slider id="zoom" label="Zoom" default="0.03" min="0.0" max="0.15" step="0.005" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    float t = sin(acTime * rate * 6.283) * 0.5 + 0.5;
+    float scale = 1.0 + zoom * t;
+    vec2 uv = (acScreenNorm - 0.5) / scale + 0.5;
+    vec4 src = texture(inputImg, uv);
+    float gray = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 col = mix(vec3(gray), src.rgb, 1.0 + t * 0.3);
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

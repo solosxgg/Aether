@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   CC VIGNETTE — o Vignette do CycoreFX HD (matchName "CS Vignette"), medido no After Effects
+  ============================================================================
+  Item 30 da docs/LISTA-100-EFEITOS-AE.md (31 presets usam). No AE o efeito se chama "CC Vignette"; o matchName é
+  "CS Vignette". Controles: Amount (0001), Angle of View (0002), Center (0003), Pin Highlights (0005).
+  A conta (tirada das medidas, `tools/flavio100/benchmark/ccvignette.py`, rodadas 27–29):
+      t     = |p − Center| / (W/2) · tan(Angle of View / 2)       p no centro do pixel, W = a largura da camada
+      queda = cos⁴(atan t) = 1 / (1 + t²)²                           (a lei do cos⁴ de uma lente)
+      f     = 1 − Amount/100 · (1 − queda)                          Amount < 0: 1 + |Amount|/100 · (1/queda − 1)
+      w     = (Pin Highlights/100)^0,75 · média(R, G, B)³           o quanto o pixel claro fica onde está
+      saída = cor RETA · (f + (1 − f) · w), TRUNCADA em 8 bits; o alfa passa igual
+  MEDIDO (44 casos: Amount 0/50/100/200/600/−100/−350, Angle of View 0/10/45/90/120, Center dentro e fora, Pin
+  Highlights 25/50/75/100 em cinzas chapados e cores, alfa, retrato, 1280 × 720): o modelo ≤ 1 nível do AE em 100% dos
+  pixels; este shader na GPU do PC (`ccvignette_gpu.py`), também. Nada rodou em aparelho.
+  Substitui a aproximação de 04/12 (que tinha Size/Softness/Darken/Aspect inventados).
+-->
+<effect
+    id="nova.effect.cs.vignette"
+    name="CC Vignette"
+    name-en="CC Vignette"
+    desc="O CC Vignette do After Effects: escurece as bordas como uma lente (lei do cos⁴), com o mesmo resultado do AE."
+    desc-en="After Effects' CC Vignette: darkens the edges like a lens (cos⁴ law), matching AE."
+    category="color"
+    tags="cc vignette,cs vignette,vignette,vinheta,lente,lens,cycore,after effects">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount" label="Amount" default="100.0" min="-1000.0" max="1000.0" step="1.0" snap="0.0,100.0" />
+        <slider id="angleOfView" label="Angle of View" default="45.0" min="0.0" max="120.0" step="0.1" snap="45.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="pinHighlights" label="Pin Highlights" default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+    </params>
+    <preview amostra="personagem">
+        <set param="angleOfView" value="90.0" />
+    </preview>
+    <shader><![CDATA[
+void main() {
+    ivec2 T = textureSize(inputImg, 0);
+    ivec2 N = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(T) + 0.5)), ivec2(1), T);
+    ivec2 ini = (T - N) / 2;
+    bool dePe = acEntradaDePe == 1;
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(T))), T - ivec2(1));
+    vec4 src = texelFetch(inputImg, t, 0);
+    ivec2 q = t - ini;
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, N))) { fragColor = src; return; }
+    if (dePe) q.y = N.y - 1 - q.y;
+
+    // o centro em px da camada (linha 0 em cima)
+    vec2 c = center * vec2(T) - vec2(ini);
+    if (dePe) c.y = float(N.y) - c.y;
+    float tt = length(vec2(q) + 0.5 - c) / (0.5 * float(N.x)) * tan(radians(angleOfView) * 0.5);
+    float queda = 1.0 / ((1.0 + tt * tt) * (1.0 + tt * tt));
+    float a = amount / 100.0;
+    float f = a >= 0.0 ? 1.0 - a * (1.0 - queda) : 1.0 - a * (1.0 / queda - 1.0);
+    vec3 cor = src.rgb;
+    float m = (cor.r + cor.g + cor.b) / 3.0;
+    float w = pinHighlights > 0.0 ? pow(pinHighlights / 100.0, 0.75) * m * m * m : 0.0;
+    vec3 o = cor * (f + (1.0 - f) * w);
+    // a saída do plugin em 8 bits é TRUNCADA (medido: arredondar errava meio nível em média)
+    fragColor = vec4(floor(clamp(o, 0.0, 1.0) * 255.0 + 1e-4) / 255.0, src.a);
+}
+]]></shader>
+</effect>

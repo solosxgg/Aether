@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Shift Channels (After Effects nativo).
+  EXATO — formula publica: cada canal de saida vira o canal fonte escolhido (R, G, B, A, Luma,
+  Full On, Full Off). Permutacao pura, sem aproximacao. Adobe AE Effects Reference § Channel.
+-->
+<effect
+    id="nova.effect.ae.shiftchannels"
+    name="Shift Channels"
+    name-en="Shift Channels"
+    desc="O Shift Channels do AE: cada canal de saida (R/G/B/A) vira um canal fonte escolhido. EXATO."
+    desc-en="AE's Shift Channels: each output channel (R/G/B/A) becomes a chosen source channel. EXACT."
+    category="color"
+    tags="shift channels,canais,channel,permutacao,ae,adobe,after effects">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="takeRed"   label="Take Red From   (0=R 1=G 2=B 3=A 4=Luma 5=On 6=Off)" default="0.0" min="0.0" max="6.0" step="1.0" snap="0.0" />
+        <slider id="takeGreen" label="Take Green From (0=R 1=G 2=B 3=A 4=Luma 5=On 6=Off)" default="1.0" min="0.0" max="6.0" step="1.0" snap="1.0" />
+        <slider id="takeBlue"  label="Take Blue From  (0=R 1=G 2=B 3=A 4=Luma 5=On 6=Off)" default="2.0" min="0.0" max="6.0" step="1.0" snap="2.0" />
+        <slider id="takeAlpha" label="Take Alpha From (0=R 1=G 2=B 3=A 4=Luma 5=On 6=Off)" default="3.0" min="0.0" max="6.0" step="1.0" snap="3.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float pegar(int fonte, vec4 c, float luma) {
+    if (fonte == 0) return c.r;
+    if (fonte == 1) return c.g;
+    if (fonte == 2) return c.b;
+    if (fonte == 3) return c.a;
+    if (fonte == 4) return luma;
+    if (fonte == 5) return 1.0;
+    return 0.0;
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float l = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    fragColor = vec4(
+        pegar(int(takeRed),   src, l),
+        pegar(int(takeGreen), src, l),
+        pegar(int(takeBlue),  src, l),
+        pegar(int(takeAlpha), src, l)
+    );
+}
+    ]]></shader>
+</effect>

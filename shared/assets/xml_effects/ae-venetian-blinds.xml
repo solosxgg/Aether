@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Venetian Blinds (After Effects nativo — ADBE Venetian Blinds).
+  EXATO — formula publica (Adobe AE Effects Reference § Transition):
+    Transicao por persianas. O eixo e dado por 'direction' (graus; 0 = horizontais).
+    A largura das lamelas e 'width' (px). Transicao de 0..1 (completion).
+    Para cada pixel, projeta a coordenada no eixo ortogonal a 'direction' e,
+    dentro de uma lamela de largura 'width', revela se (frac/largura) < completion.
+    Feather suaviza a borda da lamela com largura 'feather' em pixels.
+-->
+<effect
+    id="nova.effect.ae.venetianblinds"
+    name="Venetian Blinds"
+    name-en="Venetian Blinds"
+    desc="O Venetian Blinds do AE: transicao em persianas no angulo e largura escolhidos. EXATO."
+    desc-en="AE's Venetian Blinds: blind-style transition with set angle and width. EXACT."
+    category="transition"
+    tags="venetian blinds,persianas,transition,wipe,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="completion" label="Transition Completion" default="0.5" min="0.0" max="1.0" step="0.005" snap="0.0,0.5,1.0" />
+        <slider id="direction"  label="Direction (deg)"        default="0.0" min="-180.0" max="180.0" step="1.0" snap="0.0,45.0,90.0,180.0" />
+        <slider id="width"      label="Width (px)"             default="20.0" min="1.0" max="200.0" step="1.0" snap="10.0,20.0,50.0" />
+        <slider id="feather"    label="Feather (px)"           default="0.0" min="0.0" max="50.0" step="1.0" snap="0.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float ang = radians(direction);
+    vec2 normal = vec2(-sin(ang), cos(ang));
+    vec2 pxPos = acScreenNorm * acResolution;
+    float proj = dot(pxPos, normal);
+    float w = max(width, 1.0);
+    float local = mod(proj, w);
+    float cutoff = clamp(completion, 0.0, 1.0) * w;
+    float f = max(feather, 0.0);
+    float alfa = (f > 0.0) ? smoothstep(cutoff + f, cutoff - f, local) : step(local, cutoff);
+    fragColor = vec4(src.rgb, src.a * (1.0 - alfa));
+}
+    ]]></shader>
+</effect>

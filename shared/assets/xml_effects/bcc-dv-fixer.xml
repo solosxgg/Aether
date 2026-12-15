@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC DV Fixer — item 70 da LISTA-100 (3 presets usam, 0 destravam sozinho).
+  APROXIMADO, NAO MEDIDO (04/12/2026). BCC criptografado. Rodar `tools/bccdvfixer/benchmark`.
+  "DV Fixer" trata artefatos de video DV: cores "esticadas" (601 YUV sobre 709 RGB) + chroma
+  bleeding + leve suavizacao de chroma edge. Aqui aproximado como: anti-ringing no chroma + ajuste
+  de range (16-235 para 0-255).
+-->
+<effect
+    id="nova.effect.bccdvfixer"
+    name="BCC DV Fixer"
+    name-en="BCC DV Fixer"
+    desc="O DV Fixer do BCC: corrige cor 'esticada' e chroma bleed de video DV antigo. APROXIMADO."
+    desc-en="BCC's DV Fixer: corrects 'stretched' colors and chroma bleed from old DV footage. APPROXIMATE."
+    category="color"
+    tags="bcc dv fixer,dv fixer,chroma bleed,artefatos,video antigo,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="rangeFix"   label="Range Fix (16-235 to 0-255)" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="chromaBleed" label="Chroma Bleed Fix" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+// RGB <-> YCbCr (BT.601 full-range).
+vec3 rgbToYCbCr(vec3 c) {
+    float Y  = dot(c, vec3(0.299, 0.587, 0.114));
+    float Cb = (c.b - Y) * 0.564 + 0.5;
+    float Cr = (c.r - Y) * 0.713 + 0.5;
+    return vec3(Y, Cb, Cr);
+}
+vec3 ycbcrToRgb(vec3 c) {
+    float Y = c.x, Cb = c.y - 0.5, Cr = c.z - 0.5;
+    return vec3(Y + 1.402*Cr, Y - 0.344*Cb - 0.714*Cr, Y + 1.772*Cb);
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    // Pega chroma em 2 vizinhos horizontais e faz media (anti-chroma-bleed classico).
+    vec2 px = vec2(1.0) / max(acResolution, vec2(1.0));
+    vec3 c0 = rgbToYCbCr(src.rgb);
+    vec3 cL = rgbToYCbCr(texture(inputImg, acScreenNorm + vec2(-px.x, 0.0)).rgb);
+    vec3 cR = rgbToYCbCr(texture(inputImg, acScreenNorm + vec2( px.x, 0.0)).rgb);
+    vec3 fix;
+    fix.x  = c0.x; // Y intocado
+    fix.yz = mix(c0.yz, (cL.yz + c0.yz + cR.yz) / 3.0, clamp(chromaBleed, 0.0, 1.0));
+    vec3 corrigido = ycbcrToRgb(fix);
+    // Range fix: 16/255 -> 0, 235/255 -> 1.
+    vec3 esticado = clamp((corrigido - 16.0/255.0) * (255.0/219.0), 0.0, 1.0);
+    vec3 saida = mix(corrigido, esticado, clamp(rangeFix, 0.0, 1.0));
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

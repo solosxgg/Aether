@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  3D Shake (CapCut) — oscilação constante com separação R/G/B em direções diferentes.
+-->
+<effect
+    id="nova.effect.capcut.shake.3d"
+    name="3D Shake (CapCut)"
+    name-en="3D Shake (CapCut)"
+    desc="Oscilação contínua com separação RGB tridimensional."
+    desc-en="Continuous wobble with 3D-style RGB separation."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,3d,shake,rgb,chromatic,glitch">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amplitude" label="Força" default="0.006" min="0.0" max="0.05" step="0.001" />
+        <slider id="split" label="Separação" default="0.004" min="0.0" max="0.02" step="0.0005" />
+        <slider id="speed" label="Velocidade" default="8.0" min="0.5" max="30.0" step="0.1" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    float t = acTime * speed;
+    vec2 wob = vec2(sin(t), cos(t * 0.87)) * amplitude;
+
+    vec2 r_off = vec2(split, 0.0) + vec2(sin(t * 1.1), 0.0) * split;
+    vec2 g_off = vec2(0.0);
+    vec2 b_off = vec2(-split, 0.0) + vec2(0.0, cos(t * 0.9)) * split;
+
+    vec2 uv = acScreenNorm + wob;
+
+    vec4 col;
+    col.r = texture(inputImg, uv + r_off).r;
+    col.g = texture(inputImg, uv + g_off).g;
+    col.b = texture(inputImg, uv + b_off).b;
+    col.a = texture(inputImg, uv).a;
+
+    fragColor = col;
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Voronoi (CapCut) — mosaico Voronoi (células irregulares) com cor da célula.
+-->
+<effect
+    id="nova.effect.capcut.voronoi"
+    name="Voronoi (CapCut)"
+    name-en="Voronoi (CapCut)"
+    desc="Mosaico de células Voronoi."
+    desc-en="Voronoi-cell mosaic."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,voronoi,mosaico,irregular,artistico">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density" label="Densidade" default="25.0" min="4.0" max="80.0" step="1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+vec2 hash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+
+void main() {
+    vec2 uv = acScreenNorm * vec2(acAspect, 1.0) * density;
+    vec2 i = floor(uv); vec2 f = fract(uv);
+    vec2 nearest = vec2(0.0);
+    float md = 10.0;
+    for (int x = -1; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++) {
+            vec2 g = vec2(float(x), float(y));
+            vec2 o = hash2(i + g);
+            float d = distance(f, g + o);
+            if (d < md) { md = d; nearest = i + g + o; }
+        }
+    }
+    vec2 cellUv = nearest / density / vec2(acAspect, 1.0);
+    fragColor = texture(inputImg, clamp(cellUv, 0.0, 1.0));
+}
+
+    ]]></shader>
+</effect>

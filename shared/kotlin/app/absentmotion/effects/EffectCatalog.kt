@@ -101,7 +101,9 @@ data class EffectCatalog(
             shownAddedEffects = store.shownEffects, shownAddedCreators = store.shownCreators, mergedPacks = store.mergedPacks)
     }
 
-    fun bytes(path: String?): ByteArray? = path?.let { p -> runCatching { (addedPictures[p]?.inputStream() ?: open?.invoke(p))?.use { it.readBytes() } }.getOrNull() }
+    fun bytes(path: String?): ByteArray? = path?.takeIf { it.isNotBlank() }?.let { p ->
+        runCatching { (addedPictures[p]?.inputStream() ?: open?.invoke(p))?.use { it.readBytes() } }.getOrNull()
+    }
 
     fun drawable(path: String?): Drawable? = bytes(path)?.let { bytes ->
         runCatching {
@@ -132,12 +134,20 @@ data class EffectCatalog(
             "procedural" to "Procedural", "3d" to "3D", "move" to "Move/Transform", "repeat" to "Repeat", "key" to "Matte/Mask/Key",
             "opacity" to "Opacity/Visibility", "text" to "Text", "other" to "Other")
 
+        private fun readXmlIndex(context: Context): JSONArray? = runCatching {
+            context.assets.open("xml_effects/index.json").bufferedReader().use { JSONArray(it.readText()) }
+        }.getOrNull()
+
         fun read(context: Context): EffectCatalog {
             val tag = currentLanguage(context).tag
             app.absentmotion.i18n.LanguagePacks.prepare(context, tag)
-            val xmlDefs = runCatching {
+            val indexedDefs = readXmlIndex(context)?.let { arr ->
+                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(EffectDefinition::parseXmlIndexEntry) }
+            }.orEmpty()
+            val indexedFiles = indexedDefs.mapNotNullTo(HashSet()) { it.xmlAsset?.removePrefix("xml_effects/") }
+            val fallbackDefs = runCatching {
                 context.assets.list("xml_effects").orEmpty()
-                    .filter { it.endsWith(".xml", ignoreCase = true) }
+                    .filter { it.endsWith(".xml", ignoreCase = true) && it !in indexedFiles }
                     .mapNotNull { file ->
                         val key = file.removeSuffix(".xml")
                         val assetPath = "xml_effects/$file"
@@ -146,7 +156,11 @@ data class EffectCatalog(
                         }
                     }
             }.getOrDefault(emptyList())
-            return parse(tag) { app.absentmotion.i18n.LanguagePacks.open(context, tag, "effects/$it") }
+            val xmlDefs = indexedDefs + fallbackDefs
+            return parse(tag) { path ->
+                if (path.startsWith("xml_effects/")) context.assets.open(path)
+                else app.absentmotion.i18n.LanguagePacks.open(context, tag, "effects/$path")
+            }
                 .let { cat -> if (xmlDefs.isEmpty()) cat else cat.copy(definitions = cat.definitions + xmlDefs) }
                 .let { if (it.message != null) it.copy(message = context.getString(R.string.effects_not_loaded)) else it }
                 .withAdded(AddedEffectStore(context))
@@ -161,11 +175,25 @@ data class EffectCatalog(
             if (wantedIds.isEmpty()) return emptyMap()
             val found = HashMap<String, String>(wantedIds.size)
             val remaining = HashSet(wantedIds)
+            val indexedFiles = HashSet<String>()
+            readXmlIndex(context)?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val file = obj.optString("file").takeIf { it.isNotBlank() } ?: continue
+                    indexedFiles.add(file)
+                    val id = obj.optString("id")
+                    if (id.isNotEmpty() && remaining.remove(id)) {
+                        runCatching { context.assets.open("xml_effects/$file").bufferedReader().use { it.readText() } }
+                            .getOrNull()?.let { found[id] = it }
+                    }
+                }
+            }
+            if (remaining.isEmpty()) return found
             val files = runCatching { context.assets.list("xml_effects").orEmpty() }.getOrDefault(emptyArray())
             val factory = org.xmlpull.v1.XmlPullParserFactory.newInstance()
             for (file in files) {
                 if (remaining.isEmpty()) break
-                if (!file.endsWith(".xml", ignoreCase = true)) continue
+                if (!file.endsWith(".xml", ignoreCase = true) || file in indexedFiles) continue
                 val path = "xml_effects/$file"
                 val id = runCatching {
                     context.assets.open(path).bufferedReader().use { reader ->

@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   MIR — INSPIRADO NO MIR DO TRAPCODE
+  ============================================================================
+
+  Uma paisagem 3D procedural (relevo de ruído) vista de uma câmera que voa por
+  cima, em sólido, em arame ou nos dois. Não usa código do Trapcode
+  (proprietário, só roda no After Effects) e NÃO é o Mir inteiro: não há
+  fractais de verdade, nem texturas, nem várias camadas de relevo.
+
+  Passe 0 (meia resolução): marcha de raios sobre um mapa de altura (fBm de
+  3 oitavas); o passo 48 -> 32 na prévia em movimento. Cor pela altura, luz
+  direcional, névoa e linhas de grade no chão. Passe 1: composição.
+  Pesado para um celular: se travar, baixe os Passos ou a Distância.
+-->
+<effect
+    id="nova.effect.tc-mir"
+    name="Mir"
+    name-en="Mir"
+    desc="Paisagem 3D procedural (relevo) com voo de câmera, sólido, arame e névoa. Inspirado no Mir do Trapcode (relevo de ruído)."
+    desc-en="Procedural 3D landscape with camera fly-over, solid, wireframe and fog. Inspired by Trapcode Mir (noise terrain)."
+    category="generate"
+    blend="true"
+    tags="mir,trapcode,terreno,terrain,paisagem,landscape,3d,relevo,montanha,wireframe,arame,fractal,voo">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="sceneBuf" src="buffer" scale="0.5" />
+
+        <selector id="surfaceMode" group="Surface" label="Display" default="2" options="Solid|Wireframe|Solid + Wire" />
+        <slider id="terrainScale" group="Surface" label="Scale" default="0.8" min="0.1" max="4.0" step="0.05" snap="0.8" />
+        <slider id="terrainHeight" group="Surface" label="Height" default="1.6" min="0.0" max="5.0" step="0.05" snap="1.6" />
+        <slider id="wireDensity" group="Surface" label="Wire Density" default="4.0" min="0.5" max="20.0" step="0.5" snap="4.0" />
+        <slider id="wireWidth" group="Surface" label="Wire Width" default="0.04" min="0.005" max="0.2" step="0.005" snap="0.04" />
+        <slider id="seed" group="Surface" label="Random Seed" default="1.0" min="0.0" max="1000.0" step="1.0" snap="1.0" />
+
+        <slider id="camHeight" group="Camera" label="Camera Height" default="1.3" min="0.2" max="6.0" step="0.05" snap="1.3" />
+        <slider id="pitch" group="Camera" label="Pitch" type="angle" default="-14.0" min="-80.0" max="80.0" step="0.5" snap="-14.0" />
+        <slider id="flySpeed" group="Camera" label="Fly Speed" default="0.6" min="-5.0" max="5.0" step="0.05" snap="0.6" />
+        <slider id="maxDist" group="Camera" label="Distance" default="24.0" min="6.0" max="60.0" step="1.0" snap="24.0" />
+        <slider id="steps" group="Camera" label="Steps" default="48.0" min="16.0" max="80.0" step="1.0" snap="48.0" />
+
+        <color id="colorLow" group="Look" label="Low Color" default="#0E2A55" />
+        <color id="colorHigh" group="Look" label="High Color" default="#E8F4FF" />
+        <color id="wireColor" group="Look" label="Wire Color" default="#4DE1FF" />
+        <slider id="fogDensity" group="Look" label="Fog" default="0.12" min="0.0" max="0.6" step="0.005" snap="0.12" />
+        <color id="fogColor" group="Look" label="Fog Color" default="#162447" />
+        <selector id="background" group="Look" label="Background" default="1" options="Transparent|Fog Gradient" />
+        <selector id="transferMode" group="Look" label="Transfer Mode" default="2" options="Add|Screen|Normal|Scene Only" />
+    </params>
+
+    <passes>
+        <pass target="sceneBuf" />
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+
+const int MAXPASSOS = 80;
+
+float h2(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7)) + seed * 1.37) * 43758.5453);
+}
+
+float ruido(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x),
+               mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float relevo(vec2 p) {
+    p *= terrainScale;
+    float a = 0.5;
+    float s = 0.0;
+    for (int k = 0; k < 3; k++) {
+        s += a * ruido(p);
+        p = p * 2.03 + vec2(17.1, 3.7);
+        a *= 0.5;
+    }
+    return (s / 0.875 - 0.5) * terrainHeight;
+}
+
+void main() {
+    // 0. A cena.
+    if (acPass == 0) {
+        vec2 ndc = acScreenNorm * 2.0 - 1.0;
+        ndc.x *= acAspect;
+        ndc.y = -ndc.y;                                  // Y da tela é para baixo
+
+        float pt = radians(pitch);
+        vec3 rd = normalize(vec3(ndc.x, ndc.y, 1.4));
+        rd = vec3(rd.x, rd.y * cos(pt) - rd.z * sin(pt), rd.y * sin(pt) + rd.z * cos(pt));
+        vec3 ro = vec3(0.0, camHeight, acTime * flySpeed);
+
+        int n = acRascunho == 1 ? min(int(steps), 32) : int(steps);
+        float t = 0.1;
+        bool bateu = false;
+        for (int i = 0; i < MAXPASSOS; i++) {
+            if (i >= n) break;
+            vec3 pp = ro + rd * t;
+            float dd = pp.y - relevo(pp.xz);
+            if (dd < 0.002 * t) { bateu = true; break; }
+            t += max(dd * 0.55, 0.01 * t + 0.005);
+            if (t > maxDist) break;
+        }
+
+        vec3 fundo = vec3(0.0);
+        float fundoA = 0.0;
+        if (background == 1) {
+            fundo = mix(fogColor.rgb, colorLow.rgb, clamp(ndc.y + 0.3, 0.0, 1.0));
+            fundoA = 1.0;
+        }
+
+        if (!bateu) {
+            fragColor = vec4(fundo, fundoA);
+            return;
+        }
+
+        vec3 pp = ro + rd * t;
+        float e = 0.02 * t + 0.01;
+        vec3 nrm = normalize(vec3(relevo(pp.xz - vec2(e, 0.0)) - relevo(pp.xz + vec2(e, 0.0)),
+                                  2.0 * e,
+                                  relevo(pp.xz - vec2(0.0, e)) - relevo(pp.xz + vec2(0.0, e))));
+        float luz = 0.35 + 0.65 * max(dot(nrm, normalize(vec3(0.5, 0.8, 0.3))), 0.0);
+        float alt = smoothstep(-0.5, 0.5, pp.y / max(terrainHeight, 0.01));
+        vec3 solido = mix(colorLow.rgb, colorHigh.rgb, alt) * luz;
+
+        vec2 dd2 = 0.5 - abs(fract(pp.xz * wireDensity) - 0.5);
+        float larg = wireWidth * (1.0 + t * 0.12);
+        float linha = 1.0 - smoothstep(0.0, larg, min(dd2.x, dd2.y));
+
+        vec3 cor;
+        float alfa = 1.0;
+        if (surfaceMode == 1) {
+            cor = wireColor.rgb * linha;
+            alfa = linha;
+        } else if (surfaceMode == 2) {
+            cor = mix(solido, wireColor.rgb, linha);
+        } else {
+            cor = solido;
+        }
+
+        float neblina = 1.0 - exp(-t * fogDensity);
+        cor = mix(cor, fogColor.rgb, neblina);
+        alfa = mix(alfa, max(alfa, fundoA), neblina);
+        fragColor = vec4(cor, alfa);
+        return;
+    }
+
+    // 1. A composição.
+    vec4 original = texture(inputImg, acScreenNorm);
+    vec4 s = texture(sceneBuf, acScreenNorm);
+    vec3 o = original.rgb;
+    vec3 resultado;
+    if (transferMode == 0) {
+        resultado = o + s.rgb * s.a;
+    } else if (transferMode == 1) {
+        resultado = 1.0 - (1.0 - o) * (1.0 - s.rgb * s.a);
+    } else if (transferMode == 2) {
+        resultado = mix(o, s.rgb, s.a);
+    } else {
+        resultado = s.rgb;
+    }
+    float alfa = (transferMode == 3) ? s.a : max(original.a, s.a);
+    fragColor = vec4(clamp(resultado, 0.0, 1.0), alfa);
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fuzzy (CapCut) — borrão difuso, cromático, suavidade anti-foco.
+-->
+<effect
+    id="nova.effect.capcut.fuzzy"
+    name="Fuzzy (CapCut)"
+    name-en="Fuzzy (CapCut)"
+    desc="Borrão difuso com cromatismo leve."
+    desc-en="Diffuse fuzzy blur with mild chromatism."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,fuzzy,borrão,blur,difuso,sonho">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount" label="Intensidade" default="0.6" min="0.0" max="2.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 ts = acTexelSize * (amount * 6.0);
+
+    vec4 acc = vec4(0.0);
+    acc += texture(inputImg, uv);
+    acc += texture(inputImg, uv + vec2(ts.x, 0.0));
+    acc += texture(inputImg, uv + vec2(-ts.x, 0.0));
+    acc += texture(inputImg, uv + vec2(0.0, ts.y));
+    acc += texture(inputImg, uv + vec2(0.0, -ts.y));
+    acc += texture(inputImg, uv + ts);
+    acc += texture(inputImg, uv - ts);
+    acc += texture(inputImg, uv + vec2(ts.x, -ts.y));
+    acc += texture(inputImg, uv + vec2(-ts.x, ts.y));
+    acc /= 9.0;
+
+    float cs = amount * 0.004;
+    acc.r = texture(inputImg, uv + vec2(cs, 0.0)).r * 0.4 + acc.r * 0.6;
+    acc.b = texture(inputImg, uv - vec2(cs, 0.0)).b * 0.4 + acc.b * 0.6;
+
+    fragColor = acc;
+}
+
+    ]]></shader>
+</effect>

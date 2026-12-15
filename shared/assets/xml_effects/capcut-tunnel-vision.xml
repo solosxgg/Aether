@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tunnel Vision (CapCut) — forte vinheta circular preta, estilo visão de túnel.
+-->
+<effect
+    id="nova.effect.capcut.tunnel.vision"
+    name="Tunnel Vision (CapCut)"
+    name-en="Tunnel Vision (CapCut)"
+    desc="Visão em túnel: vinheta circular forte."
+    desc-en="Tunnel vision: strong circular vignette."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,tunnel,vinheta,circular,focus">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+        <slider id="radius" label="Raio" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="softness" label="Suavidade" default="0.25" min="0.01" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 c = (acScreenNorm - center) * vec2(acAspect, 1.0);
+    float d = length(c);
+    float mask = 1.0 - smoothstep(radius, radius + softness, d);
+    fragColor = vec4(src.rgb * mask, src.a);
+}
+
+    ]]></shader>
+</effect>

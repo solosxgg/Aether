@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Recortar (CapCut) — o "Recortar" da tela Redimensionar do CapCut: corta a camada num retângulo e gira a imagem dentro
+  dele (com o zoom que cobre os cantos). O retângulo é uma fração da MÍDIA (x0, y0, x1, y1 de 0 a 1); a caixa da mídia
+  no buffer (meia largura e meia altura, em fração do buffer) é posta pelo painel (`capcut/TelaDeRecorteDoCapCut`).
+  Fora do retângulo fica transparente; o recorte fica no lugar onde estava na mídia.
+-->
+<effect
+    id="nova.effect.capcut.recorte"
+    name="Recortar (CapCut)"
+    name-en="Crop (CapCut)"
+    desc="Corta a camada num retângulo e gira a imagem dentro dele, como o Recortar do CapCut."
+    desc-en="Crops the layer to a rectangle and rotates the image inside it, like CapCut's Crop."
+    category="capcut"
+    blend="mode"
+    tags="capcut,recortar,cortar,crop,girar,proporcao">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="x0" label="Esquerda" default="0" min="0" max="1" step="0.001" />
+        <slider id="y0" label="Topo" default="0" min="0" max="1" step="0.001" />
+        <slider id="x1" label="Direita" default="1" min="0" max="1" step="0.001" />
+        <slider id="y1" label="Base" default="1" min="0" max="1" step="0.001" />
+        <slider id="caixaX" label="Meia largura da mídia" default="0.5" min="0.001" max="4" step="0.001" />
+        <slider id="caixaY" label="Meia altura da mídia" default="0.5" min="0.001" max="4" step="0.001" />
+        <slider id="giro" label="Girar" default="0" min="-45" max="45" step="1" snap="0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 caixa = vec2(caixaX, caixaY);
+    vec2 inicio = vec2(0.5) - caixa;
+    // O retangulo do recorte no buffer.
+    vec2 r0 = inicio + vec2(min(x0, x1), min(y0, y1)) * 2.0 * caixa;
+    vec2 r1 = inicio + vec2(max(x0, x1), max(y0, y1)) * 2.0 * caixa;
+    if (uv.x < r0.x || uv.y < r0.y || uv.x > r1.x || uv.y > r1.y) {
+        fragColor = vec4(0.0);
+        return;
+    }
+    vec4 cor;
+    if (giro == 0.0) {
+        cor = texture(inputImg, uv);
+    } else {
+        // Gira a imagem em volta do meio do recorte, em pixels (sem esticar), com o zoom que cobre os cantos.
+        vec2 meio = (r0 + r1) * 0.5;
+        vec2 tam = (r1 - r0) * acResolution;
+        float a = radians(giro);
+        float c = cos(a);
+        float s = sin(a);
+        float cobre = abs(c) + abs(s) * max(tam.x / max(tam.y, 1.0), tam.y / max(tam.x, 1.0));
+        vec2 d = (uv - meio) * acResolution / cobre;
+        vec2 girado = vec2(c * d.x + s * d.y, -s * d.x + c * d.y);
+        cor = texture(inputImg, meio + girado / acResolution);
+    }
+    fragColor = cor;
+}
+
+    ]]></shader>
+</effect>

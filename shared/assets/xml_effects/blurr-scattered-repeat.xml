@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.scattered_repeat"
+    name="Repetição Dispersa (Blurrr)"
+    name-en="Scattered Repeat (Blurrr)"
+    desc="Cópias dispersas da camada com jitter e fade."
+    desc-en="Scattered copies of the layer with jitter and fade."
+    category="stylize"
+    tags="blurr,scatter,repeat,clone,duplicate">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="count"   label="Cópias"     default="8.0" min="1.0" max="24.0" step="1.0" />
+        <slider id="spread"  label="Dispersão"  default="0.25" min="0.0" max="1.0" step="0.01" />
+        <slider id="jitter"  label="Jitter"     default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="fade"    label="Esmaecer"   default="0.6" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+float h11(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 acc = texture(inputImg, uv);
+    int n = int(count);
+    for (int i = 1; i <= 32; i++) {
+        if (i > n) break;
+        float fi = float(i);
+        float ang = h11(fi) * 6.28318530718;
+        float dist = mix(0.1, 1.0, h11(fi + 11.0)) * spread;
+        vec2 off = vec2(cos(ang), sin(ang)) * dist;
+        off += (vec2(h11(fi + 21.0), h11(fi + 31.0)) - 0.5) * jitter * 0.1;
+        vec4 c = texture(inputImg, uv - off);
+        float w = pow(1.0 - fi / float(n), max(fade, 0.01)) * 0.6;
+        acc.rgb = mix(acc.rgb, acc.rgb + c.rgb * c.a * w, 0.5);
+        acc.a = max(acc.a, c.a * w);
+    }
+    fragColor = acc;
+}
+    ]]></shader>
+</effect>

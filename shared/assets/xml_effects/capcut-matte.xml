@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Matte (CapCut) — pretos lifted + brancos crushed: contraste baixo, cinema.
+-->
+<effect
+    id="nova.effect.capcut.matte"
+    name="Matte (CapCut)"
+    name-en="Matte (CapCut)"
+    desc="Look matte: baixo contraste cinemático."
+    desc-en="Matte film: low-contrast cinematic."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,matte,fosco,baixo contraste,cinema">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="lift" label="Lift" default="0.08" min="0.0" max="0.3" step="0.01" />
+        <slider id="gain" label="Gain" default="0.92" min="0.6" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 col = lift + src.rgb * (gain - lift);
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

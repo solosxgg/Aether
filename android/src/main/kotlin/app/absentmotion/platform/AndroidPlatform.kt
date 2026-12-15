@@ -531,11 +531,12 @@ private val effectStills = object : android.util.LruCache<String, android.graphi
 
 @androidx.compose.runtime.Composable
 fun EffectPicture(catalog: app.absentmotion.effects.EffectCatalog, path: String?, scale: androidx.compose.ui.layout.ContentScale) {
-    val cached = androidx.compose.runtime.remember(path) { path?.let(effectStills::get) }
-    val drawable by key(path) {
+    val cleanPath = path?.takeIf { it.isNotBlank() }
+    val cached = androidx.compose.runtime.remember(cleanPath) { cleanPath?.let(effectStills::get) }
+    val drawable by key(cleanPath) {
         androidx.compose.runtime.produceState<android.graphics.drawable.Drawable?>(null, catalog) {
-            if (cached == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { catalog.drawable(path) }
-                ?.also { if (path != null && it is android.graphics.drawable.BitmapDrawable) effectStills.put(path, it) }
+            if (cleanPath != null && cached == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { catalog.drawable(cleanPath) }
+                ?.also { if (it is android.graphics.drawable.BitmapDrawable) effectStills.put(cleanPath, it) }
         }
     }
     androidx.compose.runtime.DisposableEffect(drawable) {

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   RSMB — o ReelSmart Motion Blur (RE:Vision) do After Effects
+  ============================================================================
+
+  Pedido do snow (12/11/2026): "faça o rsmb 100% igual do after effects". O
+  painel é o do RSMB 6 do AE ("Smart Motion Blur 3.x"): Blur Amount de -2 a 10
+  com padrão 0,5 e Motion Sensitivity de 0 a 100 com padrão 70, lidos no
+  ParamsSetup do `RSMB_64.aex`. O algoritmo também é o do plugin (fluxo óptico
+  Lucas-Kanade em pirâmide laplaciana, block match e o borrão pelo vetor): ver
+  `model/RsmbDoEfeito.kt`, `render/PasseDoRsmb.kt` e `tools/rsmb`.
+
+  `stage="rsmb"`: o compositor redesenha a camada (ou a cena embaixo do
+  ajuste) no quadro e no vizinho (o anterior; no primeiro quadro, o seguinte).
+  O que vem ANTES dele na lista entra nas duas imagens; o que vem DEPOIS age
+  sobre o borrado. O `<shader>` é só uma cópia fiel da entrada.
+
+  O QUE NÃO É O DO AE (docs/PENDENCIAS-DOS-EFEITOS-AE.md, RSMB): Blur Amount
+  negativo (lá: borrão e nitidez por cima) sai sem borrão aqui; Alt Motion
+  Src e Match Frame Size (região definida por máscara) não existem.
+-->
+<effect
+    id="nova.effect.rsmb"
+    name="RSMB"
+    name-en="RSMB"
+    desc="O ReelSmart Motion Blur do After Effects: acha o movimento de cada pixel entre um quadro e o vizinho e borra na direção dele, com o Blur Amount e a Motion Sensitivity de lá."
+    desc-en="After Effects' ReelSmart Motion Blur: finds each pixel's motion between a frame and its neighbour and blurs along it, with the same Blur Amount and Motion Sensitivity."
+    category="blur"
+    stage="rsmb"
+    tags="rsmb,reelsmart,reel smart,revision,re:vision,motion blur,desfoque de movimento,borrão de movimento,optical flow,fluxo,smart motion blur">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="blurAmount" label="Quantidade do borrão"
+                default="0.5" min="0.0" max="2.0" max-digitado="10.0" step="0.01" snap="0.5,1.0" />
+        <slider id="motionSensitivity" label="Sensibilidade do movimento"
+                default="70.0" min="0.0" max="100.0" step="1.0" snap="70.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

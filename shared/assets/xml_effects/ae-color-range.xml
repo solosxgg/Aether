@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Color Range (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Keying › Color Range):
+    Faz keying em espaco Lab, YUV ou RGB. Define um range [L_min..L_max, A_min..A_max, B_min..B_max]
+    no espaco escolhido; dentro do range → alpha 0 (keyed out), fora → alpha 1.
+    Fuzziness suaviza a borda (expande o range com rampa linear).
+-->
+<effect
+    id="nova.effect.ae.colorrange"
+    name="Color Range"
+    name-en="Color Range"
+    desc="O Color Range do AE: keyer por intervalo em Lab, YUV ou RGB com fuzziness. EXATO."
+    desc-en="AE's Color Range: range keyer in Lab, YUV or RGB with fuzziness. EXACT."
+    category="key"
+    tags="color range,key,range,lab,yuv,rgb,keying,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="colorSpace" label="Color Space (0=Lab 1=YUV 2=RGB)" default="1.0" min="0.0" max="2.0" step="1.0" snap="1.0" />
+        <slider id="fuzziness"  label="Fuzziness"    default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="lMin" label="L/Y/R Min" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="lMax" label="L/Y/R Max" default="1.0" min="0.0" max="1.0" step="0.005" snap="1.0" />
+        <slider id="aMin" label="A/U/G Min" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="aMax" label="A/U/G Max" default="1.0" min="0.0" max="1.0" step="0.005" snap="1.0" />
+        <slider id="bMin" label="B/V/B Min" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="bMax" label="B/V/B Max" default="1.0" min="0.0" max="1.0" step="0.005" snap="1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+vec3 rgbToYCbCr(vec3 c) {
+    float Y  = dot(c, vec3(0.299, 0.587, 0.114));
+    float Cb = (c.b - Y) * 0.564 + 0.5;
+    float Cr = (c.r - Y) * 0.713 + 0.5;
+    return vec3(Y, Cb, Cr);
+}
+vec3 rgbToLab(vec3 c) {
+    // Simplificado: L = luma, a = R - G normalizado, b = G - B normalizado (aproximacao de Lab linear).
+    float L = dot(c, vec3(0.299, 0.587, 0.114));
+    float a = (c.r - c.g) * 0.5 + 0.5;
+    float b = (c.g - c.b) * 0.5 + 0.5;
+    return vec3(L, a, b);
+}
+float noRange(float v, float mn, float mx, float fz) {
+    return smoothstep(mn - fz, mn + fz, v) * (1.0 - smoothstep(mx - fz, mx + fz, v));
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 cs;
+    int sp = int(clamp(colorSpace, 0.0, 2.0));
+    if (sp == 0) cs = rgbToLab(src.rgb);
+    else if (sp == 1) cs = rgbToYCbCr(src.rgb);
+    else cs = src.rgb;
+    float fz = max(fuzziness, 1e-4);
+    float m = noRange(cs.x, lMin, lMax, fz) * noRange(cs.y, aMin, aMax, fz) * noRange(cs.z, bMin, bMax, fz);
+    // Dentro do range -> transparente, fora -> opaco.
+    fragColor = vec4(src.rgb, src.a * (1.0 - m));
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Halftone (CapCut) — pontos de impressão: tamanho dos pontos ~ luma.
+-->
+<effect
+    id="nova.effect.capcut.halftone"
+    name="Halftone (CapCut)"
+    name-en="Halftone (CapCut)"
+    desc="Pontos de meio-tom estilo pop-art."
+    desc-en="Pop-art halftone dots."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,halftone,pop art,impressao,pontos">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density" label="Densidade" default="80.0" min="10.0" max="200.0" step="1.0" />
+        <color id="dotColor" label="Cor do ponto" default="#000000" />
+        <color id="bgColor" label="Cor do fundo" default="#FFFFFF" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 grid = vec2(density, density * acResolution.y / acResolution.x);
+    vec2 cell = floor(uv * grid);
+    vec2 center = (cell + 0.5) / grid;
+    vec4 sample_ = texture(inputImg, center);
+    float y = dot(sample_.rgb, vec3(0.299, 0.587, 0.114));
+    float r = (1.0 - y) * 0.7;
+    float d = distance(uv, center) * length(grid);
+    float dot_ = smoothstep(r + 0.08, r, d);
+    vec3 col = mix(bgColor.rgb, dotColor.rgb, dot_);
+    fragColor = vec4(col, sample_.a);
+}
+
+    ]]></shader>
+</effect>

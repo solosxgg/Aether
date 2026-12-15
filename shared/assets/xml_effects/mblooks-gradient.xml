@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Gradient (`grad`, linear): um degradê de cor ao longo de uma reta, como o filtro
+  degradê na frente da lente (o céu mais escuro, o chão tingido). Lido no `MBLooksUI_5_0.dll` (08/11/2026): o render
+  `0x1803f3dd0`, o wrapper `0x180440af0` → `0x18043cbd0` e o kernel `FXKernel_Gradient` (tools/looks/benchmark/grad.py);
+  o host é o `ContasDoLooks.gradient`. t = 1 no ponto 1 e 0 no ponto 2 (a projeção na reta); a máscara é a curva S
+  do Spot Exposure com o meio em Falloff; g = máscara·(cor − 1) + 1; saída = (c + (c·g − c)·Strength)·2^Exposure.
+
+  X1/Y1 e X2/Y2 em % a partir do meio da camada (−50 = a borda), Y para baixo. Os padrões NÃO estão no motor (o slot
+  9 devolve 0 para todos — num bloco curto o que falta fica 0; o importador completa com 0, `faltaVale`). O efeito
+  nasce no bloco mais comum da pasta de presets (de baixo para cima, para o preto, meio em 0,5) com Strength 50.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Gradient).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.gradient"
+    name="Looks: Gradient"
+    name-en="Looks: Gradient"
+    desc="A ferramenta Gradient do Magic Bullet Looks: um degradê de cor ao longo de uma reta, como o filtro degradê na frente da lente."
+    desc-en="Magic Bullet Looks' Gradient tool: a color gradient along a line, like a graduated filter in front of the lens."
+    category="looks"
+    stage="mblooks"
+    looks="grad"
+    tags="magic bullet,looks,red giant,gradient,degradê,degrade,filtro degradê,graduated filter,céu,escurecer,cor">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="x1" group="Start" label="X1" default="0.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="y1" group="Start" label="Y1" default="100.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="x2" group="End" label="X2" default="0.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="y2" group="End" label="Y2" default="-100.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="falloff" label="Falloff" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="strength" label="Strength" default="50.0" min="0.0" max="100.0" step="0.1" min-digitado="0.0" max-digitado="200.0" />
+        <slider id="exposure" label="Exposure Compensation" default="0.0" min="-5.0" max="5.0" step="0.01" />
+        <slider id="red" group="Color" label="Red" default="0.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="green" group="Color" label="Green" default="0.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="blue" group="Color" label="Blue" default="0.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+    </params>
+
+    <!-- Na vitrine: o degradê azul-escuro do RyansEtherealCC, mais forte. -->
+    <preview>
+        <set param="strength" value="80.0" />
+        <set param="red" value="0.1" />
+        <set param="green" value="0.2" />
+        <set param="blue" value="0.45" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

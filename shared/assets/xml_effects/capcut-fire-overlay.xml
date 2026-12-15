@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fire Overlay (CapCut) — chamas procedurais sobe pela parte de baixo.
+-->
+<effect
+    id="nova.effect.capcut.fire.overlay"
+    name="Fire Overlay (CapCut)"
+    name-en="Fire Overlay (CapCut)"
+    desc="Chamas subindo na parte inferior."
+    desc-en="Flames rising from the bottom."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,fire,fogo,chama,overlay">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="height" label="Altura" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="2.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
+    return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
+               mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+    float v = 0.0; float a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.0; a *= 0.5; }
+    return v;
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    float y = 1.0 - uv.y;
+    vec2 p = vec2(uv.x * 3.0, y * 4.0 - acTime * 2.0);
+    float f = fbm(p);
+    float flame = smoothstep(height, 0.0, y) * smoothstep(0.3, 0.7, f);
+    flame *= intensity;
+    vec3 fire = mix(vec3(1.0, 0.3, 0.1), vec3(1.0, 0.9, 0.5), smoothstep(0.4, 0.9, f));
+    vec3 col = src.rgb + fire * flame;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

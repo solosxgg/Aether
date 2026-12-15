@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Color Balance (HLS) (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Color Correction › Color Balance (HLS)):
+    Converte RGB -> HLS, aplica offsets em Hue (graus), Lightness (-100..+100 → clamp pos) e
+    Saturation (-100..+100 → clamp pos), reconverte para RGB.
+    Hue: rotacao modular em [0, 1). Lightness positivo clareia em direcao a 1.0, negativo em
+    direcao a 0.0. Saturation positivo aumenta, negativo em direcao a cinza.
+-->
+<effect
+    id="nova.effect.ae.colorbalancehls"
+    name="Color Balance (HLS)"
+    name-en="Color Balance (HLS)"
+    desc="O Color Balance HLS do AE: ajuste de Matiz/Luminosidade/Saturacao em HLS. EXATO."
+    desc-en="AE's Color Balance (HLS): Hue/Lightness/Saturation adjustment in HLS. EXACT."
+    category="color"
+    tags="color balance,hls,matiz,luminosidade,saturacao,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="hue"        label="Hue (deg)"         default="0.0" min="-180.0" max="180.0" step="1.0" type="angle" />
+        <slider id="lightness"  label="Lightness"         default="0.0" min="-100.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="saturation" label="Saturation"        default="0.0" min="-100.0" max="100.0" step="1.0" snap="0.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+vec3 rgbToHSL(vec3 c) {
+    float mx = max(max(c.r, c.g), c.b);
+    float mn = min(min(c.r, c.g), c.b);
+    float L = (mx + mn) * 0.5;
+    float d = mx - mn;
+    float S = d < 0.0001 ? 0.0 : d / (1.0 - abs(2.0 * L - 1.0));
+    float H = 0.0;
+    if (d > 0.0001) {
+        if (mx == c.r) H = mod((c.g - c.b) / d, 6.0);
+        else if (mx == c.g) H = (c.b - c.r) / d + 2.0;
+        else H = (c.r - c.g) / d + 4.0;
+        H /= 6.0;
+    }
+    return vec3(H, S, L);
+}
+float hue2rgb(float p, float q, float t) {
+    if (t < 0.0) t += 1.0;
+    if (t > 1.0) t -= 1.0;
+    if (t < 1.0/6.0) return p + (q - p) * 6.0 * t;
+    if (t < 0.5)     return q;
+    if (t < 2.0/3.0) return p + (q - p) * (2.0/3.0 - t) * 6.0;
+    return p;
+}
+vec3 hslToRGB(vec3 hsl) {
+    float H = hsl.x, S = hsl.y, L = hsl.z;
+    if (S < 0.0001) return vec3(L);
+    float q = L < 0.5 ? L * (1.0 + S) : L + S - L * S;
+    float p = 2.0 * L - q;
+    return vec3(hue2rgb(p, q, H + 1.0/3.0), hue2rgb(p, q, H), hue2rgb(p, q, H - 1.0/3.0));
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 hsl = rgbToHSL(src.rgb);
+    hsl.x = mod(hsl.x + hue / 360.0, 1.0);
+    hsl.z = clamp(hsl.z + lightness / 200.0, 0.0, 1.0);
+    hsl.y = clamp(hsl.y + saturation / 100.0, 0.0, 1.0);
+    fragColor = vec4(hslToRGB(hsl), src.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Mosaic (After Effects nativo — ADBE Mosaic).
+  EXATO — formula publica (Adobe AE Effects Reference § Stylize):
+    Divide a imagem em HxV blocos e cada bloco recebe a cor amostrada
+    no centro geometrico do bloco. "Sharp Colors": sem interpolacao nas bordas.
+    Formula: uv' = (floor(uv * blocos) + 0.5) / blocos; cor = texture(src, uv').
+-->
+<effect
+    id="nova.effect.ae.mosaic"
+    name="Mosaic"
+    name-en="Mosaic"
+    desc="O Mosaic do AE: quebra em HxV blocos, cada um com a cor do centro. EXATO."
+    desc-en="AE's Mosaic: splits into HxV blocks, each taking the center sample. EXACT."
+    category="stylize"
+    tags="mosaic,pixelate,blocos,stylize,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="horizontalBlocks" label="Horizontal Blocks" default="10.0" min="1.0" max="300.0" step="1.0" snap="10.0,20.0,50.0" />
+        <slider id="verticalBlocks"   label="Vertical Blocks"   default="10.0" min="1.0" max="300.0" step="1.0" snap="10.0,20.0,50.0" />
+        <slider id="sharpColors"      label="Sharp Colors"      default="1.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 blocos = vec2(max(horizontalBlocks, 1.0), max(verticalBlocks, 1.0));
+    vec2 uv = (floor(acScreenNorm * blocos) + 0.5) / blocos;
+    vec4 cor = texture(inputImg, uv);
+    if (sharpColors < 0.5) {
+        vec2 px = 1.0 / max(acResolution, vec2(1.0));
+        vec4 cA = texture(inputImg, uv + vec2(px.x, 0.0));
+        vec4 cB = texture(inputImg, uv + vec2(0.0, px.y));
+        cor = (cor + cA + cB) / 3.0;
+    }
+    fragColor = cor;
+}
+    ]]></shader>
+</effect>

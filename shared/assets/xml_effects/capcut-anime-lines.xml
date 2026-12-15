@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Anime Lines (CapCut) — linhas de velocidade radiais, estilo mangá.
+-->
+<effect
+    id="nova.effect.capcut.anime.lines"
+    name="Anime Lines (CapCut)"
+    name-en="Anime Lines (CapCut)"
+    desc="Linhas de velocidade radiais estilo mangá."
+    desc-en="Radial speed lines, manga style."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,anime,manga,speed lines,radial">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+        <slider id="density" label="Densidade" default="80.0" min="20.0" max="200.0" step="1.0" />
+        <slider id="intensity" label="Intensidade" default="0.7" min="0.0" max="1.5" step="0.01" />
+        <slider id="innerRadius" label="Vazio no meio" default="0.15" min="0.0" max="0.5" step="0.01" />
+        <color id="lineColor" label="Cor" default="#FFFFFF" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+
+    vec2 d = (uv - center) * vec2(acAspect, 1.0);
+    float r = length(d);
+    float ang = atan(d.y, d.x);
+    float bucket = floor(ang * density / 6.283);
+    float bar = smoothstep(0.3, 0.9, hash(bucket));
+    float mask = smoothstep(innerRadius, innerRadius + 0.6, r) * bar * intensity;
+
+    vec3 col = mix(src.rgb, lineColor.rgb, clamp(mask, 0.0, 1.0));
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

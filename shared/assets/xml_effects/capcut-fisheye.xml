@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fisheye (CapCut) — distorção olho-de-peixe forte, vinheta preta nas bordas.
+-->
+<effect
+    id="nova.effect.capcut.fisheye"
+    name="Fisheye (CapCut)"
+    name-en="Fisheye (CapCut)"
+    desc="Olho de peixe forte, vinheta preta."
+    desc-en="Strong fisheye with black vignette."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,fisheye,lente,olho de peixe,distort">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="strength" label="Força" default="0.8" min="0.0" max="1.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 c = (acScreenNorm - 0.5) * vec2(acAspect, 1.0);
+    float r = length(c) * 2.0;
+    float k = 1.0 + strength * r * r;
+    c /= k;
+    c /= vec2(acAspect, 1.0);
+    vec2 uv = c + 0.5;
+
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    } else {
+        fragColor = texture(inputImg, uv);
+    }
+}
+
+    ]]></shader>
+</effect>

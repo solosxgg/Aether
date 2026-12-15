@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Ranged Saturation (`dsat`, linear): uma saturação para as sombras, uma para os
+  meios-tons e uma para os realces. Lido no `MBLooksUI_5_0.dll` (11/11/2026): o render `0x1803f0480` monta uma matriz
+  de saturação por faixa (s·I + (1 − s)·pesos, com os pesos da luma do bloco — "Parameter 8/9/10", que o Looks não
+  mostra) e o kernel `ColorKernel_ThreeSat` (tools/looks/benchmark/dsat.py) as aplica em sequência, cada uma pela sua
+  máscara da luma Rec. 709: sombra = (Shadow − L)/Shadow, meio = um triângulo com o pico em Midtone, realce =
+  (L − Highlight)/(1 − Highlight); no fim máx(0) e 2^Exposure Compensation. O host é o
+  `ContasDoLooks.rangedSaturation`.
+
+  Os limiares (Shadow/Midtone/Highlight Range) são em luma LINEAR (0,15 de realce ≈ 42% na tela). Os padrões NÃO
+  estão no motor (o slot 9 devolve 0 para todos — num bloco curto o que falta fica 0; o importador completa com 0,
+  `faltaVale`). O efeito nasce no bloco que mais se repete na pasta de presets. Show Threshold só muda a interface
+  do Looks (o render do AE não o usa): fica guardado.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Ranged Saturation).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.rangedsaturation"
+    name="Looks: Ranged Saturation"
+    name-en="Looks: Ranged Saturation"
+    desc="A ferramenta Ranged Saturation do Magic Bullet Looks: uma saturação para as sombras, uma para os meios-tons e uma para os realces, com os limiares de cada faixa."
+    desc-en="Magic Bullet Looks' Ranged Saturation tool: one saturation for the shadows, one for the midtones and one for the highlights, with each range's threshold."
+    category="looks"
+    stage="mblooks"
+    looks="dsat"
+    tags="magic bullet,looks,red giant,ranged saturation,saturation,saturação,saturacao,sombras,realces,shadows,highlights,midtones">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="shadowSat" group="Saturation" label="Shadow" default="128.0" min="0.0" max="200.0" step="0.1" min-digitado="0.0" max-digitado="1000.0" />
+        <slider id="midtoneSat" group="Saturation" label="Midtone" default="68.0" min="0.0" max="200.0" step="0.1" min-digitado="0.0" max-digitado="1000.0" />
+        <slider id="highlightSat" group="Saturation" label="Highlight" default="118.0" min="0.0" max="200.0" step="0.1" min-digitado="0.0" max-digitado="1000.0" />
+        <slider id="shadowRange" group="Range" label="Shadow" default="0.3" min="0.0" max="1.0" step="0.001" />
+        <slider id="midtoneRange" group="Range" label="Midtone" default="0.2" min="0.0" max="1.0" step="0.001" />
+        <slider id="highlightRange" group="Range" label="Highlight" default="0.15" min="0.0" max="1.0" step="0.001" />
+        <slider id="exposure" label="Exposure Compensation" default="0.0" min="-5.0" max="5.0" step="0.01" min-digitado="-10.0" max-digitado="10.0" />
+        <slider id="lumaRed" group="Luma Weights" label="Luma Red" default="0.5719" min="0.0" max="1.0" step="0.0001" />
+        <slider id="lumaGreen" group="Luma Weights" label="Luma Green" default="0.5611" min="0.0" max="1.0" step="0.0001" />
+        <slider id="lumaBlue" group="Luma Weights" label="Luma Blue" default="0.6094" min="0.0" max="1.0" step="0.0001" />
+        <switch id="showThreshold" label="Show Threshold" default="false" />
+    </params>
+
+    <!-- Na vitrine: os meios-tons sem cor e as sombras e realces mais fortes. -->
+    <preview>
+        <set param="midtoneSat" value="20.0" />
+        <set param="shadowSat" value="160.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

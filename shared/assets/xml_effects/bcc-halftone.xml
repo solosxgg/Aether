@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   BCC HALFTONE (Boris Continuum) — versão PRÓPRIA do Nova
+  ============================================================================
+
+  Pedido do snow (12/11/2026): "S_DropShadow e BCC Halftone".
+
+  COMO FOI FEITO: escrito do zero a partir do que a Boris FX documenta publicamente
+  (borisfx.com/documentation/continuum/bcc-halftone): os nomes dos controles e o que cada um faz. Nada foi lido de
+  dentro da DLL do Continuum (regra de docs/EFEITOS-ESTILO-BCC.md) e os padrões abaixo são do Nova: a página da
+  Boris FX não traz valores padrão nem faixas. Conferir lado a lado com um BCC Halftone do AE e ajustar.
+
+  A CONTA: a imagem é cortada numa grade de células (HT Scale × HT Aspect px) girada pelo ângulo da tinta; a cor
+  da imagem no centro da célula decide o tamanho do ponto, entre Low Limit e High Limit; o ponto tem a forma de
+  Shape (quadrado, redondo ou linha) e a borda suavizada por HT Smoothing.
+
+      B&W   — um ponto de Black Color sobre o papel; o canal é o de Channel for B&W
+      RGB   — três grades (R, G, B) que SOMAM luz sobre o papel (o automático é preto)
+      CMY   — três grades (C, M, Y) que MULTIPLICAM tinta sobre o papel (o automático é branco)
+      CMYK  — as quatro (o preto sai de 1 − max(R, G, B)), cada uma no seu ângulo, que evita o moiré
+
+  Paper: Automatic (preto no RGB, branco nos outros), Color, Transparent (o alfa é onde há tinta) ou Original
+  Image (o papel é a própria imagem). Pre Blur borra a leitura da cor da célula; Mix with Original mistura com a fonte.
+
+  O QUE NÃO ENTROU: Post Blur, Deflicker, Premultiply e o PixelChooser. Nada rodou em aparelho: conferir no
+  ManifestSanityTest e no ShaderCompileTest, e olhar na tela.
+-->
+<effect
+    id="nova.effect.bcchalftone"
+    name="BCC Halftone"
+    name-en="BCC Halftone"
+    desc="Meio-tom no estilo BCC: pontos, quadrados ou linhas em P&amp;B, RGB, CMY ou CMYK, como a impressão."
+    desc-en="BCC-style halftone: dots, squares or lines in B&amp;W, RGB, CMY or CMYK, like print."
+    category="stylize"
+    tags="bcc,boris,continuum,halftone,half tone,meio-tom,meio tom,pontos,dots,cmyk,retícula,impressão,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <selector id="shape" label="Shape" default="1" options="Square|Round|Line" />
+        <selector id="colorScheme" label="Color Scheme" default="0" options="B&amp;W|RGB|CMY|CMYK" />
+        <selector id="bwChannel" label="Channel for B&amp;W" default="0" options="Luma|Red|Green|Blue" />
+        <slider id="htScale" label="HT Scale" default="10.0" min="1.0" max="200.0" step="0.1" snap="10.0" />
+        <slider id="htAspect" label="HT Aspect" default="1.0" min="0.1" max="4.0" step="0.01" snap="1.0" />
+        <slider id="htSmoothing" label="HT Smoothing" default="0.5" min="0.0" max="4.0" step="0.01" snap="0.5" />
+        <slider id="preBlur" label="Pre Blur" default="0.0" min="0.0" max="4.0" step="0.01" snap="0.0" />
+        <slider id="lowLimit" label="Low Limit" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" snap="0.0" />
+        <slider id="highLimit" label="High Limit" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" snap="1.0" />
+        <slider id="brightness" label="Brightness" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="contrast" label="Contrast" default="0.0" min="-1.0" max="3.0" step="0.01" snap="0.0" />
+        <slider id="xPoint" label="X Point" default="0.0" min="-1000.0" max="1000.0" step="0.1" snap="0.0" />
+        <slider id="yPoint" label="Y Point" default="0.0" min="-1000.0" max="1000.0" step="0.1" snap="0.0" />
+
+        <selector id="paperMode" group="Paper" label="Paper" default="0" options="Automatic|Color|Transparent|Original Image" />
+        <color id="paperColor" group="Paper" label="Paper Color" default="#FFFFFF" />
+        <switch id="preserveAlpha" group="Paper" label="Preserve Alpha" default="true" />
+
+        <color id="blackColor" group="Inks" label="Black Color" default="#000000" />
+        <color id="redColor" group="Inks" label="Red Color" default="#FF0000" />
+        <color id="greenColor" group="Inks" label="Green Color" default="#00FF00" />
+        <color id="blueColor" group="Inks" label="Blue Color" default="#0000FF" />
+        <color id="cyanColor" group="Inks" label="Cyan Color" default="#00FFFF" />
+        <color id="magentaColor" group="Inks" label="Magenta Color" default="#FF00FF" />
+        <color id="yellowColor" group="Inks" label="Yellow Color" default="#FFFF00" />
+
+        <slider id="redAngle" group="Angles" label="Red Angle" default="15.0" min="-360.0" max="360.0" step="0.1" type="angle" snap="15.0" />
+        <slider id="greenAngle" group="Angles" label="Green Angle" default="75.0" min="-360.0" max="360.0" step="0.1" type="angle" snap="75.0" />
+        <slider id="blueAngle" group="Angles" label="Blue Angle" default="0.0" min="-360.0" max="360.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="cyanAngle" group="Angles" label="Cyan Angle" default="15.0" min="-360.0" max="360.0" step="0.1" type="angle" snap="15.0" />
+        <slider id="magentaAngle" group="Angles" label="Magenta Angle" default="75.0" min="-360.0" max="360.0" step="0.1" type="angle" snap="75.0" />
+        <slider id="yellowAngle" group="Angles" label="Yellow Angle" default="0.0" min="-360.0" max="360.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="blackAngle" group="Angles" label="Black Angle" default="45.0" min="-360.0" max="360.0" step="0.1" type="angle" snap="45.0" />
+
+        <slider id="mixWithOriginal" label="Mix with Original" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" snap="0.0" />
+    </params>
+
+    <preview amostra="figura">
+        <set param="htScale" value="12.0" />
+    </preview>
+
+    <shader><![CDATA[
+const float PI_ = 3.14159265358979;
+
+vec2 gT;      // o tamanho do buffer
+float gEsc;   // a prévia reduzida: HT Scale e o ponto de origem são em px da composição
+
+vec2 gira(vec2 p, float t) {
+    float c = cos(t), s = sin(t);
+    return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+}
+
+// A cor da imagem em volta do centro da célula (5 leituras; Pre Blur abre o leque), com brilho e contraste.
+vec3 cena(vec2 centro, vec2 celula, mat2 volta) {
+    float k = 0.25 * (1.0 + preBlur * 2.0);
+    vec2 d = celula * k;
+    vec2 o0 = volta * vec2(-d.x, -d.y);
+    vec2 o1 = volta * vec2(d.x, -d.y);
+    vec2 o2 = volta * vec2(-d.x, d.y);
+    vec2 o3 = volta * vec2(d.x, d.y);
+    vec3 s = vec3(0.0);
+    vec4 a;
+    a = texture(inputImg, (centro) / gT);       s += a.rgb * a.a;
+    a = texture(inputImg, (centro + o0) / gT);  s += a.rgb * a.a;
+    a = texture(inputImg, (centro + o1) / gT);  s += a.rgb * a.a;
+    a = texture(inputImg, (centro + o2) / gT);  s += a.rgb * a.a;
+    a = texture(inputImg, (centro + o3) / gT);  s += a.rgb * a.a;
+    s /= 5.0;
+    s = (s - 0.5) * (1.0 + contrast) + 0.5 + brightness;
+    return clamp(s, 0.0, 1.0);
+}
+
+// A cobertura (0..1) do ponto desta tinta no pixel `pix`: v é quanto a tinta pede (0..1).
+float ponto(vec2 pix, float graus, out vec3 corLida, int tinta) {
+    float t = radians(graus);
+    vec2 celula = vec2(htScale * gEsc, htScale * gEsc * htAspect);
+    vec2 origem = vec2(xPoint, yPoint) * gEsc;
+    vec2 p = gira(pix - origem, -t) / celula;
+    vec2 idx = floor(p);
+    vec2 local = p - idx - 0.5;                       // −0,5..0,5 dentro da célula
+    vec2 centroRodado = (idx + 0.5) * celula;
+    mat2 volta = mat2(cos(t), sin(t), -sin(t), cos(t));   // gira(v, t)
+    vec2 centro = gira(centroRodado, t) + origem;
+    vec3 c = cena(centro, celula, volta);
+    corLida = c;
+
+    float v;
+    if (colorScheme == 0) {
+        float canal = bwChannel == 0 ? dot(c, vec3(0.3125, 0.5, 0.1875)) : (bwChannel == 1 ? c.r : (bwChannel == 2 ? c.g : c.b));
+        v = 1.0 - canal;                              // o preto pede mais ponto onde a imagem é escura
+    } else if (colorScheme == 1) {
+        v = tinta == 0 ? c.r : (tinta == 1 ? c.g : c.b);
+    } else {
+        float k = 1.0 - max(c.r, max(c.g, c.b));
+        float kk = colorScheme == 3 ? k : 0.0;
+        float d = max(1.0 - kk, 0.0001);
+        // tinta 0 ciano, 1 magenta, 2 amarelo, 3 preto
+        if (tinta == 0) v = (1.0 - c.r - kk) / d;
+        else if (tinta == 1) v = (1.0 - c.g - kk) / d;
+        else if (tinta == 2) v = (1.0 - c.b - kk) / d;
+        else v = k;
+    }
+    float cob = mix(lowLimit, highLimit, clamp(v, 0.0, 1.0));
+
+    // a distância assinada ao contorno do ponto, em células
+    float dist;
+    if (shape == 0) dist = max(abs(local.x), abs(local.y)) - 0.5 * sqrt(cob);
+    else if (shape == 1) dist = length(local) - 0.7071 * sqrt(cob);
+    else dist = abs(local.y) - 0.5 * cob;
+    float borda = max(1.0 / (htScale * gEsc), 0.0005) * (0.5 + htSmoothing);
+    return 1.0 - smoothstep(-borda, borda, dist);
+}
+
+void main() {
+    gT = vec2(textureSize(inputImg, 0));
+    gEsc = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+    vec2 pix = acScreenNorm * gT;
+    vec4 fonte = texture(inputImg, acScreenNorm);
+
+    vec3 papel = paperMode == 1 ? paperColor.rgb
+               : (paperMode == 3 ? fonte.rgb
+               : (colorScheme == 1 ? vec3(0.0) : vec3(1.0)));
+    if (paperMode == 2) papel = colorScheme == 1 ? vec3(0.0) : vec3(1.0);
+
+    vec3 cor = papel;
+    float uniao = 0.0;       // a cobertura reunida, para o papel transparente
+    vec3 lida;
+
+    if (colorScheme == 0) {
+        float c = ponto(pix, blackAngle, lida, 0);
+        cor = mix(papel, blackColor.rgb, c);
+        uniao = c;
+    } else if (colorScheme == 1) {
+        float r = ponto(pix, redAngle, lida, 0);
+        float g = ponto(pix, greenAngle, lida, 1);
+        float b = ponto(pix, blueAngle, lida, 2);
+        cor = papel + redColor.rgb * r + greenColor.rgb * g + blueColor.rgb * b;
+        uniao = 1.0 - (1.0 - r) * (1.0 - g) * (1.0 - b);
+    } else {
+        float c = ponto(pix, cyanAngle, lida, 0);
+        float m = ponto(pix, magentaAngle, lida, 1);
+        float y = ponto(pix, yellowAngle, lida, 2);
+        cor = papel * mix(vec3(1.0), cyanColor.rgb, c) * mix(vec3(1.0), magentaColor.rgb, m) * mix(vec3(1.0), yellowColor.rgb, y);
+        uniao = 1.0 - (1.0 - c) * (1.0 - m) * (1.0 - y);
+        if (colorScheme == 3) {
+            float k = ponto(pix, blackAngle, lida, 3);
+            cor *= mix(vec3(1.0), blackColor.rgb, k);
+            uniao = 1.0 - (1.0 - uniao) * (1.0 - k);
+        }
+    }
+    cor = clamp(cor, 0.0, 1.0);
+
+    vec4 saida = vec4(cor, preserveAlpha ? fonte.a : 1.0);
+    if (paperMode == 2) {
+        // papel transparente: o alfa é onde há tinta; a cor sai reta
+        float a = clamp(uniao, 0.0, 1.0);
+        vec3 reta = a > 0.001 ? (cor - papel * (1.0 - a)) / a : cor;
+        saida = vec4(clamp(reta, 0.0, 1.0), a * (preserveAlpha ? fonte.a : 1.0));
+    }
+    fragColor = mix(fonte, saida, clamp(1.0 - mixWithOriginal, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Drop Shadow (CapCut) — sombra atrás da camada (usa alfa).
+-->
+<effect
+    id="nova.effect.capcut.drop.shadow"
+    name="Drop Shadow (CapCut)"
+    name-en="Drop Shadow (CapCut)"
+    desc="Sombra atrás com alfa."
+    desc-en="Drop shadow using alpha."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,drop shadow,sombra,alpha">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="offsetX" label="X" default="0.01" min="-0.1" max="0.1" step="0.001" />
+        <slider id="offsetY" label="Y" default="0.01" min="-0.1" max="0.1" step="0.001" />
+        <slider id="softness" label="Suavidade" default="4.0" min="0.0" max="20.0" step="0.5" />
+        <color id="shadowColor" label="Cor" default="#000000" />
+        <slider id="opacity" label="Opacidade" default="0.6" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec2 sampleUv = uv - vec2(offsetX, offsetY);
+    vec2 ts = acTexelSize * softness;
+
+    float a = 0.0;
+    for (int x = -2; x <= 2; x++) {
+        for (int y = -2; y <= 2; y++) {
+            a += texture(inputImg, clamp(sampleUv + vec2(float(x), float(y)) * ts, 0.0, 1.0)).a;
+        }
+    }
+    a /= 25.0;
+    a *= opacity;
+
+    vec3 col = src.rgb + shadowColor.rgb * a * (1.0 - src.a);
+    float alpha = clamp(src.a + a * (1.0 - src.a), 0.0, 1.0);
+    fragColor = vec4(col, alpha);
+}
+
+    ]]></shader>
+</effect>

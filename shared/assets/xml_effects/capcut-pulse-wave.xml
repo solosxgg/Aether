@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pulse Wave (CapCut) — anel branco crescendo, pulso periódico.
+-->
+<effect
+    id="nova.effect.capcut.pulse.wave"
+    name="Pulse Wave (CapCut)"
+    name-en="Pulse Wave (CapCut)"
+    desc="Anel branco pulsando."
+    desc-en="Expanding white pulse ring."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,pulse,wave,anel,radar">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="origin" label="Origem" defaultX="0.5" defaultY="0.5" />
+        <slider id="rate" label="Frequência" default="1.0" min="0.1" max="4.0" step="0.05" />
+        <slider id="thickness" label="Espessura" default="0.04" min="0.005" max="0.2" step="0.005" />
+        <color id="color" label="Cor" default="#FFFFFF" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    float r = length((uv - origin) * vec2(acAspect, 1.0));
+    float t = fract(acTime * rate);
+    float ring = smoothstep(thickness, 0.0, abs(r - t));
+    float fade = 1.0 - t;
+    vec3 col = src.rgb + color.rgb * ring * fade;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

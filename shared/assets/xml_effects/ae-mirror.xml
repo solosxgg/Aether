@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Mirror (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Distort › Mirror):
+    Reflete o lado oposto da linha definida por um ponto (`reflectionCenter`) e um angulo
+    (`reflectionAngle`). Fora do lado "espelhado", mantem a fonte.
+    Formula: se dot(p - center, normal) > 0, espelha; senao, mantem.
+-->
+<effect
+    id="nova.effect.ae.mirror"
+    name="Mirror (AE)"
+    name-en="Mirror (AE)"
+    desc="O Mirror do AE: reflete um lado do quadro em relacao a uma linha (centro + angulo). EXATO."
+    desc-en="AE's Mirror: reflects one side of the frame across a line (center + angle). EXACT."
+    category="distort"
+    tags="mirror,espelho,reflexo,distort,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="reflectionCenter" label="Reflection Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="reflectionAngle"  label="Reflection Angle"  default="0.0" min="-180.0" max="180.0" step="1.0" type="angle" snap="0.0,90.0,180.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 p = acScreenNorm - reflectionCenter;
+    // Normal aponta para o lado "destino do espelho".
+    float ang = radians(reflectionAngle);
+    vec2 n = vec2(cos(ang), sin(ang));
+    float d = dot(p, n);
+    vec2 uv = d > 0.0 ? acScreenNorm - 2.0 * d * n : acScreenNorm;
+    fragColor = texture(inputImg, clamp(uv, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

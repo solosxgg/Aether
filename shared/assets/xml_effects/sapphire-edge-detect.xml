@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_EDGEDETECT — o Edge Detect do Sapphire, lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  O popup Effect escolhe uma de três definições (1 RGB, 2 Chroma, 3 Mono — medido) (texto na DLL, `tools/sapphire/extrair.py Mono_Edges`):
+      RGB:    sat_scale(edge_detect(Fonte · W), Saturation) − Threshold
+      Mono:   edge_detect(monochrome(Fonte · W)) − Threshold
+      Chroma: e = máx(edge_detect((Fonte − média(Fonte)) · W) − Threshold, 0);  interp(média(e), e, Saturation)
+  com W = (Weight Red, Weight Green, Weight Blue) e scale = Brightness · (t + 0,1), t = Edge Smooth px · 8 / largura.
+  O `edge_detect` é o do S_EdgeRays (0x180b6fbd0): o desfoque de três caixas de 0,125 · largura · t (= Edge Smooth em
+  px; Subpixel Smooth desligado arredonda a largura), vezes o ganho 0,05 · largura · scale, e √(gx² + gy²) das
+  diferenças centrais (na borda, um lado vezes 2). A conta roda na cor pré-multiplicada (Opacity Normal) e o alfa
+  sai o da fonte. Medido em tools/flavio100/benchmark (edge.py, 8 bpc).
+  Substitui a aproximação de 04/12, que tinha controles (Sobel/Prewitt/Roberts, cores de linha e fundo, Invert) que o
+  S_EdgeDetect não tem.
+
+  COMO É FEITO AQUI (o buffer do motor é RGBA8; cada canal vai como float inteiro em um buffer):
+    0  xR,xG,xB  a entrada do modo desfocada em x
+    1  yR,yG,yB  em y
+    2            as diferenças, o ganho, o modo e a saída
+  Os passes 0 e 1 só rodam com Edge Smooth > 0.
+  O QUE NÃO ENTROU: as máscaras do Sapphire (Mask, Mocha), que o app faz pela máscara da camada; 16 e 32 bpc.
+  Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.sedgedetect"
+    name="S_EdgeDetect"
+    name-en="S_EdgeDetect"
+    desc="O Edge Detect do Sapphire: acha as bordas da imagem em cor, em cinza ou só no croma, igual ao After Effects."
+    desc-en="Sapphire's Edge Detect: finds the image's edges in color, in gray or in chroma only, as in After Effects."
+    category="stylize"
+    tags="s_edgedetect,edge detect,edges,bordas,contorno,contornos,sapphire,boris,after effects">
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="xR" src="buffer" />
+        <texture id="xG" src="buffer" />
+        <texture id="xB" src="buffer" />
+        <texture id="yR" src="buffer" />
+        <texture id="yG" src="buffer" />
+        <texture id="yB" src="buffer" />
+        <selector id="effectType" label="Effect" default="0" options="RGB Edges|Chroma Edges|Mono Edges" />
+        <slider id="edgeSmooth" label="Edge Smooth" default="5.376" min="0.0" max="200.0" step="0.01" snap="5.376" />
+        <switch id="subpixelSmooth" label="Subpixel Smooth" default="true" />
+        <slider id="brightness" label="Brightness" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="saturation" label="Saturation" default="1.0" min="-2.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="threshold" label="Threshold" default="0.0" min="0.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="weightRed" label="Weight Red" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="weightGreen" label="Weight Green" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="weightBlue" label="Weight Blue" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+    </params>
+    <preview amostra="personagem" />
+    <passes>
+        <pass target="xR,xG,xB" skipIfZero="edgeSmooth" />   <!-- 0: em x -->
+        <pass target="yR,yG,yB" skipIfZero="edgeSmooth" />   <!-- 1: em y -->
+        <pass />                                             <!-- 2: as bordas e a saída -->
+    </passes>
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;
+// fragColor1 e fragColor2 (os alvos 2 e 3 de `target="xR,xG,xB"`) vêm declarados pelo prelúdio
+
+// Os sliders do Sapphire chegam em ponto fixo 16.16, arredondados.
+float fixo(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (Edge Smooth é em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+// Pixel q da IMAGEM (linha 0 em cima) <-> texel do buffer.
+ivec2 texelDe(ivec2 q) { return gInicio + ivec2(q.x, gDePe ? gN.y - 1 - q.y : q.y); }
+ivec2 imagemDe(ivec2 t) { ivec2 q = t - gInicio; if (gDePe) q.y = gN.y - 1 - q.y; return q; }
+
+/** Espelha o índice repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+vec4 gravarFloat(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+// ---- o núcleo das três caixas (o do S_Hotspots e do S_EdgeColorize) ---------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** Subpixel: a largura a + f mistura os núcleos de a e a + 1. */
+float pesoDoBlur(int d, float w) {
+    int a = int(floor(w));
+    float f = w - float(a);
+    float k = pesoDasCaixas(d, a);
+    return f > 0.0 ? k + (pesoDasCaixas(d, a + 1) - k) * f : k;
+}
+
+// ---- a fonte e a entrada do modo ---------------------------------------------------------------
+// Opacity: Normal = pré-multiplicada; As Premult = a cor reta tomada como pré-multiplicada; All Opaque = cor reta, alfa 1.
+vec4 fonteEm(ivec2 q) {
+    vec4 s = texelFetch(inputImg, texelDe(q), 0);
+    s.rgb = floor(s.rgb * 255.0 + 0.5) / 255.0;
+    if (opacity == 1) return vec4(s.rgb * s.a, s.a);
+    if (opacity == 2) return s;
+    return vec4(s.rgb, 1.0);
+}
+
+vec3 pesos() { return vec3(fixo(weightRed), fixo(weightGreen), fixo(weightBlue)); }
+
+/** O que vai ao edge_detect (Effect do AE: 1 RGB, 2 Chroma, 3 Mono — medido): RGB = c·W; Chroma = (c − média(c))·W;
+    Mono = monochrome(c·W) nos três. */
+vec3 entradaEm(ivec2 q) {
+    vec3 c = fonteEm(q).rgb;
+    if (effectType == 2) {
+        vec3 cw = c * pesos();
+        return vec3((0.3125 * cw.r + 0.5 * cw.g) + 0.1875 * cw.b);
+    }
+    if (effectType == 1) return (c - (c.r + c.g + c.b) / 3.0) * pesos();
+    return c * pesos();
+}
+
+/** A largura do desfoque: 0,125 · largura · t = Edge Smooth em px. */
+float largura() {
+    float w = clamp(fixo(edgeSmooth) * gEscala, 0.0, LARGURA_MAX);
+    return subpixelSmooth ? w : floor(w + 0.5);
+}
+
+vec3 emX(ivec2 q) {
+    float w = largura();
+    int n = int(ceil(w));
+    vec3 soma = vec3(0.0);
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDoBlur(d, w);
+        if (k != 0.0) soma += k * entradaEm(ivec2(espelhar(q.x + d, gN.x), q.y));
+    }
+    return soma;
+}
+
+vec3 lerX(ivec2 q) {
+    ivec2 t = texelDe(q);
+    return vec3(lerFloat(texelFetch(xR, t, 0)), lerFloat(texelFetch(xG, t, 0)), lerFloat(texelFetch(xB, t, 0)));
+}
+
+vec3 emY(ivec2 q) {
+    float w = largura();
+    int n = int(ceil(w));
+    vec3 soma = vec3(0.0);
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDoBlur(d, w);
+        if (k != 0.0) soma += k * lerX(ivec2(q.x, espelhar(q.y + d, gN.y)));
+    }
+    return soma;
+}
+
+vec3 altura(int x, int y) {
+    ivec2 q = ivec2(x, y);
+    if (largura() <= 0.0) return entradaEm(q);
+    ivec2 t = texelDe(q);
+    return vec3(lerFloat(texelFetch(yR, t, 0)), lerFloat(texelFetch(yG, t, 0)), lerFloat(texelFetch(yB, t, 0)));
+}
+
+/** Diferença central sem dividir por 2; na borda, um lado só vezes 2; y = a linha de cima menos a de baixo. */
+vec3 bordas(ivec2 q) {
+    int x = q.x, y = q.y;
+    vec3 gx, gy;
+    if (gN.x < 2) gx = vec3(0.0);
+    else if (x == 0) gx = (altura(1, y) - altura(0, y)) * 2.0;
+    else if (x == gN.x - 1) gx = (altura(x, y) - altura(x - 1, y)) * 2.0;
+    else gx = altura(x + 1, y) - altura(x - 1, y);
+    if (gN.y < 2) gy = vec3(0.0);
+    else if (y == 0) gy = (altura(x, 0) - altura(x, 1)) * 2.0;
+    else if (y == gN.y - 1) gy = (altura(x, y - 1) - altura(x, y)) * 2.0;
+    else gy = altura(x, y - 1) - altura(x, y + 1);
+    float t = fixo(edgeSmooth) * gEscala * 8.0 / float(gN.x);
+    float ganho = 0.05 * float(gN.x) * fixo(brightness) * (t + 0.1);
+    gx *= ganho; gy *= ganho;
+    return sqrt(gx * gx + gy * gy);
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = imagemDe(t);
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+
+    if (acPass == 0 || acPass == 1) {
+        vec3 v = fora ? vec3(0.0) : (acPass == 0 ? emX(q) : emY(q));
+        fragColor = gravarFloat(v.r);
+        fragColor1 = gravarFloat(v.g);
+        fragColor2 = gravarFloat(v.b);
+        return;
+    }
+
+    vec4 s = texelFetch(inputImg, t, 0);
+    if (fora) { fragColor = s; return; }
+
+    vec3 e = bordas(q);
+    float sat = fixo(saturation), thr = fixo(threshold);
+    vec3 r;
+    if (effectType == 2) {
+        r = vec3(e.r - thr);
+    } else if (effectType == 1) {
+        vec3 m = max(e - thr, 0.0);
+        float med = (m.r + m.g + m.b) / 3.0;
+        r = med + (m - med) * sat;
+    } else {
+        if (sat != 1.0) {
+            float l = (0.3125 * e.r + 0.5 * e.g) + 0.1875 * e.b;
+            e = e * sat + l * (1.0 - sat);
+        }
+        r = e - thr;
+    }
+    r = clamp(r, 0.0, 1.0);
+    // o resultado em pré-multiplicado com o alfa da fonte; a saída do motor é a cor reta
+    float a = opacity == 0 ? 1.0 : s.a;
+    vec3 reta = a > 0.0 ? min(r / a, vec3(1.0)) : vec3(0.0);
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, a);
+}
+]]></shader>
+</effect>

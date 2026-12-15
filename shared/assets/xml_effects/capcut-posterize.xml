@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Posterize (CapCut) — reduz paleta a N níveis por canal.
+-->
+<effect
+    id="nova.effect.capcut.posterize"
+    name="Posterize (CapCut)"
+    name-en="Posterize (CapCut)"
+    desc="Redução de paleta por canal."
+    desc-en="Per-channel palette reduction."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,posterize,paleta,bandas">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="levels" label="Níveis" default="6.0" min="2.0" max="16.0" step="1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 col = floor(src.rgb * levels) / max(levels - 1.0, 1.0);
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

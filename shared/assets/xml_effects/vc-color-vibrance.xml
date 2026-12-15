@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   VC COLOR VIBRANCE — recriação do plugin gratuito da Video Copilot
+  ============================================================================
+
+  Pedido do usuário (12/11/2026): "adicione o plugin VCColorVibrance no app".
+
+  O original é um plugin binário de After Effects (Vibrance.aex): não roda no Android, então
+  esta é uma RECRIAÇÃO como efeito do Nova, a partir do que a Video Copilot descreve dele
+  (colorização intensa, alfa por "unmultiply", clipes já com matte e correção da cor desbotada
+  na borda de máscara suavizada). A conta interna do original não é pública: os parâmetros e
+  os números abaixo são desenho da Nova, não uma cópia medida. O padrão da Cor é o cinza
+  médio, que não muda a imagem (como no original, onde cinza deixa a cor de origem).
+
+  O QUE FAZ, NESTA ORDEM:
+  1. Unmultiply (opcional): o alfa nasce do brilho do pixel (sobre preto) e a cor é dividida
+     por ele — a forma de tirar o fundo preto de footage de explosão/onda de choque.
+  2. Corrigir borda: onde o alfa é parcial, devolve a saturação que a máscara suavizada
+     tirou (a cor "lavada" da borda).
+  3. Vibração: satura mais o que está apagado do que o que já tem cor forte.
+  4. Saturação geral.
+  5. Colorizar: multiplica pela Cor (cinza médio = neutro), com a força escolhida.
+-->
+<effect
+    id="nova.effect.vc-color-vibrance"
+    name="VC Color Vibrance"
+    name-en="VC Color Vibrance"
+    desc="Colorização intensa, vibração, alfa por unmultiply e correção da cor desbotada na borda (recriação do Color Vibrance da Video Copilot)."
+    desc-en="Hot colorization, vibrance, unmultiply alpha and faded-edge color fix (a recreation of Video Copilot's Color Vibrance)."
+    category="color"
+    tags="vc color vibrance,video copilot,vibrance,vibração,colorize,colorizar,unmultiply,alfa,matte,borda,cor,saturação,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="vibrance" label="Vibrance" default="0.5" min="-1.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="saturation" label="Saturation" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <color id="tintColor" label="Color" default="#808080" />
+        <slider id="colorizeAmount" label="Colorize" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+
+        <switch id="unmultiply" group="Alpha" label="Unmultiply" default="false" />
+        <slider id="alphaBoost" group="Alpha" label="Alpha Boost" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" showIf="unmultiply=true" />
+        <slider id="edgeFix" group="Alpha" label="Fix Feathered Edges" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+    </params>
+
+    <!-- Na vitrine o padrão é discreto: vibração no alto e uma cor quente para o efeito aparecer. -->
+    <preview>
+        <set param="vibrance" value="1.5" />
+    </preview>
+
+    <shader><![CDATA[
+const vec3 PESOS = vec3(0.299, 0.587, 0.114);
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 c = src.rgb;
+    float a = src.a;
+
+    // 1. Unmultiply: o alfa vem do brilho (sobre preto) e a cor é dividida por ele.
+    if (unmultiply) {
+        float m = max(c.r, max(c.g, c.b));
+        float novoAlfa = clamp(m * alphaBoost, 0.0, 1.0);
+        c = clamp(c / max(novoAlfa, 0.0001), 0.0, 1.0);
+        a *= novoAlfa;
+    }
+
+    // 2. Borda suavizada: quanto menos alfa, mais saturação devolvida.
+    if (edgeFix > 0.0) {
+        float y = dot(c, PESOS);
+        c = mix(vec3(y), c, 1.0 + (1.0 - a) * edgeFix * 3.0);
+    }
+
+    // 3. Vibração: o peso é 1 − saturação atual (o que já tem cor quase não muda).
+    float cheio = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float luma = dot(c, PESOS);
+    c = mix(vec3(luma), c, 1.0 + (1.0 - cheio) * vibrance);
+
+    // 4. Saturação geral.
+    luma = dot(c, PESOS);
+    c = mix(vec3(luma), c, 1.0 + saturation);
+
+    // 5. Colorizar: cinza médio (0,5) multiplica por 1 e não muda nada.
+    c = mix(c, c * (tintColor.rgb * 2.0), colorizeAmount);
+
+    fragColor = vec4(clamp(c, 0.0, 1.0), a);
+}
+    ]]></shader>
+</effect>

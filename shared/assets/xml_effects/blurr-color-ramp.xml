@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.color_ramp"
+    name="Rampa de Cor (Blurrr)"
+    name-en="Color Ramp (Blurrr)"
+    desc="Mapeia a luminância em uma rampa de duas cores."
+    desc-en="Maps luminance across a two-color ramp."
+    category="color"
+    tags="blurr,colorramp,gradient,duotone,map">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="colorA" label="Cor A" default="#ff000000" />
+        <color id="colorB" label="Cor B" default="#ffffffff" />
+        <slider id="low"   label="Base"   default="0.0" min="0.0" max="1.0" step="0.005" />
+        <slider id="high"  label="Topo"   default="1.0" min="0.0" max="1.0" step="0.005" />
+        <slider id="mistura"   label="Mistura" default="1.0" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float l = dot(src.rgb, LUMA);
+    float t = clamp((l - low) / max(high - low, 1e-4), 0.0, 1.0);
+    vec3 ramp = mix(colorA.rgb * colorA.a, colorB.rgb * colorB.a, t);
+    fragColor = vec4(mix(src.rgb, ramp, mistura), src.a);
+}
+    ]]></shader>
+</effect>

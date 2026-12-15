@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Lens Distort (CapCut) — distorção de barril com separação cromática leve nas bordas.
+-->
+<effect
+    id="nova.effect.capcut.lens.distort"
+    name="Lens Distort (CapCut)"
+    name-en="Lens Distort (CapCut)"
+    desc="Distorção de lente com aberração cromática."
+    desc-en="Barrel lens distortion with chromatic aberration."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,lens,fisheye,distort,lente,chromatic">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="distort" label="Distorção" default="0.35" min="-1.0" max="1.5" step="0.01" />
+        <slider id="chroma" label="Aberração" default="0.01" min="0.0" max="0.05" step="0.0005" />
+    </params>
+
+    <shader><![CDATA[
+
+vec2 distortUv(vec2 uv, float k) {
+    vec2 c = uv - 0.5;
+    c *= vec2(acAspect, 1.0);
+    float r2 = dot(c, c);
+    c *= 1.0 + k * r2;
+    c /= vec2(acAspect, 1.0);
+    return c + 0.5;
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 d = distortUv(uv, distort);
+    vec2 dr = distortUv(uv, distort * (1.0 + chroma));
+    vec2 db = distortUv(uv, distort * (1.0 - chroma));
+
+    vec4 col;
+    col.r = texture(inputImg, dr).r;
+    col.g = texture(inputImg, d).g;
+    col.b = texture(inputImg, db).b;
+    col.a = texture(inputImg, d).a;
+
+    fragColor = col;
+}
+
+    ]]></shader>
+</effect>

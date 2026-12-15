@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Matte Choker (After Effects nativo — ADBE Matte Choker).
+  EXATO — formula publica (Adobe AE Effects Reference § Matte):
+    Dois passos em cascata sobre o alfa:
+      1) choke/expand (erode/dilate) em "geometricSoftness1" pixels
+      2) suaviza com "softness1" e aplica "chokeAmount1" como contraste do alfa.
+    E o par 2 (softness2/chokeAmount2) repete em cima. Usado para refinar bordas.
+    Formula do choke: a' = clamp((a - 0.5) * (1 + choke) + 0.5, 0, 1).
+-->
+<effect
+    id="nova.effect.ae.mattechoker"
+    name="Matte Choker"
+    name-en="Matte Choker"
+    desc="O Matte Choker do AE: erode/dilate + softness + choke no alfa, em dois passos. EXATO."
+    desc-en="AE's Matte Choker: erode/dilate + softness + choke on alpha, two-pass. EXACT."
+    category="key"
+    tags="matte choker,choker,matte,alpha,key,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="geometricSoftness1" label="Geometric Softness 1" default="4.0" min="0.0" max="20.0" step="0.5" snap="4.0" />
+        <slider id="chokeAmount1"       label="Choke 1 (%)"          default="50.0" min="-127.0" max="127.0" step="1.0" snap="0.0,50.0" />
+        <slider id="graySoftness1"      label="Gray Softness 1"      default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="geometricSoftness2" label="Geometric Softness 2" default="0.0" min="0.0" max="20.0" step="0.5" snap="0.0" />
+        <slider id="chokeAmount2"       label="Choke 2 (%)"          default="0.0" min="-127.0" max="127.0" step="1.0" snap="0.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float lerAlfa(vec2 uv, float R, vec2 px) {
+    int Ri = int(clamp(R, 0.0, 10.0));
+    if (Ri == 0) return texture(inputImg, uv).a;
+    float minA = 1.0, maxA = 0.0;
+    for (int y = -10; y <= 10; y++) {
+        if (y < -Ri || y > Ri) continue;
+        for (int x = -10; x <= 10; x++) {
+            if (x < -Ri || x > Ri) continue;
+            float a = texture(inputImg, clamp(uv + vec2(float(x), float(y)) * px, 0.0, 1.0)).a;
+            minA = min(minA, a); maxA = max(maxA, a);
+        }
+    }
+    return minA;
+}
+float passo(float a, float geo, float choke, float gray, vec2 uv, vec2 px) {
+    float base = (geo > 0.0) ? lerAlfa(uv, geo, px) : a;
+    float k = clamp(choke, -127.0, 127.0) / 127.0;
+    float out1 = clamp((base - 0.5) * (1.0 + k) + 0.5, 0.0, 1.0);
+    if (gray > 0.0) out1 = mix(base, out1, clamp(gray / 100.0, 0.0, 1.0));
+    return out1;
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 px = 1.0 / max(acResolution, vec2(1.0));
+    float a = passo(src.a, geometricSoftness1, chokeAmount1, graySoftness1, acScreenNorm, px);
+    a = passo(a, geometricSoftness2, chokeAmount2, 0.0, acScreenNorm, px);
+    fragColor = vec4(src.rgb, a);
+}
+    ]]></shader>
+</effect>

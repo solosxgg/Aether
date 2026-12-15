@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FILM GRAIN (estilo BCC) — implementação própria do Nova, escrita do zero.
+
+  Inspirado no comportamento público do BCC Film Grain (Boris FX Continuum): grão de película
+  com tamanho em pixels, intensidade, grão colorido ou monocromático, mais forte nos meios-tons
+  e redesenhado a cada quadro. Não usa nada do plugin: é a ideia, não a conta.
+
+  O grão é ruído de valor suavizado numa grade do tamanho do grão (em pixels da COMPOSIÇÃO:
+  passa pelo `acEscalaDePixel`, e a prévia reduzida sai do mesmo tamanho da exportação). Muda 24
+  vezes por segundo, como película, qualquer que seja a taxa de quadros do projeto.
+  O conversor do .aep liga o `BCC3Film Grain` a este efeito com os padrões.
+-->
+<effect
+    id="nova.effect.bccfilmgrain"
+    name="Grão de filme (estilo BCC)"
+    name-en="Film Grain (BCC style)"
+    desc="Grão de película com tamanho, cor e força nos meios-tons, redesenhado a cada quadro."
+    desc-en="Film grain with size, colour and midtone weighting, redrawn every frame."
+    category="stylize"
+    blend="true"
+    tags="bcc,boris,continuum,grão,grao,grain,film,filme,película,ruído,noise,textura">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="grainAmount" label="Grain Amount" default="25.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="grainSize" label="Grain Size" default="1.5" min="0.5" max="12.0" step="0.1" snap="1.0" />
+        <switch id="colorGrain" label="Color Grain" default="false" />
+        <slider id="midtoneFocus" label="Midtone Focus" default="0.6" min="0.0" max="1.0" step="0.01" />
+        <switch id="animateGrain" label="Animate" default="true" />
+        <slider id="grainSeed" label="Random Seed" default="0.0" min="0.0" max="1000.0" step="1.0" type="integer" />
+    </params>
+
+    <shader><![CDATA[
+float grHash(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+// Ruído de valor: um número por canto da célula, misturado com curva suave.
+float grRuido(vec2 g, float z) {
+    vec2 i = floor(g);
+    vec2 f = fract(g);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = grHash(vec3(i, z));
+    float b = grHash(vec3(i + vec2(1.0, 0.0), z));
+    float c = grHash(vec3(i + vec2(0.0, 1.0), z));
+    float d = grHash(vec3(i + vec2(1.0, 1.0), z));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) - 0.5;
+}
+
+void main() {
+    vec4 c = texture(inputImg, acScreenNorm);
+
+    // Posição em pixels da composição, dividida pelo tamanho do grão.
+    float passo = max(grainSize, 0.5) * acEscalaDePixel;
+    vec2 g = acScreenNorm * acResolution / max(passo, 0.0001);
+
+    float quadro = animateGrain ? floor(acTime * 24.0) : 0.0;
+    float z = quadro * 7.0 + grainSeed * 131.0;
+
+    vec3 grao;
+    if (colorGrain) {
+        grao = vec3(grRuido(g, z), grRuido(g + 17.3, z + 3.1), grRuido(g + 41.7, z + 5.9));
+    } else {
+        grao = vec3(grRuido(g, z));
+    }
+
+    // Mais grão nos meios-tons do que no preto e no branco puros (como a película).
+    float y = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float meio = 4.0 * y * (1.0 - y);
+    float peso = mix(1.0, meio, clamp(midtoneFocus, 0.0, 1.0));
+
+    vec3 rgb = c.rgb + grao * (clamp(grainAmount, 0.0, 100.0) / 100.0) * 0.6 * peso;
+    fragColor = vec4(clamp(rgb, 0.0, 1.0), c.a);
+}
+]]></shader>
+</effect>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   CC RADIAL FAST BLUR — o RadialFastBlur.aex do CycoreFX HD 1.8.5 (o que vem com o After Effects 2023)
+  ============================================================================
+
+  Pedido do snow (27/11/2026), da lista de efeitos da comunidade: "100% igual ao AE". (O CC Radial Blur, outro
+  efeito, é o cc-radial-blur.xml.)
+
+  DE ONDE VEIO (tools/ccradialfastblur, LEIAME): o plugin descompilado (Ghidra) e conferido no assembly, portado na
+  ordem das contas do caminho de 8 bpc, em float32 como ele. O ORÁCULO é o RadialFastBlur.aex chamado fora do AE
+  (tools/ccradialfastblur/leitura/host.py); o porte bate com ele byte a byte, e ele com o AE 8 bpc (números no
+  LEIAME).
+
+  O QUE O PLUGIN FAZ: um desfoque RECURSIVO ao longo dos raios que saem do Center. A camada é varrida a partir da
+  linha e da coluna do centro, em quatro triângulos; cada linha nova é a anterior (já desfocada) encolhida para o
+  centro, misturada com a da camada. Por ser recursivo (cada linha depende da anterior) e em float32 com truncagem,
+  não cabe num shader exato: roda na CPU (PasseDoRadialFastBlur; a conta em model/ccradialfastblur/).
+
+  Amount 0..100 (o plugin usa (Amount/100)^0,1); Zoom: Standard mistura sempre, Brightest só onde a linha desfocada é
+  mais clara que a camada, Darkest só onde é mais escura. Center em fração da camada (no AE é px).
+-->
+<effect
+    id="nova.effect.ccradialfastblur"
+    name="CC Radial Fast Blur"
+    name-en="CC Radial Fast Blur"
+    desc="Desfoque radial rápido do After Effects (CycoreFX): rastros que saem do centro, com Zoom Standard, Brightest ou Darkest, com o mesmo resultado do AE."
+    desc-en="After Effects' fast radial blur (CycoreFX): streaks from the center, with Standard, Brightest or Darkest zoom, matching After Effects."
+    category="blur"
+    stage="radialfastblur"
+    tags="cc radial fast blur,radial fast blur,radial blur,desfoque radial,zoom blur,desfoque de zoom,rastro,streak,raios,cycore,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
+        <slider id="amount" label="Amount" default="50.0" min="0.0" max="100.0" step="0.1" />
+        <selector id="zoom" label="Zoom" default="1" options="Standard|Brightest|Darkest" values="1|2|3" />
+    </params>
+
+    <!-- A cópia da entrada: quem desfoca é o `PasseDoRadialFastBlur` (ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

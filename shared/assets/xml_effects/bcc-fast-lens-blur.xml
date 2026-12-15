@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Fast Lens Blur — item 18 da LISTA-100 (14 presets usam, 5 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). BCC criptografado. Rodar `tools/bccfastlensblur/benchmark`.
+  "Fast" porque usa approximation ciclica (6 taps em octogono) em vez de disco cheio. Separate do
+  Camera Lens Blur (#96) por aspect-aware, blade count e highlight boost.
+-->
+<effect
+    id="nova.effect.bccfastlensblur"
+    name="BCC Fast Lens Blur"
+    name-en="BCC Fast Lens Blur"
+    desc="O Fast Lens Blur do BCC: desfoque de lente rapido, octogono 6 taps com boost de highlights. APROXIMADO."
+    desc-en="BCC's Fast Lens Blur: fast lens blur, 6-tap octagon with highlight boost. APPROXIMATE."
+    category="blur"
+    tags="bcc fast lens blur,lens blur,fast,octogono,bokeh,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="radius"    label="Radius"    default="0.025" min="0.0" max="0.1" step="0.0005" snap="0.0" />
+        <slider id="highlightBoost" label="Highlight Boost" default="1.5" min="1.0" max="4.0" step="0.05" snap="1.0,1.5" />
+        <slider id="threshold" label="Highlight Threshold" default="0.7" min="0.0" max="1.0" step="0.01" snap="0.7" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+// 6-tap octogono + centro.
+const vec2 OCT6[7] = vec2[7](
+    vec2(0.0, 0.0),
+    vec2(1.0, 0.0), vec2(0.5, 0.866), vec2(-0.5, 0.866),
+    vec2(-1.0, 0.0), vec2(-0.5, -0.866), vec2(0.5, -0.866)
+);
+void main() {
+    vec2 escala = vec2(radius / max(acAspect, 0.001), radius);
+    vec4 acc = vec4(0.0);
+    for (int i = 0; i < 7; i++) {
+        vec4 c = texture(inputImg, clamp(acScreenNorm + OCT6[i] * escala, 0.0, 1.0));
+        float boost = mix(1.0, highlightBoost, smoothstep(threshold - 0.05, threshold + 0.05, luma(c.rgb)));
+        acc.rgb += c.rgb * boost;
+        acc.a += c.a;
+    }
+    fragColor = acc / 7.0;
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Wave (CapCut) — distorção senoidal horizontal, estilo água/sinal mal.
+-->
+<effect
+    id="nova.effect.capcut.wave"
+    name="Wave (CapCut)"
+    name-en="Wave (CapCut)"
+    desc="Distorção senoidal horizontal."
+    desc-en="Horizontal sine wave distortion."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,wave,onda,distort,agua">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount" label="Amplitude" default="0.02" min="0.0" max="0.1" step="0.001" />
+        <slider id="frequency" label="Frequência" default="10.0" min="1.0" max="50.0" step="0.5" />
+        <slider id="speed" label="Velocidade" default="2.0" min="0.0" max="10.0" step="0.1" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    uv.x += sin(uv.y * frequency + acTime * speed) * amount;
+    fragColor = texture(inputImg, clamp(uv, 0.0, 1.0));
+}
+
+    ]]></shader>
+</effect>

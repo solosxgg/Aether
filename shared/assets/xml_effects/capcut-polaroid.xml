@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Polaroid (CapCut) — foto instantânea: leve matiz quente, borda branca grossa, canto inferior mais grosso (a base do filme),
+  sem a sombra projetada (o Drop Shadow é efeito separado).
+-->
+<effect
+    id="nova.effect.capcut.polaroid"
+    name="Polaroid (CapCut)"
+    name-en="Polaroid (CapCut)"
+    desc="Enquadramento de foto instantânea com matiz quente."
+    desc-en="Instant photo frame with warm tint."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,polaroid,instant,moldura,retro">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="border" label="Borda" default="0.04" min="0.01" max="0.12" step="0.001" />
+        <slider id="base" label="Base" default="0.12" min="0.02" max="0.3" step="0.001" />
+        <color  id="frameColor" label="Cor da moldura" default="#F6F2E6" />
+        <slider id="warmth" label="Matiz quente" default="0.18" min="0.0" max="0.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    float left  = step(border, uv.x);
+    float right = step(uv.x, 1.0 - border);
+    float top   = step(uv.y, 1.0 - border);
+    float bot   = step(base, uv.y);
+    float inside = left * right * top * bot;
+
+    vec2 photoUv = vec2(
+        (uv.x - border) / max(1.0 - 2.0 * border, 0.0001),
+        (uv.y - base) / max(1.0 - border - base, 0.0001)
+    );
+    vec4 c = texture(inputImg, photoUv);
+    vec3 warm = c.rgb * vec3(1.0 + warmth, 1.0 + warmth * 0.3, 1.0 - warmth * 0.3);
+    vec3 photo = clamp(warm, 0.0, 1.0);
+
+    vec3 col = mix(frameColor.rgb, photo, inside);
+    fragColor = vec4(col, 1.0);
+}
+    ]]></shader>
+</effect>

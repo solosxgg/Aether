@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Shadows/Highlights (`shad`, vídeo): clareia ou escurece as sombras e os realces
+  em stops, sem mexer no meio, separando-os por uma luma suavizada que respeita as bordas. Lido no
+  `MBLooksUI_5_0.dll` (26/11/2026): o render `0x1803fc2e0` roda quatro kernels — `SHFindEdges` (as bordas),
+  `SHBlur` (3×3), `SHBilateral` (11×11 em meia resolução) e `ShadowsHighlights` (o ganho por dois pesos em S de
+  (máx + mín)/2, aplicado no linear) — com 2^Shadows e 2^Highlights em float (tools/looks/benchmark/shad.py; o host
+  é o `ContasDoLooks.shadowsHighlights`). Conferido no AE (rodada `shad`): ≤ 1 nível em ≤ 0,002% dos valores na foto.
+
+  O padrão NÃO está no motor (o slot 9 devolve 0 — num bloco vazio fica 0; o importador completa com 0, `faltaVale`).
+  O efeito nasce em 0, 0 (nada muda). Os blocos da pasta vão de −1 a 1.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Shadows/Highlights).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.shadowshighlights"
+    name="Looks: Shadows/Highlights"
+    name-en="Looks: Shadows/Highlights"
+    desc="A ferramenta Shadows/Highlights do Magic Bullet Looks: clareia ou escurece as sombras e os realces em stops, sem mexer nos meios-tons."
+    desc-en="Magic Bullet Looks' Shadows/Highlights tool: brightens or darkens the shadows and highlights in stops, leaving the midtones alone."
+    category="looks"
+    stage="mblooks"
+    looks="shad"
+    tags="magic bullet,looks,red giant,shadows,highlights,sombras,realces,luzes,stops,recuperar,recover,contraste">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="shadows" label="Shadows" default="0.0" min="-1.0" max="1.0" step="0.01" min-digitado="-4.0" max-digitado="4.0" />
+        <slider id="highlights" label="Highlights" default="0.0" min="-1.0" max="1.0" step="0.01" min-digitado="-4.0" max-digitado="4.0" />
+    </params>
+
+    <!-- Na vitrine, as sombras abertas e os realces contidos para o efeito aparecer na miniatura. -->
+    <preview>
+        <set param="shadows" value="1.0" />
+        <set param="highlights" value="-1.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

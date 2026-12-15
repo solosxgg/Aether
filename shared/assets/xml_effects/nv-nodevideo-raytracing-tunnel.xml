@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NodeVideo/RayTracing_tunnel
+  Gerado automaticamente do data.unity3d do NodeVideo (HLSLcc → GLSL ES 300).
+  Entradas renomeadas: _SourceTex → inputImg, vs_TEXCOORD0 → acScreenNorm,
+  SV_Target0 → fragColor. Faixas dos sliders são palpites por nome — ajuste conforme o visual.
+-->
+<effect
+    id="nv.effect.nodevideo-raytracing-tunnel"
+    name="Raytracing Tunnel (NV)"
+    name-en="Raytracing Tunnel (NV)"
+    desc="NodeVideo effect 'NodeVideo/RayTracing_tunnel', decompiled do bundle .unity3d."
+    desc-en="NodeVideo effect 'NodeVideo/RayTracing_tunnel', decompiled do bundle .unity3d."
+    category="nodevideo"
+    tags="nodevideo,nv,unity,asset-store">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="SourceTexMirror" src="content" empty="transparent" />
+        <texture id="Mask" src="content" empty="transparent" />
+        <slider id="_use_inner_mask" type="integer" label="Use Inner Mask" default="0" min="0" max="1" step="1" />
+        <slider id="_b_clip_mask" type="integer" label="B Clip Mask" default="0" min="0" max="1" step="1" />
+        <slider id="_show_inner_mask" type="integer" label="Show Inner Mask" default="0" min="0" max="1" step="1" />
+        <slider id="_phase" label="Phase" default="0" min="0" max="4" step="0.01" />
+        <point id="_scale" label="Scale" defaultX="1" defaultY="1" vetor="true" min="0" max="4" />
+        <color id="_fog_color" label="Fog Color" default="#FF000000" />
+        <slider id="_fog" label="Fog" default="1" min="0" max="2" step="0.01" />
+        <slider id="_depth" label="Depth" default="0.2" min="0.01" max="2" step="0.01" />
+        <slider id="_twirl" label="Twirl" default="0" min="0" max="360" step="1" />
+        <slider id="_wrap" label="Wrap" default="2" min="1" max="8" step="0.01" />
+        <slider id="_crop" label="Crop" default="0.99" min="0.01" max="2" step="0.01" />
+        <slider id="_mirror" type="integer" label="Mirror" default="1" min="0" max="10" step="1" />
+        <slider id="_shape" type="integer" label="Shape" default="0" min="0" max="1" step="1" />
+    </params>
+
+    <shader><![CDATA[
+// globais do Node ligados ao motor (tools/nodevideo/ligar_globais.py)
+#define _viewport_ratio acProporcaoDoNode
+vec4 u_xlat0;
+vec4 u_xlat1;
+bool u_xlatb1;
+vec4 u_xlat2;
+bvec2 u_xlatb2;
+vec4 u_xlat3;
+vec4 u_xlat4;
+vec4 u_xlat5;
+vec2 u_xlat6;
+bool u_xlatb6;
+float u_xlat7;
+bool u_xlatb7;
+vec2 u_xlat12;
+bvec2 u_xlatb13;
+float u_xlat18;
+// O SourceTexMirror do Node é a fonte com repetição ESPELHADA (TextureWrapMode.Mirror do Unity). Aqui a
+// textura vem presa na borda, e fora de 0..1 os pixels da beira esticavam em listras (relato "squeeze Bug",
+// Discord 11/12/2026, Border = 2). O espelho é feito na conta.
+vec2 nvEspelho(vec2 p) { return 1.0 - abs(mod(p, 2.0) - 1.0); }
+void main()
+{
+    u_xlat0.xy = acScreenNorm.xy + vec2(-0.5, -0.5);
+    u_xlat0.xy = u_xlat0.xy * vec2(_viewport_ratio.x, _viewport_ratio.y);
+    u_xlat0.xy = u_xlat0.xy * vec2(_scale.x, _scale.y);
+    u_xlat12.x = _twirl * 0.0174532998;
+    u_xlat18 = min(abs(u_xlat0.y), abs(u_xlat0.x));
+    u_xlat1.x = max(abs(u_xlat0.y), abs(u_xlat0.x));
+    u_xlat1.x = float(1.0) / u_xlat1.x;
+    u_xlat18 = u_xlat18 * u_xlat1.x;
+    u_xlat1.x = u_xlat18 * u_xlat18;
+    u_xlat7 = u_xlat1.x * 0.0208350997 + -0.0851330012;
+    u_xlat7 = u_xlat1.x * u_xlat7 + 0.180141002;
+    u_xlat7 = u_xlat1.x * u_xlat7 + -0.330299497;
+    u_xlat1.x = u_xlat1.x * u_xlat7 + 0.999866009;
+    u_xlat7 = u_xlat18 * u_xlat1.x;
+    u_xlatb13.x = abs(u_xlat0.y)<abs(u_xlat0.x);
+    u_xlat7 = u_xlat7 * -2.0 + 1.57079637;
+    u_xlat7 = u_xlatb13.x ? u_xlat7 : float(0.0);
+    u_xlat18 = u_xlat18 * u_xlat1.x + u_xlat7;
+    u_xlatb1 = u_xlat0.y<(-u_xlat0.y);
+    u_xlat1.x = u_xlatb1 ? -3.14159274 : float(0.0);
+    u_xlat18 = u_xlat18 + u_xlat1.x;
+    u_xlat1.x = min(u_xlat0.y, u_xlat0.x);
+    u_xlat7 = max(u_xlat0.y, u_xlat0.x);
+    u_xlatb1 = u_xlat1.x<(-u_xlat1.x);
+    u_xlatb7 = u_xlat7>=(-u_xlat7);
+    u_xlatb1 = u_xlatb7 && u_xlatb1;
+    u_xlat18 = (u_xlatb1) ? (-u_xlat18) : u_xlat18;
+    u_xlat1.x = dot(u_xlat0.xy, u_xlat0.xy);
+    u_xlat1.x = sqrt(u_xlat1.x);
+    u_xlat0.xy = u_xlat0.xy * u_xlat0.xy;
+    u_xlat0.xy = u_xlat0.xy * u_xlat0.xy;
+    u_xlat0.xy = u_xlat0.xy * u_xlat0.xy;
+    u_xlat0.x = u_xlat0.y + u_xlat0.x;
+    u_xlat0.x = log2(u_xlat0.x);
+    u_xlat0.x = u_xlat0.x * 0.125;
+    u_xlat0.x = exp2(u_xlat0.x);
+    u_xlat0.x = (int(_shape) != 0) ? u_xlat0.x : u_xlat1.x;
+    u_xlat6.x = u_xlat12.x * u_xlat0.x + u_xlat18;
+    u_xlat12.x = _depth / u_xlat0.x;
+    u_xlat1.x = u_xlat12.x + _phase;
+    u_xlat12.x = 6.28318548 / _wrap;
+    u_xlat1.y = u_xlat6.x / u_xlat12.x;
+    u_xlatb6 = 0<int(_mirror);
+    u_xlat12.xy = u_xlat1.xy * vec2(0.5, 0.5);
+    u_xlatb13.xy = greaterThanEqual(u_xlat12.xyxy, (-u_xlat12.xyxy)).xy;
+    u_xlat12.xy = fract(abs(u_xlat12.xy));
+    {
+        vec2 hlslcc_movcTemp = u_xlat12;
+        hlslcc_movcTemp.x = (u_xlatb13.x) ? u_xlat12.x : (-u_xlat12.x);
+        hlslcc_movcTemp.y = (u_xlatb13.y) ? u_xlat12.y : (-u_xlat12.y);
+        u_xlat12 = hlslcc_movcTemp;
+    }
+    u_xlat12.xy = u_xlat12.xy * vec2(2.0, 2.0) + vec2(-1.0, -1.0);
+    u_xlatb13.xy = greaterThanEqual(u_xlat1.xyxy, (-u_xlat1.xyxy)).xy;
+    u_xlat1.xy = fract(abs(u_xlat1.xy));
+    {
+        vec4 hlslcc_movcTemp = u_xlat1;
+        hlslcc_movcTemp.x = (u_xlatb13.x) ? u_xlat1.x : (-u_xlat1.x);
+        hlslcc_movcTemp.y = (u_xlatb13.y) ? u_xlat1.y : (-u_xlat1.y);
+        u_xlat1 = hlslcc_movcTemp;
+    }
+    u_xlat6.xy = (bool(u_xlatb6)) ? abs(u_xlat12.xy) : u_xlat1.xy;
+    u_xlat6.xy = u_xlat6.xy + vec2(-0.5, -0.5);
+    u_xlat6.xy = u_xlat6.xy * vec2(_crop) + vec2(0.5, 0.5);
+    u_xlat1 = texture(SourceTexMirror, nvEspelho(u_xlat6.xy));
+    u_xlatb6 = 0.5<u_xlat0.x;
+    u_xlat0.x = (-u_xlat0.x) * 2.0 + 1.0;
+    u_xlat0.x = u_xlat0.x * _fog;
+    u_xlat0.x = clamp(u_xlat0.x, 0.0, 1.0);
+    u_xlat12.x = u_xlat0.x * -2.0 + 3.0;
+    u_xlat0.x = u_xlat0.x * u_xlat0.x;
+    u_xlat0.x = u_xlat0.x * u_xlat12.x;
+    u_xlat2 = (-u_xlat1) + _fog_color;
+    u_xlat1 = u_xlat0.xxxx * u_xlat2 + u_xlat1;
+    u_xlat0 = (bool(u_xlatb6)) ? vec4(0.0, 0.0, 0.0, 0.0) : u_xlat1;
+    if(int(_use_inner_mask) != 0) {
+        u_xlat1 = texture(inputImg, acScreenNorm.xy);
+        u_xlatb2.xy = equal(ivec4(int(_show_inner_mask), int(_b_clip_mask), int(_show_inner_mask), int(_show_inner_mask)), ivec4(1, 1, 0, 0)).xy;
+        u_xlat3 = (u_xlatb2.x) ? vec4(1.0, 0.0, 1.0, 1.0) : u_xlat0;
+        u_xlat4 = texture(Mask, acScreenNorm.xy);
+        u_xlat5 = (-u_xlat4) + vec4(1.0, 1.0, 1.0, 1.0);
+        u_xlat1 = u_xlat1 * u_xlat5;
+        u_xlat1 = u_xlat3 * u_xlat4 + u_xlat1;
+        u_xlat2.x = u_xlat4.x * u_xlat1.w;
+        fragColor.w = (u_xlatb2.y) ? u_xlat2.x : u_xlat1.w;
+        fragColor.xyz = u_xlat1.xyz;
+    } else {
+        fragColor = u_xlat0;
+    }
+    return;
+}
+    ]]></shader>
+</effect>

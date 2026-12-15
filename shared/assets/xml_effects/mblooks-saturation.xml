@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Saturation (`satu`, linear). Lido no `MBLooksUI_5_0.dll` (11/11/2026): o render
+  `0x1803fba60` (tools/looks/benchmark/satu.py) roda até dois kernels, num passe só aqui (`assets/mblooks/satu.frag`):
+    1. Saturation ≠ 100 → `ColorKernel_Saturation` (o mesmo do Hue/Saturation e do Colorista): (c − Y)·s + Y, com Y
+       pelos três pesos da luma do bloco ("Parameter 3/4/5", que o Looks não mostra; padrão 0,3086 / 0,6094 /
+       0,082, e os presets os trazem mudados — a soma ≠ 1 clareia ou escurece). Abaixo de 0,1% vira 0,1%.
+    2. Exposure Compensation ≠ 0 → o `CoreKernel_MulAdd` do Exposure, com o ganho 2^stops.
+  Os padrões são os do motor (slot 9, `0x180414f10`). O host é o `ContasDoLooks.saturation`.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Saturation).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.saturation"
+    name="Looks: Saturation"
+    name-en="Looks: Saturation"
+    desc="A ferramenta Saturation do Magic Bullet Looks: muda a saturação de todas as cores, com os pesos da luma ajustáveis e uma compensação de exposição em stops."
+    desc-en="Magic Bullet Looks' Saturation tool: changes the saturation of every color, with adjustable luma weights and an exposure compensation in stops."
+    category="looks"
+    stage="mblooks"
+    looks="satu"
+    tags="magic bullet,looks,red giant,saturation,saturação,saturacao,exposure,exposição">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="saturation" label="Saturation" default="100.0" min="0.0" max="200.0" step="0.1" min-digitado="0.0" max-digitado="1000.0" />
+        <slider id="exposure" label="Exposure Compensation" default="0.0" min="-5.0" max="5.0" step="0.01" min-digitado="-10.0" max-digitado="10.0" />
+        <slider id="lumaRed" group="Luma Weights" label="Luma Red" default="0.3086" min="0.0" max="1.0" step="0.0001" />
+        <slider id="lumaGreen" group="Luma Weights" label="Luma Green" default="0.6094" min="0.0" max="1.0" step="0.0001" />
+        <slider id="lumaBlue" group="Luma Weights" label="Luma Blue" default="0.082" min="0.0" max="1.0" step="0.0001" />
+    </params>
+
+    <!-- Na vitrine, o padrão (100) não muda nada: a cor mais forte. -->
+    <preview>
+        <set param="saturation" value="160.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

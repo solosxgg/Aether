@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — 4-Way Color (`4way`, linear): uma cor e uma saturação para os realces, os
+  meios-tons e as sombras, mais uma Global que soma em todas, com Exposure e Contrast. Lido no `MBLooksUI_5_0.dll`
+  (13/11/2026): o render `0x1803f3430` monta a tabela das faixas (4096 entradas, a forma pelo Midpoint e pelo Width)
+  e o kernel `ColorKernel_FourWayCC` (tools/looks/benchmark/fway.py) leva a cor para um log, aplica Exposure e
+  Contrast ali, soma a cor de cada faixa, satura em volta da luma, mistura pelo peso da faixa e pelo Strength e
+  volta. O host é o `ContasDoLooks.fourWay`.
+
+  As cores guardam 0,5 como neutro (Global + cor − 1 = 0), como os blocos da pasta de presets; o efeito nasce
+  nesse neutro (Sat 100, Midpoint e Width 50). Num bloco curto o AE completa com o slot 9 do motor
+  (`ContasDoLooks.PADROES_DO_MOTOR_DO_4WAY`, cores 50 — não o neutro). Parameter 22, Preview e ShowRangesIndex
+  ficam guardados: o render normal não os usa (o Preview troca o kernel pelo das faixas na interface do Looks).
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (4-Way Color).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.fourway"
+    name="Looks: 4-Way Color"
+    name-en="Looks: 4-Way Color"
+    desc="A ferramenta 4-Way Color do Magic Bullet Looks: uma cor e uma saturação para os realces, os meios-tons e as sombras, uma Global para todos, com exposição, contraste e a divisão das faixas."
+    desc-en="Magic Bullet Looks' 4-Way Color tool: a color and a saturation for the highlights, midtones and shadows, a Global for all of them, with exposure, contrast and the split between the ranges."
+    category="looks"
+    stage="mblooks"
+    looks="4way"
+    tags="magic bullet,looks,red giant,4-way,4 way,four way,color wheels,rodas de cor,cor,sombras,meios-tons,realces,shadows,midtones,highlights">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="exposure" label="Exposure" default="0.0" min="-10.0" max="10.0" step="0.01" />
+        <slider id="contrast" label="Contrast" default="0.0" min="-100.0" max="100.0" step="0.1" />
+        <slider id="strength" label="Strength" default="100.0" min="0.0" max="100.0" step="0.1" min-digitado="-100.0" max-digitado="200.0" />
+        <slider id="highlightRed" group="Highlight" label="Red" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="highlightGreen" group="Highlight" label="Green" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="highlightBlue" group="Highlight" label="Blue" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="highlightSat" group="Highlight" label="Saturation" default="100.0" min="0.0" max="200.0" step="0.1" />
+        <slider id="midtoneRed" group="Midtone" label="Red" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="midtoneGreen" group="Midtone" label="Green" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="midtoneBlue" group="Midtone" label="Blue" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="midtoneSat" group="Midtone" label="Saturation" default="100.0" min="0.0" max="200.0" step="0.1" />
+        <slider id="shadowRed" group="Shadow" label="Red" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="shadowGreen" group="Shadow" label="Green" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="shadowBlue" group="Shadow" label="Blue" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="shadowSat" group="Shadow" label="Saturation" default="100.0" min="0.0" max="200.0" step="0.1" />
+        <slider id="globalRed" group="Global" label="Red" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="globalGreen" group="Global" label="Green" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="globalBlue" group="Global" label="Blue" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="globalSat" group="Global" label="Saturation" default="100.0" min="0.0" max="200.0" step="0.1" />
+        <slider id="midpoint" group="Ranges" label="Midpoint" default="50.0" min="0.0" max="100.0" step="0.01" />
+        <slider id="width" group="Ranges" label="Width" default="50.0" min="0.0" max="100.0" step="0.01" />
+        <slider id="parameter22" label="Parameter 22" default="0.0" min="-1000.0" max="1000.0" step="0.001" hidden="true" />
+        <switch id="preview" label="Preview" default="false" hidden="true" />
+        <slider id="showRanges" label="ShowRangesIndex" default="1.0" min="0.0" max="10.0" step="1.0" hidden="true" />
+    </params>
+
+    <!-- Na vitrine: realces quentes e sombras frias. -->
+    <preview>
+        <set param="highlightRed" value="0.58" />
+        <set param="highlightBlue" value="0.42" />
+        <set param="shadowRed" value="0.44" />
+        <set param="shadowBlue" value="0.58" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

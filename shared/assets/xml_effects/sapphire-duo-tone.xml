@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_DUOTONE — o S_DuoTone do Sapphire, lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  A receita está em texto na DLL (def_effect Duo_Tone, `tools/sapphire/extrair.py Duo`):
+      bw = monochrome(Source)/Softness + (0,5 − Threshold/Softness)
+      resultado = interp(dissolve(Color0, Color1, Invert ? 1 − bw : bw), Source, Mix With Source)
+  Primitivas lidas (variantes genéricas): monochrome 0x180f26020 = (0,3125 R + 0,5 G) + 0,1875 B em float32;
+  dissolve 0x180f43070 = Color0 se t ≤ 0, Color1 se t ≥ 1, senão t·(Color1 − Color0) + Color0, canal a canal.
+  interp(d, S, m) = d + (S − d)·m, tirado quando m = 0 (o avaliador tira as etapas neutras).
+  Medido em tools/flavio100/benchmark (rodada 1, 8 bpc): modelo com 0 pixels diferentes do AE em 23 casos.
+  - a fonte é c·(1/255) em float32 (multiplicação); as CORES são n/255 DIVIDIDO (8 bits arredondados): com ·(1/255)
+    sobravam 909 pixels a 1 nível;
+  - as divisões por Softness são divisões de verdade (não ·(1/Softness));
+  - sliders em 16.16; saída floor(v·255 + 0,5); a conta na cor RETA, alfa intacto.
+  Substitui a aproximação de 04/12, que tinha controles (Contrast, Mid Point, Amount) que o S_DuoTone não tem.
+
+  O QUE NÃO ENTROU: as máscaras do Sapphire (Mask, Mocha), que o app faz pela máscara da camada; 16 e 32 bpc.
+-->
+<effect
+    id="nova.effect.sduotone"
+    name="S_DuoTone"
+    name-en="S_DuoTone"
+    desc="Pinta a imagem entre duas cores pelo brilho, igual ao S_DuoTone do Sapphire."
+    desc-en="Paints the image between two colors by brightness, just like Sapphire's S_DuoTone."
+    category="color"
+    tags="s_duotone,duotone,duo tone,duas cores,sapphire,boris,colorizar,gradiente,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="color1" label="Color1" default="#FFE6CC" />
+        <color id="color0" label="Color0" default="#000033" />
+        <switch id="invert" label="Invert" default="false" />
+        <slider id="threshold" label="Threshold" default="0.5" min="-0.5" max="1.5" step="0.01" snap="0.5" />
+        <slider id="softness" label="Softness" default="1.0" min="0.001" max="4.0" step="0.01" snap="1.0" />
+        <slider id="mixWithSource" label="Mix With Source" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+    </params>
+
+    <shader><![CDATA[
+// Cada conta arredonda sozinha, como na DLL. O compilador da AMD reassocia (c·s)·255 em c·(s·255) e pula um
+// arredondamento (visto no S_HueSatBright): a trava passa o valor pelos bits com um XOR por um zero que só se sabe na
+// hora (`acIterationCount` − 1).
+uint zero;
+float fixa(float x) { return uintBitsToFloat(floatBitsToUint(x) ^ zero); }
+float mul(float a, float b) { return fixa(a * b); }
+
+vec2 produtoExato(float a, float b) {
+    float p = mul(a, b);
+    float t = mul(4097.0, a);
+    float ah = t - fixa(t - a);
+    float al = a - ah;
+    t = mul(4097.0, b);
+    float bh = t - fixa(t - b);
+    float bl = b - bh;
+    float e = fixa(fixa(fixa(mul(ah, bh) - p) + mul(ah, bl)) + mul(al, bh)) + mul(al, bl);
+    return vec2(p, e);
+}
+
+float restoDaDivisao(float a, float b, float q) {
+    vec2 p = produtoExato(q, b);
+    return fixa(a - p.x) - p.y;
+}
+
+/** a / b arredondado como no IEEE (b > 0): a divisão da GPU pode errar o último bit. */
+float divisao(float a, float b) {
+    if (a == 0.0) return 0.0;
+    float s = a < 0.0 ? -1.0 : 1.0;
+    a = abs(a);
+    float q = a / b;
+    float e = restoDaDivisao(a, b, q);
+    for (int i = 0; i < 4; i++) {
+        float q2 = uintBitsToFloat(floatBitsToUint(q) + (e > 0.0 ? 1u : 0xFFFFFFFFu));
+        float e2 = restoDaDivisao(a, b, q2);
+        if (abs(e2) < abs(e)) { q = q2; e = e2; } else break;
+    }
+    return s * q;
+}
+
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para longe do zero). */
+float fixo(float v) {
+    float m = abs(v) * 65536.0;
+    float i = floor(m);
+    float r = (i + (m - i >= 0.5 ? 1.0 : 0.0)) / 65536.0;
+    return v < 0.0 ? -r : r;
+}
+
+const float K_R = 0.3125, K_G = 0.5, K_B = 0.1875;
+
+/** A fonte: os 8 bits vezes 1/255 em float32 (0x3B808081), a multiplicação, como a DLL recebe a imagem. */
+vec3 fonte8(vec4 c) {
+    vec3 n = floor(clamp(c.rgb, 0.0, 1.0) * 255.0 + 0.5);
+    float inv = uintBitsToFloat(0x3B808081u);
+    return vec3(mul(n.r, inv), mul(n.g, inv), mul(n.b, inv));
+}
+
+/**
+ * Um controle de cor: chega em 8 bits arredondados e vira n/255 DIVIDIDO em float32 (medido: com ·(1/255) erra). As
+ * duas contas só diferem quando o segundo bit mais alto de n está ligado (3, 6–7, 12–15 … 192–254): ali n/255 fica
+ * um bit abaixo. Conta exata sem divisão na GPU, que pode errar o último bit.
+ */
+float canal8(float v) {
+    float n = floor(clamp(v, 0.0, 1.0) * 255.0 + 0.5);
+    float q = mul(n, uintBitsToFloat(0x3B808081u));
+    if (n >= 3.0 && n < 255.0 && (floatBitsToUint(n) & 0x00400000u) != 0u) q = uintBitsToFloat(floatBitsToUint(q) - 1u);
+    return q;
+}
+vec3 cor8(vec4 c) { return vec3(canal8(c.r), canal8(c.g), canal8(c.b)); }
+
+void main() {
+    zero = uint(max(acIterationCount, 1) - 1);
+    vec4 fonte = texture(inputImg, acScreenNorm);
+    vec3 c = fonte8(fonte);
+
+    float soft = max(fixo(softness), 0.0009918212890625);   // o mínimo do controle no AE
+    float thr = fixo(threshold);
+    float mix_ = fixo(mixWithSource);
+    vec3 c1 = cor8(color1);
+    vec3 c0 = cor8(color0);
+
+    float mono = fixa(fixa(mul(c.r, K_R) + mul(c.g, K_G)) + mul(c.b, K_B));
+    float bw = fixa(divisao(mono, soft) + fixa(0.5 - divisao(thr, soft)));
+    if (invert) bw = fixa(1.0 - bw);
+
+    vec3 o;
+    for (int k = 0; k < 3; k++) {
+        float d = bw <= 0.0 ? c0[k] : (bw >= 1.0 ? c1[k] : fixa(mul(bw, fixa(c1[k] - c0[k])) + c0[k]));
+        if (mix_ != 0.0) d = fixa(d + mul(fixa(c[k] - d), mix_));
+        o[k] = d;
+    }
+    vec3 q = clamp(floor(vec3(fixa(mul(o.r, 255.0) + 0.5), fixa(mul(o.g, 255.0) + 0.5), fixa(mul(o.b, 255.0) + 0.5))), 0.0, 255.0);
+    fragColor = vec4(q / 255.0, fonte.a);
+}
+    ]]></shader>
+</effect>

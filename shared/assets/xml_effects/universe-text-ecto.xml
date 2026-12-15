@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Text Ecto (Universe) — item 12 da LISTA-100 (8 presets usam, 8 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Rodar `tools/universetextecto/benchmark`.
+  Text Ecto = glow "ectoplasmatico" que sai dos contornos do texto, com animacao de fluxo radial.
+  Aqui aproximado como: glow gaussiano 12 taps modulado por ruido rolando + cor de ecto.
+-->
+<effect
+    id="nova.effect.universe.textecto"
+    name="Text Ecto (Universe)"
+    name-en="Text Ecto (Universe)"
+    desc="O Text Ecto da Universe: glow ectoplasmatico ao redor do texto, com fluxo animado. APROXIMADO."
+    desc-en="Universe's Text Ecto: ectoplasmic glow around text with animated flow. APPROXIMATE."
+    category="light"
+    blend="mode"
+    tags="universe text ecto,text ecto,ecto,glow,texto,red giant,universe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="size"      label="Size"      default="0.04" min="0.0" max="0.2" step="0.001" snap="0.0" />
+        <slider id="intensity" label="Intensity" default="1.5"  min="0.0" max="4.0" step="0.05" snap="1.0" />
+        <slider id="flow"      label="Flow"      default="0.6"  min="0.0" max="2.0" step="0.05" snap="0.0,0.5" />
+        <slider id="speed"     label="Speed"     default="0.8"  min="-4.0" max="4.0" step="0.05" snap="0.0" />
+        <color  id="ectoColor" label="Ecto Color" default="#78FF9C" />
+    </params>
+    <preview amostra="personagem">
+        <set param="intensity" value="2.0" />
+    </preview>
+    <shader><![CDATA[
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float valueNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x),
+               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y);
+}
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 escala = vec2(size / max(acAspect, 0.001), size);
+    float acc = 0.0;
+    for (int i = 0; i < 12; i++) {
+        float a = float(i) * 0.5236;  // 2*PI / 12
+        vec2 off = vec2(cos(a), sin(a)) * escala;
+        vec4 c = texture(inputImg, clamp(acScreenNorm + off, 0.0, 1.0));
+        acc += c.a * luma(c.rgb);
+    }
+    acc /= 12.0;
+    // Fluxo: ruido rolando modula o glow.
+    float fluxo = valueNoise(acScreenNorm * 8.0 + vec2(acTime * speed)) * flow + (1.0 - flow);
+    vec3 glow = ectoColor.rgb * acc * intensity * fluxo;
+    vec3 saida = src.rgb + glow * (1.0 - src.a);
+    fragColor = vec4(saida, max(src.a, acc));
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Warm/Cool (`wmcl`, linear): a temperatura e o tint como ganhos por canal, no
+  linear. Lido no `MBLooksUI_5_0.dll` (08/11/2026): o render `0x180400f50` é o do Exposure com um ganho por canal para
+  o kernel `CoreKernel_MulAdd` (tools/looks/benchmark/wmcl.py); o host é o `ContasDoLooks.warmCool`.
+  e = 2^Exposure Compensation; R' = e·2^−Tint·2^−Warm/Cool·R; G' = e·2^Tint·G; B' = e·2^Warm/Cool·B.
+  Warm/Cool POSITIVO esfria (o azul sobe e o vermelho desce), como no Looks; Tint positivo puxa para o verde.
+
+  Os padrões NÃO estão no motor (o slot 9 devolve 0 para todos): 0 nos três é a identidade, o mesmo que o motor lê
+  num bloco curto. Os limites saíram dos presets (Warm/Cool −0,58 a 0,72; Tint −0,37 a 0,17), com folga.
+
+  O QUE NÃO ENTROU: nada da conta. Ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Warm/Cool).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.warmcool"
+    name="Looks: Warm/Cool"
+    name-en="Looks: Warm/Cool"
+    desc="A ferramenta Warm/Cool do Magic Bullet Looks: esquenta ou esfria a imagem e corrige o tint, no linear."
+    desc-en="Magic Bullet Looks' Warm/Cool tool: warms or cools the image and corrects the tint, in linear light."
+    category="looks"
+    stage="mblooks"
+    looks="wmcl"
+    tags="magic bullet,looks,red giant,warm,cool,temperatura,temperature,tint,quente,frio,balanco de branco,white balance">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="warmCool" label="Warm/Cool" default="0.0" min="-1.0" max="1.0" step="0.005" min-digitado="-5.0" max-digitado="5.0" />
+        <slider id="tint" label="Tint" default="0.0" min="-1.0" max="1.0" step="0.005" min-digitado="-5.0" max-digitado="5.0" />
+        <slider id="exposure" label="Exposure Compensation" default="0.0" min="-5.0" max="5.0" step="0.01" />
+    </params>
+
+    <!-- Na vitrine, o padrão (0) não muda a cor: um quarto de stop mais quente. -->
+    <preview>
+        <set param="warmCool" value="-0.25" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

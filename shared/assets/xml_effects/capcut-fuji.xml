@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fuji (CapCut) — Fuji 400H: verdes limpos, pretos esverdeados,
+  pele mais neutra que o Kodak.
+-->
+<effect
+    id="nova.effect.capcut.fuji"
+    name="Fuji (CapCut)"
+    name-en="Fuji (CapCut)"
+    desc="Fuji 400H: verdes limpos, pretos esverdeados."
+    desc-en="Fuji 400H: clean greens, green-tinted blacks."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,fuji,400h,filme,analogico,verde,look">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 rgb = src.rgb;
+
+    vec3 fuji;
+    fuji.r = pow(rgb.r, 1.05) * 0.98;
+    fuji.g = pow(rgb.g, 0.95) * 1.04;
+    fuji.b = pow(rgb.b, 1.00) * 0.96;
+
+    float y = dot(fuji, vec3(0.299, 0.587, 0.114));
+    fuji += vec3(0.0, 0.02, 0.0) * (1.0 - y);
+
+    fragColor = vec4(mix(rgb, fuji, intensity), src.a);
+}
+
+    ]]></shader>
+</effect>

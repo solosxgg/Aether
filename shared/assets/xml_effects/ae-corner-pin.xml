@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Corner Pin (After Effects nativo — ADBE Corner Pin).
+  EXATO — formula publica (Adobe AE Effects Reference § Distort):
+    Mapeia os 4 cantos do frame (upper-left, upper-right, lower-right, lower-left)
+    para 4 posicoes arbitrarias. A amostragem usa a inversa bilinear:
+      p = (1-u)(1-v)*UL + u(1-v)*UR + (1-u)v*LL + u*v*LR
+    Dado p (pixel da tela), resolve-se (u, v) por Newton/bissecao ou,
+    para quad convexa, por formula analitica (Perspective: inverter homografia).
+    Aqui usamos bilinear inverso iterativo (10 iteracoes) — bastante preciso.
+-->
+<effect
+    id="nova.effect.ae.cornerpin"
+    name="Corner Pin"
+    name-en="Corner Pin"
+    desc="O Corner Pin do AE: 4 cantos para 4 pontos arbitrarios, bilinear inverso. EXATO."
+    desc-en="AE's Corner Pin: four corners to four free points via inverse bilinear. EXACT."
+    category="distort"
+    tags="corner pin,quad,warp,distort,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="upperLeftX"  label="UL X"  default="0.0" min="-1.0" max="2.0" step="0.005" snap="0.0" />
+        <slider id="upperLeftY"  label="UL Y"  default="0.0" min="-1.0" max="2.0" step="0.005" snap="0.0" />
+        <slider id="upperRightX" label="UR X"  default="1.0" min="-1.0" max="2.0" step="0.005" snap="1.0" />
+        <slider id="upperRightY" label="UR Y"  default="0.0" min="-1.0" max="2.0" step="0.005" snap="0.0" />
+        <slider id="lowerRightX" label="LR X"  default="1.0" min="-1.0" max="2.0" step="0.005" snap="1.0" />
+        <slider id="lowerRightY" label="LR Y"  default="1.0" min="-1.0" max="2.0" step="0.005" snap="1.0" />
+        <slider id="lowerLeftX"  label="LL X"  default="0.0" min="-1.0" max="2.0" step="0.005" snap="0.0" />
+        <slider id="lowerLeftY"  label="LL Y"  default="1.0" min="-1.0" max="2.0" step="0.005" snap="1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 UL = vec2(upperLeftX, upperLeftY);
+    vec2 UR = vec2(upperRightX, upperRightY);
+    vec2 LR = vec2(lowerRightX, lowerRightY);
+    vec2 LL = vec2(lowerLeftX, lowerLeftY);
+    vec2 p = acScreenNorm;
+    float u = 0.5, v = 0.5;
+    for (int i = 0; i < 10; i++) {
+        vec2 q = (1.0 - u) * (1.0 - v) * UL + u * (1.0 - v) * UR + (1.0 - u) * v * LL + u * v * LR;
+        vec2 dqdu = (1.0 - v) * (UR - UL) + v * (LR - LL);
+        vec2 dqdv = (1.0 - u) * (LL - UL) + u * (LR - UR);
+        float det = dqdu.x * dqdv.y - dqdu.y * dqdv.x;
+        if (abs(det) < 1e-8) break;
+        vec2 e = p - q;
+        float du = (e.x * dqdv.y - e.y * dqdv.x) / det;
+        float dv = (dqdu.x * e.y - dqdu.y * e.x) / det;
+        u = clamp(u + du, -0.5, 1.5);
+        v = clamp(v + dv, -0.5, 1.5);
+    }
+    if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) { fragColor = vec4(0.0); return; }
+    fragColor = texture(inputImg, vec2(u, v));
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Lightflex (`flex`, linear): "the flashing of light in the film box" — soma uma luz
+  fraca e colorida à imagem e depois aplica a exposição, no linear (levanta os pretos para a cor da luz). Lido no
+  `MBLooksUI_5_0.dll` (08/11/2026): o render `0x1803f5e40` monta a soma (a cor × 2^Boost) e o ganho
+  (2^Exposure Compensation) para o kernel `CoreKernel_AddMul` (tools/looks/benchmark/flex.py); o host é o
+  `ContasDoLooks.lightflex`. R' = (R + Red·2^Boost)·2^Exposure, e o mesmo no verde e no azul.
+
+  Os padrões NÃO estão no motor (o slot 9 devolve 0 para todos — num bloco curto o que falta fica 0; o importador
+  completa com 0, `faltaVale`; a cor 0 é a identidade). O efeito nasce no bloco mais comum da pasta: Boost −7, a luz
+  branca do seletor de cor do Looks (0,999), Exposure Compensation 0. Os presets usam Boost de −16 a −4,75 e
+  Exposure Compensation de −0,6 a 1.
+
+  O QUE NÃO ENTROU: nada da conta. Ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Lightflex).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.lightflex"
+    name="Looks: Lightflex"
+    name-en="Looks: Lightflex"
+    desc="A ferramenta Lightflex do Magic Bullet Looks: o flash de luz no chassi do filme — soma uma luz fraca e colorida antes da exposição e levanta os pretos para a cor dela."
+    desc-en="Magic Bullet Looks' Lightflex tool: the flash of light in the film box — adds a faint colored light before the exposure and lifts the blacks toward its color."
+    category="looks"
+    stage="mblooks"
+    looks="flex"
+    tags="magic bullet,looks,red giant,lightflex,flash,flashing,film,filme,pretos,blacks,lift,fade,desbotar,cor,tint">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="boost" label="Boost" default="-7.0" min="-16.0" max="0.0" step="0.01" min-digitado="-30.0" max-digitado="4.0" />
+        <slider id="exposure" label="Exposure Compensation" default="0.0" min="-5.0" max="5.0" step="0.01" />
+        <slider id="red" group="Color" label="Red" default="0.999" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="green" group="Color" label="Green" default="0.999" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="blue" group="Color" label="Blue" default="0.999" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+    </params>
+
+    <!-- Na vitrine, a luz azul forte do CC2 (Boost −4) para o efeito aparecer na miniatura. -->
+    <preview>
+        <set param="boost" value="-4.0" />
+        <set param="red" value="0.0267" />
+        <set param="green" value="0.2567" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

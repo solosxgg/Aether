@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  RAYS RING (estilo BCC) — implementação própria do Nova, escrita do zero.
+
+  Inspirado no comportamento público do BCC Rays Ring (Boris FX Continuum): raios de luz que
+  saem de um anel em volta de um centro, somados aos que nascem das partes claras da imagem.
+  Não usa nada do plugin: é a ideia, não a conta.
+
+  A luz é a soma de duas fontes — o anel (raio, espessura e intensidade próprios) e o que passa
+  do Threshold — e cada pixel caminha 48 passos em direção ao centro, juntando essa luz com
+  queda (Decay). O comprimento é relativo ao quadro.
+
+  ## Por que três passes (0.519.0)
+
+  Num passe só, eram 48 leituras da imagem inteira POR PIXEL da resolução cheia — o efeito mais
+  pesado da categoria, travando a prévia em celular fraco. Os raios são borrados por natureza,
+  então: (0) as partes claras vão para um buffer de 1/4; (1) a caminhada roda em 1/2, lendo esse
+  buffer pequeno (que cabe no cache da GPU) e calculando o anel na conta; (2) o passe final só soma
+  os raios à imagem. Mesmos 48 passos e a mesma conta: cerca de 1/4 dos pixels caminhando, e cada
+  leitura de uma textura 16× menor. Os raios guardados em 8 bits vão como v/(1+v), que guarda bem
+  tanto o brilho fraco quanto o forte (passam de 1 com o anel em 4).
+  O conversor do .aep liga o `BCC3Rays Ring` a este efeito com os padrões.
+-->
+<effect
+    id="nova.effect.bccraysring"
+    alcance="uv:1"
+    name="Anel de raios (estilo BCC)"
+    name-en="Rays Ring (BCC style)"
+    desc="Raios de luz saindo de um anel e das partes claras, em volta de um centro."
+    desc-en="Light rays streaming from a ring and from the bright parts, around a centre."
+    category="stylize"
+    blend="mode"
+    tags="bcc,boris,continuum,rays,raios,ring,anel,luz,light,god rays,brilho,glow">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="rrFonte" src="buffer" scale="0.25" />
+        <texture id="rrRaios" src="buffer" scale="0.5" />
+
+        <point id="raysCenter" label="Center" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
+        <slider id="ringRadius" label="Ring Radius" default="0.25" min="0.0" max="1.5" step="0.005" />
+        <slider id="ringWidth" label="Ring Width" default="0.02" min="0.001" max="0.5" step="0.001" />
+        <slider id="ringIntensity" label="Ring Intensity" default="1.0" min="0.0" max="4.0" step="0.01" snap="0.0,1.0" />
+        <slider id="raysThreshold" label="Threshold" default="0.7" min="0.0" max="1.0" step="0.01" />
+        <slider id="raysLength" label="Ray Length" default="0.35" min="0.0" max="1.0" step="0.005" />
+        <slider id="raysDecay" label="Decay" default="0.93" min="0.5" max="1.0" step="0.001" />
+        <slider id="raysIntensity" label="Intensity" default="1.0" min="0.0" max="8.0" step="0.01" snap="1.0" />
+        <color id="raysColor" label="Color" default="#FFE2A8" />
+    </params>
+
+    <passes>
+        <!-- 0: as partes claras, em 1/4. 1: a caminhada, em 1/2. Sem Intensity, nenhum dos dois roda. -->
+        <pass target="rrFonte" skipIfZero="raysIntensity" />
+        <pass target="rrRaios" skipIfZero="raysIntensity" />
+        <!-- 2: a imagem mais os raios. -->
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+const int RR_PASSOS = 48;
+
+// O anel (em proporção corrigida), na conta: não precisa de textura.
+float rrAnel(vec2 uv) {
+    vec2 d = (uv - raysCenter) * vec2(acAspect, 1.0);
+    // (x · x), e não pow(x, 2.0): pow com base negativa é indefinido no GLSL (pixel preto em alguns drivers).
+    float t = (length(d) - ringRadius) / max(ringWidth, 0.001);
+    return exp(-t * t) * ringIntensity;
+}
+
+// O que passa do limiar num ponto da imagem.
+float rrClaro(vec4 c) {
+    float y = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)) * c.a;
+    return max(y - raysThreshold, 0.0) / max(1.0 - raysThreshold, 0.001);
+}
+
+void main() {
+    // ---- 0: as partes claras em 1/4 (média de 4 leituras, para não piscar com detalhe fino) ----
+    if (acPass == 0) {
+        // Meio pixel deste buffer, pela derivada (o mesmo em qualquer resolução da prévia).
+        vec2 o = vec2(dFdx(acScreenNorm.x), dFdy(acScreenNorm.y)) * 0.25;
+        float c = rrClaro(texture(inputImg, acScreenNorm + vec2(-o.x, -o.y)))
+                + rrClaro(texture(inputImg, acScreenNorm + vec2(o.x, -o.y)))
+                + rrClaro(texture(inputImg, acScreenNorm + vec2(-o.x, o.y)))
+                + rrClaro(texture(inputImg, acScreenNorm + vec2(o.x, o.y)));
+        fragColor = vec4(vec3(clamp(c * 0.25, 0.0, 1.0)), 1.0);
+        return;
+    }
+
+    // ---- 1: caminha do pixel em direção ao centro, juntando a luz com queda a cada passo ----
+    if (acPass == 1) {
+        vec2 passo = (acScreenNorm - raysCenter) * (raysLength / float(RR_PASSOS));
+        vec2 uv = acScreenNorm;
+        float peso = 1.0;
+        float soma = 0.0;
+        float norma = 0.0;
+        for (int i = 0; i < RR_PASSOS; i++) {
+            soma += (rrAnel(uv) + texture(rrFonte, clamp(uv, 0.0, 1.0)).r) * peso;
+            norma += peso;
+            peso *= raysDecay;
+            uv -= passo;
+        }
+        float v = soma / max(norma, 0.0001);
+        fragColor = vec4(vec3(v / (1.0 + v)), 1.0);
+        return;
+    }
+
+    // ---- 2: a imagem mais os raios ----
+    vec4 base = texture(inputImg, acScreenNorm);
+    float e = min(texture(rrRaios, acScreenNorm).r, 0.996);
+    float raios = e / (1.0 - e) * raysIntensity;
+    vec3 luz = raysColor.rgb * raios;
+    // Soma (luz se acumula) e o alfa cresce, para os raios vazarem para fora da silhueta.
+    vec3 rgb = base.rgb + luz;
+    float a = clamp(base.a + raios, 0.0, 1.0);
+    fragColor = vec4(clamp(rgb, 0.0, 1.0), a);
+}
+]]></shader>
+</effect>

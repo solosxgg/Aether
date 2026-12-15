@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  COLOR CORRECTION (estilo BCC) — implementação própria do Nova, escrita do zero.
+
+  Inspirado no comportamento público do BCC Color Correction (Boris FX Continuum): correção
+  geral (brilho, contraste, gamma, saturação, matiz) e uma cor para puxar as sombras, os
+  meios-tons e as luzes. Não usa nada do plugin: é a ideia, não a conta.
+
+  As três cores nascem em cinza médio (#808080), que quer dizer "não puxa". As faixas se
+  separam pela luminância: sombras abaixo de 0,5 (somem em 0,5), luzes acima (nascem em 0,5) e
+  meios-tons no que sobra. Nasce neutro, por isso tem <preview>.
+  O conversor do .aep liga o `BCC3Color Correction` a este efeito com os padrões.
+-->
+<effect
+    id="nova.effect.bcccolorcorrection"
+    name="Correção de cor (estilo BCC)"
+    name-en="Color Correction (BCC style)"
+    desc="Brilho, contraste, gamma, saturação e matiz, e uma cor para sombras, meios e luzes."
+    desc-en="Brightness, contrast, gamma, saturation and hue, plus a pull for shadows, mids and highlights."
+    category="color"
+    blend="true"
+    tags="bcc,boris,continuum,cor,color,correção,correction,grading,sombras,luzes,matiz,saturação">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="ccBrightness" group="Master" label="Brightness" default="0.0" min="-100.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="ccContrast" group="Master" label="Contrast" default="0.0" min="-100.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="ccGamma" group="Master" label="Gamma" default="1.0" min="0.1" max="5.0" step="0.01" snap="1.0" />
+        <slider id="ccSaturation" group="Master" label="Saturation" default="0.0" min="-100.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="ccHue" group="Master" label="Hue" default="0.0" min="-180.0" max="180.0" step="1.0" type="angle" snap="0.0" />
+
+        <color id="shadowsColor" group="Shadows / Midtones / Highlights" label="Shadows" default="#808080" />
+        <color id="midtonesColor" group="Shadows / Midtones / Highlights" label="Midtones" default="#808080" />
+        <color id="highlightsColor" group="Shadows / Midtones / Highlights" label="Highlights" default="#808080" />
+        <slider id="tonalStrength" group="Shadows / Midtones / Highlights" label="Strength" default="50.0" min="0.0" max="100.0" step="1.0" />
+    </params>
+
+    <preview>
+        <set param="ccSaturation" value="30.0" />
+        <set param="ccContrast" value="20.0" />
+        <set param="ccHue" value="-12.0" />
+    </preview>
+
+    <shader><![CDATA[
+const vec3 CC_LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+// Gira o matiz em volta do eixo do cinza (Rodrigues), sem passar por HSV:
+// sem descontinuidade no vermelho e sem custo de ramificação.
+vec3 ccGirarMatiz(vec3 c, float graus) {
+    float a = radians(graus);
+    vec3 k = vec3(0.57735026919);
+    float cs = cos(a);
+    return c * cs + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cs);
+}
+
+void main() {
+    vec4 c = texture(inputImg, acScreenNorm);
+    vec3 rgb = c.rgb;
+
+    // Faixas tonais medidas ANTES da correção geral: a cor puxa o que a imagem era.
+    float y0 = dot(rgb, CC_LUMA);
+    float wS = 1.0 - smoothstep(0.0, 0.5, y0);
+    float wH = smoothstep(0.5, 1.0, y0);
+    float wM = clamp(1.0 - wS - wH, 0.0, 1.0);
+    float forcaTonal = clamp(tonalStrength, 0.0, 100.0) / 100.0;
+    // #808080 é 128/255, e não 0,5: comparar com 0,5 puxaria um quarto de nível com a cor no padrão.
+    const float NEUTRO = 128.0 / 255.0;
+    rgb += ((shadowsColor.rgb - NEUTRO) * wS + (midtonesColor.rgb - NEUTRO) * wM + (highlightsColor.rgb - NEUTRO) * wH) * forcaTonal;
+
+    // Geral.
+    rgb = (rgb - 0.5) * (1.0 + clamp(ccContrast, -100.0, 100.0) / 100.0) + 0.5;
+    rgb += clamp(ccBrightness, -100.0, 100.0) / 200.0;
+    rgb = pow(clamp(rgb, 0.0, 1.0), vec3(1.0 / max(ccGamma, 0.1)));
+
+    float y = dot(rgb, CC_LUMA);
+    rgb = mix(vec3(y), rgb, 1.0 + clamp(ccSaturation, -100.0, 100.0) / 100.0);
+    rgb = ccGirarMatiz(rgb, ccHue);
+
+    fragColor = vec4(clamp(rgb, 0.0, 1.0), c.a);
+}
+]]></shader>
+</effect>

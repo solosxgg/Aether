@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_ETCHING — o Etching do Sapphire, lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  A definição `Etching` (texto na DLL, `tools/sapphire/extrair.py Etching`):
+      bw      = blur(monochrome(Fonte), Smooth Source)
+      xy2     = xy − Lines Shift + grad(bw, Warp Smooth, Warp Amp)
+      a1,2    = (Lines1,2 Angle + Lines Angle)/360;  f1,2 = Lines1,2 Frequency · Lines Frequency · 2
+      lines_k = bounce(f_k · (xy2·polar(a_k + ¼) + Wave Amp·0,1·sin(2π · Wave Frequency · xy2·polar(a_k))))
+      edges   = edge_detect(bw, Edges Width, Edges Scale) − Edges Threshold
+      s       = Lines Sharpness + 1
+      etch    = (min(lines1, lines2) + interp(−1, 1/s, bw − Lines Add Width)) · s
+      dest    = dissolve(etch, (bw − ½)·(1 + Edges Sharpness) + ½, edges)
+      saída   = dissolve(Color0, Color1, dest)
+  Medido (tools/flavio100/benchmark/etching.py, rodadas 32 e 33, 8 bpc): os ângulos do AE entram com o sinal trocado;
+  bounce = 0 → 1 → 0 com período 2; grad, blur e edge_detect SEM subpixel (as três larguras em px arredondadas);
+  desfoque de três caixas com a borda espelhada; diferenças centrais sem dividir por 2 (na borda, um lado vezes 2)
+  vezes 0,05 · largura · (Warp Amp ou Edges Scale); edges preso em [0, 1]. A conta roda na cor pré-multiplicada
+  (Opacity Normal); o resultado é pré-multiplicado com o alfa da fonte (a cor reta = saída / alfa). Todos os casos
+  opacos e os semitransparentes ficam a ≤ 1 nível do AE.
+  Substitui a aproximação de 04/12 (hachura com smoothstep e controles que o S_Etching não tem).
+
+  COMO É FEITO AQUI (o buffer do motor é RGBA8; cada float vai inteiro em um buffer):
+    0  sX      o cinza desfocado em x (Smooth Source)          só com Smooth Source > 0
+    1  bwB     em y = o bw
+    2  wX,eX   o bw desfocado em x para o Warp e para as bordas  só com Warp Smooth ou Edges Width > 0
+    3  wY,eY   em y
+    4          as linhas, as bordas e a saída
+  O QUE NÃO ENTROU: as máscaras do Sapphire (Mask, Mocha), que o app faz pela máscara da camada; Opacity All Opaque e
+  As Premult seguem o S_EdgeDetect, sem medida própria; 16 e 32 bpc. Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.setching"
+    name="S_Etching"
+    name-en="S_Etching"
+    desc="O Etching do Sapphire: a imagem vira gravura em linhas cruzadas que engrossam nas sombras, com bordas desenhadas, igual ao After Effects."
+    desc-en="Sapphire's Etching: turns the image into a cross-hatched engraving whose lines thicken in the shadows, with drawn edges, as in After Effects."
+    category="stylize"
+    tags="s_etching,etching,gravura,hachura,linhas,engraving,sapphire,boris,after effects">
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="sX" src="buffer" />
+        <texture id="bwB" src="buffer" />
+        <texture id="wX" src="buffer" />
+        <texture id="eX" src="buffer" />
+        <texture id="wY" src="buffer" />
+        <texture id="eY" src="buffer" />
+        <slider id="linesFrequency" label="Lines Frequency" default="50.0" min="0.0" max="500.0" step="0.1" snap="50.0" />
+        <slider id="lines1Frequency" label="Lines1 Frequency" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="lines2Frequency" label="Lines2 Frequency" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="linesAngle" label="Lines Angle" default="0.0" min="-180.0" max="180.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="lines1Angle" label="Lines1 Angle" default="-30.0" min="-180.0" max="180.0" step="0.1" type="angle" snap="-30.0" />
+        <slider id="lines2Angle" label="Lines2 Angle" default="20.0" min="-180.0" max="180.0" step="0.1" type="angle" snap="20.0" />
+        <point id="linesShift" label="Lines Shift" defaultX="0.5" defaultY="0.5" />
+        <slider id="linesSharpness" label="Lines Sharpness" default="4.0" min="0.0" max="50.0" step="0.01" snap="4.0" />
+        <slider id="linesAddWidth" label="Lines Add Width" default="0.0" min="-2.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="smoothSource" label="Smooth Source" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <color id="color1" label="Color1" default="#FFFFFF" />
+        <color id="color0" label="Color0" default="#000000" />
+        <slider id="waveAmp" label="Wave Amp" default="0.09999084" min="0.0" max="5.0" step="0.01" snap="0.09999084" />
+        <slider id="waveFrequency" label="Wave Frequency" default="2.0" min="0.0" max="20.0" step="0.01" snap="2.0" />
+        <slider id="warpAmp" label="Warp Amp" default="0.03999329" min="-1.0" max="1.0" step="0.001" snap="0.03999329" />
+        <slider id="warpSmooth" label="Warp Smooth" default="10.56" min="0.0" max="200.0" step="0.1" snap="10.56" />
+        <slider id="edgesScale" label="Edges Scale" default="0.5" min="0.0" max="10.0" step="0.01" snap="0.5" />
+        <slider id="edgesThreshold" label="Edges Threshold" default="0.29998779" min="0.0" max="5.0" step="0.01" snap="0.29998779" />
+        <slider id="edgesWidth" label="Edges Width" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="edgesSharpness" label="Edges Sharpness" default="3.0" min="0.0" max="20.0" step="0.01" snap="3.0" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+    </params>
+    <preview amostra="personagem" />
+    <passes>
+        <pass target="sX" skipIfZero="smoothSource" />                 <!-- 0: Smooth Source em x -->
+        <pass target="bwB" skipIfZero="smoothSource" />                <!-- 1: em y -->
+        <pass target="wX,eX" skipIfZero="warpSmooth,edgesWidth" />     <!-- 2: Warp Smooth e Edges Width em x -->
+        <pass target="wY,eY" skipIfZero="warpSmooth,edgesWidth" />     <!-- 3: em y -->
+        <pass />                                                       <!-- 4: a gravura -->
+    </passes>
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;
+const float TAU = 6.283185307179586;
+// fragColor1 (o alvo 2 de `target="wX,eX"`) vem declarado pelo prelúdio
+
+// Os sliders do Sapphire chegam em ponto fixo 16.16, arredondados.
+float fixo(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (as larguras são em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+// Pixel q da IMAGEM (linha 0 em cima) <-> texel do buffer.
+ivec2 texelDe(ivec2 q) { return gInicio + ivec2(q.x, gDePe ? gN.y - 1 - q.y : q.y); }
+ivec2 imagemDe(ivec2 t) { ivec2 q = t - gInicio; if (gDePe) q.y = gN.y - 1 - q.y; return q; }
+
+/** Espelha o índice repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+vec4 gravarFloat(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+// ---- o núcleo das três caixas (o do S_EdgeDetect) ---------------------------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** As larguras do Sapphire (px da composição) sem subpixel: arredondadas (medido). */
+int largura(float v) { return int(floor(clamp(fixo(v) * gEscala, 0.0, LARGURA_MAX) + 0.5)); }
+
+// ---- a fonte e o cinza -------------------------------------------------------------------------
+// Opacity: Normal = pré-multiplicada; As Premult = a cor reta tomada como pré-multiplicada; All Opaque = cor reta, alfa 1.
+vec4 fonteEm(ivec2 q) {
+    vec4 s = texelFetch(inputImg, texelDe(q), 0);
+    s.rgb = floor(s.rgb * 255.0 + 0.5) / 255.0;
+    if (opacity == 1) return vec4(s.rgb * s.a, s.a);
+    if (opacity == 2) return s;
+    return vec4(s.rgb, 1.0);
+}
+
+float cinzaEm(ivec2 q) {
+    vec3 c = fonteEm(q).rgb;
+    return (0.3125 * c.r + 0.5 * c.g) + 0.1875 * c.b;
+}
+
+float sxEm(ivec2 q) {
+    int n = largura(smoothSource);
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) soma += pesoDasCaixas(d, n) * cinzaEm(ivec2(espelhar(q.x + d, gN.x), q.y));
+    return soma;
+}
+
+float bwEm(ivec2 q) {
+    if (largura(smoothSource) <= 0) return cinzaEm(q);
+    return lerFloat(texelFetch(bwB, texelDe(q), 0));
+}
+
+float bwY(ivec2 q) {
+    int n = largura(smoothSource);
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) soma += pesoDasCaixas(d, n) * lerFloat(texelFetch(sX, texelDe(ivec2(q.x, espelhar(q.y + d, gN.y))), 0));
+    return soma;
+}
+
+// ---- o bw desfocado para o Warp (x) e para as bordas (y) ---------------------------------------
+vec2 duploX(ivec2 q) {
+    int nw = largura(warpSmooth), ne = largura(edgesWidth);
+    int n = max(nw, ne);
+    vec2 soma = vec2(0.0);
+    for (int d = -n; d <= n; d++) {
+        float b = bwEm(ivec2(espelhar(q.x + d, gN.x), q.y));
+        soma += vec2(pesoDasCaixas(d, nw), pesoDasCaixas(d, ne)) * b;
+    }
+    return soma;
+}
+
+vec2 duploY(ivec2 q) {
+    int nw = largura(warpSmooth), ne = largura(edgesWidth);
+    int n = max(nw, ne);
+    vec2 soma = vec2(0.0);
+    for (int d = -n; d <= n; d++) {
+        ivec2 t = texelDe(ivec2(q.x, espelhar(q.y + d, gN.y)));
+        soma += vec2(pesoDasCaixas(d, nw) * lerFloat(texelFetch(wX, t, 0)), pesoDasCaixas(d, ne) * lerFloat(texelFetch(eX, t, 0)));
+    }
+    return soma;
+}
+
+float warpEm(int x, int y) {
+    ivec2 q = ivec2(x, y);
+    return largura(warpSmooth) > 0 ? lerFloat(texelFetch(wY, texelDe(q), 0)) : bwEm(q);
+}
+
+float bordaEm(int x, int y) {
+    ivec2 q = ivec2(x, y);
+    return largura(edgesWidth) > 0 ? lerFloat(texelFetch(eY, texelDe(q), 0)) : bwEm(q);
+}
+
+/** Diferença central sem dividir por 2; na borda, um lado só vezes 2; y = a linha de cima menos a de baixo. */
+vec2 gradWarp(ivec2 q) {
+    int x = q.x, y = q.y;
+    float gx, gy;
+    if (gN.x < 2) gx = 0.0;
+    else if (x == 0) gx = (warpEm(1, y) - warpEm(0, y)) * 2.0;
+    else if (x == gN.x - 1) gx = (warpEm(x, y) - warpEm(x - 1, y)) * 2.0;
+    else gx = warpEm(x + 1, y) - warpEm(x - 1, y);
+    if (gN.y < 2) gy = 0.0;
+    else if (y == 0) gy = (warpEm(x, 0) - warpEm(x, 1)) * 2.0;
+    else if (y == gN.y - 1) gy = (warpEm(x, y - 1) - warpEm(x, y)) * 2.0;
+    else gy = warpEm(x, y - 1) - warpEm(x, y + 1);
+    return vec2(gx, gy) * (0.05 * float(gN.x) * fixo(warpAmp));
+}
+
+vec2 gradBorda(ivec2 q) {
+    int x = q.x, y = q.y;
+    float gx, gy;
+    if (gN.x < 2) gx = 0.0;
+    else if (x == 0) gx = (bordaEm(1, y) - bordaEm(0, y)) * 2.0;
+    else if (x == gN.x - 1) gx = (bordaEm(x, y) - bordaEm(x - 1, y)) * 2.0;
+    else gx = bordaEm(x + 1, y) - bordaEm(x - 1, y);
+    if (gN.y < 2) gy = 0.0;
+    else if (y == 0) gy = (bordaEm(x, 0) - bordaEm(x, 1)) * 2.0;
+    else if (y == gN.y - 1) gy = (bordaEm(x, y - 1) - bordaEm(x, y)) * 2.0;
+    else gy = bordaEm(x, y - 1) - bordaEm(x, y + 1);
+    return vec2(gx, gy) * (0.05 * float(gN.x) * fixo(edgesScale));
+}
+
+/** 0 -> 1 -> 0 com período 2 (medido). */
+float bounce(float v) { return abs(v - 2.0 * floor((v + 1.0) * 0.5)); }
+
+float linhas(vec2 p, float angulo, float freq) {
+    float a = -(fixo(angulo) + fixo(linesAngle)) / 360.0;     // o AE guarda o ângulo com o sinal trocado (medido)
+    float f = fixo(freq) * fixo(linesFrequency) * 2.0;
+    float d1 = p.x * cos(TAU * (a + 0.25)) + p.y * sin(TAU * (a + 0.25));
+    float d0 = p.x * cos(TAU * a) + p.y * sin(TAU * a);
+    return bounce(f * (d1 + fixo(waveAmp) * 0.1 * sin(TAU * fixo(waveFrequency) * d0)));
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = imagemDe(t);
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+
+    if (acPass < 4) {
+        if (acPass == 0) { fragColor = gravarFloat(fora ? 0.0 : sxEm(q)); return; }
+        if (acPass == 1) { fragColor = gravarFloat(fora ? 0.0 : bwY(q)); return; }
+        vec2 v = fora ? vec2(0.0) : (acPass == 2 ? duploX(q) : duploY(q));
+        fragColor = gravarFloat(v.x);
+        fragColor1 = gravarFloat(v.y);
+        return;
+    }
+
+    vec4 s = texelFetch(inputImg, t, 0);
+    if (fora) { fragColor = s; return; }
+
+    float W = float(gN.x);
+    float bw = bwEm(q);
+    // x de −1 a 1 na largura, y para cima, no centro do pixel
+    vec2 xy = vec2(-1.0 + (2.0 * float(q.x) + 1.0) / W, float(gN.y) / W - (2.0 * float(q.y) + 1.0) / W);
+    vec2 sh = linesShift * vec2(gN);
+    vec2 centro = vec2(2.0 * sh.x / W - 1.0, float(gN.y) / W - 2.0 * sh.y / W);
+    vec2 xy2 = xy - centro + gradWarp(q);
+    float sl = fixo(linesSharpness) + 1.0;
+    float etch = (min(linhas(xy2, lines1Angle, lines1Frequency), linhas(xy2, lines2Angle, lines2Frequency))
+                  + (-1.0 + (1.0 / sl + 1.0) * (bw - fixo(linesAddWidth)))) * sl;
+    float edges = clamp(length(gradBorda(q)) - fixo(edgesThreshold), 0.0, 1.0);
+    float b2 = (bw - 0.5) * (1.0 + fixo(edgesSharpness)) + 0.5;
+    float dest = etch + (b2 - etch) * edges;
+    vec3 cor = color0.rgb + (color1.rgb - color0.rgb) * dest;
+    // o resultado é pré-multiplicado com o alfa da fonte; a saída do motor é a cor reta (medido)
+    float a = opacity == 0 ? 1.0 : s.a;
+    vec3 reta = a > 0.0 ? clamp(cor / a, 0.0, 1.0) : vec3(0.0);
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, a);
+}
+]]></shader>
+</effect>

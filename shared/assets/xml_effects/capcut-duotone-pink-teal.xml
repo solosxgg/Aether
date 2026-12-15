@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Duotone Pink/Teal (CapCut) — rosa escuro + teal claro.
+-->
+<effect
+    id="nova.effect.capcut.duotone.pinkteal"
+    name="Duotone Pink/Teal (CapCut)"
+    name-en="Duotone Pink/Teal (CapCut)"
+    desc="Duotone rosa e teal."
+    desc-en="Pink-and-teal duotone."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,duotone,pink,teal,rosa">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float y = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 dark = vec3(0.55, 0.10, 0.45);
+    vec3 light = vec3(0.60, 1.00, 0.95);
+    vec3 col = mix(dark, light, y);
+    fragColor = vec4(mix(src.rgb, col, intensity), src.a);
+}
+
+    ]]></shader>
+</effect>

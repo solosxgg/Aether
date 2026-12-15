@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Lens Distortion (`lnsd`, linear): a distorção de lente (barril/almofada) a partir
+  do centro da imagem. Lido no `MBLooksUI_5_0.dll` (08/11/2026): o render `0x1803f5780` copia a entrada para uma
+  textura com filtro LINEAR e borda presa e chama `FilmKernel_LensDistortPos` (Distortion ≥ 0) ou
+  `FilmKernel_LensDistortNeg` (< 0); o host do cbuffer é o `0x18044ac20` (tools/looks/benchmark/lnsd.py), no app o
+  `ContasDoLooks.lensDistortion`. r = distância ao centro em meias diagonais; Flatten deixa o meio sem distorção.
+  Positivo: o meio amplia e a borda comprime (barril), com o canto no canto; negativo: o contrário (almofada),
+  com a borda de cima na borda.
+
+  Os padrões NÃO estão no motor (o slot 9 devolve 0 para os dois): 0 é sem distorção, o mesmo que o motor lê num
+  bloco curto. Os presets da pasta usam Distortion de −25 a 0,5 e Flatten 0 a 35.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Lens Distortion).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.lensdistortion"
+    name="Looks: Lens Distortion"
+    name-en="Looks: Lens Distortion"
+    desc="A ferramenta Lens Distortion do Magic Bullet Looks: a distorção de barril ou almofada de uma lente, a partir do centro, com o meio protegido pelo Flatten."
+    desc-en="Magic Bullet Looks' Lens Distortion tool: a lens's barrel or pincushion distortion from the center, with Flatten keeping the middle undistorted."
+    category="looks"
+    stage="mblooks"
+    looks="lnsd"
+    tags="magic bullet,looks,red giant,lens distortion,distorcao,distortion,lente,lens,barril,barrel,almofada,pincushion,olho de peixe,fisheye">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="distortion" label="Distortion" default="0.0" min="-100.0" max="100.0" step="0.1" />
+        <slider id="flatten" label="Flatten" default="0.0" min="0.0" max="100.0" step="0.1" />
+    </params>
+
+    <!-- Na vitrine, o padrão (0) não distorce: o barril dos presets da pasta. -->
+    <preview>
+        <set param="distortion" value="-25.0" />
+        <set param="flatten" value="25.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

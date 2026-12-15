@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_TEXTURECELLS — o Texture Cells do Sapphire (Boris FX)
+  ============================================================================
+
+  Item 14 da docs/LISTA-100-EFEITOS-AE.md (usado em 7 presets, destrava 7).
+
+  ATENCAO — ESTE EFEITO E APROXIMADO, NAO MEDIDO (04/12/2026).
+
+  Texture Cells = ruido celular (Worley / Voronoi): o quadro vira uma grade de celulas organicas com fronteiras
+  pretas (ou de qualquer cor) e miolo claro (ou de qualquer cor). Visual de pele de girafa, parede de concreto,
+  cell membrane. A nocao e classica; a conta exata do Sapphire (seedable + mix do F1/F2) esta na sapphire_ae.dll.
+
+  Rodar `tools/sapphire/extrair.py TextureCells` para medir.
+
+  Nocao do shader:
+   - Para cada pixel p, divide em celulas de tamanho `scale`;
+   - Perturba o centro de cada celula vizinha com `hash21(cell)`;
+   - F1 = distancia ao centro perturbado mais proximo;
+   - F2 = distancia ao segundo mais proximo;
+   - edge = F2 - F1  (aumenta nas FRONTEIRAS entre celulas);
+   - saida = mix(colorCell, colorEdge, smoothstep(edgeThresh - feather, edgeThresh, edge))
+   - Opacity mistura com a fonte.
+
+  iOS: GLSL ES 3.0 + hash21/vecotr math; compila pela ponte Metal.
+-->
+<effect
+    id="nova.effect.stexturecells"
+    name="S_TextureCells"
+    name-en="S_TextureCells"
+    desc="O Texture Cells do Sapphire: ruido celular (Voronoi) para pele de girafa, parede de concreto, membrana. APROXIMADO: ainda nao medido contra o After Effects."
+    desc-en="Sapphire's Texture Cells: cellular (Voronoi) noise for giraffe skin, concrete, cell membranes. APPROXIMATE: not yet measured against After Effects."
+    category="generate"
+    blend="mode"
+    tags="s_texturecells,texture cells,voronoi,worley,celular,organic,textura,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="scale"       label="Scale"       default="0.12" min="0.01" max="0.5" step="0.005" snap="0.1,0.25" />
+        <slider id="edgeWidth"   label="Edge Width"  default="0.25" min="0.0"  max="1.0" step="0.01"  snap="0.25" />
+        <slider id="edgeFeather" label="Edge Feather" default="0.08" min="0.0" max="0.3" step="0.005" snap="0.0" />
+        <color  id="colorCell"   label="Cell Color"   default="#F0E5D0" />
+        <color  id="colorEdge"   label="Edge Color"   default="#2B1F10" />
+        <slider id="seed"        label="Seed"        default="0.0"  min="0.0" max="100.0" step="1.0"  snap="0.0" />
+        <slider id="opacity"     label="Opacity"     default="1.0"  min="0.0" max="1.0"  step="0.01" snap="0.0,1.0" />
+    </params>
+
+    <preview amostra="escuro">
+        <set param="scale" value="0.14" />
+    </preview>
+
+    <shader><![CDATA[
+
+vec2 hash22(vec2 p, float s) {
+    p = fract(p * vec2(123.34 + s, 456.21 - s));
+    p += dot(p, p + 45.32);
+    return fract(p * vec2(23.14, 14.73));
+}
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float a = src.a;
+    vec3 reta = a > 0.0 ? src.rgb / a : vec3(0.0);
+
+    // Coord corrigida pelo aspecto para as celulas nao achatarem.
+    vec2 uv = acScreenNorm * vec2(acAspect, 1.0) / max(scale, 0.0005);
+    vec2 iuv = floor(uv);
+    vec2 fuv = fract(uv);
+
+    float f1 = 10.0, f2 = 10.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 offset = vec2(float(i), float(j));
+            vec2 ponto = offset + hash22(iuv + offset, seed);
+            float d = length(ponto - fuv);
+            if (d < f1) { f2 = f1; f1 = d; }
+            else if (d < f2) { f2 = d; }
+        }
+    }
+
+    float edge = f2 - f1;
+    float t = smoothstep(edgeWidth - edgeFeather, edgeWidth + 0.001, edge);
+    vec3 textura = mix(colorEdge.rgb, colorCell.rgb, t);
+
+    vec3 saida = mix(reta, textura, clamp(opacity, 0.0, 1.0));
+    fragColor = vec4(saida * a, a);
+}
+
+    ]]></shader>
+</effect>

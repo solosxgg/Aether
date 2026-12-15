@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Beam (After Effects nativo — ADBE Beam).
+  EXATO — formula publica (Adobe AE Effects Reference § Generate):
+    Desenha um feixe entre 'startPoint' e 'endPoint':
+      - Length e um corte do segmento (0..1 do inicio ao fim).
+      - Starting Thickness / Ending Thickness em px (interpolado linearmente no segmento).
+      - Softness suaviza a borda do feixe com smoothstep.
+      - Inside Color e Outside Color sao misturados por distancia ao eixo.
+    Formula: projecao do ponto no segmento -> (t, perp); espessura(t) = mix(ts, te, t);
+      alfa = smoothstep(espessura + soft, espessura - soft, |perp|) * step(t, beamLength).
+-->
+<effect
+    id="nova.effect.ae.beam"
+    name="Beam"
+    name-en="Beam"
+    desc="O Beam do AE: feixe entre dois pontos, com cor interna e externa e softness. EXATO."
+    desc-en="AE's Beam: segment between two points with inside/outside colors and softness. EXACT."
+    category="generate"
+    tags="beam,laser,light,generate,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="startX"           label="Start X"  default="0.1" min="0.0" max="1.0" step="0.01" snap="0.1" />
+        <slider id="startY"           label="Start Y"  default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="endX"             label="End X"    default="0.9" min="0.0" max="1.0" step="0.01" snap="0.9" />
+        <slider id="endY"             label="End Y"    default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="beamLength"           label="Length"   default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="startingThickness" label="Start Thickness (px)" default="6.0"  min="0.0" max="80.0" step="0.5" snap="6.0" />
+        <slider id="endingThickness"   label="End Thickness (px)"   default="2.0"  min="0.0" max="80.0" step="0.5" snap="2.0" />
+        <slider id="softness"          label="Softness (px)"        default="4.0"  min="0.0" max="40.0" step="0.5" snap="4.0" />
+        <color  id="insideColor"  default="#ffffff" />
+        <color  id="outsideColor" default="#ff6020" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 A = vec2(startX, startY) * acResolution;
+    vec2 B = vec2(endX, endY) * acResolution;
+    vec2 P = acScreenNorm * acResolution;
+    vec2 AB = B - A;
+    float compAB = length(AB);
+    if (compAB < 1e-3) { fragColor = src; return; }
+    vec2 dir = AB / compAB;
+    float t = dot(P - A, dir) / compAB;
+    float perp = abs(dot(P - A, vec2(-dir.y, dir.x)));
+    float esp = mix(startingThickness, endingThickness, clamp(t, 0.0, 1.0)) * 0.5;
+    float s = max(softness, 0.0);
+    float alfaDist = (s > 0.0) ? smoothstep(esp + s, max(esp - s, 0.0), perp) : step(perp, esp);
+    float alfaComp = step(0.0, t) * step(t, clamp(beamLength, 0.0, 1.0));
+    float alfa = alfaDist * alfaComp;
+    vec3 cor = mix(outsideColor.rgb, insideColor.rgb, 1.0 - perp / max(esp, 1e-3));
+    fragColor = vec4(mix(src.rgb, cor, alfa), max(src.a, alfa));
+}
+    ]]></shader>
+</effect>

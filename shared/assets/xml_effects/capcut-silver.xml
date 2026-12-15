@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Silver (CapCut) — tons de prata: luma com leve viés azul-neutro.
+-->
+<effect
+    id="nova.effect.capcut.silver"
+    name="Silver (CapCut)"
+    name-en="Silver (CapCut)"
+    desc="Tons de prata com viés frio."
+    desc-en="Silver tone with cool bias."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,silver,prata,monocromatico,frio">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float y = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 silver = vec3(y) * vec3(0.95, 0.97, 1.05);
+    silver = pow(silver, vec3(0.9));
+    fragColor = vec4(mix(src.rgb, silver, intensity), src.a);
+}
+
+    ]]></shader>
+</effect>

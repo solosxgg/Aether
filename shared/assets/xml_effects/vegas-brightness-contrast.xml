@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Brightness and Contrast (VEGAS Pro).
+  EXATO: medido no próprio VEGAS 22 (tools/vegas/rodar_oraculo.py fotos, numa rampa de cinza, 05/12/2026):
+    y = clamp((x + Brightness − Centro) · k + Centro)
+    k = 1 / (1 − Contrast) com Contrast ≥ 0 (em 1 vira degrau no centro); k = 1 + Contrast com Contrast < 0
+  O brilho soma antes do contraste e não há corte entre os dois (−0,25 de brilho com −0,5 de contraste leva o preto
+  a 0,125, não a 0,25). Os três canais iguais; o alfa não muda.
+-->
+<effect
+    id="nova.effect.vegasbrightnesscontrast"
+    name="Brilho e contraste (VEGAS)"
+    name-en="Brightness and Contrast (VEGAS)"
+    desc="O Brilho e contraste do VEGAS Pro, com a mesma conta. EXATO."
+    desc-en="VEGAS Pro's Brightness and Contrast, with the same math. EXACT."
+    category="color"
+    blend="true"
+    tags="vegas,brilho,contraste,brightness,contrast,cor">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="brightness" label="Brilho" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="contrast" label="Contraste" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="center" label="Centro" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+    </params>
+    <preview>
+        <set param="contrast" value="0.4" />
+        <set param="brightness" value="0.05" />
+    </preview>
+    <shader><![CDATA[
+void main() {
+    vec4 c = texture(inputImg, acScreenNorm);
+    float k = contrast >= 0.0 ? 1.0 / max(1.0 - contrast, 1e-6) : 1.0 + contrast;
+    vec3 rgb = (c.rgb + brightness - center) * k + center;
+    fragColor = vec4(clamp(rgb, 0.0, 1.0), c.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Lens Flare (CapCut) — brilho procedural estático com halo e fantasma anamórfico horizontal.
+  Centro define a posição do sol; Intensidade escala o brilho; Cor é a tinta do halo.
+-->
+<effect
+    id="nova.effect.capcut.lens-flare"
+    alcance="0"
+    name="Lens Flare (CapCut)"
+    name-en="Lens Flare (CapCut)"
+    desc="Brilho de lente estático com halo e fantasma anamórfico."
+    desc-en="Static procedural lens flare with halo and anamorphic streak."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,lens,flare,sun,brilho,halo">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="centerX" label="Centro X" default="0.3" min="0.0" max="1.0" step="0.01" />
+        <slider id="centerY" label="Centro Y" default="0.3" min="0.0" max="1.0" step="0.01" />
+        <slider id="intensity" label="Intensidade" default="0.8" min="0.0" max="3.0" step="0.01" />
+        <color  id="flareColor" label="Cor" default="#FFF0C8" />
+        <slider id="streak" label="Faixa anamórfica" default="0.7" min="0.0" max="2.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 c = texture(inputImg, uv);
+    vec2 d = uv - vec2(centerX, centerY);
+
+    float core = exp(-dot(d, d) * 140.0);
+    float halo = exp(-dot(d, d) * 15.0) * 0.4;
+    float streakH = exp(-d.y * d.y * 2500.0) * exp(-abs(d.x) * 2.0) * streak;
+
+    vec3 glow = flareColor.rgb * (core + halo + streakH) * intensity;
+    fragColor = vec4(c.rgb + glow, c.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Film Print (`filp`, linear): a imagem pela curva de uma cópia de cinema (4 emulsões
+  de cópia, a tabela 32³ de cada uma vem do próprio plugin), com a temperatura, o tint, a exposição, o contraste, a
+  saturação, o Skin Tone, o Vintage/Modern e o grão. Lido no `MBLooksUI_5_0.dll` (26/11/2026): o render `0x1803f2780`,
+  `FilmKernel_LinToCineon`/`FilmPrintSkin`, `FilmKernel_FilmPrint`, `FilmKernel_CubeLut` e `FilmKernel_FilmPost`
+  (tools/looks/benchmark/filp.py); o host é o `ContasDoLooks.filmPrint`. Rodada `filp` no AE: ver o LEIAME do Looks.
+
+  As tabelas: `assets/mblooks/filp/<emulsão>.lut` (os `.cube` do recurso `FTL` do DLL, int16 × 10 000 — as 4 casas do
+  texto, sem perda; as cópias têm valores negativos). O grão anda com o quadro (semente (quadro + 1)·123456).
+  "None" (Film Stock fora de 0..3 no AE; aqui a 5ª opção): sem tabela, Cineon → linear → vídeo no lugar.
+
+  Os padrões são os do motor (slot 9 `0x180414ad0`): Kodak 2383, Saturation 100, Grain 50, Strength 100.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Film Print).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.filmprint"
+    name="Looks: Film Print"
+    name-en="Looks: Film Print"
+    desc="A ferramenta Film Print do Magic Bullet Looks: a cor de uma cópia de cinema (4 emulsões de cópia), com temperatura, tint, exposição, contraste, saturação, tom de pele, Vintage/Modern e o grão da emulsão."
+    desc-en="Magic Bullet Looks' Film Print tool: the color of a motion-picture print (4 print stocks), with temperature, tint, exposure, contrast, saturation, skin tone, Vintage/Modern and the stock's grain."
+    category="looks"
+    stage="mblooks"
+    looks="filp"
+    tags="magic bullet,looks,red giant,film,filme,print,cópia,emulsão,stock,kodak,fuji,2383,pele,skin,grão,grain,vintage,cinema">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <selector id="filmStock" label="Film Stock" default="0"
+            options="Kodak 2383|Kodak 2395|Fujifilm 3510|Fujifilm 3521XD|None" />
+        <slider id="temperature" label="Color Temperature" default="0.0" min="-100.0" max="100.0" step="0.1" />
+        <slider id="tint" label="Tint" default="0.0" min="-100.0" max="100.0" step="0.1" />
+        <slider id="exposure" label="Exposure" default="0.0" min="-2.0" max="2.0" step="0.01" min-digitado="-10.0" max-digitado="10.0" />
+        <slider id="contrast" label="Contrast" default="0.0" min="-100.0" max="200.0" step="0.1" />
+        <slider id="saturation" label="Saturation" default="100.0" min="0.0" max="200.0" step="0.1" min-digitado="-100.0" max-digitado="400.0" />
+        <slider id="skinTone" label="Skin Tone" default="0.0" min="-100.0" max="100.0" step="0.1" />
+        <slider id="vintage" label="Vintage/Modern" default="0.0" min="-100.0" max="100.0" step="0.1" />
+        <slider id="grain" label="Grain" default="50.0" min="0.0" max="100.0" step="0.1" max-digitado="1000.0" />
+        <slider id="strength" label="Strength" default="100.0" min="0.0" max="100.0" step="0.1" min-digitado="-100.0" max-digitado="200.0" />
+    </params>
+
+    <!-- Na vitrine: a emulsão mais comum da pasta (Kodak 2383, 19 dos 37 blocos) com o contraste baixo deles. -->
+    <preview>
+        <set param="contrast" value="-50.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

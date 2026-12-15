@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.shred"
+    name="Retalhos (Blurrr)"
+    name-en="Shred (Blurrr)"
+    desc="Fatias verticais deslocadas — papel picado."
+    desc-en="Vertical slices offset — shredded paper."
+    category="distort"
+    tags="blurr,shred,strips,paper,glitch">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="strips"  label="Fatias"    default="40.0" min="4.0" max="200.0" step="1.0" />
+        <slider id="offset"  label="Deslocar"  default="0.08" min="0.0" max="0.4"   step="0.005" />
+        <slider id="gap"     label="Frestas"   default="0.1"  min="0.0" max="0.6"   step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+float h11(float x) { return fract(sin(x * 523.713) * 93731.613); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float col = floor(uv.x * strips);
+    float f   = fract(uv.x * strips);
+    float dy = (h11(col) - 0.5) * 2.0 * offset;
+    vec2 s = vec2(uv.x, clamp(uv.y - dy, 0.0, 1.0));
+    vec4 c = texture(inputImg, s);
+    float band = smoothstep(0.0, gap, f) * smoothstep(1.0, 1.0 - gap, f);
+    fragColor = vec4(c.rgb * band, c.a * band);
+}
+    ]]></shader>
+</effect>

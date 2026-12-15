@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Circles Overlay (CapCut) — círculos brilhantes flutuando (festa).
+-->
+<effect
+    id="nova.effect.capcut.circles.overlay"
+    name="Circles Overlay (CapCut)"
+    name-en="Circles Overlay (CapCut)"
+    desc="Círculos coloridos flutuando."
+    desc-en="Floating colored circles."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,circles,overlay,festa,bokeh">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="count" label="Quantidade" default="8.0" min="1.0" max="20.0" step="1.0" />
+        <slider id="speed" label="Velocidade" default="0.3" min="0.0" max="2.0" step="0.05" />
+        <slider id="opacity" label="Opacidade" default="0.6" min="0.0" max="1.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec2 uv = acScreenNorm * vec2(acAspect, 1.0);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 col = src.rgb;
+    int n = int(count);
+    for (int i = 0; i < 20; i++) {
+        if (i >= n) break;
+        float fi = float(i);
+        vec2 c = vec2(fract(hash(vec2(fi, 1.0)) + acTime * speed * 0.1 * (0.5 + hash(vec2(fi, 3.0))))
+                      * acAspect,
+                      fract(hash(vec2(fi, 2.0)) - acTime * speed * 0.15));
+        float d = distance(uv, c);
+        float r = 0.04 + hash(vec2(fi, 5.0)) * 0.08;
+        float ring = smoothstep(r, r * 0.7, d) * (1.0 - smoothstep(r * 0.9, r * 1.0, d));
+        vec3 tint = vec3(hash(vec2(fi, 7.0)), hash(vec2(fi, 11.0)), hash(vec2(fi, 13.0))) * 0.6 + 0.4;
+        col += tint * ring * opacity;
+    }
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

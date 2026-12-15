@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Starglow (CapCut) — 4 raios cruzados nos highlights.
+-->
+<effect
+    id="nova.effect.capcut.starglow"
+    alcance="0"
+    name="Starglow (CapCut)"
+    name-en="Starglow (CapCut)"
+    desc="Estrelas de 4 pontas nos highlights."
+    desc-en="4-point star on highlights."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,starglow,estrela,brilho,highlight">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="comprimento" label="Comprimento" default="0.1" min="0.0" max="0.3" step="0.005" />
+        <slider id="strength" label="Força" default="1.2" min="0.0" max="3.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+vec3 sampleStreak(vec2 uv, vec2 dir) {
+    vec3 acc = vec3(0.0);
+    const int N = 10;
+    for (int i = 1; i <= N; i++) {
+        float t = float(i) / float(N);
+        vec3 s = texture(inputImg, clamp(uv + dir * t, 0.0, 1.0)).rgb;
+        float y = dot(s, vec3(0.299, 0.587, 0.114));
+        acc += s * smoothstep(0.75, 1.0, y) * (1.0 - t);
+    }
+    return acc / float(N);
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec3 star = vec3(0.0);
+    vec2 h = vec2(comprimento, 0.0);
+    vec2 v = vec2(0.0, comprimento);
+    star += sampleStreak(uv,  h) + sampleStreak(uv, -h);
+    star += sampleStreak(uv,  v) + sampleStreak(uv, -v);
+    fragColor = vec4(src.rgb + star * strength, src.a);
+}
+
+    ]]></shader>
+</effect>

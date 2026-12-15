@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fade In (CapCut) — fade do preto rápido com acProgress.
+-->
+<effect
+    id="nova.effect.capcut.fade.in"
+    name="Fade In (CapCut)"
+    name-en="Fade In (CapCut)"
+    desc="Fade do preto na entrada."
+    desc-en="Fade-in from black."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,fade,in,entrada,transition">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="duration" label="Duração" default="0.3" min="0.05" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float t = smoothstep(0.0, duration, acProgress);
+    fragColor = vec4(src.rgb * t, src.a);
+}
+
+    ]]></shader>
+</effect>

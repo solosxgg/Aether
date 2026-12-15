@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Film Damage — item 44 da LISTA-100 (4 presets usam, 2 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Rodar `tools/bccfilmdamage/benchmark`.
+  Diferente do `sapphire-film-damage.xml` (ja no repo). O BCC Film Damage e um composite de
+  riscos verticais + poeira + flicker na exposicao.
+-->
+<effect
+    id="nova.effect.bccfilmdamage"
+    name="BCC Film Damage"
+    name-en="BCC Film Damage"
+    desc="O Film Damage do BCC: riscos, poeira e flicker na exposicao, visual de filme velho. APROXIMADO."
+    desc-en="BCC's Film Damage: scratches, dust and exposure flicker — old-film look. APPROXIMATE."
+    category="distort"
+    blend="mode"
+    tags="bcc film damage,film damage,filme,riscos,poeira,velho,retro,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="scratches" label="Scratches" default="0.5"  min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="scratchFreq" label="Scratch Frequency" default="60.0" min="10.0" max="300.0" step="1.0" snap="60.0" />
+        <slider id="dust"      label="Dust"      default="0.3"  min="0.0" max="1.0" step="0.01" snap="0.0,0.3" />
+        <slider id="flicker"   label="Flicker"   default="0.15" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="speed"     label="Speed"     default="20.0" min="0.0" max="120.0" step="1.0" snap="20.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float passo = floor(acTime * speed);
+    // Riscos verticais: colunas aleatorias ganham uma linha escura/clara ao longo de Y.
+    float col = floor(acScreenNorm.x * scratchFreq);
+    float rngCol = hash21(vec2(col, passo));
+    float risco = (rngCol > 1.0 - scratches * 0.05) ? (hash21(vec2(col + 7.0, passo)) * 2.0 - 1.0) : 0.0;
+    // Poeira: pontos escuros ou claros esparsos.
+    vec2 pxUV = acScreenNorm * acResolution / 2.0;
+    float rngDust = hash21(floor(pxUV) + vec2(passo));
+    float poeira = (rngDust > 1.0 - dust * 0.015) ? (rngDust > 0.995 ? 1.0 : -1.0) : 0.0;
+    // Flicker: multiplicador global.
+    float flick = 1.0 + (hash21(vec2(passo, 3.14)) - 0.5) * 2.0 * flicker;
+    vec3 saida = src.rgb * flick + vec3(risco + poeira) * src.a;
+    fragColor = vec4(clamp(saida, 0.0, 1.0), src.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   CC TONER — o CC Toner do After Effects (Cycore), lido do Toner.aex e medido
+  ============================================================================
+  Pinta a imagem pela luminância com 2, 3 ou 5 cores (ou uma só). A conta é a do plugin
+  (`CycoreFXHD/Toner.aex`, decompilado em tools/cctoner/leitura; funções 0x180003820, 0x1800040d0,
+  0x180004390 e 0x180002ee0), em 8 bits:
+  - luminância em float32: (R·0,299 + G·0,587) + B·0,114, com R, G e B em 0..255;
+  - f = luminância × ((n − 1)/255); a parte inteira i (presa em 0..n−2) escolhe o par de cores, a
+    fração mistura o par: trunc((c[i+1] − c[i])·(f − i) + c[i]);
+  - as cores, do escuro para o claro: Duotone = Shadows, Highlights; Tritone = Shadows, Midtones,
+    Highlights; Pentone = Shadows, Darktones, Midtones, Brights, Highlights; Solid = só Midtones
+    (o item "(-" do menu do AE é um separador e cai no Tritone);
+  - Blend w. Original (0..1, ponto fixo 16.16) volta para a fonte: trunc((fonte − cor)·b + cor);
+    com 1 a camada sai como entrou;
+  - o alfa passa direto e a conta é na cor RETA (não pré-multiplicada) — medido.
+  Conferido no AE (tools/cctoner/benchmark, 42 casos em 8 bpc: os quatro modos, cores próprias,
+  Blend, alfa parcial, cores fora da grade de 8 bits): o modelo dá 0 pixels diferentes.
+  Os padrões das cores são os do plugin (Brights e Darktones lidos no ParamsSetup e na rampa).
+
+  Constantes em bits exatos (uintBitsToFloat) e produtos com `mul` (não viram fma): a parte inteira
+  e o trunc dependem do último bit, como no plugin.
+
+  O QUE NÃO ENTROU: o caminho de 16 e 32 bpc do plugin (o app é 8 bits) e as Compositing Options
+  (máscara do efeito) do AE.
+-->
+<effect
+    id="nova.effect.cctoner"
+    name="CC Toner"
+    name-en="CC Toner"
+    desc="Pinta a imagem pela luminância com duas, três ou cinco cores, ou uma só, igual ao CC Toner do After Effects."
+    desc-en="Maps the image's luminance onto two, three or five colours, or a single one, just like After Effects' CC Toner."
+    category="color"
+    tags="cc toner,toner,tritone,duotone,pentone,tom,poster,cycore,cor,colorir">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <selector id="tones" label="Tones" default="1" options="Duotone|Tritone|Pentone|Solid" />
+        <color id="highlights" label="Highlights" default="#FFFFFF" />
+        <color id="brights" label="Brights" default="#C0AA78" />
+        <color id="midtones" label="Midtones" default="#806446" />
+        <color id="darktones" label="Darktones" default="#40320A" />
+        <color id="shadows" label="Shadows" default="#000000" />
+        <slider id="blendOriginal" label="Blend w. Original" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+
+    <shader><![CDATA[
+// `um` vale 1, mas o compilador não sabe (vem de `acIterationCount`, que é 1 neste efeito): (a·b)·um não se
+// funde com a soma seguinte num fma — cada produto arredonda sozinho, como no plugin.
+float um;
+float mul(float a, float b) { return (a * b) * um; }
+
+vec3 nivel(vec4 c) { return floor(clamp(c.rgb, 0.0, 1.0) * 255.0 + 0.5); }
+
+/** FUN_180002ee0: (float)(b − a)·t + (float)a, truncado. */
+vec3 misturar(vec3 a, vec3 b, float t) {
+    return trunc(vec3(mul(b.r - a.r, t), mul(b.g - a.g, t), mul(b.b - a.b, t)) + a);
+}
+
+void main() {
+    um = float(min(acIterationCount, 1));
+    vec4 fonte = texture(inputImg, acScreenNorm);
+    vec3 c = nivel(fonte);
+
+    float b = clamp(blendOriginal, 0.0, 1.0);
+    b = floor(b * 65536.0 + 0.5) / 65536.0;
+    if (b >= 1.0) { fragColor = vec4(c / 255.0, fonte.a); return; }
+
+    // a paleta do escuro para o claro (o último par repete a última cor)
+    vec3 p0, p1, p2, p3, p4;
+    int n;
+    float escala;
+    if (tones == 0) {          // Duotone
+        n = 2; escala = uintBitsToFloat(0x3b808081u);   // 1/255
+        p0 = nivel(shadows); p1 = nivel(highlights); p2 = p1; p3 = p1; p4 = p1;
+    } else if (tones == 2) {   // Pentone
+        n = 5; escala = uintBitsToFloat(0x3c808081u);   // 4/255
+        p0 = nivel(shadows); p1 = nivel(darktones); p2 = nivel(midtones); p3 = nivel(brights); p4 = nivel(highlights);
+    } else if (tones == 3) {   // Solid
+        n = 1; escala = 0.0;
+        p0 = nivel(midtones); p1 = p0; p2 = p0; p3 = p0; p4 = p0;
+    } else {                   // Tritone
+        n = 3; escala = uintBitsToFloat(0x3c008081u);   // 2/255
+        p0 = nivel(shadows); p1 = nivel(midtones); p2 = nivel(highlights); p3 = p2; p4 = p2;
+    }
+
+    float luma = (mul(c.r, uintBitsToFloat(0x3e991687u)) + mul(c.g, uintBitsToFloat(0x3f1645a2u)))
+               + mul(c.b, uintBitsToFloat(0x3de978d5u));
+    float f = mul(luma, escala);
+    int i = clamp(int(floor(f)), 0, max(n - 2, 0));
+    float t = f - float(i);
+    vec3 a = i == 0 ? p0 : (i == 1 ? p1 : (i == 2 ? p2 : p3));
+    vec3 z = i == 0 ? p1 : (i == 1 ? p2 : (i == 2 ? p3 : p4));
+    vec3 cor = misturar(a, z, t);
+    if (b != 0.0) cor = misturar(cor, c, b);
+    fragColor = vec4(cor / 255.0, fonte.a);
+}
+    ]]></shader>
+</effect>

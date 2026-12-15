@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Pin Art 3D — item 35 da LISTA-100 (3 presets usam, 3 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). BCC criptografado. Rodar `tools/bccpinart3d/benchmark`.
+  Pin Art = aquele brinquedo com milhares de pinos que formam o relevo da mao quando pressionada.
+  Cada pino tem uma altura proporcional a luma do pixel abaixo dele; renderizado como circulo no
+  shader com sombra fake embaixo.
+-->
+<effect
+    id="nova.effect.bccpinart3d"
+    name="BCC Pin Art 3D"
+    name-en="BCC Pin Art 3D"
+    desc="O Pin Art 3D do BCC: a imagem vira uma grade de pinos com altura proporcional a luma. APROXIMADO."
+    desc-en="BCC's Pin Art 3D: image becomes a grid of pins whose height follows luminance. APPROXIMATE."
+    category="stylize"
+    tags="bcc pin art,pinart,pin art 3d,pinos,relevo,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density"   label="Density"   default="60.0" min="10.0" max="300.0" step="1.0" snap="60.0" />
+        <slider id="pinSize"   label="Pin Size"  default="0.7"  min="0.1" max="1.0" step="0.01" snap="0.5,0.7" />
+        <slider id="heightKick" label="Height Kick" default="0.3" min="0.0" max="1.0" step="0.01" snap="0.0,0.5" />
+        <color  id="bgColor"   label="Background" default="#101010" />
+        <color  id="pinTint"   label="Pin Tint"   default="#FFFFFF" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 p = uv * density * vec2(acAspect, 1.0);
+    vec2 cel = floor(p) + 0.5;
+    vec2 centroUV = cel / (density * vec2(acAspect, 1.0));
+    vec3 corPino = texture(inputImg, centroUV).rgb * pinTint.rgb;
+    float l = luma(corPino);
+    // Pino = disco de raio proporcional a `pinSize`, deslocado para cima por `heightKick * l`.
+    vec2 centroPino = cel + vec2(0.0, -heightKick * l * 0.4);
+    float d = length(p - centroPino);
+    float raio = pinSize * 0.45;
+    float mask = 1.0 - smoothstep(raio, raio + 0.05, d);
+    vec3 saida = mix(bgColor.rgb, corPino, mask);
+    fragColor = vec4(saida, 1.0);
+}
+    ]]></shader>
+</effect>

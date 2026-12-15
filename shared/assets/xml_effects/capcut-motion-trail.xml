@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Motion Trail (CapCut) — rastro direcional de cópias desbotando.
+-->
+<effect
+    id="nova.effect.capcut.motion.trail"
+    name="Motion Trail (CapCut)"
+    name-en="Motion Trail (CapCut)"
+    desc="Rastro direcional de cópias."
+    desc-en="Directional trail of copies."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,motion,trail,rastro,velocidade">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="comprimento" label="Comprimento" default="0.03" min="0.0" max="0.2" step="0.001" />
+        <slider id="angle" label="Ângulo" default="0.0" min="0.0" max="6.283" step="0.01" />
+        <slider id="fade" label="Fade" default="0.7" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 dir = vec2(cos(angle), sin(angle)) * comprimento;
+    vec4 acc = texture(inputImg, uv);
+    float w = 1.0;
+    float total = 1.0;
+    for (int i = 1; i <= 8; i++) {
+        float t = float(i) / 8.0;
+        w *= fade;
+        acc += texture(inputImg, clamp(uv - dir * t, 0.0, 1.0)) * w;
+        total += w;
+    }
+    fragColor = acc / total;
+}
+
+    ]]></shader>
+</effect>

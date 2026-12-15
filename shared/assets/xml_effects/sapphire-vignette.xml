@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_VIGNETTE — o Vignette do Sapphire (Boris FX), lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  Item 13 da docs/LISTA-100-EFEITOS-AE.md (usado em 9 presets).
+  A receita está em texto na DLL (def_effect Vignette / VIGNETTE_HELPER, `tools/sapphire/extrair.py Vignette`).
+  W = a largura da camada, xy com x em −1..1 e y = H/W no topo:
+      corner = (Radius − Edge Softness/2) · Squareness
+      p      = |rotate(xy − Center, Rotate/360 voltas) / (Rel Width, Rel Height)|   (o Rotate do AE com o sinal trocado)
+      rr     = mín(p) > corner ? corner + |p − (corner, corner)| : máx(p)            (retângulo arredondado)
+      ell    = |mín(15, p)|
+      linear = clamp((lerp(rr, ell, (1 − Squareness)²) − (Radius − Edge Softness/2)) / Edge Softness, 0, 1)
+      g      = lerp(linear, ncos(0,5 − 0,5·linear), Smooth Curve)    ncos(t) = ½ + ½·cos(2πt);  alpha = Opacity · g
+      s      = a camada pré-multiplicada · Source Brightness
+      Combine: Composite lerp(s, cor, alpha); Mult s·lerp(1, cor, alpha); Add s + cor·alpha; Screen máx(s, b, s + b − s·b)
+               com b = cor·alpha; Subtract Inv s − (1 − cor)·alpha; Vignette Only g; Vignette Only Inv 1 − g
+  MEDIDO (tools/flavio100/benchmark, `vignette.py r21` e `r22`, 8 bpc, 23 casos): ≤ 1 nível do AE em 100% dos
+  pixels (Radius, Edge Softness, Rel Width/Height com Rotate, Squareness 0,5 e 1, Smooth Curve 0 e 1, Opacity, cor,
+  Source Brightness, Center, alfa, os 7 Combine).
+  O QUE NÃO ENTROU: o Blur Amount / Blur Inside (o edge_aware_blur do Sapphire, com domain_transform), o modo
+  Vignette Mocha e as máscaras. O Center vem do AE em px da camada; aqui é o ponto da Nova (0..1).
+  Substitui a aproximação de 04/12 (Shape/Size/Aspect/Feather). Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.svignette"
+    name="S_Vignette"
+    name-en="S_Vignette"
+    desc="O Vignette do Sapphire: escurece (ou colore) as bordas com uma elipse ou retângulo arredondado, igual ao After Effects."
+    desc-en="Sapphire's Vignette: darkens (or tints) the edges with an ellipse or rounded rectangle, as in After Effects."
+    category="color"
+    tags="s_vignette,vignette,vinheta,bordas,escurecer,elipse,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="squareness" label="Squareness" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="radius" label="Radius" default="0.9" min="0.0" max="2.0" step="0.01" snap="0.9" />
+        <slider id="relHeight" label="Rel Height" default="0.75" min="0.05" max="5.0" step="0.01" snap="0.75,1.0" />
+        <slider id="relWidth" label="Rel Width" default="1.0" min="0.05" max="5.0" step="0.01" snap="1.0" />
+        <slider id="rotate" label="Rotate" default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0" />
+        <slider id="edgeSoftness" label="Edge Softness" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="smoothCurve" label="Smooth Curve" default="0.4" min="0.0" max="1.0" step="0.01" snap="0.4" />
+        <color id="color" label="Color" default="#000000" />
+        <slider id="opacity" label="Opacity" default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
+        <slider id="sourceBrightness" label="Source Brightness" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <selector id="combine" label="Combine" default="0" options="Composite|Mult|Add|Screen|Subtract Inv|Vignette Only|Vignette Only Inv" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="radius" value="0.6" />
+    </preview>
+
+    <shader><![CDATA[
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para cima). */
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+void main() {
+    ivec2 T = textureSize(inputImg, 0);
+    ivec2 N = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(T) + 0.5)), ivec2(1), T);
+    ivec2 ini = (T - N) / 2;
+    bool dePe = acEntradaDePe == 1;
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(T))), T - ivec2(1));
+    vec4 src = texelFetch(inputImg, t, 0);
+    ivec2 q = t - ini;
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, N))) { fragColor = src; return; }
+    if (dePe) q.y = N.y - 1 - q.y;
+
+    float W = float(N.x);
+    float a = float(N.y) / W;
+    vec2 xy = vec2((float(q.x) + 0.5) * 2.0 / W - 1.0, a - (float(q.y) + 0.5) * 2.0 / W);
+    vec2 cq = center * vec2(T) - vec2(ini);
+    if (dePe) cq.y = float(N.y) - cq.y;
+    vec2 c = vec2(cq.x * 2.0 / W - 1.0, a - cq.y * 2.0 / W);
+
+    float th = q16(rotate) / 360.0 * 6.283185307179586;
+    vec2 d = xy - c;
+    vec2 p = abs(vec2(d.x * cos(th) - d.y * sin(th), d.x * sin(th) + d.y * cos(th))
+                 / vec2(max(q16(relWidth), 1e-4), max(q16(relHeight), 1e-4)));
+    float raio = q16(radius), mole = q16(edgeSoftness), sq = q16(squareness);
+    float canto = (raio - 0.5 * mole) * sq;
+    float rr = min(p.x, p.y) > canto ? canto + length(p - vec2(canto)) : max(p.x, p.y);
+    float ell = length(min(vec2(15.0), p));
+    float forma = rr + (ell - rr) * ((1.0 - sq) * (1.0 - sq));
+    float lin = mole > 0.0 ? clamp((forma - (raio - 0.5 * mole)) / mole, 0.0, 1.0) : (forma > raio ? 1.0 : 0.0);
+    float suave = 0.5 + 0.5 * cos(6.283185307179586 * (0.5 - 0.5 * lin));
+    float g = lin + (suave - lin) * q16(smoothCurve);
+    float al = q16(opacity) * g;
+
+    float A = src.a;
+    vec3 s = src.rgb * A * q16(sourceBrightness);
+    vec3 cor = floor(color.rgb * 255.0 + 0.5) / 255.0;
+    vec3 rgb;
+    float saiA = A;
+    if (combine == 6) { rgb = vec3(1.0 - g); saiA = 1.0; }
+    else if (combine == 5) { rgb = vec3(g); saiA = 1.0; }
+    else if (combine == 4) rgb = s - (1.0 - cor) * al;
+    else if (combine == 3) { vec3 b = cor * al; rgb = max(s, max(b, s + b - s * b)); }
+    else if (combine == 2) rgb = s + cor * al;
+    else if (combine == 1) rgb = s * (1.0 + (cor - 1.0) * al);
+    else rgb = s + (cor - s) * al;
+
+    float sa = clamp(saiA, 0.0, 1.0);
+    vec3 reta = sa > 0.0 ? clamp(rgb / sa, 0.0, 1.0) : vec3(0.0);
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, sa);
+}
+    ]]></shader>
+</effect>

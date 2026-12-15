@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_WARPPUDDLE — o Warp Puddle do Sapphire (Boris FX), igual ao do After Effects
+  ============================================================================
+  Substitui a aproximação de 14/11/2026 (lente + anéis inventados; os controles não eram os do plugin).
+
+  A RECEITA (texto na sapphire_ae.dll, `tools/sapphire/extrair.py Warp_Puddle`):
+      fase   = Phase Start + Phase Speed · tempo
+      dir    = normalize(xy − Center)
+      dist   = | rotate(xy − Center, Rotate Puddle) · Z Dist · (1, 1/Rel Height) |
+      fade   = 1 − ncos(clamp(min((dist − (Inner Radius − Inner Softness/2)) · ½/Inner Softness,
+                                  ((Outer Radius + Outer Softness/2) − dist) · ½/Outer Softness), 0, ½))
+      coords = dir · sin(Frequency · dist − fase) · Amplitude · fade + xy · Z Dist
+      saída  = warp(make_mipmap(Fonte, Wrap, Filter), coords, Wrap, Filter)
+  O warp e o mipmap são os do S_WarpBubble: quem desenha é o `PasseDoWarpBubble` (`uFonte` = 3 no warp.frag).
+
+  MEDIDO (tools/flavio100/benchmark, rodadas 30–31, `gpu_warps.py`: o warp.frag na GPU do PC x o AE de 8 bpc): ≤1 nível
+  em 100% dos px nos 26 casos (padrão, Filter, Amplitude, Frequency, Center, Rel Height, Rotate Puddle, fase e Phase
+  Speed, raios e suavidades, Z Dist, Wrap No/Reflect, 1280 x 720 e retrato). Achados: ncos(t) = (1 + cos 2πt)/2; o seno
+  em voltas; o Rotate Puddle do AE entra com o sinal trocado; os raios em px divididos por meia largura da camada.
+
+  Os raios e as suavidades em px, como o AE os mostra (o padrão 1,4 da receita aparece 1344): a conta divide por
+  meia largura da camada (UNIDADE_PUDDLE).
+
+  Fora: Matte from Layer/Path, Mocha e Crop (o importador avisa).
+-->
+<effect
+    id="nova.effect.swarppuddle"
+    name="S_WarpPuddle"
+    name-en="S_WarpPuddle"
+    desc="O Warp Puddle do Sapphire: ondas circulares em volta de um centro, com raio interno e externo, igual ao After Effects."
+    desc-en="Sapphire's Warp Puddle: circular ripples around a centre, with inner and outer radius, as in After Effects."
+    category="distort"
+    stage="warpbubble"
+    tags="s_warppuddle,warp puddle,puddle,poça,poca,agua,onda,ondas,ripple,distorcao,distort,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="amplitude" label="Amplitude" default="0.09999084" min="-10.0" max="10.0" step="0.001" snap="0.0,0.09999084" />
+        <slider id="frequency" label="Frequency" default="8.0" min="0.01" max="200.0" step="0.01" snap="8.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="relHeight" label="Rel Height" default="0.75" min="0.01" max="5.0" step="0.01" snap="0.75,1.0" />
+        <slider id="rotatePuddle" label="Rotate Puddle" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="phaseStart" label="Phase Start" default="0.0" min="-1000.0" max="1000.0" step="0.01" snap="0.0" />
+        <slider id="phaseSpeed" label="Phase Speed" default="1.0" min="-100.0" max="100.0" step="0.01" snap="0.0,1.0" />
+        <slider id="innerRadius" label="Inner Radius" default="0.0" min="-4000.0" max="4000.0" step="1.0" snap="0.0" />
+        <slider id="innerSoftness" label="Inner Softness" default="96.0" min="10.752" max="4000.0" step="1.0" snap="96.0" />
+        <slider id="outerRadius" label="Outer Radius" default="1344.0" min="0.0" max="8000.0" step="1.0" snap="1344.0" />
+        <slider id="outerSoftness" label="Outer Softness" default="403.2" min="10.752" max="4000.0" step="1.0" snap="403.2" />
+        <slider id="zDist" label="Z Dist" default="1.0" min="0.1" max="20.0" step="0.001" snap="1.0" />
+        <selector id="wrapX" label="Wrap X" default="2" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="2" options="No|Tile|Reflect" />
+        <switch id="useFilter" label="Filter" default="true" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="amplitude" value="0.05" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoWarpBubble` (ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

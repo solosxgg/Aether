@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Soul Out (CapCut) — camada translúcida crescendo e desvanecendo, estilo "alma saindo".
+  Usa acProgress se existir; cai no ciclo de acTime como fallback.
+-->
+<effect
+    id="nova.effect.capcut.soul.out"
+    name="Soul Out (CapCut)"
+    name-en="Soul Out (CapCut)"
+    desc="Cópia translúcida saindo pra fora, estilo alma."
+    desc-en="Translucent copy expanding outward, soul-out style."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,soul,alma,echo,crescer,saida,transition">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="speed" label="Velocidade" default="1.2" min="0.1" max="4.0" step="0.05" />
+        <slider id="maxScale" label="Expansão" default="1.6" min="1.0" max="3.0" step="0.01" />
+        <slider id="alpha" label="Opacidade da alma" default="0.7" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 base = texture(inputImg, uv);
+
+    float t = fract(acTime * speed * 0.5);
+    float scale = mix(1.0, maxScale, t);
+    float fade = (1.0 - t) * alpha;
+
+    vec2 soulUv = (uv - 0.5) / scale + 0.5;
+    vec4 soul = vec4(0.0);
+    if (all(greaterThanEqual(soulUv, vec2(0.0))) && all(lessThanEqual(soulUv, vec2(1.0)))) {
+        soul = texture(inputImg, soulUv);
+    }
+
+    vec3 col = base.rgb + soul.rgb * fade;
+    float a = max(base.a, soul.a * fade);
+    fragColor = vec4(col, a);
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_GRADIENTMULTI — o Gradient Multi do Sapphire (Boris FX), lido do plugin
+  ============================================================================
+
+  Pedido do snow (25/11/2026): "faz os efeitos CC Plastic, CC Glass e S_GradientMulti 100% igual o After Effects".
+
+  DE ONDE VEIO (tools/sgradientmulti/benchmark, LEIAME.md): a receita está em texto na sapphire_ae.dll
+  (def_effect Gradient_Multi) e chama a primitiva C++ `gradient_n`, lida com o Ghidra (preparação 0x180ff9280,
+  conta 0x181000880). Até 6 pontos ligados, cada um com cor, Softness e Size:
+
+      d_i   = |pixel − ponto_i| / máx(0,1; Size_i / Σ Size dos ligados)
+      F     = 1 + falloff da distância ao ponto mais perto (Softness Falloff × 10; nada até 10% da diagonal)
+      w_i   = (d_min / d_i) ^ (F / (Softness × Softness_i))  ×  Π_{j≠i} (1 − cos θ_ij) / 2
+              θ_ij = ângulo entre (ponto_i − ponto_j) e (ponto_j − pixel): o ponto j "tapa" o i atrás dele
+      cor   = Σ w_i · Cor_i / Σ w_i
+      saída = Combine(cor, fonte pré-multiplicada · Bg Brightness)    (o gradient_bg_combine do S_Gradient)
+
+  MEDIDO no AE (82 renders, 16 e 8 bpc): pixel no canto, ponto 1 px acima do que o AE mostra, cores em 8 bits (meio
+  para cima), pontos iguais empurrados 0,0001 px em float32. Shader na GPU do PC: 79 casos com todos os pixels a ≤ 1
+  nível do AE. FORA: Input Opacity (fica Normal), Mask e Mocha; 1 pixel em cima de três pontos idênticos.
+
+  OS PONTOS NA CAMADA (`pontos="camada"`, como o S_Gradient): a conta é no espaço da camada.
+-->
+<effect
+    id="nova.effect.sgradientmulti"
+    name="S_GradientMulti"
+    name-en="S_GradientMulti"
+    desc="O Gradient Multi do Sapphire: degradê entre até seis pontos coloridos, com suavidade e tamanho por ponto e mistura com a camada."
+    desc-en="Sapphire's Gradient Multi: a gradient between up to six coloured points, with per-point softness and size and combine modes."
+    category="procedural"
+    pontos="camada"
+    tags="s_gradientmulti,gradient multi,sapphire,gradiente,gradient,degrade,multi,pontos,boris,after effects"
+    screen-scale="safe">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="softness" label="Softness" default="1.0" min="0.01" max="2.0" step="0.01" snap="1.0" />
+        <slider id="softnessFalloff" label="Softness Falloff" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+
+        <switch id="enable1" label="Point 1 Enable" default="true" />
+        <color id="color1" label="Color 1" default="#FF0000" />
+        <point id="point1" label="Point 1" defaultX="0.01" defaultY="0.97" />
+        <slider id="softness1" label="Softness 1" default="1.0" min="0.1" max="2.0" step="0.01" snap="1.0" />
+        <slider id="size1" label="Size 1" default="1.0" min="0.1" max="5.0" step="0.01" snap="1.0" />
+
+        <switch id="enable2" label="Point 2 Enable" default="true" />
+        <color id="color2" label="Color 2" default="#00FF00" />
+        <point id="point2" label="Point 2" defaultX="0.01" defaultY="0.03" />
+        <slider id="softness2" label="Softness 2" default="1.0" min="0.1" max="2.0" step="0.01" snap="1.0" />
+        <slider id="size2" label="Size 2" default="1.0" min="0.1" max="5.0" step="0.01" snap="1.0" />
+
+        <switch id="enable3" label="Point 3 Enable" default="true" />
+        <color id="color3" label="Color 3" default="#0000FF" />
+        <point id="point3" label="Point 3" defaultX="0.98" defaultY="0.03" />
+        <slider id="softness3" label="Softness 3" default="1.0" min="0.1" max="2.0" step="0.01" snap="1.0" />
+        <slider id="size3" label="Size 3" default="1.0" min="0.1" max="5.0" step="0.01" snap="1.0" />
+
+        <switch id="enable4" label="Point 4 Enable" default="false" />
+        <color id="color4" label="Color 4" default="#FFFFFF" />
+        <point id="point4" label="Point 4" defaultX="0.98" defaultY="0.97" />
+        <slider id="softness4" label="Softness 4" default="1.0" min="0.1" max="2.0" step="0.01" snap="1.0" />
+        <slider id="size4" label="Size 4" default="1.0" min="0.1" max="5.0" step="0.01" snap="1.0" />
+
+        <switch id="enable5" label="Point 5 Enable" default="false" />
+        <color id="color5" label="Color 5" default="#FFFF00" />
+        <point id="point5" label="Point 5" defaultX="0.41" defaultY="0.5" />
+        <slider id="softness5" label="Softness 5" default="1.0" min="0.1" max="2.0" step="0.01" snap="1.0" />
+        <slider id="size5" label="Size 5" default="1.0" min="0.1" max="5.0" step="0.01" snap="1.0" />
+
+        <switch id="enable6" label="Point 6 Enable" default="false" />
+        <color id="color6" label="Color 6" default="#00FFFF" />
+        <point id="point6" label="Point 6" defaultX="0.58" defaultY="0.5" />
+        <slider id="softness6" label="Softness 6" default="1.0" min="0.1" max="2.0" step="0.01" snap="1.0" />
+        <slider id="size6" label="Size 6" default="1.0" min="0.1" max="5.0" step="0.01" snap="1.0" />
+
+        <slider id="bgBrightness" label="Bg Brightness" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <selector id="combine" label="Combine" default="0" options="Grad Only|Mult|Add|Screen|Difference|Overlay" />
+        <selector id="outputOpacity" label="Output Opacity" default="1" options="All Opaque|Normal" />
+    </params>
+
+    <shader><![CDATA[
+// O que (float)(x + 0,0001) anda em float32, por eixo: 0,0001 arredondado ao ulp de x (conta à mão, sem depender do
+// compilador manter (x + 1e-4) − x).
+vec2 passo32(vec2 x) {
+    vec2 a = max(abs(x), vec2(1e-30));
+    vec2 ulp = exp2(floor(log2(a)) - 23.0);
+    return floor(1e-4 / ulp + 0.5) * ulp;
+}
+
+void main() {
+    ivec2 T = textureSize(inputImg, 0);
+    ivec2 pi = ivec2(min(floor(acScreenNorm * vec2(T)), vec2(T) - 1.0));
+    vec4 fonte = texelFetch(inputImg, pi, 0);
+
+    // Conta no espaço da CAMADA, em unidades da altura dela (a escala comum some: só razões de distância contam).
+    // MEDIDO (tools/sgradientmulti, rodada 1, diferença 0,0): o pixel conta no CANTO (coordenada inteira) e o ponto
+    // fica 1 px acima do que o AE mostra — o mesmo que o pixel 1 px abaixo.
+    vec2 L = vec2(acAspect, 1.0);
+    vec2 px = vec2(pi) + vec2(0.0, 1.0);
+    vec2 q = acBufferNoPonto(px / vec2(T)) * L;
+    // o desvio de 0,05 px que o plugin soma ao pixel nos ângulos (para não dividir por zero): direita e para baixo
+    vec2 q2 = acBufferNoPonto((px + vec2(0.05)) / vec2(T)) * L;
+
+    bool on[6] = bool[6](enable1, enable2, enable3, enable4, enable5, enable6);
+    vec2 pp[6] = vec2[6](point1, point2, point3, point4, point5, point6);
+    vec4 cc[6] = vec4[6](color1, color2, color3, color4, color5, color6);
+    float ss[6] = float[6](softness1, softness2, softness3, softness4, softness5, softness6);
+    float zz[6] = float[6](size1, size2, size3, size4, size5, size6);
+
+    // os ligados, na ordem (a preparação 0x180ff9280)
+    // Pontos iguais: o seguinte anda 0,0001 px para a direita e para baixo (medido nos casos `iguais`/`iguais3`), somado
+    // em double e guardado em FLOAT32 na coordenada em px do plugin (x, y − 1): o passo vira o múltiplo do ulp mais
+    // perto e a DIREÇÃO entre os dois depende de x e y. Aqui o passo fica à parte (E, em px) e entra exato na direção
+    // entre os pontos (o ângulo); somar 0,0001 px na UV sumiria no float32.
+    vec2 B[6]; vec2 E[6]; vec2 P[6]; vec3 C[6]; float S[6]; float K[6];
+    int n = 0; float soma = 0.0;
+    for (int i = 0; i < 6; i++) {
+        if (!on[i]) continue;
+        vec2 b = pp[i] * L; vec2 e = vec2(0.0);
+        vec2 bpx = pp[i] * vec2(T) - vec2(0.0, 1.0);
+        for (int j = 0; j < n; j++) if (B[j] == b && E[j] == e) e += passo32(bpx + e);
+        B[n] = b; E[n] = e;
+        P[n] = b + e / float(T.y);
+        C[n] = floor(cc[i].rgb * 255.0 + 0.5 + 1e-4) / 255.0;    // medido: as cores valem em 8 bits, meio para cima (0,7 -> 179)
+        S[n] = 1.0 / max(0.001, softness * ss[i]);
+        K[n] = zz[i];
+        soma += zz[i];
+        n++;
+    }
+
+    vec3 tex = vec3(0.0);
+    if (n > 0) {
+        float d[6]; float dmin = -1.0; int hit = -1;
+        for (int i = 0; i < n; i++) {
+            float r = length(q - P[i]);
+            d[i] = r / max(0.1, K[i] / soma);
+            if (dmin < 0.0 || d[i] < dmin) dmin = d[i];
+            // pixel em cima do ponto (distância 0 no plugin): a cor do primeiro ponto assim. Aqui a UV arredonda e a
+            // distância sai ~1e-8 em vez de 0: tolerância de 0,001 px.
+            if (r < 1e-3 / float(T.y)) { hit = i; break; }
+        }
+        if (hit >= 0) tex = C[hit];
+        else {
+            // Softness Falloff: o expoente cresce com a distância ao ponto mais perto (fração da diagonal da camada)
+            float f0 = 10.0 * softnessFalloff;
+            float t = dmin / length(L) - 0.1;
+            float F = (f0 <= 0.0 || t < 0.0) ? 1.0 : (t >= 0.05 ? f0 * (t - 0.0475) + 1.0 : f0 * t * t + 1.0);
+            float w[6]; float sw = 0.0;
+            for (int i = 0; i < n; i++) {
+                float wi = pow(dmin / d[i], F * S[i]);
+                for (int j = 0; j < n; j++) {
+                    if (j == i) continue;
+                    vec2 u = P[j] - q2, v = (B[i] - B[j]) + (E[i] - E[j]) / float(T.y);
+                    float cs = dot(v, u) / (length(u) * length(v));
+                    wi *= 1.0 - (cs + 1.0) * 0.5;
+                }
+                w[i] = wi; sw += wi;
+            }
+            for (int i = 0; i < n; i++) tex += w[i] / sw * C[i];
+        }
+    }
+
+    vec3 b = fonte.rgb * fonte.a * bgBrightness;
+    vec3 cor;
+    if (combine == 1) cor = tex * b;
+    else if (combine == 2) cor = tex + b;
+    else if (combine == 3) cor = 1.0 - (1.0 - tex) * (1.0 - b);
+    else if (combine == 4) cor = abs(tex - b);
+    else if (combine == 5) cor = mix(1.0 - 2.0 * (1.0 - tex) * (1.0 - b), 2.0 * tex * b, vec3(lessThan(b, vec3(0.5))));
+    else cor = tex;
+
+    fragColor = vec4(clamp(cor, 0.0, 1.0), outputOpacity == 0 ? 1.0 : fonte.a);
+}
+]]></shader>
+</effect>

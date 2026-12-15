@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Shadow Play (CapCut) — teatro de sombras: silhueta preta, fundo substituído por cor.
+-->
+<effect
+    id="nova.effect.capcut.shadow.play"
+    name="Shadow Play (CapCut)"
+    name-en="Shadow Play (CapCut)"
+    desc="Silhueta preta sobre cor sólida."
+    desc-en="Black silhouette over flat color."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,silhouette,sombra,shadow play,silhueta">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="threshold" label="Limiar" default="0.4" min="0.0" max="1.0" step="0.01" />
+        <slider id="softness" label="Suavidade" default="0.1" min="0.0" max="0.3" step="0.005" />
+        <color id="bgColor" label="Cor do fundo" default="#FF6633" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float y = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    float mask = smoothstep(threshold - softness, threshold + softness, y);
+    vec3 col = mix(vec3(0.0), bgColor.rgb, mask);
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.motion_tile"
+    name="Ladrilho de Movimento (Blurrr)"
+    name-en="Motion Tile (Blurrr)"
+    desc="Repete a camada em grade com espelhamento e fade — inspirado no Motion Tile."
+    desc-en="Tiles the layer with mirror and fade — Motion Tile inspired."
+    category="distort"
+    tags="blurr,motiontile,tile,repeat,mirror">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="tileX"   label="Ladrilhos X"   default="3.0" min="1.0" max="12.0" step="0.5" />
+        <slider id="tileY"   label="Ladrilhos Y"   default="3.0" min="1.0" max="12.0" step="0.5" />
+        <slider id="phaseX"  label="Fase X"        default="0.0" min="-1.0" max="1.0" step="0.01" />
+        <slider id="phaseY"  label="Fase Y"        default="0.0" min="-1.0" max="1.0" step="0.01" />
+        <switch id="mirror"  label="Espelhar"      default="true" />
+        <slider id="fade"    label="Esmaecer"      default="0.4" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 tiled = vec2(uv.x * tileX + phaseX, uv.y * tileY + phaseY);
+    vec2 cell = floor(tiled);
+    vec2 frac = fract(tiled);
+    if (mirror) {
+        if (mod(cell.x, 2.0) > 0.5) frac.x = 1.0 - frac.x;
+        if (mod(cell.y, 2.0) > 0.5) frac.y = 1.0 - frac.y;
+    }
+    vec4 c = texture(inputImg, clamp(frac, 0.001, 0.999));
+    float dist = length(abs(frac - 0.5) * 2.0);
+    float atten = 1.0 - fade * smoothstep(0.0, 1.4, dist);
+    fragColor = vec4(c.rgb * atten, c.a);
+}
+    ]]></shader>
+</effect>

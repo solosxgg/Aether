@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   TRAPCODE PARTICULAR — o Particular.aex 6.2 da Red Giant (fase 1: um sistema, emissor Ponto)
+  ============================================================================
+
+  Pedido do snow (15/11/2026): "faz o particular da trapcode … 100% igual do after effects".
+
+  DE ONDE VEIO (tools/particular): o plugin decompilado pelo Ghidra (as classes TS:: da simulação pelo RTTI), a
+  tabela de aleatórios (mt19937_64 padrão, 65 536 doubles), a emissão, a direção, a velocidade, o arrasto do ar e o
+  desenho — e conferido no AE 2023 do snow (rodada 2, 41 casos): posições a 0,02 px, esfera, Glow Sphere, pluma,
+  tamanho e opacidade a 100 % dos pixels (±1 nível de 8 bits), as quatro mesclagens a 99,96 %.
+
+  Roda na CPU (PasseDoParticular; a conta em model/particular/), refazendo a simulação desde 0 a cada quadro com os
+  controles lidos no tempo de cada passo, como o plugin.
+
+  UNIDADES (as do AE): px da camada (o sólido do tamanho da comp), y para BAIXO; câmera da comp ou, sem câmera, a
+  padrão do AE (50 mm).
+
+  O QUE AINDA NÃO ENTROU (docs/PLANO-PARTICULAR.md): emissores Box/Sphere/Grid/Light/Layer/Text/3D, Explode, Pre Run,
+  Disc, os aleatórios de tamanho/opacidade/cor, as curvas over Life, Set Color, Star/Cloudlet/Streaklet/Sprite,
+  Turbulence/Spherical Field, Spin, Rotation, Aux System, Bounce, Motion Blur, DOF, luzes, os 16 sistemas.
+  Velocity from Motion e o emissor entre quadros (interpolação linear) não foram medidos no AE.
+-->
+<effect
+    id="nova.effect.trapcodeparticular"
+    name="Particular"
+    name-en="Particular"
+    desc="Sistema de partículas 3D da Trapcode (Red Giant): emissor, física do ar, vento, gravidade, esfera e Glow Sphere com as mesclagens, igual ao After Effects."
+    desc-en="Trapcode's 3D particle system (Red Giant): emitter, air physics, wind, gravity, sphere and Glow Sphere with blend modes, matching After Effects."
+    category="generate"
+    stage="particular"
+    tags="particular,trapcode,red giant,partículas,particles,particulas,sistema de partículas,faíscas,sparks,poeira,dust,neve,snow,brilho,glow,3d,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="particlesPerSec" group="Emitter" label="Particles/sec" default="100.0" min="0.0" max="1000000.0" step="1.0" />
+        <point id="positionXY" group="Emitter" label="Position XY" defaultX="0.5" defaultY="0.5" />
+        <slider id="positionZ" group="Emitter" label="Position Z" default="0.0" min="-1000000.0" max="1000000.0" step="1.0" />
+        <slider id="velocityFromMotion" group="Emitter" label="Velocity from Motion [%]" default="20.0" min="-1000.0" max="1000.0" step="0.1" />
+        <selector id="direction" group="Emitter" label="Direction" default="1"
+            options="Uniform|Directional|Bi-Directional|Outwards|Inwards" values="1|2|3|5|6" />
+        <slider id="directionSpread" group="Emitter" label="Direction Spread [%]" default="20.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="xRotation" group="Emitter" label="X Rotation" default="0.0" min="-36000.0" max="36000.0" step="1.0" type="angle" />
+        <slider id="yRotation" group="Emitter" label="Y Rotation" default="0.0" min="-36000.0" max="36000.0" step="1.0" type="angle" />
+        <slider id="zRotation" group="Emitter" label="Z Rotation" default="0.0" min="-36000.0" max="36000.0" step="1.0" type="angle" />
+        <slider id="velocity" group="Emitter" label="Velocity" default="100.0" min="-30000.0" max="30000.0" step="1.0" />
+        <slider id="velocityRandom" group="Emitter" label="Velocity Random [%]" default="20.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="velocityDistribution" group="Emitter" label="Velocity Distribution" default="0.5" min="0.01" max="5.0" step="0.01" />
+        <slider id="randomSeed" group="Emitter" label="Random Seed" default="100000" min="0" max="200000" step="1" type="integer" />
+
+        <slider id="life" group="Particle" label="Life [sec]" default="3.0" min="0.0" max="1000.0" step="0.01" />
+        <slider id="lifeRandom" group="Particle" label="Life Random [%]" default="0.0" min="0.0" max="100.0" step="0.1" />
+        <selector id="particleType" group="Particle" label="Particle Type" default="1"
+            options="Sphere|Glow Sphere (No DOF)" values="1|2" />
+        <slider id="size" group="Particle" label="Size" default="5.0" min="0.0" max="1000.0" step="0.1" />
+        <slider id="feather" group="Particle" label="Particle Feather" default="50.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="opacity" group="Particle" label="Opacity" default="100.0" min="0.0" max="100.0" step="0.1" />
+        <color id="color" group="Particle" label="Color" default="#FFFFFF" />
+        <selector id="blendMode" group="Particle" label="Blend Mode" default="1"
+            options="Normal|Add|Screen|Lighten" values="1|2|3|4" />
+        <slider id="glowSize" group="Glow" label="Size" default="300.0" min="0.0" max="1000.0" step="1.0" />
+        <slider id="glowOpacity" group="Glow" label="Opacity" default="25.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="glowFeather" group="Glow" label="Feather" default="100.0" min="0.0" max="100.0" step="0.1" />
+
+        <slider id="mass" group="Particle Physics" label="Mass" default="10.0" min="0.0" max="1000.0" step="0.1" />
+        <slider id="airResistance" group="Particle Physics" label="Air Resistance" default="0.5" min="0.0" max="100.0" step="0.01" />
+        <slider id="airResistanceRandom" group="Particle Physics" label="Air Resistance Random" default="0.0" min="0.0" max="100.0" step="0.1" />
+
+        <slider id="gravity" group="Physics" label="Gravity" default="0.0" min="-10000.0" max="10000.0" step="1.0" />
+        <slider id="airDensity" group="Physics" label="Air Density" default="1.0" min="0.0" max="100.0" step="0.01" />
+        <slider id="windX" group="Physics" label="Wind X" default="0.0" min="-10000.0" max="10000.0" step="1.0" />
+        <slider id="windY" group="Physics" label="Wind Y" default="0.0" min="-10000.0" max="10000.0" step="1.0" />
+        <slider id="windZ" group="Physics" label="Wind Z" default="0.0" min="-10000.0" max="10000.0" step="1.0" />
+    </params>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoParticular` (ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

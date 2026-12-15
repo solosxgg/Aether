@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PÊNDULO (Pendulum) — preset do Signal (model/Sinal.kt, 0.920.0).
+  Giro que balança de um lado a outro por uma onda seno; com Decaimento > 0 o
+  balanço vai diminuindo até parar (Envelope.DECAIMENTO). Parecido com o Balanço
+  do AM, mas no motor do Signal. stage="transform": não desenha; gira a camada.
+-->
+<effect
+    id="nova.effect.sig-pendulum"
+    name="Pêndulo"
+    name-en="Pendulum"
+    desc="A camada balança de um lado a outro e pode ir parando, sem quadro-chave (preset do Signal)."
+    desc-en="The layer swings side to side and can settle, keyframeless (Signal preset)."
+    category="distort"
+    stage="transform"
+    tags="pêndulo,pendulo,pendulum,balançar,balanco,swing,oscilar,giro,rotação,signal,sinal,automático">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <spinner id="amp" label="Ângulo" label-en="Angle" default="30.0" min="0.0" max="360.0" step="0.1" type="angle"
+            ticks="15.0,30.0,45.0,90.0,180.0" />
+        <spinner id="freq" label="Frequência" label-en="Frequency" default="1.0" min="0.0" max="16.0" step="0.01"
+            ticks="0.5,1.0,2.0,4.0" type="hz" />
+        <spinner id="phase" label="Fase" label-en="Phase" default="0.0" min="-1000.0" max="1000.0" step="0.01" />
+        <spinner id="decay" label="Decaimento" label-en="Decay" default="0.0" min="0.0" max="20.0" step="0.01" />
+        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

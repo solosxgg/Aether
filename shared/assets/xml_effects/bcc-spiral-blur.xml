@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Spiral Blur — item 54 da LISTA-100 (2 presets usam, 2 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). BCC criptografado. Rodar `tools/bccspiralblur/benchmark`.
+  Desfoque que ANDA numa espiral em torno do center, misturando radial + rotational blur. Visual de
+  vortice / teleport.
+-->
+<effect
+    id="nova.effect.bccspiralblur"
+    name="BCC Spiral Blur"
+    name-en="BCC Spiral Blur"
+    desc="O Spiral Blur do BCC: desfoque em espiral (radial + rotational) em torno de um centro. APROXIMADO."
+    desc-en="BCC's Spiral Blur: spiral blur (radial + rotational combined) around a center. APPROXIMATE."
+    category="blur"
+    tags="bcc spiral blur,spiral blur,vortex,espiral,desfoque radial,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="radial"   label="Radial Amount"     default="0.08" min="0.0" max="0.5" step="0.002" snap="0.0" />
+        <slider id="rotation" label="Rotational Angle"  default="12.0" min="0.0" max="90.0" step="0.5" snap="0.0,12.0,45.0" />
+    </params>
+    <preview amostra="personagem">
+        <set param="radial" value="0.12" />
+    </preview>
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 p = (uv - center) * vec2(acAspect, 1.0);
+    vec4 acc = vec4(0.0);
+    const int N = 16;
+    for (int i = 0; i < N; i++) {
+        float t = float(i) / float(N - 1);
+        // Radial: aproxima do centro conforme t.
+        vec2 pr = p * (1.0 - radial * t);
+        // Rotacional: gira pr por angle * t.
+        float ang = radians(rotation) * t;
+        float c = cos(ang), s = sin(ang);
+        vec2 prot = vec2(pr.x * c - pr.y * s, pr.x * s + pr.y * c);
+        vec2 uvi = center + prot / vec2(acAspect, 1.0);
+        acc += texture(inputImg, clamp(uvi, 0.0, 1.0));
+    }
+    fragColor = acc / float(N);
+}
+    ]]></shader>
+</effect>

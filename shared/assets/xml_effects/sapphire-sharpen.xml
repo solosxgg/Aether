@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_SHARPEN — o Sharpen do Sapphire (Boris FX), modo Best, lido do plugin (0.437.0)
+  ============================================================================
+
+  Pedido do snow (07/10/2026): "s_sharpen". Onze dos presets de CC dele usam este efeito, todos no
+  Quality "Best". O algoritmo não foi ajustado por medida: a definição do efeito está em texto na
+  sapphire_ae.dll, e o filtro foi lido do código (tools/sapphire, tools/ssharpen/benchmark/LEIAME.md).
+  Um modelo em numpy (modelo.py) bate com o After Effects em 0,006 a 0,012 nível de erro médio.
+
+  O QUE O PLUGIN FAZ (e este shader repete):
+
+      F_k   = filtro(fonte; sigma_k),  sigma_k = (Small Detail Size / 2) · 2^k,  k = 0..3 (tiny, small, medium, large)
+      d_0   = fonte − F_0,   d_k = F_{k−1} − F_k
+      saída = F_3 + Σ tanh(a_k · d_k / 2),   a_k = ((Scale_k − 1) · Sharpen Amp · canal + 1) · 2,125
+
+  - Com Sharpen Amp 0 a imagem NÃO volta igual: tanh(1,0625 · d) amplia o detalhe fino em 6%. É assim lá.
+  - O filtro é o Domain Transform de Gastal e Oliveira com caixas: 3 iterações, raio
+    r_i = 3 · sigma · 2^(2−i) / √63, horizontal e depois vertical, e a iteração só roda se r_i > 1.
+    A distância entre dois pixels vizinhos vale 1 + (sigma / (Edge Threshold · 3)) · Σ|ΔRGB| da FONTE:
+    uma borda mais alta que o limiar afasta os dois lados, e a média não a atravessa.
+  - Uma passada: a média dos pixels a até n = floor(r) + 1 de distância, misturada (pela fração de r)
+    com a média a até n − 1 — que o plugin obtém tirando no máximo UM pixel de cada ponta; para
+    r < 2 a parte de dentro é o próprio pixel.
+
+  NO APP os passes intermediários são RGBA8 (lá, float). Cada um guarda (valor − fonte) com raiz
+  quadrada, em 10 bits por canal (8 no RGB, 2 no alfa): o erro que isso põe na saída fica em
+  ~0,1 nível médio. São 24 passes de filtro e 1 de soma — pesado; cada passe anda até n pixels para
+  cada lado.
+
+  DESEMPENHO (0.660.0). No caminho junto (Luma = Chroma, o padrão) a passada leva UMA janela: até a
+  0.659 levava as duas do caminho separado, que ali andam iguais passo a passo (a distância é uma só, a
+  do RGB) — a contabilidade em dobro. E a iteração que não roda (r ≤ 1: no padrão, 6 dos 24 passes)
+  leva o texel adiante sem desfazer e refazer a conta (guardar(abrir(texel)) é o próprio texel). Na
+  GPU do PC, os mesmos pixels, bit a bit (`tools/escaladatela/antes_depois.py`), e 1,18× mais rápido a
+  1480. Testado e deixado de fora: os níveis em pares, um passe gravando dois (o passe de vários
+  alvos) e andando uma vez pela fonte — deu os mesmos pixels e ficou MAIS lento (0,94×).
+
+  LEVE (03/12/2026). Este XML é o que roda no Adreno e no iPhone (o resto vai pelo compute). O
+  programa de cada passe levava os dois caminhos (a chave era uniform) e o registrador conta o
+  maior: o laço do caminho separado deixava o programa inteiro com 44–55 registradores na Mali
+  (malioc), metade das threads, também no caminho junto. Agora são 24 passes de cada caminho
+  (`skipIfDifferent`/`skipIfEqual` em Sharpen Luma e Sharpen Chroma: só um jogo roda) e o
+  `acPass`, constante em cada programa, diz o caminho. As janelas também não carregam as pontas
+  (contam quantos vizinhos entraram e releem a ponta no fim) e as leituras de dentro da imagem não
+  passam pelo clamp. Caminho junto: 26–32 registradores na G52/G57/G615 (ocupação cheia) e conta do
+  laço 18–23% menor; separado: 31–51 (antes 39–55). Na GPU do PC os mesmos pixels (240 casos e o
+  compute, 0 px) e 1,06–1,21× no junto, 0,99–1,06× no separado
+  (tools/ssharpen/benchmark/LEIAME.md, "O XML mais leve").
+
+  Com Sharpen Luma ≠ Sharpen Chroma o plugin troca de caminho: o brilho (5R + 8G + 3B) / 16 e a cor
+  (fonte − brilho) passam cada um pelo mesmo filtro, com as próprias bordas e o próprio ganho, e
+  somam-se; Sharpen Red/Green/Blue deixam de valer. Aqui é igual — as duas janelas andam no mesmo
+  passe (a cor do verde sai das outras duas, então cabem os três números). Nesse caminho o modelo
+  bate com o AE em 0,04 a 0,08 nível médio (p99 até 1,3).
+
+  QUANTO BATE: o modelo × AE, 0,006 a 0,012 nível médio; este shader × o modelo, 0,25 nível médio
+  (o arredondamento da saída em 8 bits) e p99 de 0,6 a 0,8, nos valores dos 11 presets do snow.
+  O shader não foi comparado direto com o AE (ver tools/ssharpen/benchmark/LEIAME.md).
+
+  O QUE NÃO ENTROU: Quality "Fast" (o sharpen clássico, com Sharpen Width), Matte, Mocha e Opacity.
+  O shader vem de tools/ssharpen/benchmark/sharpen.glsl (gerar.py o põe aqui).
+-->
+<effect
+    id="nova.effect.ssharpen"
+    name="S_Sharpen"
+    name-en="S_Sharpen"
+    desc="O Sharpen do Sapphire (Best): nitidez em quatro tamanhos de detalhe, que não acende as bordas fortes."
+    desc-en="Sapphire's Sharpen (Best): sharpening over four detail sizes that leaves strong edges alone."
+    category="stylize"
+    tags="sharpen,nitidez,detalhe,sapphire,s_sharpen,foco,textura,cc,edge aware">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="t1" src="buffer" />
+        <texture id="t2" src="buffer" />
+        <texture id="f0" src="buffer" />
+        <texture id="f1" src="buffer" />
+        <texture id="f2" src="buffer" />
+        <texture id="f3" src="buffer" />
+
+        <slider id="sharpenAmp" label="Sharpen Amp" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0,0.0" />
+        <slider id="edgeThreshold" label="Edge Threshold" default="0.15" min="0.0" max="1.0" step="0.005" snap="0.15" />
+        <slider id="smallDetailSize" label="Small Detail Size" default="2.4" min="0.0" max="12.0" step="0.1" snap="2.4" />
+
+        <slider id="scaleTiny" group="Detail Levels" label="Scale Tiny Details" default="3.0" min="0.0" max="5.0" step="0.01" snap="3.0,1.0" />
+        <slider id="scaleSmall" group="Detail Levels" label="Scale Small Details" default="1.5" min="0.0" max="5.0" step="0.01" snap="1.5,1.0" />
+        <slider id="scaleMedium" group="Detail Levels" label="Scale Medium Details" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="scaleLarge" group="Detail Levels" label="Scale Large Details" default="2.0" min="0.0" max="5.0" step="0.01" snap="2.0,1.0" />
+
+        <slider id="sharpenLuma" label="Sharpen Luma" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="sharpenChroma" label="Sharpen Chroma" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="sharpenRed" label="Sharpen Red" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="sharpenGreen" label="Sharpen Green" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="sharpenBlue" label="Sharpen Blue" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+    </params>
+
+    <passes>
+        <!-- 0–23: o caminho JUNTO (Sharpen Luma = Sharpen Chroma); 24–47: o SEPARADO; 48: a soma (03/12/2026:
+             um programa por caminho, ver "OS DOIS CAMINHOS EM PASSES SEPARADOS" no shader) -->
+        <!-- cada nível: três iterações, horizontal e vertical; a última grava o nível. No rascunho do play
+             (0.995.0) os passes 1 a 4 do nível não rodam: o 0 anda na horizontal, o último na vertical -->
+        <!-- junto, nível 0 (tiny) -->
+        <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" /> <pass target="t2" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t2" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="f0" skipIfDifferent="sharpenLuma,sharpenChroma" />
+        <!-- junto, nível 1 (small) -->
+        <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" /> <pass target="t2" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t2" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="f1" skipIfDifferent="sharpenLuma,sharpenChroma" />
+        <!-- junto, nível 2 (medium) -->
+        <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" /> <pass target="t2" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t2" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="f2" skipIfDifferent="sharpenLuma,sharpenChroma" />
+        <!-- junto, nível 3 (large) -->
+        <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" /> <pass target="t2" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t2" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfDifferent="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="f3" skipIfDifferent="sharpenLuma,sharpenChroma" />
+        <!-- separado, nível 0 (tiny) -->
+        <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" /> <pass target="t2" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t2" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="f0" skipIfEqual="sharpenLuma,sharpenChroma" />
+        <!-- separado, nível 1 (small) -->
+        <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" /> <pass target="t2" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t2" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="f1" skipIfEqual="sharpenLuma,sharpenChroma" />
+        <!-- separado, nível 2 (medium) -->
+        <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" /> <pass target="t2" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t2" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="f2" skipIfEqual="sharpenLuma,sharpenChroma" />
+        <!-- separado, nível 3 (large) -->
+        <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" /> <pass target="t2" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t2" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="t1" skipIfEqual="sharpenLuma,sharpenChroma" skipIfZero="acSemRascunho" /> <pass target="f3" skipIfEqual="sharpenLuma,sharpenChroma" />
+        <!-- 48: a soma -->
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+const int PASSOS_MAX = 80;          // até onde a janela anda para cada lado (raio máximo do nível large)
+const vec3 BRILHO = vec3(5.0, 8.0, 3.0) / 16.0;      // o `monochrome` do Sapphire (medido)
+
+ivec2 TAM;
+bool JUNTO;                         // o RGB junto (Luma = Chroma); senão, brilho e cor em separado — ver o main
+
+vec3 fonte(ivec2 p) { return texelFetch(inputImg, clamp(p, ivec2(0), TAM - 1), 0).rgb; }
+
+/**
+ * Os três números com que os passes trabalham. Junto: R, G, B. Separado: o brilho e a cor (fonte −
+ * brilho) do vermelho e do azul — a do verde sai das outras duas, porque 5·Cr + 8·Cg + 3·Cb = 0.
+ */
+vec3 trabalho(vec3 rgb) {
+    if (JUNTO) return rgb;
+    float l = dot(rgb, BRILHO);
+    return vec3(l, rgb.r - l, rgb.b - l);
+}
+
+/** A cor (R, G, B) a partir de (·, Cr, Cb). */
+vec3 corInteira(vec3 t) { return vec3(t.y, -(5.0 * t.y + 3.0 * t.z) / 8.0, t.z); }
+
+/**
+ * Um valor intermediário num texel RGBA8: (valor − fonte), que é pequeno quase sempre, com raiz
+ * quadrada (mais precisão perto de zero) em 10 bits por número — 8 no RGB e os 2 de baixo no alfa.
+ */
+vec4 guardar(vec3 valor, vec3 s) {
+    vec3 x = clamp(valor - s, -1.0, 1.0);
+    ivec3 q = ivec3(floor((sign(x) * sqrt(abs(x)) * 0.5 + 0.5) * 1023.0 + 0.5));
+    return vec4(vec3(q >> 2), float((q.r & 3) | ((q.g & 3) << 2) | ((q.b & 3) << 4))) / 255.0;
+}
+
+vec3 abrir(vec4 t, vec3 s) {
+    ivec4 b = ivec4(t * 255.0 + 0.5);
+    ivec3 q = (b.rgb << 2) | ivec3(b.a & 3, (b.a >> 2) & 3, (b.a >> 4) & 3);
+    vec3 e = vec3(q) / 1023.0 * 2.0 - 1.0;
+    return s + e * abs(e);
+}
+
+/**
+ * A imagem que este passe filtra: a fonte no primeiro de cada nível, senão o passe anterior. [p] já dentro da imagem
+ * (a janela não sai dela): sem o clamp do [fonte], que dava o mesmo texel.
+ */
+vec3 atual(ivec2 p, vec3 rgbDaFonte, int j) {
+    vec3 s = trabalho(rgbDaFonte);
+    if (j == 0) return s;
+    return abrir((j & 1) == 1 ? texelFetch(t1, p, 0) : texelFetch(t2, p, 0), s);
+}
+
+/** O RGB da fonte num pixel dentro da imagem. */
+vec3 fonteDentro(ivec2 p) { return texelFetch(inputImg, p, 0).rgb; }
+
+/**
+ * Quanto dois pixels vizinhos se afastam no domínio transformado, no caminho separado: 1, mais a diferença da FONTE
+ * vezes sigma / (Edge Threshold · 3) — x a do brilho, y a da cor. (O junto faz a dele, a do RGB, na [passadaJunta].)
+ */
+vec2 afastamento(vec3 a, vec3 b, float k) {
+    float la = dot(a, BRILHO), lb = dot(b, BRILHO);
+    vec3 d = abs((a - la) - (b - lb));
+    return vec2(1.0 + k * 3.0 * abs(la - lb), 1.0 + k * (d.r + d.g + d.b));
+}
+
+/*
+ * OS DOIS CAMINHOS EM PASSES SEPARADOS (03/12/2026). Os passes 0–23 são do caminho junto e rodam só com Sharpen Luma =
+ * Sharpen Chroma (`skipIfDifferent`); os 24–47 são do separado e rodam só com os dois diferentes (`skipIfEqual`); o 48
+ * é a soma. Como o `acPass` é constante em cada programa, cada um leva SÓ o seu caminho: antes um programa só levava
+ * os dois (a chave era uniform) e o registrador conta o maior — o laço do separado deixava o programa inteiro com
+ * 44–55 registradores na Mali (malioc), metade das threads, também no caminho junto, que é o padrão. As contas são as
+ * mesmas, na mesma ordem: a saída é igual bit a bit (tools/ssharpen/benchmark/LEIAME.md, "O XML mais leve").
+ *
+ * Nas duas passadas a janela não carrega o valor das pontas: conta quantos vizinhos entraram de cada lado e, se a
+ * média de dentro tira a ponta, relê o texel dela no fim (o mesmo número). A contagem de 1 em 1 de antes é esse
+ * inteiro, exato em float.
+ */
+
+/** Uma passada no caminho JUNTO: UMA janela, a distância do RGB, os três números. */
+vec3 passadaJunta(ivec2 p, vec3 vC, vec3 rgbC, int j, float n, float fracao, float k, ivec2 passo, int limite, int aqui) {
+    vec3 soma = vC;
+    int nE = 0, nD = 0;
+    float distE = 0.0, distD = 0.0;
+    for (int lado = 0; lado < 2; lado++) {
+        vec3 antes = rgbC;
+        float d = 0.0;
+        for (int i = 1; i <= PASSOS_MAX; i++) {
+            int pos = lado == 0 ? aqui - i : aqui + i;
+            if (pos < 0 || pos >= limite) break;
+            ivec2 q = lado == 0 ? p - passo * i : p + passo * i;
+            vec3 rgbQ = fonteDentro(q);
+            vec3 dif = abs(rgbQ - antes);
+            d += 1.0 + k * (dif.r + dif.g + dif.b);
+            // fica quem está a até n de distância (inclusive); passou, a janela desse lado fecha
+            if (!(d <= n)) break;
+            soma += atual(q, rgbQ, j);
+            if (lado == 0) { nE = i; distE = d; } else { nD = i; distD = d; }
+            antes = rgbQ;
+        }
+    }
+    float cont = float(1 + nE + nD);
+    vec3 fora = soma / vec3(cont);
+    // A média de dentro (raio n − 1): o plugin tira no máximo UM pixel de cada ponta. Para n ≤ 2 é o próprio pixel.
+    // (Ponta com distância > n − 1 ≥ 2 tem ao menos um vizinho: nE, nD ≥ 1.)
+    vec3 dentro = vC;
+    if (n > 2.0) {
+        vec3 s2 = soma; float c2 = cont;
+        if (distE > n - 1.0) { ivec2 q = p - passo * nE; s2 -= atual(q, fonteDentro(q), j); c2 -= 1.0; }
+        if (distD > n - 1.0) { ivec2 q = p + passo * nD; s2 -= atual(q, fonteDentro(q), j); c2 -= 1.0; }
+        if (c2 > 0.0) dentro = s2 / vec3(c2);
+    }
+    return dentro + (fora - dentro) * fracao;
+}
+
+/**
+ * Uma passada no caminho SEPARADO: duas janelas andam juntas, uma leitura por vizinho — a do brilho (x) e a da cor
+ * (y, z). Uma janela segue viva enquanto todos os vizinhos até aqui entraram nela (a contagem do lado = i − 1) e a
+ * distância dela cabe em n.
+ */
+vec3 passadaSeparada(ivec2 p, vec3 vC, vec3 rgbC, int j, float n, float fracao, float k, ivec2 passo, int limite,
+                     int aqui) {
+    vec3 soma = vC;
+    ivec2 nE = ivec2(0), nD = ivec2(0);
+    vec2 distE = vec2(0.0), distD = vec2(0.0);
+    for (int lado = 0; lado < 2; lado++) {
+        vec3 antes = rgbC;
+        vec2 d = vec2(0.0);
+        for (int i = 1; i <= PASSOS_MAX; i++) {
+            int pos = lado == 0 ? aqui - i : aqui + i;
+            if (pos < 0 || pos >= limite) break;
+            ivec2 q = lado == 0 ? p - passo * i : p + passo * i;
+            vec3 rgbQ = fonteDentro(q);
+            d += afastamento(rgbQ, antes, k);
+            ivec2 jaForam = lado == 0 ? nE : nD;
+            bool x = jaForam.x == i - 1 && d.x <= n;
+            bool y = jaForam.y == i - 1 && d.y <= n;
+            if (!x && !y) break;
+            vec3 v = atual(q, rgbQ, j);
+            if (x) {
+                soma.x += v.x;
+                if (lado == 0) { nE.x = i; distE.x = d.x; } else { nD.x = i; distD.x = d.x; }
+            }
+            if (y) {
+                soma.yz += v.yz;
+                if (lado == 0) { nE.y = i; distE.y = d.y; } else { nD.y = i; distD.y = d.y; }
+            }
+            antes = rgbQ;
+        }
+    }
+    vec2 cont = vec2(1 + nE + nD);
+    vec3 fora = soma / cont.xyy;
+    vec3 dentro = vC;
+    if (n > 2.0) {
+        vec3 s2 = soma; vec2 c2 = cont;
+        if (distE.x > n - 1.0) { ivec2 q = p - passo * nE.x; s2.x -= atual(q, fonteDentro(q), j).x; c2.x -= 1.0; }
+        if (distD.x > n - 1.0) { ivec2 q = p + passo * nD.x; s2.x -= atual(q, fonteDentro(q), j).x; c2.x -= 1.0; }
+        if (distE.y > n - 1.0) { ivec2 q = p - passo * nE.y; s2.yz -= atual(q, fonteDentro(q), j).yz; c2.y -= 1.0; }
+        if (distD.y > n - 1.0) { ivec2 q = p + passo * nD.y; s2.yz -= atual(q, fonteDentro(q), j).yz; c2.y -= 1.0; }
+        if (c2.x > 0.0) dentro.x = s2.x / c2.x;
+        if (c2.y > 0.0) dentro.yz = s2.yz / c2.y;
+    }
+    return dentro + (fora - dentro) * fracao;
+}
+
+void main() {
+    TAM = textureSize(inputImg, 0);
+    // O caminho: pelo passe nos 48 do filtro (constante em cada programa), pelos controles na soma.
+    JUNTO = acPass < 48 ? acPass < 24 : sharpenLuma == sharpenChroma;
+    ivec2 p = ivec2(min(floor(acScreenNorm * vec2(TAM)), vec2(TAM) - 1.0));
+    vec3 rgbC = fonte(p);
+    float sigma0 = 0.5 * smallDetailSize * acEscalaDePixel;
+
+    if (acPass < 48) {
+        int passe = acPass < 24 ? acPass : acPass - 24;
+        int nivel = passe / 6, j = passe - nivel * 6, iteracao = j / 2;
+        float sigma = sigma0 * exp2(float(nivel));
+        // Lido do plugin: r_i = 3 · sigma · 2^(N−1−i) / √(4^N − 1), N = 3; a iteração só roda se r > 1.
+        float r = 3.0 * sigma * exp2(float(2 - iteracao)) / 7.93725393;
+        // O RASCUNHO DO PLAY (0.995.0): uma iteração por nível, com o raio de N = 1 (3 · sigma / √3 = √3 · sigma, o
+        // mesmo espalhamento das três). Os passes 1 a 4 do nível nem rodam (`skipIfZero="acSemRascunho"`): o 0 anda na
+        // horizontal e grava t1, o 5 anda na vertical lendo t1 e grava o nível. Parado e no export, a conta inteira.
+        if (acRascunho == 1) r = 1.7320508 * sigma;
+        vec3 sC = trabalho(rgbC);
+        if (r <= 1.0) {
+            // A iteração não roda: o passe só leva adiante o que já está gravado, e guardar(abrir(texel)) é o
+            // próprio texel — vai direto (0.660.0). No primeiro passe do nível é a fonte: a diferença zero.
+            fragColor = j == 0 ? guardar(sC, sC) : ((j & 1) == 1 ? texelFetch(t1, p, 0) : texelFetch(t2, p, 0));
+            return;
+        }
+        vec3 vC = atual(p, rgbC, j);
+        float n = floor(r) + 1.0, fracao = r - floor(r);
+        float k = sigma / (max(edgeThreshold, 1e-6) * 3.0);
+        bool vertical = (j & 1) == 1;
+        ivec2 passo = vertical ? ivec2(0, 1) : ivec2(1, 0);
+        int limite = vertical ? TAM.y : TAM.x, aqui = vertical ? p.y : p.x;
+        fragColor = guardar(JUNTO ? passadaJunta(p, vC, rgbC, j, n, fracao, k, passo, limite, aqui)
+                                  : passadaSeparada(p, vC, rgbC, j, n, fracao, k, passo, limite, aqui), sC);
+        return;
+    }
+
+    // ---- a soma: a base (F3) mais cada nível de detalhe pela sua curva ----
+    vec3 sC = trabalho(rgbC);
+    vec3 F0 = abrir(texelFetch(f0, p, 0), sC), F1 = abrir(texelFetch(f1, p, 0), sC);
+    vec3 F2 = abrir(texelFetch(f2, p, 0), sC), F3 = abrir(texelFetch(f3, p, 0), sC);
+    vec3 det[4] = vec3[4](sC - F0, F0 - F1, F1 - F2, F2 - F3);
+    float escala[4] = float[4](scaleTiny, scaleSmall, scaleMedium, scaleLarge);
+    vec3 saida;
+    if (JUNTO) {
+        // Lido do plugin: com Luma = Chroma os dois são ignorados e entram só Amp e Red/Green/Blue.
+        saida = F3;
+        for (int i = 0; i < 4; i++) {
+            vec3 a = ((escala[i] - 1.0) * sharpenAmp * vec3(sharpenRed, sharpenGreen, sharpenBlue) + 1.0) * 2.125;
+            saida += tanh(a * det[i] * 0.5);
+        }
+    } else {
+        // O brilho e a cor, cada um com o seu ganho; somam-se no fim. Red/Green/Blue não entram (como lá).
+        float brilho = F3.x;
+        vec3 cor = corInteira(F3);
+        for (int i = 0; i < 4; i++) {
+            float g = (escala[i] - 1.0) * sharpenAmp;
+            brilho += tanh((g * sharpenLuma + 1.0) * 2.125 * det[i].x * 0.5);
+            cor += tanh((g * sharpenChroma + 1.0) * 2.125 * corInteira(det[i]) * 0.5);
+        }
+        saida = brilho + cor;
+    }
+    fragColor = vec4(clamp(saida, 0.0, 1.0), texelFetch(inputImg, p, 0).a);
+}
+]]></shader>
+</effect>

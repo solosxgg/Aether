@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Neon Glow (CapCut) — bloom de luz colorida sobre highlights.
+-->
+<effect
+    id="nova.effect.capcut.neon.glow"
+    alcance="0"
+    name="Neon Glow (CapCut)"
+    name-en="Neon Glow (CapCut)"
+    desc="Bloom de néon colorido nas luzes."
+    desc-en="Colored neon bloom on highlights."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,neon,glow,bloom,luz">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="glowColor" label="Cor" default="#FF4FDA" />
+        <slider id="radius" label="Alcance" default="0.5" min="0.0" max="2.0" step="0.01" />
+        <slider id="strength" label="Força" default="1.0" min="0.0" max="3.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec2 ts = acTexelSize * (radius * 10.0);
+
+    vec4 blur = vec4(0.0);
+    for (int x = -3; x <= 3; x++) {
+        for (int y = -3; y <= 3; y++) {
+            blur += texture(inputImg, uv + vec2(float(x), float(y)) * ts);
+        }
+    }
+    blur /= 49.0;
+
+    float y = dot(blur.rgb, vec3(0.299, 0.587, 0.114));
+    float mask = smoothstep(0.55, 1.0, y);
+    vec3 glow = glowColor.rgb * mask * strength;
+
+    fragColor = vec4(src.rgb + glow, src.a);
+}
+
+    ]]></shader>
+</effect>

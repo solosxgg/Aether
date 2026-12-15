@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_WARPWAVES — o Warp Waves do Sapphire (Boris FX), igual ao do After Effects
+  ============================================================================
+  Item 23 da docs/LISTA-100-EFEITOS-AE.md (17 presets usam, 4 destravam). Substitui a aproximação de 04/12/2026
+  (frequência e fase por eixo, que o S_WarpWaves não tem).
+
+  A RECEITA (texto na sapphire_ae.dll, `tools/sapphire/extrair.py Warp_Waves`):
+      fase   = Phase Start + Phase Speed · tempo
+      dir    = (cos, sin)(Angle), w_dir = (cos, sin)(Angle + Displace Angle)
+      coords = w_dir · Amplitude · sin(Frequency · (xy · dir · Z Dist) − fase) + xy · Z Dist
+      saída  = warp(make_mipmap(fonte, Wrap, Filter), coords, Wrap, Filter)
+  O warp é o MESMO do S_WarpBubble (Wrap, nível do mipmap por pixel, rip-map, leitura de 3 amostras), lido no código e
+  conferido no AE (`tools/swarpbubble/benchmark`). Medido em `tools/flavio100/benchmark` (rodadas 4 e 5, `warps.py`).
+
+  COMO É FEITO AQUI: o motor do S_WarpBubble (`stage="warpbubble"`, `render/PasseDoWarpBubble.kt`) com as coordenadas
+  da onda (`uFonte` = 1 no `assets/swarpbubble/warp.frag`; as contas da CPU em `ContasDoWarpBubble.onda`).
+
+  O QUE NÃO ENTROU: Matte from Layer/Path, Blur/Invert Matte, Mocha e Crop; 16 e 32 bpc.
+-->
+<effect
+    id="nova.effect.swarpwaves"
+    name="S_WarpWaves"
+    name-en="S_WarpWaves"
+    desc="O Warp Waves do Sapphire: a camada ondula em ondas retas, com direção, deslocamento e fase animável, igual ao After Effects."
+    desc-en="Sapphire's Warp Waves: the layer ripples in straight waves, with direction, displacement and an animatable phase, as in After Effects."
+    category="distort"
+    stage="warpbubble"
+    tags="s_warpwaves,warp waves,warpwaves,ondulacao,onda,ondas,waves,distorcao,distort,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="amplitude" label="Amplitude" default="0.09999084" min="-10.0" max="10.0" step="0.001" snap="0.0,0.09999084" />
+        <slider id="frequency" label="Frequency" default="8.0" min="0.1" max="200.0" step="0.01" snap="8.0" />
+        <slider id="angle" label="Angle" default="-45.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="-45.0" />
+        <slider id="displaceAngle" label="Displace Angle" default="-90.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="-90.0" />
+        <slider id="phaseStart" label="Phase Start" default="0.0" min="-1000.0" max="1000.0" step="0.01" snap="0.0" />
+        <slider id="phaseSpeed" label="Phase Speed" default="0.0" min="-100.0" max="100.0" step="0.01" snap="0.0" />
+        <slider id="zDist" label="Z Dist" default="1.0" min="0.001" max="20.0" step="0.001" snap="1.0" />
+        <selector id="wrapX" label="Wrap X" default="2" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="2" options="No|Tile|Reflect" />
+        <switch id="useFilter" label="Filter" default="true" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="amplitude" value="0.05" />
+        <set param="phaseSpeed" value="1.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoWarpBubble` (ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

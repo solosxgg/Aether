@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.radiation"
+    name="Radiação (Blurrr)"
+    name-en="Radiation (Blurrr)"
+    desc="Zoom radial com acumulação de luz — explosão de energia."
+    desc-en="Radial zoom light accumulation — energy burst."
+    category="stylize"
+    tags="blurr,radiation,zoom,glow,rays,burst">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="strength" label="Força"       default="0.6"  min="0.0" max="2.0" step="0.01" />
+        <slider id="reach"    label="Alcance"     default="0.3"  min="0.0" max="1.0" step="0.01" />
+        <slider id="threshold" label="Limiar"     default="0.55" min="0.0" max="1.0" step="0.01" />
+        <point  id="center"   label="Centro" defaultX="0.5" defaultY="0.5" min="0" max="1" step="0.001" />
+        <color  id="tint"     label="Cor"         default="#ffffe6b3" />
+    </params>
+    <!-- Na vitrine: na foto (o brilho nasce das partes claras), com os raios fortes. -->
+    <preview amostra="foto">
+        <set param="strength" value="1.6" />
+        <set param="reach" value="0.7" />
+        <set param="threshold" value="0.35" />
+    </preview>
+
+    <shader><![CDATA[
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 dir = uv - center;
+    vec4 src = texture(inputImg, uv);
+    vec3 acc = vec3(0.0);
+    const int N = 24;
+    for (int i = 0; i < N; i++) {
+        float t = float(i) / float(N - 1);
+        vec2 s = center + dir * (1.0 - t * reach);
+        vec3 c = texture(inputImg, s).rgb;
+        float gate = smoothstep(threshold, 1.0, dot(c, LUMA));
+        acc += c * gate * (1.0 - t);
+    }
+    acc = acc / float(N) * strength * tint.rgb * tint.a;
+    fragColor = vec4(src.rgb + acc, src.a);
+}
+    ]]></shader>
+</effect>

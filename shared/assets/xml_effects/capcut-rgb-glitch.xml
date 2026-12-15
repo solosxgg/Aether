@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  RGB Glitch (CapCut) — variante do glitch com separação cromática forte, intermitente.
+-->
+<effect
+    id="nova.effect.capcut.rgb.glitch"
+    name="RGB Glitch (CapCut)"
+    name-en="RGB Glitch (CapCut)"
+    desc="Falha RGB intermitente, estilo CapCut."
+    desc-en="Intermittent RGB glitch, CapCut style."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,rgb,glitch,falha,cromatico,tiktok">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="0.8" min="0.0" max="2.0" step="0.01" />
+        <slider id="rate" label="Velocidade" default="10.0" min="0.5" max="40.0" step="0.1" />
+        <slider id="split" label="Separação" default="0.012" min="0.0" max="0.05" step="0.0005" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+
+void main() {
+    float tick = floor(acTime * rate);
+    float ligado = step(0.5, hash(tick * 1.73));
+    float strength = intensity * ligado;
+
+    vec2 uv = acScreenNorm;
+    float row = floor(uv.y * 24.0);
+    float jitter = (hash(row + tick * 7.17) - 0.5) * 0.03 * strength;
+    uv.x += jitter;
+
+    float s = split * strength;
+    vec4 col;
+    col.r = texture(inputImg, uv + vec2(s, 0.0)).r;
+    col.g = texture(inputImg, uv).g;
+    col.b = texture(inputImg, uv - vec2(s, 0.0)).b;
+    col.a = texture(inputImg, uv).a;
+
+    fragColor = col;
+}
+
+    ]]></shader>
+</effect>

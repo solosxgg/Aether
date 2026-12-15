@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.pop_out"
+    name="Estourar Borda (Blurrr)"
+    name-en="Pop Out (Blurrr)"
+    desc="Borda sólida em volta do conteúdo — estoura pra fora do frame."
+    desc-en="Solid outline around content — pops out of the frame."
+    category="stylize"
+    tags="blurr,popout,outline,border,stroke">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="radius"   label="Raio"       default="0.01" min="0.001" max="0.04" step="0.0005" />
+        <slider id="softness" label="Suavidade"  default="0.3"  min="0.0"   max="1.0" step="0.01" />
+        <color  id="tint"     label="Cor"        default="#ffffffff" />
+        <slider id="opacity"  label="Opacidade"  default="1.0"  min="0.0"   max="1.0" step="0.01" />
+    </params>
+    <!-- Na vitrine: o contorno nasce do alfa — a figura recortada, com o contorno largo. -->
+    <preview amostra="figura">
+        <set param="radius" value="0.035" />
+        <set param="softness" value="0.1" />
+    </preview>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    float maxA = 0.0;
+    const int N = 16;
+    for (int i = 0; i < N; i++) {
+        float ang = float(i) * (6.28318530718 / float(N));
+        vec2 off = vec2(cos(ang), sin(ang)) * radius;
+        float a = texture(inputImg, uv + off).a;
+        maxA = max(maxA, a);
+    }
+    float ring = clamp(maxA - src.a, 0.0, 1.0);
+    ring = smoothstep(0.0, softness + 0.001, ring);
+    vec3 outline = tint.rgb * tint.a;
+    vec3 outCol = mix(src.rgb, outline, ring * opacity);
+    float outA = max(src.a, ring * opacity);
+    fragColor = vec4(outCol, outA);
+}
+    ]]></shader>
+</effect>

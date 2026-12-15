@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Contrast (`cont`, linear): o contraste como uma gama em volta de um pivô — o que
+  está no pivô não muda, o que está acima sobe e o que está abaixo desce. Lido no `MBLooksUI_5_0.dll` (08/11/2026):
+  o render `0x1803ee3e0` manda ao kernel `ColorKernel_ColorContrast` (tools/looks/benchmark/cont.py) a gama, o pivô
+  e a compensação de exposição; o host é o `ContasDoLooks.contrast`.
+  gama = Contrast < 0 ? 1 / (1 − Contrast) : Contrast + 1; pivô = max(0,001, Pivot);
+  saída = pivô · 2^Exposure Compensation · (máx(entrada / pivô, 1e−6))^gama.
+
+  Os padrões NÃO estão no motor (o slot 9 devolve 0 para todos) e nenhum bloco se repete inteiro na pasta de presets:
+  cada controle leva o valor que mais aparece nela (0; o pivô 0,18 — o cinza médio — em 24 dos 33 blocos; 0). Os
+  limites saíram dos presets, com folga; o pivô vai até 10 digitado (um preset da pasta o usa).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.contrast"
+    name="Looks: Contrast"
+    name-en="Looks: Contrast"
+    desc="A ferramenta Contrast do Magic Bullet Looks: o contraste como uma gama em volta de um pivô — o cinza do pivô fica onde está, o resto se abre ou se fecha."
+    desc-en="Magic Bullet Looks' Contrast tool: contrast as a gamma around a pivot — the pivot grey stays put while everything else spreads out or closes in."
+    category="looks"
+    stage="mblooks"
+    looks="cont"
+    tags="magic bullet,looks,red giant,contrast,contraste,gama,gamma,pivot,pivo,pivô,cinza medio,exposicao">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="contrast" label="Contrast" default="0.0" min="-1.0" max="1.0" step="0.01" min-digitado="-10.0" max-digitado="10.0" />
+        <slider id="pivot" label="Pivot" default="0.18" min="0.0" max="1.0" step="0.001" max-digitado="10.0" />
+        <slider id="exposure" label="Exposure Compensation" default="0.0" min="-5.0" max="5.0" step="0.01" />
+    </params>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

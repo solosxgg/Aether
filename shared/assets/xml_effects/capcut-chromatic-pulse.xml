@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Chromatic Pulse (CapCut) — split RGB pulsando no BPM.
+-->
+<effect
+    id="nova.effect.capcut.chromatic.pulse"
+    name="Chromatic Pulse (CapCut)"
+    name-en="Chromatic Pulse (CapCut)"
+    desc="Split RGB pulsando no BPM."
+    desc-en="RGB split pulsing to BPM."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,chromatic,pulse,bpm,rgb">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="bpm" label="BPM" default="120.0" min="40.0" max="200.0" step="1.0" />
+        <slider id="peakSplit" label="Pico" default="0.025" min="0.0" max="0.1" step="0.001" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float t = fract(acTime * (bpm / 60.0));
+    float beat = pow(1.0 - t, 4.0);
+    float s = peakSplit * beat;
+    vec4 col;
+    col.r = texture(inputImg, uv + vec2(s, 0.0)).r;
+    col.g = texture(inputImg, uv).g;
+    col.b = texture(inputImg, uv - vec2(s, 0.0)).b;
+    col.a = texture(inputImg, uv).a;
+    fragColor = col;
+}
+
+    ]]></shader>
+</effect>

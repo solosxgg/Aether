@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   CC PARTICLE SYSTEMS II — o ParticleSystemsII.aex do CycoreFX HD 1.8.5 (o que vem com o After Effects 2023)
+  ============================================================================
+
+  Pedido do snow (27/11/2026), da lista de efeitos da comunidade: "100% igual ao AE".
+
+  DE ONDE VEIO (tools/ccparticlesystemsii, LEIAME): o plugin descompilado (Ghidra) e conferido no assembly, portado na
+  ordem das contas do caminho de 8 bpc — as fatias de nascimento, o sorteio (o rand() da MS), as 9 animações pela
+  tabela de senos de 512 passos, gravidade, resistência, Extra, Direction, a herança do produtor, os 6 Opacity Map, os
+  4 Color Map, o Source Alpha Inheritance, os 21 Particle Type e os 4 Transfer Mode. Quase todo o desenho (Star, as
+  esferas, Bubble, polígonos, lentes) é o MESMO código de máquina do CC Particle World e usa o porte dele.
+
+  O ORÁCULO é o ParticleSystemsII.aex chamado fora do AE (tools/ccparticlesystemsii/leitura/host.py), que bate com
+  o AE em 49 de 51 quadros medidos (os 2 de fora são do host, não do plugin: a trajetória em Bézier do AE e o
+  desfoque de movimento). O porte bate com o oráculo em 290 de 290 casos, byte a byte.
+
+  Roda na CPU (PasseDoParticleSystemsII; a conta em model/ccparticlesystemsii/). Sem estado entre quadros: cada
+  quadro refaz as partículas vivas pelo tempo de nascimento delas — qualquer quadro sai igual sem tocar os anteriores.
+
+  UNIDADES (as do plugin): tamanhos, raios e velocidade em "diagonais/30" da camada (Birth Size 1 = 1/30 da
+  diagonal); Radius em diagonais/200; Position em fração da camada (no AE é px); y para BAIXO (gravidade positiva
+  puxa para baixo).
+
+  O QUE NÃO ENTROU: o desfoque de movimento do AE (o obturador da camada muda o rastro do Motion Polygon e da Line).
+-->
+<effect
+    id="nova.effect.ccparticlesystemsii"
+    name="CC Particle Systems II"
+    name-en="CC Particle Systems II"
+    desc="Sistema de partículas em 2D do After Effects (CycoreFX): chafariz, explosão, fogo, redemoinho, 21 tipos de partícula, com o mesmo resultado do AE."
+    desc-en="After Effects' 2D particle system (CycoreFX): fountain, explosion, fire, vortex, 21 particle types, matching After Effects."
+    category="generate"
+    stage="particlesystemsii"
+    tags="cc particle systems ii,particle systems,partículas,particles,particulas,sistema de partículas,chafariz,fountain,faíscas,sparks,fogo,fire,explosão,explosion,bolhas,bubbles,estrelas,stars,2d,cycore,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="birthRate" label="Birth Rate" default="4.0" min="0.0" max="1000.0" step="0.1" />
+        <slider id="longevity" label="Longevity (sec)" default="2.0" min="0.0" max="3000.0" step="0.1" />
+
+        <point id="position" group="Producer" label="Position" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
+        <slider id="radiusX" group="Producer" label="Radius X" default="3.0" min="0.0" max="1000.0" step="0.1" />
+        <slider id="radiusY" group="Producer" label="Radius Y" default="3.0" min="0.0" max="1000.0" step="0.1" />
+
+        <selector id="animation" group="Physics" label="Animation" default="1"
+            options="Explosive|Fractal Explosive|Twirl|Twirly|Vortex|Fire|Direction|Direction Normalized|Jet Sideways"
+            values="1|2|3|4|5|6|8|9|11" />
+        <slider id="velocity" group="Physics" label="Velocity" default="1.0" min="-1000.0" max="1000.0" step="0.1" />
+        <slider id="inheritVelocity" group="Physics" label="Inherit Velocity %" default="0.0" min="-10000.0" max="10000.0" step="0.1" />
+        <slider id="gravity" group="Physics" label="Gravity" default="1.0" min="-100.0" max="100.0" step="0.1" />
+        <slider id="resistance" group="Physics" label="Resistance" default="0.0" min="0.0" max="200.0" step="0.1" />
+        <slider id="direction" group="Physics" label="Direction" default="360.0" min="-36000.0" max="36000.0" step="1.0" type="angle" />
+        <slider id="extra" group="Physics" label="Extra" default="1.0" min="-1000.0" max="1000.0" step="0.1" />
+
+        <selector id="particleType" group="Particle" label="Particle Type" default="1"
+            options="Line|Star|Shaded Sphere|Faded Sphere|Shaded &amp; Faded Sphere|Bubble|Motion Polygon|TriPolygon|QuadPolygon|Cube|TetraHedron|Textured TriPolygon|Textured QuadPolygon|Lens Convex|Lens Concave|Lens Fade|Lens Darken Fade|Lens Bubble"
+            values="1|2|4|5|6|7|9|10|11|12|13|14|15|17|18|19|20|21" />
+        <slider id="birthSize" group="Particle" label="Birth Size" default="0.14999389648438" min="0.0" max="100.0" step="0.01" />
+        <slider id="deathSize" group="Particle" label="Death Size" default="0.75" min="0.0" max="100.0" step="0.01" />
+        <slider id="sizeVariation" group="Particle" label="Size Variation" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <selector id="opacityMap" group="Particle" label="Opacity Map" default="3"
+            options="Constant|Fade Out Sharp|Fade Out|Fade In|Fade In and Out|Oscillate" values="1|2|3|4|5|6" />
+        <slider id="maxOpacity" group="Particle" label="Max Opacity" default="0.75" min="0.0" max="1.0" step="0.01" />
+        <switch id="sourceAlphaInheritance" group="Particle" label="Source Alpha Inheritance" default="false" />
+        <selector id="colorMap" group="Particle" label="Color Map" default="1"
+            options="Birth to Death|Origin to Death|Birth to Origin|Origin Constant" values="1|2|3|4" />
+        <color id="birthColor" group="Particle" label="Birth Color" default="#FAFA20" />
+        <color id="deathColor" group="Particle" label="Death Color" default="#C81010" />
+        <selector id="transferMode" group="Particle" label="Transfer Mode" default="1"
+            options="Composite|Screen|Add|Black Matte" values="1|2|3|4" />
+
+        <slider id="randomSeed" label="Random Seed" default="0" min="0" max="10000" step="1" type="integer" />
+    </params>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoParticleSystemsII` (ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tint Highlights/Shadows (After Effects nativo — ADBE Tint HL/SH).
+  EXATO — formula publica (Adobe AE Effects Reference § Color Correction):
+    Variante do Tint: mapeia pixels para uma cor de 'highlight' e outra de 'shadow'
+    por luma, com balance entre as duas. Luma = 0.299R + 0.587G + 0.114B (Rec. 601).
+    Formula: cor = mix(shadow, highlight, smoothstep(balance - softness, balance + softness, luma)).
+    Preserve luminance: reaplica a luma original a saida (luma_in - luma_out) adicionado.
+    Amount to Tint: mistura final com o original.
+-->
+<effect
+    id="nova.effect.ae.tinthlsh"
+    name="Tint Highlights/Shadows"
+    name-en="Tint Highlights &amp; Shadows"
+    desc="O Tint HL/SH do AE: duotone mapeando luma para cor de sombra e luz. EXATO."
+    desc-en="AE's Tint Highlights/Shadows: luma-mapped duotone between shadow and highlight. EXACT."
+    category="color"
+    tags="tint,highlights,shadows,duotone,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <color  id="shadowColor"     default="#1a2e5c" />
+        <color  id="highlightColor"  default="#f5e8c0" />
+        <slider id="balance"         label="Balance"         default="0.5"  min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="softness"        label="Softness"        default="0.1"  min="0.001" max="0.5" step="0.005" snap="0.1" />
+        <slider id="preserveLuminance" label="Preserve Luminance" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+        <slider id="amountToTint"    label="Amount to Tint"  default="1.0"  min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float luma = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    float t = smoothstep(balance - softness, balance + softness, luma);
+    vec3 tinted = mix(shadowColor.rgb, highlightColor.rgb, t);
+    if (preserveLuminance > 0.5) {
+        float lumaOut = dot(tinted, vec3(0.299, 0.587, 0.114));
+        tinted += (luma - lumaOut);
+    }
+    vec3 saida = mix(src.rgb, clamp(tinted, 0.0, 1.0), clamp(amountToTint, 0.0, 1.0));
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

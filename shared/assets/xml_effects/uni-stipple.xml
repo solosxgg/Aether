@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.universe.stipple"
+    name="Pontilhado (Universe)"
+    name-en="Stipple (Universe)"
+    desc="Pontos com posição levemente aleatória; escuros onde a imagem é escura."
+    desc-en="Jittered dots that grow in dark areas of the image."
+    category="stylize"
+    tags="universe,stipple,dots,print,ink,stylize">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="size"      label="Tamanho"    default="7.0"  min="3.0" max="30.0" step="0.5" />
+        <slider id="amount"    label="Intensidade" default="0.35" min="0.0" max="0.5"  step="0.01" />
+        <slider id="softness"  label="Suavidade"  default="0.15" min="0.0" max="0.5"  step="0.01" />
+        <color  id="dotColor"  label="Cor do ponto" default="#ff000000" />
+        <color  id="bgColor"   label="Cor do fundo" default="#ffffffff" />
+    </params>
+
+    <passes><pass /></passes>
+
+    <shader><![CDATA[
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+vec2 h22(vec2 p) {
+    p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+    return fract(sin(p) * 43758.5453);
+}
+
+void main() {
+    vec2 px = acScreenNorm * acResolution;
+    vec2 id = floor(px / size);
+    float melhor = 1e5;
+    float raioFinal = 0.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 c = id + vec2(float(i), float(j));
+            vec2 centro = (c + 0.5 + (h22(c) - 0.5) * amount * 2.0) * size;
+            float l = dot(texture(inputImg, clamp(centro / acResolution, 0.0, 1.0)).rgb, LUMA);
+            float raio = sqrt(1.0 - l) * size * 0.55;
+            float d = distance(px, centro) - raio;
+            if (d < melhor) { melhor = d; raioFinal = raio; }
+        }
+    }
+    float pt = 1.0 - smoothstep(-softness * size, softness * size, melhor);
+    vec3 cor = mix(bgColor.rgb, dotColor.rgb, pt);
+    fragColor = vec4(cor, texture(inputImg, acScreenNorm).a);
+}
+    ]]></shader>
+</effect>

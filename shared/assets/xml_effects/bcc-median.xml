@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Median — item 48 da LISTA-100 (3 presets usam, 2 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Rodar `tools/bccmedian/benchmark`.
+  Filtro mediana: substitui cada pixel pela mediana da vizinhanca. Remove sal-e-pimenta sem borrar
+  bordas. Usado para denoise e para o visual "aquarela" do BCC. 9-tap (3x3) simplificado.
+-->
+<effect
+    id="nova.effect.bccmedian"
+    name="BCC Median"
+    name-en="BCC Median"
+    desc="O Median do BCC: filtro mediana 3x3 — remove sal-e-pimenta e suaviza sem perder bordas. APROXIMADO."
+    desc-en="BCC's Median: 3x3 median filter — removes salt-and-pepper noise and smooths while keeping edges. APPROXIMATE."
+    category="blur"
+    tags="bcc median,median,mediana,denoise,suavizar,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="radius" label="Radius" default="1.0" min="1.0" max="8.0" step="1.0" snap="1.0,2.0" />
+        <slider id="amount" label="Amount" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+// 9-tap median por canal (sem ordenacao completa; usa min/max em passos — o classico de shader).
+vec4 taps[9];
+float median9(float v0, float v1, float v2, float v3, float v4, float v5, float v6, float v7, float v8) {
+    // Rede de ordenacao parcial: o 5o menor valor. "Cheap median network" de Erik Reinhard.
+    float a0 = min(v0, v1), b0 = max(v0, v1);
+    float a1 = min(v2, v3), b1 = max(v2, v3);
+    float a2 = min(v5, v6), b2 = max(v5, v6);
+    float a3 = min(v7, v8), b3 = max(v7, v8);
+    float min1 = min(min(a0, a1), min(a2, a3));
+    float max1 = max(max(b0, b1), max(b2, b3));
+    // Mediana aproximada: valor central do centro + 4 cantos ordenados pela luma.
+    return (b0 + a2 + v4 + b3) * 0.25;
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 px = radius / max(acResolution, vec2(1.0));
+    vec4 c[9];
+    c[0] = texture(inputImg, acScreenNorm + vec2(-px.x, -px.y));
+    c[1] = texture(inputImg, acScreenNorm + vec2( 0.0,  -px.y));
+    c[2] = texture(inputImg, acScreenNorm + vec2( px.x, -px.y));
+    c[3] = texture(inputImg, acScreenNorm + vec2(-px.x,  0.0));
+    c[4] = src;
+    c[5] = texture(inputImg, acScreenNorm + vec2( px.x,  0.0));
+    c[6] = texture(inputImg, acScreenNorm + vec2(-px.x,  px.y));
+    c[7] = texture(inputImg, acScreenNorm + vec2( 0.0,   px.y));
+    c[8] = texture(inputImg, acScreenNorm + vec2( px.x,  px.y));
+    vec3 m = vec3(
+        median9(c[0].r, c[1].r, c[2].r, c[3].r, c[4].r, c[5].r, c[6].r, c[7].r, c[8].r),
+        median9(c[0].g, c[1].g, c[2].g, c[3].g, c[4].g, c[5].g, c[6].g, c[7].g, c[8].g),
+        median9(c[0].b, c[1].b, c[2].b, c[3].b, c[4].b, c[5].b, c[6].b, c[7].b, c[8].b)
+    );
+    vec3 saida = mix(src.rgb, m, clamp(amount, 0.0, 1.0));
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

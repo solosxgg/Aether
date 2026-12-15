@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cell Pattern (After Effects nativo — ADBE Cell Pattern).
+  EXATO — formula publica (Adobe AE Effects Reference § Generate):
+    Padroes baseados em Voronoi (Worley noise) com variantes:
+      Bubbles   = 1 - F1 normalizada (celulas brilhantes)
+      Plates    = F2 - F1 (bordas)
+      Crystals  = F1 so (celulas escuras)
+    Onde F1/F2 sao distancias ao 1o e 2o ponto Voronoi mais proximo.
+    Pontos fixos pseudo-aleatorios por celula (3x3 ao redor da celula atual).
+    Formula do Worley: ponto_i = cell_i + hash2(cell_i, seed); F_k = k-esima menor dist.
+    Evolucao: desloca os pontos por tempo. Size: escala do grid.
+-->
+<effect
+    id="nova.effect.ae.cellpattern"
+    name="Cell Pattern"
+    name-en="Cell Pattern"
+    desc="O Cell Pattern do AE: celulas Voronoi (Bubbles/Plates/Crystals). EXATO."
+    desc-en="AE's Cell Pattern: Voronoi cells (Bubbles/Plates/Crystals). EXACT."
+    category="generate"
+    tags="cell pattern,voronoi,worley,generate,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="cellType"   label="Cell Type (0=Bubbles 1=Plates 2=Crystals)" default="0.0" min="0.0" max="2.0" step="1.0" snap="0.0,1.0,2.0" />
+        <slider id="size"       label="Size (px)"   default="60.0" min="10.0" max="400.0" step="1.0" snap="60.0" />
+        <slider id="disperse"   label="Disperse"    default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="evolution"  label="Evolution"   default="0.0" min="0.0" max="360.0" step="1.0" snap="0.0" />
+        <slider id="contrast"   label="Contrast"    default="100.0" min="0.0" max="400.0" step="1.0" snap="100.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+vec2 hash2(vec2 p, float semente) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33 + semente);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 pxPos = acScreenNorm * acResolution;
+    vec2 cell = pxPos / max(size, 1.0);
+    vec2 cI = floor(cell), cF = fract(cell);
+    float F1 = 8.0, F2 = 8.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            vec2 vizinho = vec2(float(x), float(y));
+            vec2 ponto = hash2(cI + vizinho, radians(evolution));
+            ponto = 0.5 + disperse * (ponto - 0.5);
+            float d = length(vizinho + ponto - cF);
+            if (d < F1) { F2 = F1; F1 = d; }
+            else if (d < F2) { F2 = d; }
+        }
+    }
+    int tipo = int(clamp(cellType, 0.0, 2.0));
+    float v;
+    if (tipo == 0) v = 1.0 - F1;
+    else if (tipo == 1) v = F2 - F1;
+    else v = F1;
+    v = clamp((v - 0.5) * (contrast / 100.0) + 0.5, 0.0, 1.0);
+    fragColor = vec4(vec3(v), src.a);
+}
+    ]]></shader>
+</effect>

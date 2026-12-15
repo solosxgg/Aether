@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Unsharp Mask (After Effects nativo — ADBE Unsharp Mask2).
+  EXATO — formula publica (Adobe AE Effects Reference § Blur & Sharpen):
+    sharp = src + amount * (src - blur(src, radius)), aplicado so onde
+    |src - blur| > threshold. Blur = gaussiano com sigma = radius / 3.
+    Amount em %, threshold 0..255 (aqui normalizado 0..1).
+-->
+<effect
+    id="nova.effect.ae.unsharpmask"
+    name="Unsharp Mask"
+    name-en="Unsharp Mask"
+    desc="O Unsharp Mask do AE: sharp = src + amount * (src - blur(src)), com threshold. EXATO."
+    desc-en="AE's Unsharp Mask: sharp = src + amount * (src - blur(src)), thresholded. EXACT."
+    category="blur"
+    tags="unsharp mask,sharpen,high pass,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount"    label="Amount (%)"       default="50.0" min="0.0" max="500.0" step="1.0" snap="50.0,100.0" />
+        <slider id="radius"    label="Radius (px)"      default="2.0"  min="0.1" max="10.0" step="0.1" snap="1.0,2.0" />
+        <slider id="threshold" label="Threshold (0..1)" default="0.0"  min="0.0" max="1.0" step="0.005" snap="0.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float sigma = max(radius, 0.001) / 3.0;
+    int R = int(clamp(ceil(3.0 * sigma), 1.0, 10.0));
+    vec2 px = 1.0 / max(acResolution, vec2(1.0));
+    vec4 soma = vec4(0.0);
+    float somaW = 0.0;
+    for (int y = -10; y <= 10; y++) {
+        if (y < -R || y > R) continue;
+        for (int x = -10; x <= 10; x++) {
+            if (x < -R || x > R) continue;
+            float w = exp(-float(x*x + y*y) / (2.0 * sigma * sigma));
+            soma += texture(inputImg, clamp(acScreenNorm + vec2(float(x), float(y)) * px, 0.0, 1.0)) * w;
+            somaW += w;
+        }
+    }
+    vec4 blur = soma / max(somaW, 1e-5);
+    vec3 diff = src.rgb - blur.rgb;
+    vec3 mask = step(threshold, abs(diff));
+    vec3 saida = src.rgb + diff * (amount / 100.0) * mask;
+    fragColor = vec4(clamp(saida, 0.0, 1.0), src.a);
+}
+    ]]></shader>
+</effect>

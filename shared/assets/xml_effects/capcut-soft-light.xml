@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Soft Light (CapCut) — difusão Hollywood: blur suave somado por soft light.
+-->
+<effect
+    id="nova.effect.capcut.soft.light"
+    alcance="0"
+    name="Soft Light (CapCut)"
+    name-en="Soft Light (CapCut)"
+    desc="Difusão suave estilo glamour."
+    desc-en="Hollywood-glamour soft diffusion."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,soft,light,glamour,difusao,retrato">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="radius" label="Raio" default="0.5" min="0.0" max="1.5" step="0.01" />
+        <slider id="strength" label="Força" default="0.6" min="0.0" max="1.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec2 ts = acTexelSize * (radius * 8.0);
+    vec4 blur = vec4(0.0);
+    for (int x = -3; x <= 3; x++) {
+        for (int y = -3; y <= 3; y++) {
+            blur += texture(inputImg, uv + vec2(float(x), float(y)) * ts);
+        }
+    }
+    blur /= 49.0;
+
+    // Soft light blend
+    vec3 b = blur.rgb;
+    vec3 a = src.rgb;
+    vec3 soft = mix(2.0 * a * b + a * a * (1.0 - 2.0 * b),
+                    sqrt(a) * (2.0 * b - 1.0) + 2.0 * a * (1.0 - b),
+                    step(0.5, b));
+    vec3 col = mix(src.rgb, soft, strength);
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

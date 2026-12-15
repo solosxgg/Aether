@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Exposure (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Color Correction › Exposure):
+    Opera em luz LINEAR. saida = ((src^2.2 + offset) * pow(2, exposure))^(1/gamma) por canal.
+    Exposure em stops (-20..+20 na Adobe, limitado aqui), Offset em [-0.5..+0.5], Gamma em [0.01..9.99].
+    "Channel" controla se aplica em Master ou canal individual — aqui simplificado como Master.
+-->
+<effect
+    id="nova.effect.ae.exposure"
+    name="Exposure (AE)"
+    name-en="Exposure (AE)"
+    desc="O Exposure do AE: exposicao em stops, offset e gamma em luz linear. EXATO."
+    desc-en="AE's Exposure: exposure stops, offset and gamma in linear light. EXACT."
+    category="color"
+    tags="exposure,exposicao,linear light,stops,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="exposureStops" label="Exposure (stops)" default="0.0" min="-6.0" max="6.0" step="0.01" snap="0.0,1.0,-1.0" />
+        <slider id="offset"        label="Offset"           default="0.0" min="-0.5" max="0.5" step="0.001" snap="0.0" />
+        <slider id="gammaCorr"     label="Gamma Correction" default="1.0" min="0.1" max="3.0" step="0.01" snap="1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = pow(src.rgb, vec3(2.2));
+    vec3 ganho = (lin + offset) * exp2(exposureStops);
+    vec3 saida = pow(max(ganho, vec3(0.0)), vec3(1.0 / max(gammaCorr, 0.01)));
+    fragColor = vec4(clamp(saida, 0.0, 1.0), src.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cold Fade (CapCut) — lifted blacks frios, highlights lavados azul.
+-->
+<effect
+    id="nova.effect.capcut.cold.fade"
+    name="Cold Fade (CapCut)"
+    name-en="Cold Fade (CapCut)"
+    desc="Fade frio com pretos lavados."
+    desc-en="Cold fade with washed blacks."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,cold,fade,frio,lavado">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="fade" label="Fade" default="0.3" min="0.0" max="0.6" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 col = src.rgb * (1.0 - fade) + vec3(0.06, 0.10, 0.18) * fade;
+    col.b += 0.04 * fade;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

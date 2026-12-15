@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Video Glitch — item 53 da LISTA-100 (2 presets usam, 2 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). BCC criptografado. Rodar `tools/bccvideoglitch/benchmark`.
+  Diferente do `universe-glitch.xml` e do `sapphire-digital-damage.xml`. O BCC Video Glitch tem como
+  diferencial os "corrupt block" grandes (regioes de 50-200px com pixelizacao brusca) e inversao de
+  canais em bandas.
+-->
+<effect
+    id="nova.effect.bccvideoglitch"
+    name="BCC Video Glitch"
+    name-en="BCC Video Glitch"
+    desc="O Video Glitch do BCC: blocos corrompidos grandes + inversao de canais em bandas. APROXIMADO."
+    desc-en="BCC's Video Glitch: large corrupt blocks and channel inversion in bands. APPROXIMATE."
+    category="distort"
+    blend="mode"
+    tags="bcc video glitch,video glitch,corrupt,blocos,canais,digital,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount"    label="Amount"    default="0.5"  min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="blockSize" label="Block Size" default="60.0" min="10.0" max="200.0" step="1.0" snap="60.0" />
+        <slider id="invert"    label="Channel Invert" default="0.3" min="0.0" max="1.0" step="0.01" snap="0.0,0.3" />
+        <slider id="speed"     label="Speed"     default="2.0"  min="0.0" max="20.0" step="0.1" snap="2.0" />
+    </params>
+    <preview amostra="personagem">
+        <set param="speed" value="4.0" ate="2.0" />
+    </preview>
+    <shader><![CDATA[
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+void main() {
+    vec2 uv = acScreenNorm;
+    float t = floor(acTime * speed);
+    vec2 bloco = vec2(blockSize) / max(acResolution, vec2(1.0));
+    vec2 celula = floor(uv / bloco);
+    float rng = hash21(celula + vec2(t));
+    // Corrupt block: pixel do canto oposto da imagem.
+    bool corrupto = rng > 1.0 - amount * 0.1;
+    if (corrupto) {
+        uv = vec2(hash21(celula * 1.7), hash21(celula * 2.3 + vec2(t, 0.0)));
+    }
+    vec4 c = texture(inputImg, clamp(uv, 0.0, 1.0));
+    // Inversao de canal em bandas aleatorias.
+    float faixa = floor(acScreenNorm.y * 12.0);
+    float rngInv = hash21(vec2(faixa, t));
+    if (rngInv > 1.0 - invert * 0.2) {
+        c.rgb = vec3(c.b, c.r, c.g);
+    }
+    fragColor = c;
+}
+    ]]></shader>
+</effect>

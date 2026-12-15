@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Prism Refraction (CapCut) — RGB split proporcional ao gradiente de luma (refração falsa).
+-->
+<effect
+    id="nova.effect.capcut.prism.refraction"
+    name="Prism Refraction (CapCut)"
+    name-en="Prism Refraction (CapCut)"
+    desc="Refração RGB pelo gradiente da imagem."
+    desc-en="Gradient-driven RGB refraction."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,prism,refraction,rgb,chromatic">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="strength" label="Força" default="0.015" min="0.0" max="0.08" step="0.0005" />
+    </params>
+
+    <shader><![CDATA[
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 ts = acTexelSize;
+    float dx = luma(texture(inputImg, uv + vec2(ts.x, 0.0)).rgb) - luma(texture(inputImg, uv - vec2(ts.x, 0.0)).rgb);
+    float dy = luma(texture(inputImg, uv + vec2(0.0, ts.y)).rgb) - luma(texture(inputImg, uv - vec2(0.0, ts.y)).rgb);
+    vec2 grad = vec2(dx, dy) * 40.0;
+    vec4 col;
+    col.r = texture(inputImg, uv + grad * strength).r;
+    col.g = texture(inputImg, uv).g;
+    col.b = texture(inputImg, uv - grad * strength).b;
+    col.a = texture(inputImg, uv).a;
+    fragColor = col;
+}
+
+    ]]></shader>
+</effect>

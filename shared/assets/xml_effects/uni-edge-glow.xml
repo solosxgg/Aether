@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   UNI.EDGE GLOW — o Edge Glow do Red Giant Universe 2 (0.1031.0)
+  ============================================================================
+
+  Pedido do snow (12/11/2026): o ZqtTextPack usa o uni.Edge Glow numa pré-composição.
+
+  DE ONDE VEIO: o script do efeito, que mora dentro do Universe_Glow_Edge_Glow_Premium_AE_Fx.aex (XOR 0x21, o mesmo
+  jeito do uni.VHS e do uni.Chromatic Aberration — `tools/uchromab/benchmark/extrair.py`). Os controles, faixas e
+  padrões são os dele, e a ordem das contas também:
+
+      original = a camada;  (Premult: pré-multiplica)
+      edges(Edge Detect)                       a borda, mais forte com o Edge Detect (0 a 1000, padrão 100)
+      dilate(Glow Radius / largura · 100 %)    a borda crescida em volta: Glow Radius em px da camada
+      Colorize: sombra preta, meio-tom e luz no Tint Color
+      saturation(Saturation, pesos 0,3098 / 0,6078 / 0,0824)
+      unmult; Add sobre o original, com ganho (100 + Brightness) % e Opacity %
+
+  O QUE FALTA PARA FICAR 100%: as primitivas `edges` e `dilate` são da engine compilada da Red Giant
+  (Gpu_Shader_Engine): aqui a borda é um Sobel na luz da camada vezes Edge Detect ÷ 100, e a dilatação é um desfoque
+  gaussiano de σ = Glow Radius ÷ 3, em ¼ da resolução, compensado para não apagar a borda fina. Falta ler os
+  programas GLSL que a engine monta (a `sonda/` do uni.VHS) e medir no AE. O Blend Mode é sempre Add.
+
+  02/12/2026 (relato: o ZQT com o brilho em faixa pontilhada e borda ondulada): com Glow Radius alto o desfoque em ¼
+  espaçava as 32 leituras em vários pixels — cada leitura virava um pontinho e o ganho da dilatação (até 12×) os
+  deixava sólidos. Agora σ grande vai para uma segunda descida (1/16) e as leituras nunca passam de ~1 pixel do
+  buffer em ¼ nem de 2 no 1/16 (a leitura bilinear cobre o meio).
+-->
+<effect
+    id="nova.effect.uniedgeglow"
+    alcance="glowRadius"
+    name="uni.Edge Glow"
+    name-en="uni.Edge Glow"
+    desc="Acende as bordas da imagem ou do texto com um brilho em volta, na cor que quiser (o Edge Glow do Universe)."
+    desc-en="Lights the edges of the image or text with a glow around them, in any color (Universe's Edge Glow)."
+    category="stylize"
+    tags="edge glow,uni,universe,red giant,brilho,borda,bordas,neon,contorno,glow">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <!-- A borda (cor pré-multiplicada). -->
+        <texture id="borda" src="buffer" />
+        <!-- A dilatação: a borda reduzida e desfocada nos dois eixos. -->
+        <texture id="reduzida" src="buffer" scale="0.25" />
+        <texture id="desfH" src="buffer" scale="0.25" />
+        <texture id="desfV" src="buffer" scale="0.25" />
+        <!-- O Glow Radius grande: mais uma descida, a 1/16. -->
+        <texture id="reduzida16" src="buffer" scale="0.0625" />
+        <texture id="desfH16" src="buffer" scale="0.0625" />
+        <texture id="desfV16" src="buffer" scale="0.0625" />
+
+        <slider id="edgeDetect" label="Edge Detect" default="100.0" min="0.0" max="1000.0" step="1.0" snap="100.0" />
+        <slider id="glowRadius" label="Glow Radius" default="50.0" min="0.0" max="1024.0" step="1.0" snap="50.0" />
+        <slider id="brightness" label="Brightness" default="20.0" min="0.0" max="500.0" step="1.0" snap="20.0" />
+        <slider id="saturation" label="Saturation" default="100.0" min="0.0" max="1000.0" step="1.0" snap="100.0" />
+        <switch id="colorize" label="Colorize" default="false" />
+        <color id="tintColor" label="Tint Color" default="#FFB400" />
+        <slider id="opacity" label="Opacity" default="100.0" min="0.0" max="100.0" step="1.0" snap="100.0" />
+        <switch id="premult" label="Premult" default="false" />
+    </params>
+
+    <passes>
+        <pass target="borda" />
+        <pass target="reduzida" />
+        <pass target="desfH" />
+        <pass target="desfV" />
+        <pass target="reduzida16" />
+        <pass target="desfH16" />
+        <pass target="desfV16" />
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+const vec3 PESOS = vec3(0.309804, 0.607843, 0.082353);
+
+// A camada em cor pré-multiplicada (o Nova guarda em alfa reto).
+vec4 pre(vec2 st) {
+    vec4 c = texture(inputImg, st);
+    return vec4(c.rgb * c.a, c.a);
+}
+
+// O σ do desfoque em px do buffer reduzido (¼).
+float sigma() {
+    return max(glowRadius, 0.0) / 3.0 * acEscalaDePixel * 0.25;
+}
+
+// σ acima disso (em px do ¼) usa o 1/16: no ¼ as 48 leituras ficariam a mais de 1 px uma da outra.
+const float SIGMA_DO_QUARTO = 16.0;
+bool noDezesseis() { return sigma() > SIGMA_DO_QUARTO; }
+
+// Uma gaussiana em até 48 leituras para cobrir 3σ (a leitura bilinear junta o que fica entre elas).
+vec4 desfocar(sampler2D img, vec2 eixo, vec2 st, float s) {
+    if (s < 0.5) return texture(img, st);
+    vec2 passo = eixo / vec2(textureSize(img, 0));
+    float alcance = 3.0 * s;
+    float d = max(alcance / 48.0, 1.0);
+    vec4 soma = texture(img, st);
+    float total = 1.0;
+    for (int i = 1; i <= 48; i++) {
+        float x = float(i) * d;
+        if (x > alcance) break;
+        float w = exp(-0.5 * x * x / (s * s));
+        soma += (texture(img, st + passo * x) + texture(img, st - passo * x)) * w;
+        total += 2.0 * w;
+    }
+    return soma / total;
+}
+
+void main() {
+    if (acPass == 0) {
+        // edges: um Sobel em cada canal da cor pré-multiplicada (o AE entrega assim; o Premult multiplica pelo alfa de
+        // novo), vezes Edge Detect.
+        vec2 t = acTexelSize * max(acEscalaDePixel, 0.25);
+        vec2 st = acScreenNorm;
+        vec3 gx = vec3(0.0), gy = vec3(0.0);
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                vec4 c = texture(inputImg, st + vec2(float(i), float(j)) * t);
+                vec3 v = premult ? c.rgb * c.a * c.a : c.rgb * c.a;
+                float wx = float(i) * (j == 0 ? 2.0 : 1.0);
+                float wy = float(j) * (i == 0 ? 2.0 : 1.0);
+                gx += v * wx;
+                gy += v * wy;
+            }
+        }
+        vec3 e = clamp(sqrt(gx * gx + gy * gy) * 0.25 * edgeDetect / 100.0, 0.0, 1.0);
+        fragColor = vec4(e, max(e.r, max(e.g, e.b)));
+        return;
+    }
+    if (acPass == 1) {
+        // A descida a ¼ pela média de 4 leituras bilineares (16 pixels).
+        vec2 t = acTexelSize;
+        fragColor = 0.25 * (texture(borda, acScreenNorm + t * vec2(-1.0, -1.0)) + texture(borda, acScreenNorm + t * vec2(1.0, -1.0))
+                          + texture(borda, acScreenNorm + t * vec2(-1.0, 1.0)) + texture(borda, acScreenNorm + t * vec2(1.0, 1.0)));
+        return;
+    }
+    if (acPass == 2) { fragColor = noDezesseis() ? vec4(0.0) : desfocar(reduzida, vec2(1.0, 0.0), acScreenNorm, sigma()); return; }
+    if (acPass == 3) { fragColor = noDezesseis() ? vec4(0.0) : desfocar(desfH, vec2(0.0, 1.0), acScreenNorm, sigma()); return; }
+    if (acPass == 4) {
+        // A segunda descida (¼ → 1/16): 4 leituras bilineares a 1 px do ¼, a média de 16 pixels dele.
+        if (!noDezesseis()) { fragColor = vec4(0.0); return; }
+        vec2 t = 1.0 / vec2(textureSize(reduzida, 0));
+        fragColor = 0.25 * (texture(reduzida, acScreenNorm + t * vec2(-1.0, -1.0)) + texture(reduzida, acScreenNorm + t * vec2(1.0, -1.0))
+                          + texture(reduzida, acScreenNorm + t * vec2(-1.0, 1.0)) + texture(reduzida, acScreenNorm + t * vec2(1.0, 1.0)));
+        return;
+    }
+    if (acPass == 5) { fragColor = noDezesseis() ? desfocar(reduzida16, vec2(1.0, 0.0), acScreenNorm, sigma() * 0.25) : vec4(0.0); return; }
+    if (acPass == 6) { fragColor = noDezesseis() ? desfocar(desfH16, vec2(0.0, 1.0), acScreenNorm, sigma() * 0.25) : vec4(0.0); return; }
+
+    // dilate: a borda desfocada; a dilatação não apaga a borda fina como o desfoque, então ela leva o pico de volta
+    // (o desfoque da borda inteira com o mesmo σ, pela largura dela) e fica com o maior dos dois perto da borda.
+    vec4 nitida = texture(borda, acScreenNorm);
+    vec4 larga = noDezesseis() ? texture(desfV16, acScreenNorm) : texture(desfV, acScreenNorm);
+    float s = sigma();
+    float ganhoDaDilatacao = s < 0.5 ? 1.0 : min(1.0 + s * 0.35, 12.0);
+    vec4 brilho = max(nitida, min(larga * ganhoDaDilatacao, vec4(1.0)));
+
+    vec3 cor = brilho.rgb;
+    if (colorize) {
+        // Colorize de três tons com a sombra preta e o meio-tom e a luz no Tint: a luz da borda leva do preto ao Tint.
+        float l = dot(cor, vec3(0.299, 0.587, 0.114));
+        cor = tintColor.rgb * clamp(l * 2.0, 0.0, 1.0);
+    }
+    float l = dot(cor, PESOS);
+    cor = max(mix(vec3(l), cor, saturation / 100.0), 0.0);
+
+    // Add sobre o original, com o ganho de (100 + Brightness) % e a Opacity (em pré-multiplicado).
+    vec4 o = pre(acScreenNorm);
+    vec3 soma = o.rgb + cor * (100.0 + brightness) / 100.0 * opacity / 100.0;
+    float a = clamp(max(o.a, max(soma.r, max(soma.g, soma.b))), 0.0, 1.0);
+    fragColor = a > 0.0 ? vec4(clamp(soma / a, 0.0, 1.0), a) : vec4(0.0);
+}
+]]></shader>
+</effect>

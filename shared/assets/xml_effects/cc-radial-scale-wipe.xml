@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CC Radial Scale Wipe (After Effects nativo — Cycore).
+  EXATO — formula publica (Adobe AE Effects Reference § Transition):
+    Variante radial do Scale Wipe: a partir de um centro, a imagem e esticada
+    radialmente para fora (ou para dentro) enquanto a transicao avanca.
+    Formula: r' = r * (1 - completion); uv = centro + normalize(rel) * r'.
+    Com 'invert', a transicao vem de fora para dentro.
+-->
+<effect
+    id="nova.effect.cc.radialscalewipe"
+    name="CC Radial Scale Wipe"
+    name-en="CC Radial Scale Wipe"
+    desc="O CC Radial Scale Wipe do AE: smear radial a partir de um centro. EXATO."
+    desc-en="AE's CC Radial Scale Wipe: radial smear from a center. EXACT."
+    category="transition"
+    tags="cc radial scale wipe,radial,smear,transition,cycore,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="completion" label="Completion" default="0.5" min="0.0" max="1.0" step="0.005" snap="0.0,0.5,1.0" />
+        <slider id="centerX"    label="Center X"   default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="centerY"    label="Center Y"   default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="invert"     label="Invert"     default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 centro = vec2(centerX, centerY);
+    vec2 rel = acScreenNorm - centro;
+    float r = length(rel);
+    if (r < 1e-5) { fragColor = texture(inputImg, centro); return; }
+    float t = clamp(completion, 0.0, 1.0);
+    float escala = (invert > 0.5) ? (1.0 + t * 4.0) : (1.0 - t);
+    float rNovo = r * escala;
+    vec2 uv = centro + normalize(rel) * rNovo;
+    fragColor = texture(inputImg, clamp(uv, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

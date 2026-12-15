@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vinheta: escurece as bordas para puxar o olho ao centro.
+
+  Mostra dois tipos de parâmetro além do slider:
+    <point> — vira `uniform vec2`, ajustável arrastando no preview
+    <color> — vira `uniform vec4`
+-->
+<effect
+    id="nova.effect.vignette"
+    name="Vinheta"
+    name-en="Vignette"
+    desc="Escurece (ou tinge) as bordas do quadro."
+    desc-en="Darkens the corners, with shape and softness."
+    category="color"
+    blend="mode"
+    tags="cor,vinheta,borda,cinema">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+
+        <slider id="radius" label="Raio"
+                default="0.75" min="0.0" max="2.0" step="0.01" ticks="0.0,0.5,1.0,2.0" />
+
+        <slider id="softness" label="Suavidade"
+                default="0.45" min="0.01" max="1.5" step="0.01" />
+
+        <slider id="amount" label="Intensidade"
+                default="0.7" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+
+        <color id="tint" label="Cor" default="#000000" />
+    </params>
+
+    <!-- Na vitrine, a vinheta padrão fica no canto: mais fechada e mais escura. (vitrine, 0.664.0) -->
+    <preview>
+        <set param="radius" value="0.45" />
+        <set param="softness" value="0.5" />
+        <set param="amount" value="1.0" />
+    </preview>
+
+    <!-- Presets oficiais (redesign da biblioteca, 19/11/2026): cada um diz o que faz (desc) e quando usar (uso). -->
+    <presets>
+        <preset id="softVignette" name="Vinheta suave" name-en="Soft Vignette"
+                desc="Bordas levemente mais escuras, que puxam o olho para o centro." desc-en="Slightly darker edges that pull the eye to the center."
+                uso="Qualquer cena; acabamento cinematográfico discreto." uso-en="Any shot; a discreet cinematic finish.">
+            <value param="radius" value="0.85" />
+            <value param="softness" value="0.6" />
+            <value param="amount" value="0.45" />
+            <value param="tint" value="#000000" />
+        </preset>
+        <preset id="darkFrame" name="Moldura escura" name-en="Dark Frame"
+                desc="Bordas bem fechadas, quase só o centro iluminado." desc-en="Tightly closed edges, almost only the center lit."
+                uso="Dark MMV, suspense e foco no personagem." uso-en="Dark MMV, suspense and focus on the character.">
+            <value param="radius" value="0.6" />
+            <value param="softness" value="0.4" />
+            <value param="amount" value="0.85" />
+            <value param="tint" value="#000000" />
+        </preset>
+        <preset id="dreamyEdge" name="Borda sonhadora" name-en="Dreamy Edge"
+                desc="As bordas se abrem em rosa claro em vez de escurecer." desc-en="Edges fade into light pink instead of darkening."
+                uso="Romance, memórias e cenas delicadas." uso-en="Romance, memories and delicate scenes.">
+            <value param="radius" value="0.8" />
+            <value param="softness" value="0.9" />
+            <value param="amount" value="0.5" />
+            <value param="tint" value="#F6D6FF" />
+        </preset>
+    </presets>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 color = texture(inputImg, acScreenNorm);
+
+    // A correção por acAspect é o que impede a vinheta de virar uma elipse
+    // achatada num projeto 16:9. Sem ela, o círculo só fica redondo em
+    // composição quadrada.
+    vec2 offset = (acScreenNorm - center) * vec2(acAspect, 1.0) * 2.0;
+    float dist = length(offset);
+
+    float mask = 1.0 - smoothstep(radius, radius + softness, dist);
+    float factor = mix(1.0, mask, amount);
+
+    // Mistura em direção à cor escolhida, não multiplica. Assim dá para fazer
+    // vinheta branca, azulada ou o que for — não só preta.
+    fragColor = vec4(mix(tint.rgb, color.rgb, factor), color.a);
+}
+
+    ]]></shader>
+</effect>

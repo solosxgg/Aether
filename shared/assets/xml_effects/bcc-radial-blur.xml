@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Radial Blur — item 66 da LISTA-100 (3 presets usam, 1 destrava).
+  APROXIMADO, NAO MEDIDO (04/12/2026). BCC criptografado. Rodar `tools/bccradialblur/benchmark`.
+  Ja existem varios radiais no repo (ae-radial-blur, capcut-radial-blur, nv-radial-blur). O BCC
+  difere: tem modo (Zoom/Spin) e preserve highlights — a versao do BCC tende a brilhar mais nas
+  luzes altas por causa de um passo de max() em vez de mean().
+-->
+<effect
+    id="nova.effect.bccradialblur"
+    name="BCC Radial Blur"
+    name-en="BCC Radial Blur"
+    desc="O Radial Blur do BCC: zoom/spin com preserve highlights (passo max). APROXIMADO."
+    desc-en="BCC's Radial Blur: zoom/spin with preserve highlights (max pass). APPROXIMATE."
+    category="blur"
+    tags="bcc radial blur,radial blur,zoom blur,spin blur,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="mode"   label="Mode (0=Zoom 1=Spin)" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+        <slider id="amount" label="Amount" default="0.15" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="preserveHighlights" label="Preserve Highlights" default="0.3" min="0.0" max="1.0" step="0.01" snap="0.0,0.3" />
+    </params>
+    <preview amostra="personagem">
+        <set param="amount" value="0.25" />
+    </preview>
+    <shader><![CDATA[
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 p = (acScreenNorm - center) * vec2(acAspect, 1.0);
+    const int N = 16;
+    vec4 soma = vec4(0.0);
+    vec4 maxC = src;
+    for (int i = 0; i < N; i++) {
+        float t = float(i) / float(N - 1);
+        vec2 off;
+        if (mode < 0.5) {
+            // Zoom: aproxima do center.
+            off = p * (1.0 - amount * t);
+        } else {
+            // Spin: gira p.
+            float ang = amount * 1.5 * t;
+            float c = cos(ang), s = sin(ang);
+            off = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+        }
+        vec2 uv = center + off / vec2(acAspect, 1.0);
+        vec4 ci = texture(inputImg, clamp(uv, 0.0, 1.0));
+        soma += ci;
+        if (luma(ci.rgb) > luma(maxC.rgb)) maxC = ci;
+    }
+    vec4 media = soma / float(N);
+    fragColor = mix(media, max(media, maxC), clamp(preserveHighlights, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,429 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DAMAGED TV (estilo BCC) — implementação própria do Nova, escrita do zero.
+
+  ============================================================================
+   DE ONDE VEIO
+  ============================================================================
+
+  Pedido de 22/11/2026: o "BCC Damaged TV" do Boris FX Continuum. Segue a regra de
+  `docs/EFEITOS-ESTILO-BCC.md`: nada do plugin foi lido nem incluído (nem código, nem
+  tabelas, nem presets). O que existe aqui é a lista PÚBLICA de controles da página do
+  efeito na documentação da Boris FX (borisfx.com → Continuum → BCC Damaged TV), que diz
+  o nome e o que cada um faz — mas não dá padrão, faixa nem conta. Os padrões, as faixas
+  e as contas são nossos.
+
+  É um efeito diferente da "TV Danificada" (`tv-damage.xml`, o S_TVDamage do Sapphire):
+  lá a recepção é uma soma de defeitos de transmissão, fita e aparelho; aqui o centro é
+  o SINAL, que o modo Auto faz oscilar e quebrar sozinho, e os defeitos seguem o sinal.
+
+  ============================================================================
+   AS ESCOLHAS DE INTERPRETAÇÃO
+  ============================================================================
+
+   - O SINAL (0 a 1). `Control Type` Manual: é o `Signal Strength`. Auto: deriva devagar
+     entre o `Min` e o `Max Signal Threshold` (passando mais tempo perto do máximo) e,
+     `Breaking Frequency` vezes por segundo, abre uma "janela" — em 65% delas o sinal
+     quebra: cai até o mínimo num tranco e volta em ~meia janela. Na quebra a imagem
+     também SALTA na vertical e volta (o "offsets the image position" da documentação).
+     `Seed` muda todo o acaso, e o mesmo valor repete o resultado.
+   - O DANO é 1 − sinal. Ele escala o que é recepção: a borda distorcida, o ruído e a
+     interferência. O que é o APARELHO não depende do sinal: cor degradada, canhões de
+     cor desalinhados, fantasmas, linhas, linhas de varredura e o rolar.
+   - Borda distorcida: cada linha da TELA empurra a imagem na horizontal em até
+     `Distorted Amount` px (o sinal o divide), com a forma `Noise` (ruído em duas
+     oitavas), `Triangle` ou `Sawtooth`, subindo devagar. `Edge Jaggedness` aperta a
+     forma e mistura um tremor por linha. O que sai da imagem deixa a borda preta.
+   - Canhões de cor: `Red/Green/Blue Offset` em px na horizontal (negativo = esquerda).
+   - Fantasmas: até 8 cópias à direita, `Ghost Distance` px uma da outra, cada uma 60%
+     da anterior; a primeira entra com metade do `Ghost Strength`.
+   - Ruído: chuvisco cinza em células de `Size` px, trocado 30 vezes por segundo.
+   - Lines: ondas claras e escuras na direção `Direction` (0° = horizontais), a cada
+     `Spacing` px, andando devagar. `Interference` (Miscellaneous) é outra coisa: os
+     riscos horizontais brancos e a faixa escura que sobe, ambos escalados pelo dano.
+   - Scanline: uma linha escura de `Thickness` px a cada `Spacing` px; `Smoothness`
+     amacia a borda; somem quando ficam menores que ~2 px do buffer (seria moiré).
+   - Rolar: `V/H-Rolling Speed` em telas por segundo e `Offset` em fração da tela; ao
+     rolar aparece a faixa preta do intervalo entre quadros (3,5% da altura, 3% da
+     largura), como numa TV.
+   - Alfa: a imagem leva o alfa dela; a borda preta e a faixa entre quadros ocupam a área
+     original da camada.
+
+  Toda medida em px é da COMPOSIÇÃO: passa pelo `acEscalaDePixel`, e a prévia reduzida
+  sai igual à exportação. Fora (não existe no app): o Beat Reactor do BCC, o PixelChooser
+  e a Mocha — a máscara da camada cobre o uso.
+
+  O conversor do .aep liga o `BCC3Damaged TV` / `BCC Damaged TV` a este efeito com os
+  padrões do Nova e avisa que os valores do BCC não foram lidos (`estiloBcc`).
+-->
+<effect
+    id="nova.effect.bccdamagedtv"
+    name="TV danificada (estilo BCC)"
+    name-en="Damaged TV (BCC style)"
+    desc="TV de tubo com antena ruim: sinal que oscila e quebra, borda distorcida, cor gasta, canhões desalinhados, fantasmas, chuvisco e imagem rolando."
+    desc-en="CRT set with a bad antenna: a signal that drifts and breaks up, distorted edges, worn colour, misaligned guns, ghosts, static and rolling picture."
+    category="stylize"
+    blend="true"
+    tags="bcc,boris,continuum,tv,damaged,danificada,televisao,television,crt,tubo,antena,antenna,sinal,signal,chuvisco,static,ruido,noise,fantasma,ghost,scanline,rolling,rolar,glitch,retro,analog,analogico">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <!-- O sinal: Auto oscila e quebra sozinho; Manual é o Signal Strength. -->
+        <selector id="controlType" label="Control Type" default="0" options="Auto|Manual" />
+        <slider id="signalStrength" label="Signal Strength" default="40.0" min="0.0" max="100.0" step="1.0"
+                snap="100.0" enabledIf="controlType=1" />
+        <slider id="breakingFrequency" label="Breaking Frequency" default="1.0" min="0.0" max="10.0" step="0.05"
+                snap="0.0,1.0" enabledIf="controlType=0" />
+        <slider id="maxSignal" label="Max Signal Threshold" default="90.0" min="0.0" max="100.0" step="1.0"
+                snap="100.0" enabledIf="controlType=0" />
+        <slider id="minSignal" label="Min Signal Threshold" default="20.0" min="0.0" max="100.0" step="1.0"
+                snap="0.0" enabledIf="controlType=0" />
+        <slider id="seed" label="Seed" default="0" min="0" max="1000" step="1" type="integer" />
+
+        <slider id="distortedAmount" group="Distorted Edge" label="Distorted Amount" default="60.0" min="-300.0" max="300.0"
+                step="1.0" snap="0.0" />
+        <selector id="edgeShapes" group="Distorted Edge" label="Edge Shapes" default="0" options="Noise|Triangle|Sawtooth" />
+        <slider id="edgeJaggedness" group="Distorted Edge" label="Edge Jaggedness" default="40.0" min="0.0" max="100.0"
+                step="1.0" />
+
+        <slider id="degradedAmount" group="Degraded Color" label="Degraded Amount" default="20.0" min="0.0" max="100.0"
+                step="1.0" snap="0.0" />
+        <selector id="degradedTo" group="Degraded Color" label="Degraded To" default="0" options="Black &amp; White|Tint" />
+        <color id="degradedColor" group="Degraded Color" label="Color" default="#FF9CE6B4" />
+
+        <slider id="redOffset" group="Color Gun Offset" label="Red Offset" default="3.0" min="-50.0" max="50.0" step="0.5"
+                snap="0.0" />
+        <slider id="greenOffset" group="Color Gun Offset" label="Green Offset" default="0.0" min="-50.0" max="50.0" step="0.5"
+                snap="0.0" />
+        <slider id="blueOffset" group="Color Gun Offset" label="Blue Offset" default="-3.0" min="-50.0" max="50.0" step="0.5"
+                snap="0.0" />
+
+        <slider id="ghostStrength" group="Ghosting" label="Ghost Strength" default="25.0" min="0.0" max="100.0" step="1.0"
+                snap="0.0" />
+        <slider id="ghostCount" group="Ghosting" label="Ghost Count" default="2" min="0" max="8" step="1" type="integer" />
+        <slider id="ghostDistance" group="Ghosting" label="Ghost Distance" default="40.0" min="0.0" max="500.0" step="1.0" />
+
+        <slider id="noiseAmount" group="Noise" label="Amount" default="50.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="noiseSize" group="Noise" label="Size" default="1.5" min="0.5" max="20.0" step="0.1" snap="1.0" />
+
+        <slider id="linesStrength" group="Lines" label="Strength" default="10.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="linesDirection" group="Lines" label="Direction" default="15.0" min="-180.0" max="180.0" step="1.0"
+                type="angle" snap="0.0" />
+        <slider id="linesSpacing" group="Lines" label="Spacing" default="24.0" min="2.0" max="300.0" step="1.0" />
+
+        <slider id="scanThickness" group="Scanline Control" label="Thickness" default="1.5" min="0.0" max="20.0" step="0.1" />
+        <slider id="scanSpacing" group="Scanline Control" label="Spacing" default="4.0" min="1.0" max="40.0" step="0.5" />
+        <slider id="scanSmoothness" group="Scanline Control" label="Smoothness" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="scanAlpha" group="Scanline Control" label="Alpha" default="35.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+
+        <slider id="vRollSpeed" group="Miscellaneous" label="V-Rolling Speed" default="0.0" min="-5.0" max="5.0" step="0.01"
+                snap="0.0" />
+        <slider id="vRollOffset" group="Miscellaneous" label="V-Rolling Offset" default="0.0" min="-1.0" max="1.0" step="0.01"
+                snap="0.0" />
+        <slider id="hRollSpeed" group="Miscellaneous" label="H-Rolling Speed" default="0.0" min="-5.0" max="5.0" step="0.01"
+                snap="0.0" />
+        <slider id="hRollOffset" group="Miscellaneous" label="H-Rolling Offset" default="0.0" min="-1.0" max="1.0" step="0.01"
+                snap="0.0" />
+        <slider id="interference" group="Miscellaneous" label="Interference" default="30.0" min="0.0" max="100.0" step="1.0"
+                snap="0.0" />
+        <slider id="mixWithOriginal" group="Miscellaneous" label="Mix with Original" default="0.0" min="0.0" max="100.0"
+                step="1.0" snap="0.0" />
+    </params>
+
+    <!--
+      Nossas (a documentação não lista as do BCC). Toda predefinição cita o sinal, os grupos
+      principais e o rolar, e nenhuma cita a semente nem a mistura.
+    -->
+    <presets>
+        <preset id="weakAntenna" name="📡 Antena fraca" name-en="📡 Weak Antenna">
+            <value param="controlType" value="0" />
+            <value param="breakingFrequency" value="1.5" />
+            <value param="maxSignal" value="75" />
+            <value param="minSignal" value="5" />
+            <value param="distortedAmount" value="80" />
+            <value param="edgeShapes" value="0" />
+            <value param="degradedAmount" value="30" />
+            <value param="ghostStrength" value="40" />
+            <value param="ghostCount" value="3" />
+            <value param="noiseAmount" value="80" />
+            <value param="linesStrength" value="15" />
+            <value param="scanAlpha" value="30" />
+            <value param="interference" value="60" />
+            <value param="vRollSpeed" value="0" />
+            <value param="hRollSpeed" value="0" />
+        </preset>
+        <preset id="needsRepair" name="🔧 Precisa de conserto" name-en="🔧 Needs Repair">
+            <value param="controlType" value="1" />
+            <value param="signalStrength" value="70" />
+            <value param="distortedAmount" value="40" />
+            <value param="edgeShapes" value="2" />
+            <value param="degradedAmount" value="45" />
+            <value param="redOffset" value="8" />
+            <value param="greenOffset" value="0" />
+            <value param="blueOffset" value="-8" />
+            <value param="ghostStrength" value="20" />
+            <value param="ghostCount" value="1" />
+            <value param="noiseAmount" value="40" />
+            <value param="linesStrength" value="25" />
+            <value param="scanAlpha" value="40" />
+            <value param="interference" value="40" />
+            <value param="vRollSpeed" value="0" />
+            <value param="hRollSpeed" value="0" />
+        </preset>
+        <preset id="rollingPicture" name="↕️ Imagem rolando" name-en="↕️ Rolling Picture">
+            <value param="controlType" value="1" />
+            <value param="signalStrength" value="55" />
+            <value param="distortedAmount" value="30" />
+            <value param="edgeShapes" value="0" />
+            <value param="degradedAmount" value="20" />
+            <value param="ghostStrength" value="25" />
+            <value param="ghostCount" value="2" />
+            <value param="noiseAmount" value="50" />
+            <value param="linesStrength" value="10" />
+            <value param="scanAlpha" value="35" />
+            <value param="interference" value="50" />
+            <value param="vRollSpeed" value="0.6" />
+            <value param="hRollSpeed" value="0" />
+        </preset>
+        <preset id="securityMonitor" name="📹 Monitor de segurança" name-en="📹 Security Monitor">
+            <value param="controlType" value="1" />
+            <value param="signalStrength" value="80" />
+            <value param="distortedAmount" value="25" />
+            <value param="edgeShapes" value="0" />
+            <value param="degradedAmount" value="100" />
+            <value param="degradedTo" value="0" />
+            <value param="redOffset" value="0" />
+            <value param="greenOffset" value="0" />
+            <value param="blueOffset" value="0" />
+            <value param="ghostStrength" value="10" />
+            <value param="ghostCount" value="1" />
+            <value param="noiseAmount" value="45" />
+            <value param="linesStrength" value="8" />
+            <value param="scanAlpha" value="50" />
+            <value param="interference" value="35" />
+            <value param="vRollSpeed" value="0" />
+            <value param="hRollSpeed" value="0" />
+        </preset>
+        <preset id="greenMonitor" name="🟢 Monitor verde" name-en="🟢 Green Monitor">
+            <value param="controlType" value="1" />
+            <value param="signalStrength" value="85" />
+            <value param="distortedAmount" value="20" />
+            <value param="edgeShapes" value="1" />
+            <value param="degradedAmount" value="100" />
+            <value param="degradedTo" value="1" />
+            <value param="degradedColor" value="#5CFF8A" />
+            <value param="redOffset" value="0" />
+            <value param="greenOffset" value="0" />
+            <value param="blueOffset" value="0" />
+            <value param="ghostStrength" value="30" />
+            <value param="ghostCount" value="2" />
+            <value param="noiseAmount" value="30" />
+            <value param="linesStrength" value="0" />
+            <value param="scanAlpha" value="60" />
+            <value param="interference" value="25" />
+            <value param="vRollSpeed" value="0" />
+            <value param="hRollSpeed" value="0" />
+        </preset>
+        <preset id="cleanCrt" name="✨ Só o tubo" name-en="✨ Clean CRT">
+            <value param="controlType" value="1" />
+            <value param="signalStrength" value="100" />
+            <value param="distortedAmount" value="0" />
+            <value param="degradedAmount" value="0" />
+            <value param="redOffset" value="1" />
+            <value param="greenOffset" value="0" />
+            <value param="blueOffset" value="-1" />
+            <value param="ghostStrength" value="0" />
+            <value param="noiseAmount" value="0" />
+            <value param="linesStrength" value="0" />
+            <value param="scanAlpha" value="40" />
+            <value param="interference" value="0" />
+            <value param="vRollSpeed" value="0" />
+            <value param="hRollSpeed" value="0" />
+        </preset>
+    </presets>
+
+    <shader><![CDATA[
+const float DT_TAU = 6.28318530718;
+const float DT_BARRA_V = 0.035;   // a faixa preta entre quadros, em fração da altura
+const float DT_BARRA_H = 0.03;    // a do horizontal, em fração da largura
+
+float dtHash(vec2 p) {
+    vec3 q = fract(vec3(p.x, p.y, p.x) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+// Ruído de valor em 1D, 0..1, com curva suave entre os pontos.
+float dtRuido(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(dtHash(vec2(i, 17.0)), dtHash(vec2(i + 1.0, 17.0)), f);
+}
+
+float dtLuma(vec3 c) {
+    return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+// O sinal agora: x = qualidade (0..1), y = força da quebra (0..1), z = salto vertical da quebra (fração da altura).
+vec3 dtSinal(float t, float s) {
+    if (controlType == 1) return vec3(clamp(signalStrength / 100.0, 0.0, 1.0), 0.0, 0.0);
+    float lo = clamp(min(minSignal, maxSignal) / 100.0, 0.0, 1.0);
+    float hi = clamp(max(minSignal, maxSignal) / 100.0, 0.0, 1.0);
+    // Deriva lenta, passando mais tempo perto do máximo.
+    float base = mix(lo, hi, 0.55 + 0.45 * dtRuido(t * 0.4 + s * 7.0));
+    float f = max(breakingFrequency, 0.0);
+    if (f <= 0.0) return vec3(base, 0.0, 0.0);
+    float pos = t * f + s * 3.0;
+    float janela = floor(pos);
+    float u = fract(pos);
+    float temQuebra = 1.0 - step(0.65, dtHash(vec2(janela, s + 1.0)));
+    float fundo = 0.5 + 0.5 * dtHash(vec2(janela, s + 2.0));
+    float env = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.22, 0.55, u)) * temQuebra * fundo;
+    float salto = env * (dtHash(vec2(janela, s + 3.0)) - 0.5) * 0.5;
+    return vec3(mix(base, lo, env), env, salto);
+}
+
+// A forma da borda distorcida na linha `yc` (px da composição), -1..1.
+float dtForma(float yc, float altura, float t, float s, float quadro) {
+    float jag = clamp(edgeJaggedness / 100.0, 0.0, 1.0);
+    float y = yc / max(altura, 1.0);
+    float freq = mix(1.5, 14.0, jag);
+    float lento = t * 0.9;
+    float tremor = dtHash(vec2(floor(yc / 2.0), quadro + s * 13.0)) * 2.0 - 1.0;
+    float f;
+    if (edgeShapes == 1) {
+        float p = fract(y * freq - lento + s);
+        f = 1.0 - 4.0 * abs(p - 0.5);
+    } else if (edgeShapes == 2) {
+        f = 2.0 * fract(y * freq - lento + s) - 1.0;
+    } else {
+        f = (dtRuido(y * freq * 2.0 - lento * 2.0 + s * 5.0) * 2.0 - 1.0) * 0.7
+          + (dtRuido(y * freq * 7.0 + lento * 3.0 + s * 9.0) * 2.0 - 1.0) * 0.3;
+    }
+    return mix(f, tremor, jag * 0.35);
+}
+
+// A camada (pré-multiplicada); fora dela, nada.
+vec4 dtLer(vec2 p) {
+    if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return vec4(0.0);
+    vec4 c = texture(inputImg, p);
+    return vec4(c.rgb * c.a, c.a);
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 orig = texture(inputImg, uv);
+    float escala = max(acEscalaDePixel, 0.0001);
+    vec2 compRes = acResolution / escala;   // o tamanho em px da composição
+    vec2 pxUv = 1.0 / max(compRes, vec2(1.0));
+    vec2 pc = uv * compRes;                 // este pixel, em px da composição
+    float t = acTime;
+    float s = seed * 0.6180339 + 0.37;
+    float quadro = mod(floor(t * 30.0), 997.0);
+
+    vec3 sinal = dtSinal(t, s);
+    float dano = 1.0 - sinal.x;
+
+    // --- Rolar: a imagem dá a volta com a faixa preta entre quadros no meio. ---
+    vec2 p = uv;
+    float vazio = 0.0;
+    float vOff = vRollOffset + vRollSpeed * t + sinal.z;
+    float hOff = hRollOffset + hRollSpeed * t;
+    if (vRollSpeed != 0.0 || abs(vOff) > 0.00001) {
+        float ry = mod(uv.y + vOff, 1.0 + DT_BARRA_V);
+        if (ry > 1.0) vazio = 1.0;
+        p.y = min(ry, 1.0);
+    }
+    if (hRollSpeed != 0.0 || abs(hOff) > 0.00001) {
+        float rx = mod(uv.x + hOff, 1.0 + DT_BARRA_H);
+        if (rx > 1.0) vazio = 1.0;
+        p.x = min(rx, 1.0);
+    }
+
+    // --- Borda distorcida: cada linha da tela empurra a imagem, na medida do dano. ---
+    p.x += distortedAmount * dano * dtForma(pc.y, compRes.y, t, s, quadro) * pxUv.x;
+
+    // --- Canhões de cor desalinhados. ---
+    vec2 dx = vec2(pxUv.x, 0.0);
+    vec4 cR = dtLer(p - dx * redOffset);
+    vec4 cG = dtLer(p - dx * greenOffset);
+    vec4 cB = dtLer(p - dx * blueOffset);
+    vec3 cor = vec3(cR.r, cG.g, cB.b);
+    float a = max(max(cR.a, cG.a), cB.a);
+
+    // --- Fantasmas: cópias à direita, cada uma mais fraca. ---
+    float peso = clamp(ghostStrength / 100.0, 0.0, 1.0) * 0.5;
+    if (peso > 0.0) {
+        for (int i = 1; i <= 8; i++) {
+            if (float(i) > ghostCount + 0.5) break;
+            vec4 g = dtLer(p - dx * (ghostDistance * float(i)));
+            cor = mix(cor, g.rgb, peso);
+            a = mix(a, max(a, g.a), peso);
+            peso *= 0.6;
+        }
+    }
+
+    // A borda preta e a faixa entre quadros ficam onde a camada estava.
+    float fora = (p.x < 0.0 || p.x > 1.0) ? 1.0 : vazio;
+    if (vazio > 0.0) { cor = vec3(0.0); a = 0.0; }
+    a = max(a, orig.a * fora);
+    vec3 c = a > 0.0001 ? cor / a : vec3(0.0);
+
+    // --- Cor degradada. ---
+    float deg = clamp(degradedAmount / 100.0, 0.0, 1.0);
+    if (deg > 0.0) {
+        float l = dtLuma(c);
+        vec3 alvo = vec3(l);
+        if (degradedTo == 1) alvo = clamp(degradedColor.rgb * (l / max(dtLuma(degradedColor.rgb), 0.08)), 0.0, 1.0);
+        c = mix(c, alvo, deg);
+    }
+
+    // --- Lines: ondas claras e escuras numa direção. ---
+    float fLinhas = clamp(linesStrength / 100.0, 0.0, 1.0);
+    if (fLinhas > 0.0) {
+        float ang = radians(linesDirection);
+        vec2 normal = vec2(-sin(ang), cos(ang));
+        float onda = 0.5 + 0.5 * sin((dot(pc, normal) / max(linesSpacing, 1.0) - t * 0.35) * DT_TAU);
+        c *= 1.0 - fLinhas * 0.45 + fLinhas * 0.9 * onda * onda;
+    }
+
+    // --- Interferência: riscos brancos e a faixa escura que sobe, na medida do dano. ---
+    float fInt = clamp(interference / 100.0, 0.0, 1.0) * dano;
+    if (fInt > 0.0) {
+        float faixa = smoothstep(0.8, 1.0, 0.5 + 0.5 * sin((uv.y * 1.5 - t * 0.18 + s) * DT_TAU));
+        c *= 1.0 - 0.4 * fInt * faixa;
+        float fileira = floor(pc.y / 2.0);
+        float sorteio = dtHash(vec2(fileira, quadro + s * 31.0));
+        float risco = 1.0 - step(0.01 + 0.05 * fInt, 1.0 - sorteio);
+        float rastro = dtRuido(pc.x / 40.0 + fileira * 3.1 + quadro);
+        c = mix(c, vec3(1.0), risco * fInt * (0.4 + 0.6 * rastro));
+    }
+
+    // --- Ruído: chuvisco cinza, trocado 30 vezes por segundo. ---
+    float fRuido = clamp(noiseAmount / 100.0, 0.0, 1.0) * dano;
+    if (fRuido > 0.0) {
+        vec2 cel = floor(pc / max(noiseSize, 0.5));
+        float neve = dtHash(cel + vec2(quadro * 7.13, quadro * 3.71) + s * 19.0);
+        c = mix(c, vec3(neve), fRuido * 0.85);
+    }
+
+    // --- Linhas de varredura. ---
+    float fScan = clamp(scanAlpha / 100.0, 0.0, 1.0);
+    if (fScan > 0.0 && scanThickness > 0.0) {
+        float periodo = max(scanSpacing, 1.0);
+        float esp = min(scanThickness, periodo);
+        float fase = abs(mod(pc.y, periodo) - periodo * 0.5);
+        float suave = 0.5 / escala + scanSmoothness * esp * 0.5;
+        float linha = 1.0 - smoothstep(esp * 0.5 - suave, esp * 0.5 + suave, fase);
+        float visivel = smoothstep(1.5, 3.0, periodo * escala);
+        c *= 1.0 - fScan * linha * visivel;
+    }
+
+    vec4 res = vec4(clamp(c, 0.0, 1.0) * a, a);
+    res = mix(res, vec4(orig.rgb * orig.a, orig.a), clamp(mixWithOriginal / 100.0, 0.0, 1.0));
+    fragColor = vec4(res.a > 0.0001 ? res.rgb / res.a : vec3(0.0), res.a);
+}
+    ]]></shader>
+</effect>

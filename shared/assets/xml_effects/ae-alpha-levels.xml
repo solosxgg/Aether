@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Alpha Levels (Levels - Alpha Channel do AE).
+  EXATO — formula publica (Adobe AE Effects Reference § Color Correction › Levels):
+    Para o canal alfa, aplica a mesma formula de Levels:
+      t = (a - inputBlack) / (inputWhite - inputBlack)
+      t = pow(clamp(t, 0, 1), 1/gamma)
+      a' = outputBlack + t * (outputWhite - outputBlack)
+    Fora do intervalo entra em clamp.
+-->
+<effect
+    id="nova.effect.ae.alphalevels"
+    name="Alpha Levels"
+    name-en="Alpha Levels"
+    desc="O Levels so no alfa: input/output black e white com gamma. EXATO."
+    desc-en="Levels on the alpha channel only: input/output black and white with gamma. EXACT."
+    category="key"
+    tags="alpha levels,levels,alpha,matte,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="inputBlack"  label="Input Black"  default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="inputWhite"  label="Input White"  default="1.0" min="0.0" max="1.0" step="0.005" snap="1.0" />
+        <slider id="gamma"       label="Gamma"        default="1.0" min="0.1" max="9.99" step="0.01" snap="1.0" />
+        <slider id="outputBlack" label="Output Black" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="outputWhite" label="Output White" default="1.0" min="0.0" max="1.0" step="0.005" snap="1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float span = max(inputWhite - inputBlack, 1e-5);
+    float t = clamp((src.a - inputBlack) / span, 0.0, 1.0);
+    t = pow(t, 1.0 / max(gamma, 0.01));
+    float a = outputBlack + t * (outputWhite - outputBlack);
+    fragColor = vec4(src.rgb, clamp(a, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_ZGLOW — o Z-Glow do Sapphire (Boris FX), medido no After Effects (06/12/2026)
+  ============================================================================
+  Item 61 da docs/LISTA-100-EFEITOS-AE.md (6 presets de Particular). Refeito do "aproximado" do Flavio (04/12).
+
+  DE ONDE VEIO (tools/flavio100/benchmark, zglow.py; rodadas 21, 34, 35, 36):
+  - A definição `Z_Glow` (texto na sapphire_ae.dll, tools/sapphire/extrair.py Z_Glow):
+        z    = clamp((zbuf − Z Min)/(Z Max − Z Min), 0, 1)     zbuf = Z Buffer (White is Near: 1 − luma)
+        s    = hotspots(fonte, Threshold + Threshold Add Color)
+        luz  = z_glow(s, z, larguras e brilhos de perto/longe)
+        saída = screen_super(fonte · Source Opacity, alpha_from_rgb_max(luz, Affect Alpha))
+  - Medido no AE:
+      * SEM camada de Z Buffer (o caso dos presets: um .ffx não guarda camada) o Z Buffer é PRETO: com White is
+        Near, z = 1 (tudo "longe"); com Black is Near, z = 0. Com z uniforme a largura e o brilho são o lerp de
+        perto para longe no z exato (Layers não muda nada);
+      * o desfoque é o do S_Glow (três caixas por eixo, raios que somam a largura, largura quebrada = mistura),
+        com a largura em px como o AE mostra (Width Near 8,064 e Width Far 96 de fábrica, fixos em px);
+        largura do canal = Width (perto/longe) · Width R/G/B (perto/longe) · Width R/G/B · Width X ou Y;
+      * NA BORDA o desfoque soma zero de fora e DIVIDE pela cobertura — o mesmo desfoque de uma imagem de uns —,
+        e a cobertura é a da MAIOR largura dos três canais (em cada eixo), para os três;
+      * hotspots é o do S_Hotspots (um fator só: Σ max(c − t, 0) / Σ c, sem o 1/(1 − t) do S_Glow), na cor
+        pré-multiplicada; a luz tem alfa = maior canal · Affect Alpha; o screen_super (max(a, b, a + b − ab))
+        vale nos quatro canais, e a saída volta para cor reta.
+      * as caixas cortam em zero de fora A CADA caixa (não só no fim), na ordem dos raios crescentes
+        ((W − soma) div (3 − i): 10 -> 3, 3, 4); a cobertura é a mesma cascata cortada, numa imagem de uns.
+  COMO É FEITO AQUI: os passes do S_Glow (fator do limiar, três caixas na horizontal, três na vertical), com as
+  caixas na ordem do plugin e zero de fora; dois passes a mais levam a cobertura (a 1ª caixa é conta fechada; x e y
+  juntos num texel, em meia precisão: ≤ 0,03% de erro), só perto da borda — longe dela é 1.
+  O QUE NÃO ENTROU: a camada de Z Buffer (o z fica uniforme: o de "sem camada", mexível por Z Min/Z Max e pelo
+  Z Buffer Type) e com ela o Layers e o Zbuffer Use; o menu Opacity (fica Normal); Expand Borders.
+-->
+<effect
+    id="nova.effect.szglow"
+    alcance="max(widthNear,widthFar)*max(widthRed,widthGreen,widthBlue)*max(max(widthRedNear,widthRedFar),max(max(widthGreenNear,widthGreenFar),max(widthBlueNear,widthBlueFar)))*max(widthX,widthY)"
+    name="S_ZGlow"
+    name-en="S_ZGlow"
+    desc="O Z-Glow do Sapphire: luz das áreas claras com largura e brilho de perto e de longe, como no After Effects."
+    desc-en="Sapphire's Z-Glow: light from the bright areas with near and far width and brightness, as in After Effects."
+    category="light"
+    tags="s_zglow,z-glow,zglow,glow,brilho,halo,sapphire,boris,after effects,particular">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="ga" src="buffer" />
+        <texture id="gb" src="buffer" />
+        <texture id="gc" src="buffer" />
+        <texture id="gd" src="buffer" />
+        <slider id="brightness" label="Brightness" default="2.0" min="0.0" max="10.0" step="0.01" snap="1.0,2.0" />
+        <color id="color" label="Color" default="#FFFFFF" />
+        <slider id="widthNear" label="Width Near" default="8.064" min="0.0" max="480.0" step="0.1" snap="8.064" />
+        <slider id="widthFar" label="Width Far" default="96.0" min="0.0" max="480.0" step="0.1" snap="96.0" />
+        <slider id="threshold" label="Threshold" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.0,0.5" />
+        <color id="thresholdAddColor" label="Threshold Add Color" default="#000000" />
+        <selector id="zBufferType" group="Z" label="Z Buffer Type" default="1" options="Black is Near|White is Near" />
+        <slider id="zMin" group="Z" label="Z Min" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="zMax" group="Z" label="Z Max" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="brightnessNear" group="Near" label="Brightness Near" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <color id="colorNear" group="Near" label="Color Near" default="#FFFFFF" />
+        <slider id="widthRedNear" group="Near" label="Width Red Near" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="widthGreenNear" group="Near" label="Width Green Near" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="widthBlueNear" group="Near" label="Width Blue Near" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="brightnessFar" group="Far" label="Brightness Far" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <color id="colorFar" group="Far" label="Color Far" default="#FFFFFF" />
+        <slider id="widthRedFar" group="Far" label="Width Red Far" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="widthGreenFar" group="Far" label="Width Green Far" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="widthBlueFar" group="Far" label="Width Blue Far" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="widthX" group="Width" label="Width X" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="widthY" group="Width" label="Width Y" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="widthRed" group="Width" label="Width Red" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="widthGreen" group="Width" label="Width Green" default="1.2" min="0.0" max="4.0" step="0.01" snap="1.0,1.2" />
+        <slider id="widthBlue" group="Width" label="Width Blue" default="1.4" min="0.0" max="4.0" step="0.01" snap="1.0,1.4" />
+        <slider id="affectAlpha" group="Alpha" label="Affect Alpha" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="sourceOpacity" group="Alpha" label="Source Opacity" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="threshold" value="0.0" />
+        <set param="brightness" value="3.03" />
+    </preview>
+
+    <passes>
+        <pass target="gb" /> <!-- 0: o fator do hotspots de cada pixel (o float nos 4 bytes) -->
+        <pass target="ga" /> <!-- 1..3: as três caixas na horizontal (a primeira já com o hotspots) -->
+        <pass target="gb" />
+        <pass target="ga" />
+        <pass target="gb" /> <!-- 4..6: as três caixas na vertical -->
+        <pass target="ga" />
+        <pass target="gb" />
+        <pass target="gc" /> <!-- 7, 8: a cobertura da borda (x e y em meia precisão), a 2ª e a 3ª caixa -->
+        <pass target="gd" />
+        <pass />             <!-- 9: brilho, cor, a divisão pela cobertura e o screen_super com a fonte -->
+    </passes>
+
+    <shader><![CDATA[
+const float RAIO_MAX = 240.0;
+/** A luz num buffer de 8 bits como mantissa e expoente (o do S_Glow): seis passes em fila. */
+vec4 codificar(vec3 l) {
+    l = max(l, vec3(0.0));
+    float m = max(l.r, max(l.g, l.b));
+    if (m < 1e-9) return vec4(0.0);
+    float e = clamp(ceil(log2(m)), -30.0, 2.0);
+    return vec4(sqrt(min(l / exp2(e), vec3(1.0))), (e + 32.0) / 255.0);
+}
+vec3 decodificar(vec4 t) {
+    if (t.a <= 0.0) return vec3(0.0);
+    return t.rgb * t.rgb * exp2(floor(t.a * 255.0 + 0.5) - 32.0);
+}
+/** O z uniforme: sem camada de Z Buffer ele é preto (medido). White is Near: zbuf = 1 − 0. */
+float zUniforme() {
+    float zb = zBufferType == 1 ? 1.0 : 0.0;
+    float z0 = min(zMin, zMax), z1 = max(zMin, zMax);
+    return clamp((zb - z0) / max(z1 - z0, 1e-6), 0.0, 1.0);
+}
+/** Largura de cada canal em px do buffer, num eixo: lerp de perto para longe no z (o z exato, medido). */
+vec3 larguras(bool vertical) {
+    float z = zUniforme();
+    vec3 perto = widthNear * vec3(widthRedNear, widthGreenNear, widthBlueNear);
+    vec3 longe = widthFar * vec3(widthRedFar, widthGreenFar, widthBlueFar);
+    vec3 w = mix(perto, longe, z) * vec3(widthRed, widthGreen, widthBlue) * (vertical ? widthY : widthX);
+    return clamp(w * acEscalaDePixel, vec3(0.0), vec3(3.0 * RAIO_MAX));
+}
+vec3 corPremult(ivec2 p) {
+    vec4 t = texelFetch(inputImg, p, 0);
+    return max(t.rgb * t.a, vec3(0.0));
+}
+/** hotspots (o do S_Hotspots, 0x180fa6320): um fator só para os três canais, Σ max(c − t, 0) / Σ c. */
+float fatorDoHotspots(vec3 c) {
+    float soma = c.r + c.g + c.b;
+    if (soma <= 0.0) return 0.0;
+    vec3 passa = max(c - (threshold + floor(thresholdAddColor.rgb * 255.0 + 0.5) / 255.0), vec3(0.0));
+    float e = passa.r + passa.g + passa.b;
+    return e > 0.0 ? e / soma : 0.0;
+}
+uint lerUint(sampler2D t, ivec2 p) {
+    uvec4 b = uvec4(texelFetch(t, p, 0) * 255.0 + 0.5);
+    return b.r | (b.g << 8u) | (b.b << 16u) | (b.a << 24u);
+}
+vec4 guardarUint(uint b) {
+    return vec4(float(b & 255u), float((b >> 8u) & 255u), float((b >> 16u) & 255u), float(b >> 24u)) / 255.0;
+}
+vec4 guardarFator(float f) {
+    uint b = floatBitsToUint(f);
+    return vec4(float(b & 255u), float((b >> 8u) & 255u), float((b >> 16u) & 255u), float(b >> 24u)) / 255.0;
+}
+vec3 hotspotsGuardado(ivec2 p) {
+    uvec4 b = uvec4(texelFetch(gb, p, 0) * 255.0 + 0.5);
+    return corPremult(p) * uintBitsToFloat(b.r | (b.g << 8u) | (b.b << 16u) | (b.a << 24u));
+}
+/** O que o passe lê: zero fora da imagem (a borda é corrigida pela cobertura no fim). */
+vec3 ler(int passo, ivec2 p, ivec2 T) {
+    if (p.x < 0 || p.y < 0 || p.x >= T.x || p.y >= T.y) return vec3(0.0);
+    if (passo == 0) return hotspotsGuardado(p);
+    if ((passo & 1) == 1) return decodificar(texelFetch(ga, p, 0));
+    return decodificar(texelFetch(gb, p, 0));
+}
+/** Os raios das três caixas da largura inteira `a`, na ordem do plugin: (a − soma) div (3 − i) (10 -> 3, 3, 4). */
+vec3 raioDaCaixa(vec3 a, int qual) {
+    vec3 r0 = floor(a / 3.0 + 1e-4);
+    if (qual == 0) return r0;
+    vec3 r1 = floor((a - r0) / 2.0 + 1e-4);
+    if (qual == 1) return r1;
+    return a - r0 - r1;
+}
+float raioDaCaixa1(float a, int qual) { return raioDaCaixa(vec3(a), qual).x; }
+/**
+ * Uma das três caixas de um eixo. Largura quebrada (sempre com subpixel: a definição não tem o controle) = a
+ * mistura das cascatas de ⌊W⌋ e ⌊W⌋ + 1, que só diferem numa caixa: essa vira (1 − f)·caixa(rA) + f·caixa(rB).
+ */
+vec3 caixa(int passo, ivec2 p, ivec2 T, bool vertical, int qual) {
+    vec3 w = larguras(vertical);
+    vec3 a = floor(w);
+    vec3 f = w - a;
+    vec3 rA = raioDaCaixa(a, qual), rB = raioDaCaixa(a + 1.0, qual);
+    vec3 pA = (1.0 - f) / (2.0 * rA + 1.0), pB = f / (2.0 * rB + 1.0);
+    int alcance = int(max(rB.r, max(rB.g, rB.b)));
+    int miolo = int(min(rA.r, min(rA.g, rA.b)));
+    vec3 soma = vec3(0.0);
+    for (int i = -alcance; i <= alcance; i++) {
+        vec3 peso = pA + pB;
+        if (i < -miolo || i > miolo) {
+            vec3 d = vec3(abs(float(i)));
+            peso = pA * step(d, rA + 0.5) + pB * step(d, rB + 0.5);
+            if (peso.r + peso.g + peso.b <= 0.0) continue;
+        }
+        soma += peso * ler(passo, p + (vertical ? ivec2(0, i) : ivec2(i, 0)), T);
+    }
+    return soma;
+}
+/** A maior largura dos três canais num eixo: a cobertura é a dela (medido). */
+float larguraMaior(bool vertical) { vec3 w = larguras(vertical); return max(w.r, max(w.g, w.b)); }
+/** A 1ª caixa (mista) de uma imagem de uns cortada em [0, N): conta fechada. */
+float cobertura1(float x, float N, float w) {
+    float a = floor(w), f = w - a;
+    float rA = raioDaCaixa1(a, 0), rB = raioDaCaixa1(a + 1.0, 0);
+    float nA = min(x + rA, N - 1.0) - max(x - rA, 0.0) + 1.0;
+    float nB = min(x + rB, N - 1.0) - max(x - rB, 0.0) + 1.0;
+    return (1.0 - f) * nA / (2.0 * rA + 1.0) + f * nB / (2.0 * rB + 1.0);
+}
+/** Um estágio (2ª ou 3ª caixa, `qual`) da cobertura num eixo; a 3ª lê a 2ª no gc (x e y em meia precisão). */
+float coberturaEstagio(int x, int N, float w, int qual, bool vertical, ivec2 p) {
+    float a = floor(w), f = w - a;
+    float rA = raioDaCaixa1(a, qual), rB = raioDaCaixa1(a + 1.0, qual);
+    float pA = (1.0 - f) / (2.0 * rA + 1.0), pB = f / (2.0 * rB + 1.0);
+    int n = int(rB);
+    float soma = 0.0;
+    for (int i = -n; i <= n; i++) {
+        int xi = x + i;
+        if (xi < 0 || xi >= N) continue;
+        float peso = (abs(float(i)) <= rA + 0.5 ? pA : 0.0) + pB;
+        float c;
+        if (qual == 1) c = cobertura1(float(xi), float(N), w);
+        else {
+            vec2 cc = unpackHalf2x16(lerUint(gc, vertical ? ivec2(p.x, xi) : ivec2(xi, p.y)));
+            c = vertical ? cc.y : cc.x;
+        }
+        soma += peso * c;
+    }
+    return soma;
+}
+void main() {
+    ivec2 T = textureSize(inputImg, 0);
+    ivec2 p = ivec2(min(floor(acScreenNorm * vec2(T)), vec2(T) - 1.0));
+    if (acPass == 0) { fragColor = guardarFator(fatorDoHotspots(corPremult(p))); return; }
+    int passo = acPass - 1;
+    if (passo < 6) {
+        bool vertical = passo >= 3;
+        fragColor = codificar(caixa(passo, p, T, vertical, vertical ? passo - 3 : passo));
+        return;
+    }
+    // ---- 7, 8: a cobertura (a cascata cortada de uma imagem de uns, na maior largura); longe da borda é 1 ----
+    float wmx = larguraMaior(false), wmy = larguraMaior(true);
+    if (passo < 8) {
+        int qual = passo - 5;                     // 7 -> 2ª caixa, 8 -> 3ª
+        float ax = floor(wmx) + 2.0, ay = floor(wmy) + 2.0;
+        float cx = 1.0, cy = 1.0;
+        if (float(p.x) < ax || float(T.x - 1 - p.x) < ax) cx = coberturaEstagio(p.x, T.x, wmx, qual, false, p);
+        if (float(p.y) < ay || float(T.y - 1 - p.y) < ay) cy = coberturaEstagio(p.y, T.y, wmy, qual, true, p);
+        fragColor = guardarUint(packHalf2x16(vec2(cx, cy)));
+        return;
+    }
+    // ---- 9: brilho, cor, a divisão pela cobertura e a mistura ----
+    vec2 cc = unpackHalf2x16(lerUint(gd, p));
+    float cob = cc.x * cc.y;
+    float z = zUniforme();
+    vec3 brilho = brightness * color.rgb * mix(brightnessNear * colorNear.rgb, brightnessFar * colorFar.rgb, z);
+    vec3 luz = max(decodificar(texelFetch(gb, p, 0)) / max(cob, 1e-6) * brilho, vec3(0.0));
+    float aLuz = clamp(max(luz.r, max(luz.g, luz.b)) * affectAlpha, 0.0, 1.0);
+    vec4 fonte = texelFetch(inputImg, p, 0);
+    float q = clamp(sourceOpacity, 0.0, 1.0);
+    float aF = fonte.a * q;
+    vec3 s = fonte.rgb * aF;
+    // screen_super: max(a, b, a + b − ab), na cor pré-multiplicada e no alfa
+    vec3 cor = clamp(max(max(s, luz), s + luz - s * luz), 0.0, 1.0);
+    float alfa = clamp(max(max(aF, aLuz), aF + aLuz - aF * aLuz), 0.0, 1.0);
+    fragColor = alfa > 0.0 ? vec4(min(cor / alfa, vec3(1.0)), alfa) : vec4(0.0);
+}
+]]></shader>
+</effect>

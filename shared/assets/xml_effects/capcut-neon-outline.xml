@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Neon Outline (CapCut) — edge detect mostrado sobre preto em cor neon.
+-->
+<effect
+    id="nova.effect.capcut.neon.outline"
+    alcance="0"
+    name="Neon Outline (CapCut)"
+    name-en="Neon Outline (CapCut)"
+    desc="Apenas o contorno em cor neon sobre preto."
+    desc-en="Edge-only neon outline over black."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,neon,outline,contorno,cyber">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="neonColor" label="Cor" default="#30FFF5" />
+        <slider id="strength" label="Força" default="2.0" min="0.0" max="4.0" step="0.05" />
+        <slider id="bg" label="Fundo" default="0.05" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 ts = acTexelSize;
+
+    float c = luma(texture(inputImg, uv).rgb);
+    float l = luma(texture(inputImg, uv + ts * vec2(-1, 0)).rgb);
+    float r = luma(texture(inputImg, uv + ts * vec2( 1, 0)).rgb);
+    float t = luma(texture(inputImg, uv + ts * vec2(0,-1)).rgb);
+    float b = luma(texture(inputImg, uv + ts * vec2(0, 1)).rgb);
+    float edge = clamp((abs(r - l) + abs(b - t)) * strength, 0.0, 1.0);
+
+    vec3 col = vec3(bg) + neonColor.rgb * edge * 1.5;
+    fragColor = vec4(col, texture(inputImg, uv).a);
+}
+
+    ]]></shader>
+</effect>

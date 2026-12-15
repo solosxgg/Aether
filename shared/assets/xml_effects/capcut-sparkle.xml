@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sparkle (CapCut) — brilhos dourados piscando nos destaques da imagem.
+-->
+<effect
+    id="nova.effect.capcut.sparkle"
+    alcance="0"
+    name="Sparkle (CapCut)"
+    name-en="Sparkle (CapCut)"
+    desc="Brilhos dourados nos destaques."
+    desc-en="Golden sparkles on highlights."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,sparkle,brilho,dourado,glitter">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density" label="Densidade" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="size" label="Tamanho" default="1.0" min="0.2" max="3.0" step="0.05" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float y = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+
+    vec2 cell = floor(acScreenNorm * 40.0);
+    float r = hash(cell);
+    float twinkle = sin(acTime * (4.0 + r * 8.0) + r * 20.0) * 0.5 + 0.5;
+    float present = step(1.0 - density * 0.1, r);
+    float highlight = smoothstep(0.6, 1.0, y);
+
+    vec2 inner = fract(acScreenNorm * 40.0) - 0.5;
+    float d = length(inner);
+    float spark = smoothstep(0.1 * size, 0.0, d) * twinkle * present * highlight;
+
+    vec3 gold = vec3(1.0, 0.85, 0.4);
+    fragColor = vec4(src.rgb + gold * spark * 1.5, src.a);
+}
+
+    ]]></shader>
+</effect>

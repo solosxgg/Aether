@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Twinkle Stars (CapCut) — céu de estrelinhas piscando em três camadas de densidade.
+-->
+<effect
+    id="nova.effect.capcut.twinkle.stars"
+    name="Twinkle Stars (CapCut)"
+    name-en="Twinkle Stars (CapCut)"
+    desc="Estrelas piscando em três camadas."
+    desc-en="Twinkling stars in three layers."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,stars,estrela,noite,sparkle">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density" label="Densidade" default="0.7" min="0.0" max="1.5" step="0.01" />
+        <slider id="speed" label="Velocidade" default="1.5" min="0.0" max="5.0" step="0.05" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+float stars(vec2 uv, float scale, float seed) {
+    uv *= scale;
+    vec2 i = floor(uv);
+    vec2 f = fract(uv) - 0.5;
+    float r = hash(i + seed);
+    float t = sin(acTime * speed * (1.0 + r * 3.0) + r * 20.0) * 0.5 + 0.5;
+    float d = length(f);
+    return smoothstep(0.08, 0.0, d) * step(0.92, r) * t;
+}
+
+void main() {
+    vec2 uv = acScreenNorm * vec2(acAspect, 1.0);
+    vec4 src = texture(inputImg, acScreenNorm);
+    float s = stars(uv, 40.0, 1.0) + stars(uv, 60.0, 2.0) * 0.8 + stars(uv, 90.0, 3.0) * 0.6;
+    s *= density;
+    vec3 col = src.rgb + vec3(1.0, 1.0, 0.95) * s;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

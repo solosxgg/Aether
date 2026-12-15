@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   TAO — INSPIRADO NO TAO DO TRAPCODE
+  ============================================================================
+
+  Uma linha de luz percorrendo um caminho 3D (Lissajous, nó trifólio ou espiral)
+  como um cometa: cabeça brilhante e rabo que se apaga. Não usa código do
+  Trapcode (proprietário, só roda no After Effects) e NÃO é o Tao inteiro:
+  não há repetidor nem caminhos em camadas.
+
+  Mesma técnica do `tc-3d-stroke.xml` (120 segmentos, projeção em perspectiva,
+  meia resolução); a diferença é o caminho e a CABEÇA, que anda com o tempo
+  (Velocidade = voltas por segundo) deixando um rabo do tamanho de Trail.
+-->
+<effect
+    id="nova.effect.tc-tao"
+    name="Tao"
+    name-en="Tao"
+    desc="Cometa de luz percorrendo um caminho 3D (Lissajous, trifólio, espiral). Inspirado no Tao do Trapcode (caminhos prontos)."
+    desc-en="A comet of light running along a 3D path (Lissajous, trefoil, spiral). Inspired by Trapcode Tao (preset paths)."
+    category="generate"
+    blend="true"
+    tags="tao,trapcode,caminho,path,lissajous,trefoil,espiral,spiral,cometa,comet,rastro,trail,3d,neon">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="pathBuf" src="buffer" scale="0.5" />
+
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
+        <selector id="pathType" group="Path" label="Path" default="0" options="Lissajous|Trefoil Knot|Spiral" />
+        <slider id="radius" group="Path" label="Size (% height)" default="32.0" min="1.0" max="150.0" step="0.5" snap="32.0" />
+        <slider id="freqA" group="Path" label="Lissajous A" default="3.0" min="1.0" max="9.0" step="1.0" snap="3.0" showIf="pathType=0" />
+        <slider id="freqB" group="Path" label="Lissajous B" default="2.0" min="1.0" max="9.0" step="1.0" snap="2.0" showIf="pathType=0" />
+        <slider id="freqC" group="Path" label="Lissajous C" default="5.0" min="1.0" max="9.0" step="1.0" snap="5.0" showIf="pathType=0" />
+        <slider id="spiralTurns" group="Path" label="Spiral Turns" default="4.0" min="1.0" max="12.0" step="1.0" snap="4.0" showIf="pathType=2" />
+
+        <slider id="speed" group="Motion" label="Speed (loops/sec)" default="0.25" min="-3.0" max="3.0" step="0.01" snap="0.25" />
+        <slider id="trail" group="Motion" label="Trail Length %" default="60.0" min="1.0" max="100.0" step="1.0" snap="60.0" />
+        <slider id="spinY" group="Motion" label="Spin Y (deg/sec)" default="30.0" min="-720.0" max="720.0" step="1.0" snap="0.0" />
+        <slider id="tilt" group="Motion" label="Tilt X" type="angle" default="25.0" min="-180.0" max="180.0" step="1.0" snap="0.0" />
+        <slider id="camera" group="Motion" label="Camera Distance" default="3.0" min="1.2" max="10.0" step="0.05" snap="3.0" />
+
+        <slider id="width" group="Look" label="Width (% height)" default="0.7" min="0.05" max="10.0" step="0.05" snap="0.7" />
+        <slider id="glow" group="Look" label="Glow" default="90.0" min="0.0" max="400.0" step="1.0" snap="90.0" />
+        <color id="colorHead" group="Look" label="Head Color" default="#FFFFFF" />
+        <color id="colorTail" group="Look" label="Tail Color" default="#FF5A2E" />
+        <slider id="intensity" group="Look" label="Intensity" default="100.0" min="0.0" max="500.0" step="1.0" snap="100.0" />
+        <selector id="transferMode" group="Look" label="Transfer Mode" default="0" options="Add|Screen|Normal|Path Only" />
+    </params>
+
+    <passes>
+        <pass target="pathBuf" />
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+
+const int NSEG = 120;
+const float PI = 3.14159265;
+
+vec3 curva(float t) {
+    float a = 2.0 * PI * t;
+    if (pathType == 1) {
+        return vec3(sin(a) + 2.0 * sin(2.0 * a), cos(a) - 2.0 * cos(2.0 * a), -sin(3.0 * a)) / 3.0;
+    }
+    if (pathType == 2) {
+        float g = 2.0 * PI * spiralTurns * t;
+        return vec3(t * cos(g), t * sin(g), (t - 0.5) * 1.6);
+    }
+    return vec3(sin(freqA * a + 0.6), sin(freqB * a), sin(freqC * a + 1.3));
+}
+
+vec3 gira(vec3 v, float tx, float ty) {
+    float cy = cos(ty), sy = sin(ty);
+    v = vec3(cy * v.x + sy * v.z, v.y, -sy * v.x + cy * v.z);
+    float cx = cos(tx), sx = sin(tx);
+    return vec3(v.x, cx * v.y - sx * v.z, sx * v.y + cx * v.z);
+}
+
+void main() {
+    // 0. O caminho: cada pixel guarda o segmento mais forte, apagando para o rabo.
+    if (acPass == 0) {
+        vec2 asp = vec2(acAspect, 1.0);
+        vec2 p = acScreenNorm * asp;
+        vec2 c = center * asp;
+        float r = radius / 100.0;
+        float tx = radians(tilt);
+        float ty = radians(spinY * acTime);
+        float cabeca = fract(acTime * speed);
+        float rabo = max(trail / 100.0, 0.01);
+        int passo = acRascunho == 1 ? 2 : 1;
+
+        float melhor = 0.0;
+        vec3 melhorCor = vec3(0.0);
+
+        vec3 a = gira(curva(0.0), tx, ty);
+        vec2 pa = c + a.xy * r * (camera / (camera - a.z));
+
+        for (int i = passo; i <= NSEG; i += passo) {
+            float tb = float(i) / float(NSEG);
+            vec3 b = gira(curva(tb), tx, ty);
+            vec2 pb = c + b.xy * r * (camera / (camera - b.z));
+
+            vec2 ab = pb - pa;
+            float h = clamp(dot(p - pa, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
+            float d = length(p - pa - ab * h);
+            float tt = mix(float(i - passo), float(i), h) / float(NSEG);
+
+            // Há quanto tempo a cabeça passou por aqui (0 = agora), em voltas.
+            float idade = fract(cabeca - tt + 1.0);
+            if (idade < rabo) {
+                float k = idade / rabo;
+                float z = mix(a.z, b.z, h);
+                float prof = camera / (camera - z);
+                float w = max(width / 100.0 * prof * (1.0 - 0.7 * k), 0.0002);
+                float nucleo = 1.0 - smoothstep(w * 0.5, w, d);
+                float halo = exp(-d / (w * 3.0)) * glow / 100.0;
+                float v = (nucleo + halo) * (1.0 - k) * (1.0 - k * 0.3);
+                if (v > melhor) {
+                    melhor = v;
+                    melhorCor = mix(colorHead.rgb, colorTail.rgb, k);
+                }
+            }
+            a = b;
+            pa = pb;
+        }
+        fragColor = vec4(melhorCor * melhor, clamp(melhor, 0.0, 1.0));
+        return;
+    }
+
+    // 1. A composição.
+    vec4 original = texture(inputImg, acScreenNorm);
+    vec4 s = texture(pathBuf, acScreenNorm);
+    vec3 luz = s.rgb * (intensity / 100.0);
+    float cobre = clamp(s.a * (intensity / 100.0), 0.0, 1.0);
+
+    vec3 o = original.rgb;
+    vec3 resultado;
+    if (transferMode == 1) {
+        resultado = 1.0 - (1.0 - o) * (1.0 - clamp(luz, 0.0, 1.0));
+    } else if (transferMode == 2) {
+        resultado = mix(o, clamp(luz / max(s.a * (intensity / 100.0), 0.0001), 0.0, 1.0), cobre);
+    } else if (transferMode == 3) {
+        resultado = luz;
+    } else {
+        resultado = o + luz;
+    }
+    float alfa = (transferMode == 3) ? cobre : max(original.a, cobre);
+    fragColor = vec4(clamp(resultado, 0.0, 1.0), alfa);
+}
+
+    ]]></shader>
+</effect>

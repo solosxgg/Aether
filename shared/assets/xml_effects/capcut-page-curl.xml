@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Page Curl (CapCut) — canto dobrado animando: simplificação por diagonal.
+-->
+<effect
+    id="nova.effect.capcut.page.curl"
+    name="Page Curl (CapCut)"
+    name-en="Page Curl (CapCut)"
+    desc="Canto da página dobrado."
+    desc-en="Page curling at the corner."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,page,curl,dobra,pagina">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="progress" label="Progresso" default="0.3" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float diag = (uv.x + (1.0 - uv.y));
+    float fold = 2.0 - progress * 2.0;
+    if (diag > fold) {
+        float d = diag - fold;
+        vec2 back = vec2(uv.x - d, uv.y + d);
+        if (all(greaterThanEqual(back, vec2(0.0))) && all(lessThanEqual(back, vec2(1.0)))) {
+            vec4 col = texture(inputImg, back);
+            float shade = 1.0 - d * 0.6;
+            fragColor = vec4(col.rgb * shade, col.a);
+        } else {
+            fragColor = vec4(0.1, 0.1, 0.1, 1.0);
+        }
+    } else {
+        fragColor = texture(inputImg, uv);
+    }
+}
+
+    ]]></shader>
+</effect>

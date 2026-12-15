@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ripple (CapCut) — anéis se propagando a partir de um ponto, distorcendo a imagem.
+-->
+<effect
+    id="nova.effect.capcut.ripple"
+    name="Ripple (CapCut)"
+    name-en="Ripple (CapCut)"
+    desc="Anéis saindo de um ponto, distorcendo."
+    desc-en="Rings emanating from a point, warping."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,ripple,onda,anel,agua">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="origin" label="Origem" defaultX="0.5" defaultY="0.5" />
+        <slider id="amount" label="Amplitude" default="0.015" min="0.0" max="0.05" step="0.001" />
+        <slider id="frequency" label="Frequência" default="25.0" min="2.0" max="60.0" step="0.5" />
+        <slider id="speed" label="Velocidade" default="3.0" min="0.0" max="10.0" step="0.1" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 d = (uv - origin) * vec2(acAspect, 1.0);
+    float r = length(d);
+    float w = sin(r * frequency - acTime * speed) * amount;
+    vec2 n = (r > 0.0001) ? d / r : vec2(1.0, 0.0);
+    n /= vec2(acAspect, 1.0);
+    fragColor = texture(inputImg, clamp(uv + n * w, 0.0, 1.0));
+}
+
+    ]]></shader>
+</effect>

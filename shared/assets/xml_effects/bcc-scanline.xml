@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Scanline — item 31 da LISTA-100 (11 presets usam, 3 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). BCC criptografado. Rodar `tools/bccscanline/benchmark`.
+  Ja existe `sapphire-scan-lines.xml` no repo. O BCC Scanline difere no controle (amplitude RGB
+  separada + phase animavel + cor entre linhas), suficiente para merecer entrada propria.
+-->
+<effect
+    id="nova.effect.bccscanline"
+    name="BCC Scanline"
+    name-en="BCC Scanline"
+    desc="O Scanline do BCC: listras horizontais escuras entre as linhas da imagem, com fase animavel. APROXIMADO."
+    desc-en="BCC's Scanline: dark horizontal bands between image lines, with animatable phase. APPROXIMATE."
+    category="distort"
+    tags="bcc scanline,scanline,listras,crt,retro,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="frequency" label="Frequency" default="300.0" min="20.0" max="1200.0" step="1.0" snap="300.0" />
+        <slider id="amplitude" label="Amplitude" default="0.45" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="phase"     label="Phase"     default="0.0"  min="-360.0" max="360.0" step="1.0" type="angle" />
+        <slider id="speed"     label="Speed"     default="0.0"  min="-5.0" max="5.0" step="0.05" snap="0.0" />
+        <color  id="lineColor" label="Line Color" default="#000000" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float fase = radians(phase) + acTime * speed * 2.0;
+    float onda = 0.5 + 0.5 * sin(acScreenNorm.y * frequency + fase);
+    vec3 saida = mix(lineColor.rgb, src.rgb, mix(1.0, onda, clamp(amplitude, 0.0, 1.0)));
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pixel Sort (CapCut) — reorganização por luma dentro de bandas horizontais aleatórias.
+  Aproxima com samples ordenados por distância a partir de threshold local.
+-->
+<effect
+    id="nova.effect.capcut.pixel.sort"
+    name="Pixel Sort (CapCut)"
+    name-en="Pixel Sort (CapCut)"
+    desc="Pixel sort horizontal por luma."
+    desc-en="Horizontal pixel sort by luma."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,pixel sort,glitch,distort">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="threshold" label="Limiar" default="0.4" min="0.0" max="1.0" step="0.01" />
+        <slider id="comprimento" label="Comprimento" default="0.15" min="0.0" max="0.5" step="0.005" />
+    </params>
+
+    <shader><![CDATA[
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 base = texture(inputImg, uv);
+    float y = luma(base.rgb);
+    if (y < threshold) { fragColor = base; return; }
+
+    vec4 brightest = base;
+    float by = y;
+    for (int i = 1; i <= 16; i++) {
+        float t = float(i) / 16.0 * comprimento;
+        vec4 s = texture(inputImg, clamp(uv - vec2(t, 0.0), 0.0, 1.0));
+        float sy = luma(s.rgb);
+        if (sy > by) { by = sy; brightest = s; }
+    }
+    fragColor = brightest;
+}
+
+    ]]></shader>
+</effect>

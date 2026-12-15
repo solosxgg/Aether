@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.color_key"
+    name="Chave de Cor (Blurrr)"
+    name-en="Color Key (Blurrr)"
+    desc="Transparência por similaridade de cor — chroma key simples."
+    desc-en="Transparency by color similarity — simple chroma key."
+    category="color"
+    tags="blurr,colorkey,chroma,key,transparent">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color  id="keyColor"  label="Cor Chave"  default="#ff00ff00" />
+        <slider id="tolerance" label="Tolerância" default="0.2" min="0.0" max="1.0" step="0.005" />
+        <slider id="softness"  label="Suavidade"  default="0.1" min="0.0" max="1.0" step="0.005" />
+        <switch id="invert"    label="Inverter"   default="false" />
+    </params>
+    <!-- Na vitrine: a chave tira o verde da tela verde (antes | depois, o depois no xadrez); a cor-chave é a do
+         estúdio da amostra (#00B140), não o verde puro do padrão. -->
+    <preview amostra="verde" mostrar="antes-depois">
+        <set param="keyColor" color="#FF00B140" />
+    </preview>
+
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float d = length(src.rgb - keyColor.rgb);
+    float mask = smoothstep(tolerance, tolerance + softness + 0.001, d);
+    if (invert) mask = 1.0 - mask;
+    fragColor = vec4(src.rgb, src.a * mask);
+}
+    ]]></shader>
+</effect>

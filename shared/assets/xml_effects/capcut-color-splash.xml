@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Color Splash (CapCut) — mantém só uma faixa de matiz; resto vira cinza.
+-->
+<effect
+    id="nova.effect.capcut.color.splash"
+    name="Color Splash (CapCut)"
+    name-en="Color Splash (CapCut)"
+    desc="Mantém só uma cor; resto em cinza."
+    desc-en="Keep one hue; desaturate everything else."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,color,splash,selective,matiz,hue">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="hue" label="Matiz alvo" default="0.0" min="0.0" max="1.0" step="0.01" />
+        <slider id="tolerance" label="Faixa" default="0.08" min="0.01" max="0.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0/3.0, 2.0/3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-10;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 hsv = rgb2hsv(src.rgb);
+    float dist = abs(hsv.x - hue);
+    dist = min(dist, 1.0 - dist);
+    float keep = 1.0 - smoothstep(tolerance * 0.5, tolerance, dist);
+    float gray = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 col = mix(vec3(gray), src.rgb, keep);
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

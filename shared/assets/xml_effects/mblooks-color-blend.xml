@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Color Blend (`fltr`, linear): multiplica a imagem por uma cor (o filtro de cor
+  na frente da lente), no linear. Lido no `MBLooksUI_5_0.dll` (08/11/2026): o render `0x1803ec750` é o do Warm/Cool
+  com a cor no lugar dos ganhos, para o kernel `CoreKernel_MulAdd` (tools/looks/benchmark/fltr.py); o host é o
+  `ContasDoLooks.colorBlend`. e = 2^Exposure Compensation; R' = e·Red·R; G' = e·Green·G; B' = e·Blue·B.
+
+  Os padrões NÃO estão no motor (o slot 9 devolve 0 para todos — num bloco curto o que falta fica 0, preto; o
+  importador completa com 0, `faltaVale`). O efeito nasce na identidade (a cor branca, 1, 1, 1). Os presets da pasta
+  usam cores com o maior canal em 0,999 (o seletor de cor do Looks) e Exposure Compensation de −0,2 a 0,5.
+
+  O QUE NÃO ENTROU: nada da conta. Ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Color Blend).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.colorblend"
+    name="Looks: Color Blend"
+    name-en="Looks: Color Blend"
+    desc="A ferramenta Color Blend do Magic Bullet Looks: um filtro de cor na frente da lente, que multiplica a imagem pela cor, no linear."
+    desc-en="Magic Bullet Looks' Color Blend tool: a color filter in front of the lens that multiplies the image by the color, in linear light."
+    category="looks"
+    stage="mblooks"
+    looks="fltr"
+    tags="magic bullet,looks,red giant,color blend,color filter,filtro de cor,filtro,cor,tint,tingir,warm,cool">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="red" group="Color" label="Red" default="1.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="green" group="Color" label="Green" default="1.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="blue" group="Color" label="Blue" default="1.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="exposure" label="Exposure Compensation" default="0.0" min="-5.0" max="5.0" step="0.01" />
+    </params>
+
+    <!-- Na vitrine, o padrão (branco) não muda a cor: o filtro quente do Filmlook cc. -->
+    <preview>
+        <set param="red" value="0.999" />
+        <set param="green" value="0.823" />
+        <set param="blue" value="0.649" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

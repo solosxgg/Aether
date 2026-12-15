@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Radial Blur (VEGAS Pro).
+  Medido no próprio VEGAS 22 (tools/vegas/rodar_oraculo.py fotos, 05/12/2026; fotos em tools/vegas/fotos): disco no
+  centro, bolinhas em raios diferentes (bolas, espiral), centro fora do meio (fora), xadrez fino (xadrez), telas de
+  640×360, 360×640, 640×640 e 1280×720. Opções do Type, pelo catálogo do VEGAS:
+
+    1 Raio fixo: rastro só para FORA, de comprimento que NÃO depende da distância ao centro (daí o nome). É uma
+      mistura repetida out(p) = (1 − s)·in(p) + s·out(p − passo·d): cada pixel lê para dentro, na direção do centro,
+      a uma distância exponencial de média μ = (0,0145 + 0,006·s) / ln(1/s) em UV, que para no centro (em s = 1 a
+      tela toda vira a cor do centro, como no VEGAS). Escala com a tela (1280×720 = 640×360 em proporção).
+    0 Proporcional: o MESMO rastro do Raio fixo, mas só fora de um círculo em volta do centro (dentro, a imagem fica
+      intacta, pixel a pixel); a corrente para na borda do círculo. Até a força 0,40 o círculo passa dos cantos (nada
+      muda); o raio cai com a força (tabela R abaixo, medida no xadrez: 0,50 em 0,41, 0,28 em 0,6, 0,13 em 0,99).
+    2 Gaussiano: rastro para os dois lados, gaussiano, de comprimento fixo em PIXELS da tela (num 1280×720 o rastro
+      tem o mesmo tamanho em px que num 640×360, a metade em proporção).
+
+  Distâncias e círculo na métrica UV (0 a 1 nos dois eixos), direção normalize(uv − centro) em UV: numa tela 16:9 o
+  rastro horizontal sai 1,78× o vertical, como no VEGAS. Fora da imagem repete a borda.
+  O Center do VEGAS tem Y para cima; o importador vira (EfeitosDoVegas).
+-->
+<effect
+    id="nova.effect.vegasradialblur"
+    name="Desfoque radial (VEGAS)"
+    name-en="Radial Blur (VEGAS)"
+    desc="O Desfoque radial do VEGAS Pro (Proporcional, Raio fixo e Gaussiano), medido no próprio VEGAS."
+    desc-en="VEGAS Pro's Radial Blur (Proportional, Fixed radius and Gaussian), measured in VEGAS itself."
+    category="blur"
+    tags="vegas,radial,blur,desfoque,zoom">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+        <selector id="tipo" label="Tipo" default="0" options="Proporcional|Raio fixo|Gaussiano" />
+        <slider id="strength" label="Força" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+    </params>
+    <preview>
+        <set param="tipo" value="1" />
+        <set param="strength" value="0.5" />
+    </preview>
+    <shader><![CDATA[
+// Quantis da gaussiana em (i + 0,5) / 96, a metade positiva.
+const float Z[48] = float[48](0.013056, 0.039176, 0.065323, 0.091515, 0.117770, 0.144106, 0.170543, 0.197099, 0.223795,
+    0.250652, 0.277690, 0.304934, 0.332405, 0.360130, 0.388134, 0.416446, 0.445097, 0.474117, 0.503542, 0.533410, 0.563761,
+    0.594641, 0.626099, 0.658189, 0.690972, 0.724514, 0.758893, 0.794193, 0.830511, 0.867959, 0.906666, 0.946782, 0.988482,
+    1.031976, 1.077516, 1.125407, 1.176029, 1.229859, 1.287510, 1.349790, 1.417797, 1.493078, 1.577923, 1.675940, 1.793352,
+    1.942444, 2.153875, 2.561682);
+
+// O raio (UV) do círculo intacto do Proporcional, medido no xadrez: força 0,41 a 1,00.
+const float RS[16] = float[16](0.41, 0.42, 0.44, 0.47, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 0.99, 1.00);
+const float RR[16] = float[16](0.500, 0.483, 0.450, 0.410, 0.372, 0.322, 0.281, 0.249, 0.222, 0.202, 0.182, 0.167, 0.155, 0.139, 0.131, 0.129);
+
+float raioIntacto(float s) {
+    if (s <= 0.405) return 10.0;   // até 0,40 nada muda (o círculo passa dos cantos)
+    for (int i = 1; i < 16; i++) {
+        if (s <= RS[i]) return mix(RR[i - 1], RR[i], (s - RS[i - 1]) / (RS[i] - RS[i - 1]));
+    }
+    return RR[15];
+}
+
+vec4 ler(vec2 uv) { return texture(inputImg, clamp(uv, 0.5 * acTexelSize, 1.0 - 0.5 * acTexelSize)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    int t = tipo;
+    float s = clamp(strength, 0.0, 1.0);
+    vec2 d = uv - center;
+    float dist = length(d);   // métrica UV
+    if (s <= 0.0 || dist < 1e-6) { fragColor = ler(uv); return; }
+    vec2 dir = d / dist;
+    if (t == 2) {
+        float sigma = 28.3 * s;   // px da tela, ajustado em 17 fotos (RMS < 1)
+        vec2 passo = dir * sigma / acResolution.y;   // px fixos (pela altura), na direção UV
+        vec4 soma = vec4(0.0);
+        for (int i = 0; i < 48; i++) soma += ler(uv + Z[i] * passo) + ler(uv - Z[i] * passo);
+        fragColor = soma / 96.0;
+        return;
+    }
+    // Raio fixo e Proporcional: até onde a corrente vai (o centro; no Proporcional, a borda do círculo).
+    float limite = dist;
+    if (t == 0) {
+        float r = raioIntacto(s);
+        if (dist <= r) { fragColor = ler(uv); return; }
+        limite = dist - r;
+    }
+    float mu = (0.0145 + 0.006 * s) / max(log(1.0 / min(s, 0.999999)), 1e-6);
+    const int N = 96;
+    vec4 soma = vec4(0.0);
+    for (int i = 0; i < N; i++) {
+        float D = min(-mu * log(1.0 - (float(i) + 0.5) / float(N)), limite);
+        soma += ler(uv - D * dir);
+    }
+    fragColor = soma / float(N);
+}
+    ]]></shader>
+</effect>

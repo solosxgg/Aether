@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Butterfly (CapCut) — espelho em cruz formando quatro pétalas.
+-->
+<effect
+    id="nova.effect.capcut.butterfly"
+    name="Butterfly (CapCut)"
+    name-en="Butterfly (CapCut)"
+    desc="Espelho em cruz, quatro pétalas."
+    desc-en="Cross-mirror, four petals."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,butterfly,espelho,simetria,quad">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm - center;
+    uv = abs(uv);
+    uv = center - uv;
+    uv = clamp(uv, 0.0, 1.0);
+    fragColor = texture(inputImg, uv);
+}
+
+    ]]></shader>
+</effect>

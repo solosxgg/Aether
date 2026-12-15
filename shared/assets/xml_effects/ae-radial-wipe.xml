@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Radial Wipe (After Effects nativo — ADBE Radial Wipe).
+  EXATO — formula publica (Adobe AE Effects Reference § Transition):
+    Transicao por varredura angular a partir de 'startAngle' no sentido 'wipe'
+    (Clockwise/Counterclockwise/Both). O angulo revelado e completion * 360 graus.
+    Feather suaviza a borda angular.
+    Formula: a = atan2(uv.y - cy, uv.x - cx); delta = mod(a - startAngle, 2PI);
+      Clockwise: alpha = step(delta, completion * 2PI).
+-->
+<effect
+    id="nova.effect.ae.radialwipe"
+    name="Radial Wipe"
+    name-en="Radial Wipe"
+    desc="O Radial Wipe do AE: varredura angular com centro e sentido. EXATO."
+    desc-en="AE's Radial Wipe: angular sweep with center and direction. EXACT."
+    category="transition"
+    tags="radial wipe,sweep,transition,wipe,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="completion" label="Transition Completion" default="0.5" min="0.0" max="1.0" step="0.005" snap="0.0,0.5,1.0" />
+        <slider id="startAngle" label="Start Angle (deg)" default="0.0" min="-360.0" max="360.0" step="1.0" snap="0.0,90.0,180.0" />
+        <slider id="wipe"       label="Wipe (0=CW 1=CCW 2=Both)" default="0.0" min="0.0" max="2.0" step="1.0" snap="0.0,1.0,2.0" />
+        <slider id="feather"    label="Feather (deg)" default="0.0" min="0.0" max="30.0" step="0.5" snap="0.0" />
+        <slider id="centerX"    label="Center X" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="centerY"    label="Center Y" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 rel = (acScreenNorm - vec2(centerX, centerY)) * vec2(acAspect, 1.0);
+    float a = atan(rel.y, rel.x);
+    float start = radians(startAngle) - 1.5707963;
+    float delta = a - start;
+    delta = mod(delta, 6.2831853);
+    if (delta < 0.0) delta += 6.2831853;
+    int w = int(clamp(wipe, 0.0, 2.0));
+    float sweep = clamp(completion, 0.0, 1.0);
+    float revelado = 0.0;
+    float f = radians(feather);
+    if (w == 0) {
+        float cutoff = sweep * 6.2831853;
+        revelado = (f > 0.0) ? smoothstep(cutoff + f, cutoff - f, delta) : step(delta, cutoff);
+    } else if (w == 1) {
+        float cutoff = sweep * 6.2831853;
+        float inv = 6.2831853 - delta;
+        revelado = (f > 0.0) ? smoothstep(cutoff + f, cutoff - f, inv) : step(inv, cutoff);
+    } else {
+        float half1 = sweep * 3.1415927;
+        float distTo = min(delta, 6.2831853 - delta);
+        revelado = (f > 0.0) ? smoothstep(half1 + f, half1 - f, distTo) : step(distTo, half1);
+    }
+    fragColor = vec4(src.rgb, src.a * (1.0 - revelado));
+}
+    ]]></shader>
+</effect>

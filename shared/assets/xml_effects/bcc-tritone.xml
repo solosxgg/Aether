@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TRITONE (estilo BCC) — implementação própria do Nova, escrita do zero.
+
+  Inspirado no comportamento público do BCC Tritone (Boris FX Continuum): pinta a imagem com
+  três cores escolhidas pela luminância — uma para o escuro, uma para o meio e uma para o claro.
+  Não usa nada do plugin (nem código, nem tabela, nem preset): é a ideia, não a conta.
+
+  Diferença do Tritone do After Effects (`ae-tritone.xml`): aqui o ponto do meio-tom é móvel
+  (Midtone Point) e há um Contraste da luminância antes de pintar, como os controles do BCC.
+  O conversor do .aep liga o `BCC3Tritone` a este efeito com os padrões (ver `AeEffectCatalog`).
+-->
+<effect
+    id="nova.effect.bcctritone"
+    name="Tritone (estilo BCC)"
+    name-en="Tritone (BCC style)"
+    desc="Três cores para o escuro, o meio e o claro, com o ponto do meio móvel."
+    desc-en="Three colours for darks, mids and brights, with a movable midpoint."
+    category="color"
+    blend="true"
+    tags="bcc,boris,continuum,tritone,tritom,duotone,sépia,sepia,tint,cor,color">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="darkColor" label="Dark Color" default="#140A24" />
+        <color id="midColor" label="Midtone Color" default="#A85A3C" />
+        <color id="brightColor" label="Bright Color" default="#FFF1D8" />
+        <slider id="midPoint" label="Midtone Point" default="0.5" min="0.05" max="0.95" step="0.01" snap="0.5" />
+        <slider id="lumaContrast" label="Contrast" default="0.0" min="-100.0" max="100.0" step="1.0" snap="0.0" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec4 c = texture(inputImg, acScreenNorm);
+    // Como nos outros efeitos de cor do app, a cor chega reta (sem multiplicar pelo alfa).
+    float y = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float k = 1.0 + clamp(lumaContrast, -100.0, 100.0) / 100.0;
+    y = clamp((y - 0.5) * k + 0.5, 0.0, 1.0);
+
+    float m = clamp(midPoint, 0.05, 0.95);
+    vec3 pintada = y < m
+        ? mix(darkColor.rgb, midColor.rgb, y / m)
+        : mix(midColor.rgb, brightColor.rgb, (y - m) / (1.0 - m));
+
+    fragColor = vec4(pintada, c.a);
+}
+]]></shader>
+</effect>

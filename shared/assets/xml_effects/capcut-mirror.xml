@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Mirror (CapCut) — espelha o quadro pelo eixo escolhido, com ponto de corte ajustável.
+-->
+<effect
+    id="nova.effect.capcut.mirror"
+    name="Mirror (CapCut)"
+    name-en="Mirror (CapCut)"
+    desc="Espelha a imagem pelo eixo, com corte ajustável."
+    desc-en="Mirror image with adjustable axis and cut."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,espelho,mirror,simetria,reflect">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <selector id="axis" label="Eixo" default="0" options="Horizontal|Vertical|Quad" />
+        <slider id="split" label="Posição do corte" default="0.5" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 mirrored = uv;
+
+    if (axis == 0) {
+        mirrored.x = (uv.x < split) ? uv.x : 2.0 * split - uv.x;
+    } else if (axis == 1) {
+        mirrored.y = (uv.y < split) ? uv.y : 2.0 * split - uv.y;
+    } else {
+        mirrored.x = (uv.x < split) ? uv.x : 2.0 * split - uv.x;
+        mirrored.y = (uv.y < split) ? uv.y : 2.0 * split - uv.y;
+    }
+
+    mirrored = clamp(mirrored, 0.0, 1.0);
+    fragColor = texture(inputImg, mirrored);
+}
+
+    ]]></shader>
+</effect>

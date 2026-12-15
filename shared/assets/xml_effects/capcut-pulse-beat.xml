@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pulse Beat (CapCut) — sync a BPM: zoom + brilho explodem no beat.
+-->
+<effect
+    id="nova.effect.capcut.pulse.beat"
+    name="Pulse Beat (CapCut)"
+    name-en="Pulse Beat (CapCut)"
+    desc="Pulsa no BPM com zoom e brilho."
+    desc-en="BPM-synced zoom and brightness pulse."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,pulse,beat,bpm,zoom,brilho">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="bpm" label="BPM" default="120.0" min="40.0" max="200.0" step="1.0" />
+        <slider id="zoom" label="Zoom" default="0.08" min="0.0" max="0.3" step="0.005" />
+        <slider id="flash" label="Brilho" default="0.2" min="0.0" max="0.6" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    float t = fract(acTime * (bpm / 60.0));
+    float beat = pow(1.0 - t, 4.0);
+    float scale = 1.0 + zoom * beat;
+    vec2 uv = (acScreenNorm - 0.5) / scale + 0.5;
+    vec4 src = texture(inputImg, uv);
+    vec3 col = src.rgb + beat * flash;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

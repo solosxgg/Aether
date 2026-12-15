@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NodeVideo/Camera_custom_particle
+  Gerado automaticamente do data.unity3d do NodeVideo (HLSLcc → GLSL ES 300).
+  Entradas renomeadas: _SourceTex → inputImg, vs_TEXCOORD0 → acScreenNorm,
+  SV_Target0 → fragColor. Faixas dos sliders são palpites por nome — ajuste conforme o visual.
+-->
+<!-- fora do catálogo (tools/nodevideo/fora_do_catalogo.py): shader de malha do Unity (lê vs_TEXCOORD1+/vs_COLOR0 do vertex shader, que um efeito 2D não tem): não compila. -->
+<effect
+    catalog="false"
+    id="nv.effect.nodevideo-camera-custom-particle"
+    name="Camera Custom Particle (NV)"
+    name-en="Camera Custom Particle (NV)"
+    desc="NodeVideo effect 'NodeVideo/Camera_custom_particle', decompiled do bundle .unity3d."
+    desc-en="NodeVideo effect 'NodeVideo/Camera_custom_particle', decompiled do bundle .unity3d."
+    category="nodevideo"
+    tags="nodevideo,nv,unity,asset-store">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="_ratio" label="Ratio" defaultX="0.5" defaultY="0.5" />
+    </params>
+
+    <shader><![CDATA[
+vec4 u_xlat0;
+bvec2 u_xlatb1;
+bvec2 u_xlatb4;
+void main()
+{
+    u_xlat0.xy = acScreenNorm.xy + vec2(-0.5, -0.5);
+    u_xlat0.xy = u_xlat0.xy / _ratio.xy;
+    u_xlat0.xy = u_xlat0.xy + vec2(0.5, 0.5);
+    u_xlatb4.xy = lessThan(u_xlat0.xyxy, vec4(0.0, 0.0, 0.0, 0.0)).xy;
+    u_xlatb1.xy = lessThan(vec4(1.0, 1.0, 0.0, 0.0), u_xlat0.xyxx).xy;
+    u_xlatb4.x = u_xlatb4.x || u_xlatb1.x;
+    u_xlatb4.x = u_xlatb4.y || u_xlatb4.x;
+    u_xlatb4.x = u_xlatb1.y || u_xlatb4.x;
+    if(u_xlatb4.x){
+        fragColor = vec4(0.0, 0.0, 0.0, 0.0);
+        return;
+    }
+    u_xlat0 = texture(inputImg, u_xlat0.xy);
+    fragColor = u_xlat0 * vs_COLOR0;
+    return;
+}
+    ]]></shader>
+</effect>

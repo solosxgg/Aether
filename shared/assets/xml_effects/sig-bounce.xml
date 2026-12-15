@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SALTO (Bounce) — preset do Signal (model/Sinal.kt, 0.920.0).
+  Posição vertical com envelope de salto: a camada salta repetidamente e
+  assenta. Um seno retificado que decai (model/Sinal.kt → Envelope.SALTO).
+  stage="transform": não desenha; move a camada. O shader só copia a entrada.
+-->
+<effect
+    id="nova.effect.sig-bounce"
+    name="Salto"
+    name-en="Bounce"
+    desc="A camada salta para cima e para baixo e vai assentando, sem quadro-chave (preset do Signal)."
+    desc-en="The layer bounces up and down and settles, keyframeless (Signal preset)."
+    category="distort"
+    stage="transform"
+    tags="salto,saltar,bounce,quicar,pular,gravidade,assentar,signal,sinal,automático,movimento">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <spinner id="amp" label="Altura" label-en="Height" default="150.0" min="0.0" max="4000.0" step="1.0" />
+        <spinner id="freq" label="Frequência" label-en="Frequency" default="2.0" min="0.0" max="16.0" step="0.01"
+            ticks="0.5,1.0,2.0,4.0" type="hz" />
+        <spinner id="decay" label="Decaimento" label-en="Decay" default="2.0" min="0.0" max="20.0" step="0.01" />
+        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

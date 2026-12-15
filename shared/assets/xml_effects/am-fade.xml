@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   FADE IN/OUT — o Fade In/Out do Alight Motion, conta por conta
+  ============================================================================
+
+  Pedido do snow (14/11/2026): "add fade in/out effect in nova editor. 100% igual alight motion". Mesmos parâmetros,
+  mesmos ids, faixas e padrões do `com.alightcreative.effects.fade` (AM 5.0.281; um projeto do AM importado cai direto
+  aqui). A conta foi LIDA do script do AM (`assets/effects/fade.xml` do APK descompactado) e escrita de novo em
+  `model/FadeInOut.kt`; o arquivo do AM não entra no repositório. A conferência é `node tools/amfade/referencia.js` →
+  `FadeInOutAmTest`: o script do próprio AM e o Kotlin daqui, quadro a quadro, com os mesmos bits.
+
+  O `toji-fade.xml` do pacote é o XML do AM como veio, que o motor não roda (script JS puro): por isso o Fade não
+  aparecia no catálogo. Este é o mesmo efeito, executado pelo compositor.
+
+  O QUE O EFEITO DO AM FAZ (e este repete):
+
+  - A camada aparece aos poucos durante a Entrada (do começo dela) e some aos poucos durante a Saída (até o fim dela),
+    na curva easeInOutQuad (devagar, depressa, devagar):
+      se t < Entrada:      opacidade × easeInOutQuad(t ÷ Entrada)
+      se t > fim − Saída:  opacidade × easeInOutQuad((fim − t) ÷ Saída)
+  - Zero desliga aquela ponta. Com Entrada + Saída maior que a camada, as duas curvas agem juntas no meio e a camada
+    não chega à opacidade cheia (como no AM).
+  - Vários Fades na mesma camada multiplicam, na ordem da lista, junto com a Opacidade do pulso e a Cintilação.
+  - Os controles são do tipo "seconds" do AM: o número sai com duas casas e o "s" colado ("0,50s"); o passo é o que o
+    AM dá a um `<spinner>` sem `step` (`readSpinnerParam`: a potência de 10 logo abaixo de (máx − mín) ÷ 100 = 0,1).
+    O AM em português chama os dois de "Dentro" e "Fora" (a tradução de In e Out); aqui são Entrada e Saída.
+
+  `stage="transform"`: como no AM, o efeito não desenha pixel — ele MULTIPLICA a opacidade da camada
+  (`SceneRenderer.opacidadeDaCamada`). O shader abaixo só copia a entrada, para o caso de algum caminho que não
+  conhece `stage` executá-lo.
+-->
+<effect
+    id="nova.effect.am-fade"
+    name="Fade in/out"
+    name-en="Fade In/Out"
+    desc="Anima a opacidade da camada sozinha: ela aparece aos poucos no começo e some aos poucos no fim (o Fade In/Out do Alight Motion)."
+    desc-en="Automatically animates the layer opacity to fade the layer in at its beginning, and out again at its end (Alight Motion's Fade In/Out)."
+    category="opacity"
+    stage="transform"
+    tags="fade,fade in,fade out,fade in/out,aparecer,sumir,desaparecer,surgir,esmaecer,transição,entrada,saída,opacidade,visibilidade,automático,alight motion">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <spinner id="inTime" label="Entrada" default="0.5" min="0.0" max="10.0" step="0.1" type="seconds" />
+        <spinner id="outTime" label="Saída" default="0.5" min="0.0" max="10.0" step="0.1" type="seconds" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Invert (CapCut) — negativo da imagem, com intensidade.
+-->
+<effect
+    id="nova.effect.capcut.invert"
+    name="Invert (CapCut)"
+    name-en="Invert (CapCut)"
+    desc="Negativo RGB da imagem."
+    desc-en="Image negative (RGB invert)."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,invert,negativo,inverter">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 col = mix(src.rgb, 1.0 - src.rgb, amount);
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

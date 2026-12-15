@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fade Out (CapCut) — fade para preto no fim.
+-->
+<effect
+    id="nova.effect.capcut.fade.out"
+    name="Fade Out (CapCut)"
+    name-en="Fade Out (CapCut)"
+    desc="Fade para preto na saída."
+    desc-en="Fade-out to black."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,fade,out,saida,transition">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="duration" label="Duração" default="0.3" min="0.05" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float t = 1.0 - smoothstep(1.0 - duration, 1.0, acProgress);
+    fragColor = vec4(src.rgb * t, src.a);
+}
+
+    ]]></shader>
+</effect>

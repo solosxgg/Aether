@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Threshold (CapCut) — preto/branco puro por limiar.
+-->
+<effect
+    id="nova.effect.capcut.threshold"
+    name="Threshold (CapCut)"
+    name-en="Threshold (CapCut)"
+    desc="Preto e branco puro por limiar."
+    desc-en="Pure B/W by luma threshold."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,threshold,limiar,preto branco,bw">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="level" label="Nível" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="softness" label="Suavidade" default="0.02" min="0.0" max="0.2" step="0.005" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float y = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    float v = smoothstep(level - softness, level + softness, y);
+    fragColor = vec4(vec3(v), src.a);
+}
+
+    ]]></shader>
+</effect>

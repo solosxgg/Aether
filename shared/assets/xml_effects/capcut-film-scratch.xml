@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Film Scratch (CapCut) — arranhões verticais animados tipo filme velho.
+-->
+<effect
+    id="nova.effect.capcut.film.scratch"
+    name="Film Scratch (CapCut)"
+    name-en="Film Scratch (CapCut)"
+    desc="Arranhões verticais de filme velho."
+    desc-en="Vertical scratches of old film."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,scratch,arranhoes,filme,retro">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density" label="Densidade" default="0.5" min="0.0" max="1.5" step="0.01" />
+        <slider id="rate" label="Velocidade" default="4.0" min="0.0" max="20.0" step="0.5" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float tick = floor(acTime * rate);
+    float scratch = 0.0;
+    for (int i = 0; i < 5; i++) {
+        float x = hash(vec2(float(i), tick)) * acAspect;
+        float xx = acScreenNorm.x * acAspect;
+        float d = abs(xx - x);
+        if (hash(vec2(float(i), tick + 7.1)) < density) {
+            scratch += smoothstep(0.004, 0.0, d);
+        }
+    }
+    vec3 col = src.rgb + vec3(scratch) - src.rgb * scratch * 0.5;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

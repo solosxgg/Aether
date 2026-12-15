@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Vintage (CapCut) — sepia desbotado, highlight amarelado, vinheta leve.
+-->
+<effect
+    id="nova.effect.capcut.vintage"
+    name="Vintage (CapCut)"
+    name-en="Vintage (CapCut)"
+    desc="Sepia desbotado com vinheta amarela."
+    desc-en="Faded sepia with yellow vignette."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,vintage,retro,sepia,antigo,desbotado,look">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="fade" label="Desbotamento" default="0.4" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 rgb = src.rgb;
+
+    float gray = dot(rgb, vec3(0.299, 0.587, 0.114));
+    vec3 sepia = vec3(gray) * vec3(1.15, 0.95, 0.70);
+
+    vec3 mixed = mix(rgb, sepia, 0.65);
+    mixed = mixed + vec3(0.08, 0.05, 0.0) * fade;
+    mixed = mix(mixed, vec3(0.70, 0.60, 0.45), fade * 0.25);
+
+    // Vinheta amarela leve
+    vec2 c = (acScreenNorm - 0.5) * vec2(acAspect, 1.0) * 2.0;
+    float d = length(c);
+    float vig = 1.0 - smoothstep(0.6, 1.3, d) * 0.4;
+    mixed *= vig;
+
+    fragColor = vec4(mix(rgb, mixed, intensity), src.a);
+}
+
+    ]]></shader>
+</effect>

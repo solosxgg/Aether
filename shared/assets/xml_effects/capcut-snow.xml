@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Snow Fall (CapCut) — neve caindo em três camadas com velocidades diferentes.
+-->
+<effect
+    id="nova.effect.capcut.snow"
+    name="Snow Fall (CapCut)"
+    name-en="Snow Fall (CapCut)"
+    desc="Neve caindo em camadas."
+    desc-en="Falling snow in layers."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,neve,snow,inverno,natal">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density" label="Densidade" default="0.7" min="0.0" max="1.5" step="0.01" />
+        <slider id="speed" label="Velocidade" default="0.3" min="0.0" max="2.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float snoise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),
+               mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
+}
+
+float layer(vec2 uv, float t, float scale) {
+    uv *= scale;
+    uv.y -= t;
+    uv.x += sin(uv.y * 0.5 + t) * 0.3;
+    vec2 i = floor(uv); vec2 f = fract(uv);
+    float r = hash(i);
+    float d = distance(f, vec2(hash(i + 1.0) * 0.7 + 0.15, hash(i + 2.0) * 0.5 + 0.25));
+    return smoothstep(0.05, 0.0, d) * step(0.75, r);
+}
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 uv = acScreenNorm * vec2(acAspect, 1.0);
+    float t = acTime * speed;
+
+    float snow = layer(uv, t * 1.5, 20.0) + layer(uv, t * 2.5, 30.0) * 0.8 + layer(uv, t * 3.5, 50.0) * 0.6;
+    snow *= density;
+
+    vec3 col = src.rgb + vec3(snow);
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

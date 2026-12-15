@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Remove Color Matting (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Matte › Remove Color Matting):
+    "Despremultiplica" o RGB contra `backgroundColor` quando o alfa e menor que 1:
+      saida.rgb = (src.rgb - backgroundColor * (1 - src.a)) / max(src.a, epsilon)
+    Classico para remover o halo escuro ou claro que vem de camada mal pre-multiplicada.
+-->
+<effect
+    id="nova.effect.ae.removecolormatting"
+    name="Remove Color Matting"
+    name-en="Remove Color Matting"
+    desc="O Remove Color Matting do AE: tira o halo da cor de fundo em camada pre-multiplicada errada. EXATO."
+    desc-en="AE's Remove Color Matting: strips the background halo from a wrongly pre-multiplied layer. EXACT."
+    category="key"
+    tags="remove color matting,color matting,halo,premultiply,matte,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <color  id="backgroundColor" label="Background Color" default="#000000" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 saida = (src.rgb - backgroundColor.rgb * (1.0 - src.a)) / max(src.a, 1.0/255.0);
+    fragColor = vec4(clamp(saida, 0.0, 1.0), src.a);
+}
+    ]]></shader>
+</effect>

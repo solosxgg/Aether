@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Warm Fade (CapCut) — lifted blacks quentes, highlights amanteigados.
+-->
+<effect
+    id="nova.effect.capcut.warm.fade"
+    name="Warm Fade (CapCut)"
+    name-en="Warm Fade (CapCut)"
+    desc="Fade quente com pretos lifted."
+    desc-en="Warm fade with lifted blacks."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,warm,fade,desbotado,quente">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="fade" label="Fade" default="0.3" min="0.0" max="0.6" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 col = src.rgb * (1.0 - fade) + vec3(0.18, 0.12, 0.05) * fade;
+    col.r += 0.04 * fade;
+    col.g += 0.02 * fade;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

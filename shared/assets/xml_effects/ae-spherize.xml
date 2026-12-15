@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Spherize (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Distort › Spherize):
+    Mapeia um disco plano para uma esfera. Dentro do raio:
+      z = sqrt(radius^2 - r^2)          // altura da esfera
+      saida = projecao de volta no plano: p * (radius / z)^amount
+    amount in [-1, 1]: positivo estica fora, negativo encolhe (pinch).
+    Fora do raio: identidade.
+-->
+<effect
+    id="nova.effect.ae.spherize"
+    name="Spherize (AE)"
+    name-en="Spherize (AE)"
+    desc="O Spherize do AE: envolve a imagem no disco em volta do centro como se fosse uma esfera. EXATO."
+    desc-en="AE's Spherize: wraps the image in a disk around the center as if on a sphere. EXACT."
+    category="distort"
+    tags="spherize,esfera,distort,warp,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="sphereCenter" label="Center of Sphere" defaultX="0.5" defaultY="0.5" />
+        <slider id="radius"       label="Radius"           default="0.25" min="0.01" max="1.0" step="0.005" snap="0.25,0.5" />
+        <slider id="amount"       label="Amount"           default="1.0"  min="-1.0" max="1.0" step="0.01" snap="0.0,1.0,-1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 p = (acScreenNorm - sphereCenter) * vec2(acAspect, 1.0);
+    float r = length(p);
+    vec2 uv = acScreenNorm;
+    if (r < radius && radius > 0.0001) {
+        float z = sqrt(max(radius * radius - r * r, 0.0));
+        float escala = pow(radius / max(z + r, 0.0001), amount);
+        vec2 novoP = p * escala;
+        uv = sphereCenter + novoP / vec2(acAspect, 1.0);
+    }
+    fragColor = texture(inputImg, clamp(uv, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

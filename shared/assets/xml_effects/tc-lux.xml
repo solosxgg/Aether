@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   LUX — INSPIRADO NO LUX DO TRAPCODE
+  ============================================================================
+
+  Um feixe de luz volumétrica (cone com névoa) saindo de uma fonte em direção a
+  um alvo, com fiapos de poeira que se movem. Não usa código do Trapcode
+  (proprietário, só roda no After Effects) e NÃO é o Lux inteiro: o original
+  lê as luzes 3D da composição; aqui a fonte e o alvo são dois pontos 2D.
+
+  Um passe: para cada pixel, a distância ao longo do feixe (s) e para o lado
+  (n) dão o cone (a largura cresce com s), a queda com a distância e os fiapos
+  (ruído em n/s, que se desloca com o tempo). A fonte tem um brilho próprio.
+-->
+<effect
+    id="nova.effect.tc-lux"
+    name="Lux"
+    name-en="Lux"
+    desc="Feixe de luz volumétrica com névoa e fiapos animados, da fonte ao alvo. Inspirado no Lux do Trapcode (2D)."
+    desc-en="Volumetric light beam with animated haze from source to target. Inspired by Trapcode Lux (2D)."
+    category="generate"
+    blend="true"
+    tags="lux,trapcode,luz,light,volumetrica,volumetric,feixe,beam,holofote,spotlight,neblina,haze,fog">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <point id="lightPos" label="Light Position" defaultX="0.5" defaultY="-0.05" min="-1.0" max="2.0" unit="px" />
+        <point id="targetPos" label="Target" defaultX="0.5" defaultY="0.9" min="-1.0" max="2.0" unit="px" />
+        <slider id="coneAngle" label="Cone Angle" default="30.0" min="1.0" max="120.0" step="0.5" snap="30.0" />
+        <slider id="beamLength" label="Beam Length (% height)" default="120.0" min="10.0" max="400.0" step="1.0" snap="120.0" />
+        <slider id="falloff" label="Falloff" default="50.0" min="0.0" max="200.0" step="1.0" snap="50.0" />
+        <slider id="sourceSize" label="Source Size (% height)" default="1.5" min="0.0" max="20.0" step="0.1" snap="1.5" />
+        <slider id="sourceGlow" label="Source Glow" default="100.0" min="0.0" max="500.0" step="1.0" snap="100.0" />
+        <color id="lightColor" label="Color" default="#FFF1CC" />
+        <slider id="intensity" label="Intensity" default="100.0" min="0.0" max="500.0" step="1.0" snap="100.0" />
+        <slider id="hazeAmount" label="Haze %" default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
+        <slider id="hazeScale" label="Haze Scale" default="4.0" min="0.5" max="20.0" step="0.1" snap="4.0" />
+        <slider id="hazeSpeed" label="Haze Speed" default="0.3" min="-3.0" max="3.0" step="0.05" snap="0.3" />
+        <selector id="transferMode" label="Transfer Mode" default="0" options="Add|Screen|Light Only" />
+    </params>
+
+    <passes><pass /></passes>
+
+    <shader><![CDATA[
+
+float h2(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float ruido(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x),
+               mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float fbm(vec2 p) {
+    float a = 0.5;
+    float s = 0.0;
+    for (int k = 0; k < 3; k++) {
+        s += a * ruido(p);
+        p = p * 2.02 + vec2(5.2, 1.3);
+        a *= 0.5;
+    }
+    return s / 0.875;
+}
+
+void main() {
+    vec2 asp = vec2(acAspect, 1.0);
+    vec2 p = acScreenNorm * asp;
+    vec2 L = lightPos * asp;
+    vec2 T = targetPos * asp;
+    vec2 dir = normalize(T - L + vec2(1e-5));
+    vec2 rel = p - L;
+    float s = dot(rel, dir);                       // ao longo do feixe
+    float n = dot(rel, vec2(-dir.y, dir.x));       // para o lado
+    float fonte = max(sourceSize / 100.0, 0.001);
+
+    float aberto = tan(radians(coneAngle * 0.5));
+    float larg = fonte + max(s, 0.0) * aberto;
+    float cone = s > 0.0 ? 1.0 - smoothstep(0.55 * larg, larg, abs(n)) : 0.0;
+
+    float comp = max(beamLength / 100.0, 0.01);
+    float queda = exp(-max(s, 0.0) / comp * (falloff / 25.0));
+
+    // Fiapos: ruído na "tangente" (n/s) — radial a partir da fonte — que anda com o tempo.
+    float tang = n / max(abs(s), 0.05);
+    float fiapo = fbm(vec2(tang * hazeScale * 2.0, s * hazeScale * 0.6 - acTime * hazeSpeed));
+    float nevoa = mix(1.0, fiapo * 1.7, hazeAmount / 100.0);
+
+    float brilho = exp(-length(rel) / (fonte * 3.0)) * sourceGlow / 100.0;
+    vec3 luz = lightColor.rgb * (cone * queda * nevoa * intensity / 100.0 + brilho);
+
+    vec4 original = texture(inputImg, acScreenNorm);
+    vec3 o = original.rgb;
+    float forca = clamp(dot(luz, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+    vec3 resultado;
+    if (transferMode == 1) {
+        resultado = 1.0 - (1.0 - o) * (1.0 - clamp(luz, 0.0, 1.0));
+    } else if (transferMode == 2) {
+        resultado = luz;
+    } else {
+        resultado = o + luz;
+    }
+    float alfa = (transferMode == 2) ? forca : max(original.a, forca);
+    fragColor = vec4(clamp(resultado, 0.0, 1.0), alfa);
+}
+
+    ]]></shader>
+</effect>

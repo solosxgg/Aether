@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Mosaic (CapCut) — quadriculado uniforme, cada célula pega a cor do centro dela.
+  Tamanho é o lado da célula em fração da menor dimensão da tela; proporção da célula
+  cuida para que o bloco fique quadrado em qualquer razão de aspecto.
+-->
+<effect
+    id="nova.effect.capcut.mosaic"
+    name="Mosaic (CapCut)"
+    name-en="Mosaic (CapCut)"
+    desc="Quadriculado uniforme do tipo mosaico, cor média lida no centro da célula."
+    desc-en="Uniform mosaic grid; each cell samples its center color."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,mosaic,pixel,bloco,censura">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="size" label="Tamanho" default="0.03" min="0.002" max="0.15" step="0.001" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 res = vec2(textureSize(inputImg, 0));
+    float aspect = res.x / max(res.y, 1.0);
+    vec2 cell = vec2(size / aspect, size);
+    vec2 snap = (floor(uv / cell) + 0.5) * cell;
+    fragColor = texture(inputImg, snap);
+}
+    ]]></shader>
+</effect>

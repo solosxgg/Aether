@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_DISTORTBLUR — o Distort Blur do Sapphire (Boris FX), igual ao do After Effects
+  ============================================================================
+  Substitui a aproximação de 14/11/2026 (zoom/giro em volta de um centro; os controles não eram os do plugin).
+
+  A RECEITA (texto na sapphire_ae.dll, `tools/sapphire/extrair.py Distort_Blur`):
+      g     = gira(Amount Rel · grad(brilho da Lente, Blur Lens, Blur Lens + 0,1), Rotate Blur Dir)
+      saída = blur_warp(Fonte, xy + g · (Warp Amount − Blur Amount/2), xy + g · (Warp Amount + Blur Amount/2), Wrap, Subpixel)
+  O campo g é o do S_DistortRGB com Amount 1 (medido no AE: tools/sdistortrgb); o `blur_warp` é o do S_BlurMoCurves (lido
+  do código: a média ao longo da reta, em passos inteiros do eixo maior). Quem desenha é o `PasseDoDistortRgb`
+  (`stage="distortrgb"`, o `assets/sdistortrgb/borrao.frag` no fim). A Lente é a própria camada.
+
+  MEDIDO (tools/flavio100/benchmark, rodada 31, `dblur_gpu.py`: estes shaders na GPU do PC x o AE de 8 bpc, foto 640 x 360):
+  ≤1 nível em 99,5–99,98% dos px no padrão, Blur Amount 3, Warp Amount, Blur Lens 300, Rotate, Amount Rel e Wrap Tile
+  (o miolo inteiro a ≤1; o resto é a beirada da camada). Achado: a borda Reflect é dobrada UMA vez na ponta do COMEÇO
+  da reta. Warp puro (Blur 0) 98,9% ≤1, máx. 5 (o resíduo do campo, o mesmo do S_DistortRGB); Wrap No 94,7% (miolo 99,2%:
+  a beirada difere).
+
+  NÃO IGUAL: Subpixel desligado (outra função da DLL, não lida: 75% ≤1) — o importador avisa.
+
+  Fora: a Lente de outra camada, Matte from Layer/Path, Mocha e Crop (o importador avisa).
+-->
+<effect
+    id="nova.effect.sdistortblur"
+    name="S_DistortBlur"
+    name-en="S_DistortBlur"
+    desc="O Distort Blur do Sapphire: borra a imagem ao longo do relevo do próprio brilho, igual ao After Effects."
+    desc-en="Sapphire's Distort Blur: blurs the image along the relief of its own brightness, as in After Effects."
+    category="blur"
+    stage="distortrgb"
+    tags="s_distortblur,distort blur,distortblur,borrao,desfoque,blur,distorcao,distort,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="blurAmount" label="Blur Amount" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="warpAmount" label="Warp Amount" default="0.0" min="-10.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="blurLens" label="Blur Lens" default="96.0" min="0.0" max="1000.0" step="1.0" snap="96.0" />
+        <slider id="rotateBlurDir" label="Rotate Blur Dir" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="amountRelX" label="Amount Rel X" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="amountRelY" label="Amount Rel Y" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <selector id="wrapX" label="Wrap X" default="2" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="2" options="No|Tile|Reflect" />
+        <switch id="subpixel" label="Subpixel" default="true" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="blurAmount" value="2.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoDistortRgb` (ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

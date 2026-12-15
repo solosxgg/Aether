@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Heartbeat (CapCut) — pulso duplo de coração: tum-tum, com vinheta vermelha.
+-->
+<effect
+    id="nova.effect.capcut.heartbeat"
+    name="Heartbeat (CapCut)"
+    name-en="Heartbeat (CapCut)"
+    desc="Pulso duplo de coração com vinheta vermelha."
+    desc-en="Double heart pulse with red vignette."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,heart,coração,pulso,romantico">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="bpm" label="BPM" default="80.0" min="40.0" max="180.0" step="1.0" />
+        <slider id="zoom" label="Zoom" default="0.05" min="0.0" max="0.2" step="0.005" />
+        <slider id="redness" label="Vermelho" default="0.25" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    float cycle = acTime * (bpm / 60.0);
+    float t = fract(cycle);
+    // Duplo pulso tum-tum
+    float beat = pow(1.0 - min(t * 3.0, 1.0), 3.0) + pow(1.0 - min(max(t - 0.2, 0.0) * 3.0, 1.0), 3.0) * 0.6;
+    float scale = 1.0 + zoom * beat;
+    vec2 uv = (acScreenNorm - 0.5) / scale + 0.5;
+    vec4 src = texture(inputImg, uv);
+
+    vec2 c = (acScreenNorm - 0.5) * vec2(acAspect, 1.0) * 2.0;
+    float vig = smoothstep(0.4, 1.3, length(c)) * redness * beat;
+    vec3 col = mix(src.rgb, vec3(0.8, 0.1, 0.1), vig);
+
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

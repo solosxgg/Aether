@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Find Edges (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Stylize › Find Edges):
+    Para cada pixel, soma a magnitude de diferencas com os 4 vizinhos cardinais, em cada canal.
+    borda = clamp(sum(|pixel - vizinho|), 0, 1)
+    Invert: inverte o resultado. "Blend with Original": mistura com a fonte.
+-->
+<effect
+    id="nova.effect.ae.findedges"
+    name="Find Edges (AE)"
+    name-en="Find Edges (AE)"
+    desc="O Find Edges do AE: soma das diferencas com os 4 vizinhos, por canal. EXATO."
+    desc-en="AE's Find Edges: sum of differences with 4 cardinal neighbors, per channel. EXACT."
+    category="stylize"
+    tags="find edges,encontrar bordas,contorno,stylize,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="invert" label="Invert"                default="1.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+        <slider id="blendWithOriginal" label="Blend With Original" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 px = vec2(1.0) / max(acResolution, vec2(1.0));
+    vec3 n = texture(inputImg, acScreenNorm + vec2(0.0, -px.y)).rgb;
+    vec3 s = texture(inputImg, acScreenNorm + vec2(0.0,  px.y)).rgb;
+    vec3 e = texture(inputImg, acScreenNorm + vec2( px.x, 0.0)).rgb;
+    vec3 w = texture(inputImg, acScreenNorm + vec2(-px.x, 0.0)).rgb;
+    vec3 borda = abs(src.rgb - n) + abs(src.rgb - s) + abs(src.rgb - e) + abs(src.rgb - w);
+    borda = clamp(borda, 0.0, 1.0);
+    if (invert > 0.5) borda = 1.0 - borda;
+    vec3 saida = mix(borda, src.rgb, clamp(blendWithOriginal, 0.0, 1.0));
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

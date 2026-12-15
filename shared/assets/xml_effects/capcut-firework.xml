@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Firework (CapCut) — explosões radiais de pontos que caem, coloridas.
+-->
+<effect
+    id="nova.effect.capcut.firework"
+    name="Firework (CapCut)"
+    name-en="Firework (CapCut)"
+    desc="Explosões radiais coloridas."
+    desc-en="Radial colored bursts."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,firework,fogos,explosao,festa">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="rate" label="Explosões/seg" default="0.5" min="0.1" max="3.0" step="0.05" />
+        <slider id="size" label="Tamanho" default="0.3" min="0.1" max="0.8" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec2 uv = acScreenNorm * vec2(acAspect, 1.0);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 col = src.rgb;
+
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float tseg = fract(acTime * rate + fi * 0.33);
+        float id = floor(acTime * rate + fi * 0.33);
+        vec2 center = vec2(hash(vec2(id, fi)), hash(vec2(id, fi + 7.0))) * vec2(acAspect, 1.0);
+        float age = tseg;
+        vec3 fire = vec3(hash(vec2(id, 11.0 + fi)), hash(vec2(id, 23.0 + fi)), hash(vec2(id, 31.0 + fi))) * 0.7 + 0.3;
+
+        for (int p = 0; p < 24; p++) {
+            float a = float(p) / 24.0 * 6.283 + hash(vec2(id, float(p))) * 0.3;
+            float r = age * size;
+            vec2 pos = center + vec2(cos(a), sin(a)) * r;
+            pos.y -= age * age * 0.4;
+            float d = distance(uv, pos);
+            col += fire * smoothstep(0.012, 0.0, d) * (1.0 - age) * 1.5;
+        }
+    }
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

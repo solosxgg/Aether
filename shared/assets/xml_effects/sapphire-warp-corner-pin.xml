@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_WARPCORNERPIN — o Warp Corner Pin do Sapphire (Boris FX), igual ao do After Effects
+  ============================================================================
+  Item 20 da docs/LISTA-100-EFEITOS-AE.md (5 presets usam, 5 destravam). Substitui a aproximação de 04/12/2026
+  (bilinear com modulação radial).
+
+  A RECEITA (texto na sapphire_ae.dll, `tools/sapphire/extrair.py Warp_Corner_Pin`):
+      coords = corner_pin(xy, Corner3, Corner4, Corner2, Corner1, Wrap, bulge)
+      saída  = warp(make_mipmap(fonte, Wrap, Filter), coords, Wrap, Filter)
+  O corner_pin (núcleo por pixel 0x1809a0f70, lido no Ghidra) é a projeção do quadrilátero dos cantos no quadro
+  inteiro (pelos pontos de fuga), com o bulge por eixo s' = (1 + k)·s / (1 − k·s). O warp é o MESMO do S_WarpBubble
+  (`tools/swarpbubble/benchmark`). Medido em `tools/flavio100/benchmark` (rodadas 4 a 6, `warps.py`).
+
+  COMO É FEITO AQUI: o motor do S_WarpBubble (`stage="warpbubble"`, `render/PasseDoWarpBubble.kt`) com as coordenadas
+  do corner pin (`uFonte` = 2 no `assets/swarpbubble/warp.frag`; a matriz em `ContasDoWarpBubble.pino`).
+  Os cantos são pontos de 0 a 1 da camada (o AE os dá em px).
+
+  O QUE NÃO ENTROU: o Motion Blur do Sapphire (Enable Motion Blur, desligado por padrão), o Crop; 16 e 32 bpc.
+-->
+<effect
+    id="nova.effect.swarpcornerpin"
+    name="S_WarpCornerPin"
+    name-en="S_WarpCornerPin"
+    desc="O Corner Pin do Sapphire: prende os quatro cantos da camada onde você quiser, em perspectiva, com bulge, igual ao After Effects."
+    desc-en="Sapphire's Corner Pin: pins the layer's four corners wherever you want, in perspective, with bulge, as in After Effects."
+    category="distort"
+    stage="warpbubble"
+    tags="s_warpcornerpin,warp corner pin,corner pin,cantos,perspectiva,distort,distorcer,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <point id="corner1" label="Corner1" defaultX="0.09" defaultY="0.41" />
+        <point id="corner2" label="Corner2" defaultX="0.69" defaultY="0.11" />
+        <point id="corner3" label="Corner3" defaultX="0.22" defaultY="0.79" />
+        <point id="corner4" label="Corner4" defaultX="0.8" defaultY="0.82" />
+        <switch id="useFilter" label="Filter" default="true" />
+        <slider id="bulgeX" label="Bulge X" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="bulgeY" label="Bulge Y" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <selector id="wrapX" label="Wrap X" default="0" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="0" options="No|Tile|Reflect" />
+    </params>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoWarpBubble` (ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

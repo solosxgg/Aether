@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Foco de Atenção (Attention Focus).
+
+  Um ponto arrastável marca o assunto. Dentro de um raio ao redor dele a imagem
+  fica intacta; para fora ela vai perdendo nitidez, escurecendo e dessaturando,
+  de forma suave e contínua. Serve para guiar o olho sem recortar nada: o fundo
+  continua lá, só recua.
+
+  Efeito original do Nova. Um passe só. O borrão é um anel de 8 amostras com raio
+  modulado pela máscara (centro = 0 amostra extra, borda = anel cheio), então o
+  custo por pixel é constante e o meio do quadro não paga por borrão nenhum.
+
+  Autoria: escrito do zero para o Nova Editor. Sem relação com qualquer produto
+  de terceiros.
+-->
+<effect
+    id="nova.effect.focoatencao"
+    name="Foco de Atenção"
+    name-en="Attention Focus"
+    desc="Mantém nítido ao redor de um ponto e recua o resto: menos nitidez, menos luz e menos cor nas bordas."
+    desc-en="Keeps a point sharp and lets the rest recede with less sharpness, light and color."
+    category="blur"
+    tags="foco,atencao,assunto,nitidez,desfoque,escurecer,dessaturar,olhar,destaque,focus">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="centro"     label="Centro"      label-en="Center"
+                defaultX="0.5" defaultY="0.5" ui="quadro" />
+        <slider id="raio"       label="Raio"        label-en="Radius"
+                default="0.28" min="0.05" max="0.80" step="0.01" snap="0.0" />
+        <slider id="suavidade"  label="Suavidade"   label-en="Softness"
+                default="0.35" min="0.02" max="0.80" step="0.01" snap="0.0" />
+        <slider id="desfoque"   label="Desfoque"    label-en="Blur"
+                default="0.6"  min="0.0"  max="1.0"  step="0.01" snap="0.0" />
+        <slider id="escurecer"  label="Escurecer"   label-en="Darken"
+                default="0.35" min="0.0"  max="1.0"  step="0.01" snap="0.0" />
+        <slider id="dessaturar" label="Dessaturar"  label-en="Desaturate"
+                default="0.40" min="0.0"  max="1.0"  step="0.01" snap="0.0" />
+    </params>
+
+    <shader><![CDATA[
+
+const float TAPS = 8.0;              // anel de amostras do borrão (constante)
+const float MAX_PX = 7.0;            // raio maximo do borrao, em pixels da composicao
+
+/** 0 dentro do raio, sobe ate 1 depois de `suavidade`. Aspecto corrigido. */
+float edgeMask(vec2 uv) {
+    vec2 d = (uv - centro) * vec2(acAspect, 1.0);
+    float dist = length(d);
+    return smoothstep(raio, raio + max(suavidade, 1e-3), dist);
+}
+
+/** Anel de 8 amostras ao redor de `uv`; raio em UV. Devolve a media com o centro. */
+vec4 ringBlur(vec2 uv, float radiusUV) {
+    vec4 soma = texture(inputImg, uv);
+    for (int i = 0; i < 8; i++) {
+        float a = (float(i) / TAPS) * 6.2831853;   // volta inteira
+        vec2 off = vec2(cos(a), sin(a)) * radiusUV;
+        soma += texture(inputImg, uv + off);
+    }
+    return soma / (TAPS + 1.0);
+}
+
+void main() {
+    vec4 cor = texture(inputImg, acScreenNorm);
+    float m = edgeMask(acScreenNorm);           // 0 no assunto, 1 na borda
+
+    // Desfoque: so paga quando ha mascara e desfoque. Raio em UV, a partir de px.
+    float raioUV = MAX_PX * acEscalaDePixel * acTexelSize.x * desfoque * m;
+    vec3 rgb = (raioUV > 1e-5) ? ringBlur(acScreenNorm, raioUV).rgb : cor.rgb;
+
+    // Dessaturar nas bordas (luma Rec.709).
+    float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    rgb = mix(rgb, vec3(luma), dessaturar * m);
+
+    // Escurecer nas bordas.
+    rgb *= 1.0 - escurecer * m;
+
+    fragColor = vec4(rgb, cor.a);
+}
+
+    ]]></shader>
+</effect>

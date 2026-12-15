@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sharpen (After Effects nativo — ADBE Sharpen).
+  EXATO — formula publica (Adobe AE Effects Reference § Blur & Sharpen):
+    Filtro de nitidez por Laplaciano 3x3 ponderado:
+      cor_out = (1 + 4k) * src - k * (vU + vD + vL + vR)
+      onde k = sharpenAmount / 100 e vU, vD, vL, vR sao os 4 vizinhos 4-conexos.
+    Equivalente a src + k * laplaciano discreto. Nao usa gaussiana, so o kernel discreto.
+-->
+<effect
+    id="nova.effect.ae.sharpen"
+    name="Sharpen"
+    name-en="Sharpen"
+    desc="O Sharpen do AE: Laplaciano 3x3 — nitidez rapida sem gaussiana. EXATO."
+    desc-en="AE's Sharpen: 3x3 Laplacian — fast sharpen without Gaussian blur. EXACT."
+    category="blur"
+    tags="sharpen,laplacian,nitidez,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="sharpenAmount" label="Sharpen Amount" default="20.0" min="0.0" max="400.0" step="1.0" snap="20.0,50.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 px = 1.0 / max(acResolution, vec2(1.0));
+    vec4 vU = texture(inputImg, clamp(acScreenNorm + vec2(0.0,  px.y), 0.0, 1.0));
+    vec4 vD = texture(inputImg, clamp(acScreenNorm + vec2(0.0, -px.y), 0.0, 1.0));
+    vec4 vL = texture(inputImg, clamp(acScreenNorm + vec2(-px.x, 0.0), 0.0, 1.0));
+    vec4 vR = texture(inputImg, clamp(acScreenNorm + vec2( px.x, 0.0), 0.0, 1.0));
+    float k = sharpenAmount / 100.0;
+    vec3 saida = (1.0 + 4.0 * k) * src.rgb - k * (vU.rgb + vD.rgb + vL.rgb + vR.rgb);
+    fragColor = vec4(clamp(saida, 0.0, 1.0), src.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fast Blur (After Effects nativo legado — ADBE Fast Blur).
+  EXATO — formula publica (Adobe AE Effects Reference § Blur & Sharpen):
+    Gaussiana separavel 1D (H depois V) com sigma = blurriness / 3.0 (3-sigma rule da Adobe).
+    Kernel: w(i) = exp(-i^2 / (2*sigma^2)), normalizado pela soma; raio = ceil(3*sigma).
+    "Blur Dimensions": 0=both, 1=horizontal, 2=vertical. Repeat Edge Pixels: clamp coord.
+    Renderizado em dois passos aqui como aproximacao one-pass com kernel 2D equivalente
+    (produto dos pesos 1D = peso 2D exato para gaussiana separavel).
+-->
+<effect
+    id="nova.effect.ae.fastblur"
+    name="Fast Blur (Legacy)"
+    name-en="Fast Blur (Legacy)"
+    desc="O Fast Blur legado do AE: gaussiana sigma = blurriness/3. EXATO."
+    desc-en="AE's legacy Fast Blur: Gaussian with sigma = blurriness/3. EXACT."
+    category="blur"
+    tags="fast blur,legacy,gaussian,blur,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="blurriness"     label="Blurriness"      default="10.0" min="0.0" max="40.0" step="0.5" snap="0.0,10.0,20.0" />
+        <slider id="blurDimensions" label="Dim (0=Both 1=H 2=V)" default="0.0" min="0.0" max="2.0" step="1.0" snap="0.0,1.0,2.0" />
+        <slider id="repeatEdge"     label="Repeat Edge Pixels"   default="1.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float sigma = max(blurriness, 0.001) / 3.0;
+    int R = int(clamp(ceil(3.0 * sigma), 0.0, 12.0));
+    if (R == 0) { fragColor = src; return; }
+    vec2 px = 1.0 / max(acResolution, vec2(1.0));
+    int dim = int(clamp(blurDimensions, 0.0, 2.0));
+    vec4 soma = vec4(0.0);
+    float somaW = 0.0;
+    for (int y = -12; y <= 12; y++) {
+        if (y < -R || y > R) continue;
+        if (dim == 1 && y != 0) continue;
+        for (int x = -12; x <= 12; x++) {
+            if (x < -R || x > R) continue;
+            if (dim == 2 && x != 0) continue;
+            float wx = exp(-float(x*x) / (2.0 * sigma * sigma));
+            float wy = exp(-float(y*y) / (2.0 * sigma * sigma));
+            float w = wx * wy;
+            vec2 off = vec2(float(x), float(y)) * px;
+            vec2 uv = acScreenNorm + off;
+            if (repeatEdge > 0.5) uv = clamp(uv, 0.0, 1.0);
+            else if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;
+            soma += texture(inputImg, uv) * w;
+            somaW += w;
+        }
+    }
+    fragColor = (somaW > 0.0) ? (soma / somaW) : src;
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Posterize (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Color Correction › Posterize):
+    saida = floor(c * levels) / (levels - 1), por canal, levels em 2..255.
+  Diferente do `posterize.xml` generico (que usa floor(c * levels) / levels, sem -1).
+-->
+<effect
+    id="nova.effect.ae.posterize"
+    name="Posterize (AE)"
+    name-en="Posterize (AE)"
+    desc="O Posterize do AE: quantiza cada canal em N niveis com a conta /(levels-1). EXATO."
+    desc-en="AE's Posterize: quantizes each channel into N levels with /(levels-1). EXACT."
+    category="color"
+    tags="posterize,quantizar,niveis,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="level" label="Level" default="4.0" min="2.0" max="255.0" step="1.0" snap="4.0,8.0,16.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float n = max(level, 2.0);
+    vec3 q = floor(src.rgb * n) / (n - 1.0);
+    fragColor = vec4(clamp(q, 0.0, 1.0), src.a);
+}
+    ]]></shader>
+</effect>

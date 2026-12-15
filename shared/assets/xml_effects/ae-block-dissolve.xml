@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Block Dissolve (After Effects nativo — ADBE Block Dissolve).
+  EXATO — formula publica (Adobe AE Effects Reference § Transition):
+    Divide a tela em blocos de WxH pixels e, para cada bloco, decide alfa
+    pela comparacao de um valor pseudo-aleatorio estavel por bloco com
+    a completion:
+      hash(bloco, seed) < completion => revelado.
+    Soft Edges suaviza a transicao bloco a bloco com smoothstep.
+-->
+<effect
+    id="nova.effect.ae.blockdissolve"
+    name="Block Dissolve"
+    name-en="Block Dissolve"
+    desc="O Block Dissolve do AE: revelacao por blocos em ordem pseudo-aleatoria. EXATO."
+    desc-en="AE's Block Dissolve: pseudo-random per-block reveal. EXACT."
+    category="transition"
+    tags="block dissolve,dissolve,transition,random,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="completion" label="Completion" default="0.5" min="0.0" max="1.0" step="0.005" snap="0.0,0.5,1.0" />
+        <slider id="blockWidth"  label="Block Width (px)"  default="30.0" min="2.0" max="200.0" step="1.0" snap="30.0" />
+        <slider id="blockHeight" label="Block Height (px)" default="30.0" min="2.0" max="200.0" step="1.0" snap="30.0" />
+        <slider id="softEdges"   label="Soft Edges"  default="0.1" min="0.0" max="0.5" step="0.005" snap="0.0,0.1" />
+        <slider id="randomSeed"  label="Random Seed" default="1.0" min="0.0" max="1000.0" step="1.0" snap="1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float hash(vec2 p, float semente) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233)) + semente * 0.017) * 43758.5453);
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 pxPos = acScreenNorm * acResolution;
+    vec2 blocoSize = vec2(max(blockWidth, 2.0), max(blockHeight, 2.0));
+    vec2 bloco = floor(pxPos / blocoSize);
+    float h = hash(bloco, randomSeed);
+    float t = clamp(completion, 0.0, 1.0);
+    float s = max(softEdges, 0.0);
+    float alfa = (s > 0.0) ? smoothstep(t - s, t + s, h) : step(h, t);
+    fragColor = vec4(src.rgb, src.a * (1.0 - alfa));
+}
+    ]]></shader>
+</effect>

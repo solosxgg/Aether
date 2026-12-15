@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fog (CapCut) — névoa cinzenta parada por cima, feita por um ruído valor em 3 oitavas congeladas.
+  Densidade escala o véu, Cor é a tinta da névoa, Altura descola o viés para a parte de cima (fog) ou de baixo (chão).
+-->
+<effect
+    id="nova.effect.capcut.fog"
+    name="Fog (CapCut)"
+    name-en="Fog (CapCut)"
+    desc="Névoa cinzenta parada com viés vertical."
+    desc-en="Static grey fog overlay with vertical bias."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,fog,neblina,nevoa,atmosfera">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density" label="Densidade" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <color  id="fogColor" label="Cor" default="#DEDEDE" />
+        <slider id="height" label="Altura" default="0.5" min="-0.5" max="1.5" step="0.01" />
+        <slider id="softness" label="Suavidade" default="0.45" min="0.05" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+    return vnoise(p) * 0.5 + vnoise(p * 2.0) * 0.25 + vnoise(p * 4.0) * 0.125;
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 c = texture(inputImg, uv);
+    float n = fbm(uv * 4.0);
+    float band = smoothstep(height - softness, height + softness, 1.0 - uv.y);
+    float a = clamp(n * band * density, 0.0, 1.0);
+    fragColor = vec4(mix(c.rgb, fogColor.rgb, a), c.a);
+}
+    ]]></shader>
+</effect>

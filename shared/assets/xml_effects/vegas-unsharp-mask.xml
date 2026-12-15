@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Unsharp Mask (VEGAS Pro).
+  Medido no próprio VEGAS 22 (tools/vegas/rodar_oraculo.py fotos, 06/12/2026; um degrau degrau*.png → ud*_r*.png em
+  640×360, 1280×720 e 360×640; degraus de contraste 2 a 155 degraus.png → usd_t*.png):
+    - out = in + A · (in − G(in)), G uma gaussiana. O σ NÃO depende do Amount (0,2, 0,5, 1 e 2 dão o mesmo).
+    - σ = 0,301 · Radius · max(largura, altura) + 0,405 px (640×360 e 360×640 dão o mesmo; 1280×720, o dobro):
+      0,77 px em r 0,002, 2,33 em 0,01, 9,83 em 0,05, 19,7 em 0,1 (640×360).
+    - Threshold: corte SECO por pixel: só muda o pixel em que |in − G(in)|, em níveis inteiros de 255, passa de
+      Threshold · 255 / 2; nele, a conta inteira. Com a diferença do próprio VEGAS a regra acerta 100 % dos pixels; com a
+      nossa gaussiana (até 2 níveis fora) erra uns pixels que ficam bem em cima do corte.
+    - Amount negativo desfoca (o VEGAS aceita de −100000 a 100000; a barra vai de 0 a 1).
+  Duas passadas: a horizontal num buffer, a vertical já com a conta. Até ±4σ em no máximo 97 leituras por eixo.
+-->
+<effect
+    id="nova.effect.vegasunsharpmask"
+    name="Máscara de nitidez (VEGAS)"
+    name-en="Unsharp Mask (VEGAS)"
+    desc="A Máscara de nitidez do VEGAS Pro: o mesmo raio, quantidade e limiar."
+    desc-en="VEGAS Pro's Unsharp Mask: the same radius, amount and threshold."
+    category="blur"
+    tags="vegas,nitidez,unsharp,mask,sharpen,mascara">
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="umH" src="buffer" />
+        <slider id="amount" label="Quantidade" default="0.0" min="-1.0" max="5.0" step="0.01" snap="0.0,1.0" />
+        <slider id="radius" label="Raio" default="0.0" min="0.0" max="1.0" step="0.001" snap="0.0" />
+        <slider id="threshold" label="Limiar" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+    </params>
+    <preview>
+        <set param="amount" value="1.0" />
+        <set param="radius" value="0.01" />
+    </preview>
+    <passes>
+        <pass target="umH" />
+        <pass />
+    </passes>
+    <shader><![CDATA[
+vec4 lerEntrada(vec2 uv) { return texture(inputImg, clamp(uv, 0.5 * acTexelSize, 1.0 - 0.5 * acTexelSize)); }
+vec4 lerH(vec2 uv) { return texture(umH, clamp(uv, 0.5 * acTexelSize, 1.0 - 0.5 * acTexelSize)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float sigma = 0.301 * max(radius, 0.0) * max(acResolution.x, acResolution.y) + 0.405;
+    int n = int(clamp(ceil(4.0 * sigma), 1.0, 48.0));
+    float d = 4.0 * sigma / float(n);
+    vec2 eixo = (acPass == 0) ? vec2(acTexelSize.x, 0.0) : vec2(0.0, acTexelSize.y);
+    vec4 soma = vec4(0.0);
+    float pesos = 0.0;
+    for (int i = -48; i <= 48; i++) {
+        if (abs(i) > n) continue;
+        float x = float(i) * d;
+        float g = exp(-0.5 * x * x / (sigma * sigma));
+        soma += g * ((acPass == 0) ? lerEntrada(uv + x * eixo) : lerH(uv + x * eixo));
+        pesos += g;
+    }
+    vec4 desf = soma / pesos;
+    if (acPass == 0) { fragColor = desf; return; }
+    vec4 c = lerEntrada(uv);
+    vec3 dif = c.rgb - desf.rgb;
+    // O VEGAS compara a diferença já em níveis inteiros de 8 bits (com a dele, o corte bate em 100 % dos pixels).
+    vec3 niveis = floor(abs(dif) * 255.0 + 0.5);
+    vec3 passa = threshold > 0.0 ? step(vec3(127.5 * threshold + 1e-4), niveis) : vec3(1.0);
+    fragColor = vec4(clamp(c.rgb + amount * dif * passa, 0.0, 1.0), c.a);
+}
+    ]]></shader>
+</effect>

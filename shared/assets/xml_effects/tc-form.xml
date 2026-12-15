@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   FORM — INSPIRADO NO FORM DO TRAPCODE
+  ============================================================================
+
+  Uma grade de pontos de luz que sobem pelo brilho da própria camada e ondulam
+  no tempo. Não usa código do Trapcode (proprietário, só roda no After Effects)
+  e NÃO é o Form inteiro: a grade é plana (sem 3D, sem câmera) e só há um
+  mapa de deslocamento, o brilho da camada.
+
+  Cada pixel olha os pontos de 3 colunas x 7 linhas em volta (os que podem ter
+  subido até ele) e fica com o mais forte. O deslocamento é limitado a ~3
+  células, por isso grade mais fina deixa subir menos.
+-->
+<effect
+    id="nova.effect.tc-form"
+    name="Form"
+    name-en="Form"
+    desc="Grade de pontos que sobem pelo brilho da camada e ondulam. Inspirado no Form do Trapcode (grade 2D)."
+    desc-en="A grid of dots that rise with the layer's brightness and ripple. Inspired by Trapcode Form (2D grid)."
+    category="generate"
+    tags="form,trapcode,grade,grid,pontos,dots,particulas,displacement,deslocamento,onda,wave">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="columns" label="Columns" default="48.0" min="8.0" max="200.0" step="1.0" snap="48.0" />
+        <slider id="dotSize" label="Dot Size %" default="60.0" min="5.0" max="150.0" step="1.0" snap="60.0" />
+        <slider id="displace" label="Displace by Layer (% height)" default="12.0" min="0.0" max="40.0" step="0.1" snap="12.0" />
+        <slider id="waveAmp" label="Wave Amount (% height)" default="1.5" min="0.0" max="10.0" step="0.1" snap="0.0" />
+        <slider id="waveFreq" label="Wave Frequency" default="3.0" min="0.0" max="20.0" step="0.1" snap="3.0" />
+        <slider id="waveSpeed" label="Wave Speed" default="1.0" min="-10.0" max="10.0" step="0.1" snap="1.0" />
+        <slider id="rotation" label="Grid Rotation" type="angle" default="0.0" min="-180.0" max="180.0" step="0.5" snap="0.0" />
+        <slider id="threshold" label="Hide Below (Brightness)" default="5.0" min="0.0" max="100.0" step="1.0" snap="5.0" />
+        <selector id="colorMode" label="Dot Color" default="0" options="From Layer|Solid" />
+        <color id="dotColor" label="Solid Color" default="#7FD6FF" showIf="colorMode=1" />
+        <slider id="glow" label="Glow" default="30.0" min="0.0" max="200.0" step="1.0" snap="30.0" />
+        <selector id="layerMode" label="Layer" default="0" options="Dots Only|Dimmed Under|Add to Layer" />
+        <slider id="layerDim" label="Layer Dim %" default="25.0" min="0.0" max="100.0" step="1.0" snap="25.0" showIf="layerMode=1" />
+    </params>
+
+    <passes><pass /></passes>
+
+    <shader><![CDATA[
+
+const int RAIO = 3;
+
+float luma(vec3 c) {
+    return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+void main() {
+    vec2 asp = vec2(acAspect, 1.0);
+    vec2 c = 0.5 * asp;
+    float ang = radians(rotation);
+    float ca = cos(ang), sa = sin(ang);
+    mat2 giro = mat2(ca, sa, -sa, ca);          // grade -> tela
+    mat2 desgiro = mat2(ca, -sa, sa, ca);       // tela -> grade
+
+    vec2 p = desgiro * (acScreenNorm * asp - c);   // na grade, em alturas, centro 0
+    float cs = asp.x / columns;                     // lado da célula
+    vec2 g = (p + 0.5 * asp) / cs;
+    vec2 base = floor(g);
+
+    vec3 melhorCor = vec3(0.0);
+    float melhor = 0.0;
+    float maxDesloc = float(RAIO) * cs * 0.95;
+
+    for (int dj = -RAIO; dj <= RAIO; dj++) {
+        for (int di = -1; di <= 1; di++) {
+            vec2 cel = base + vec2(float(di), float(dj));
+            vec2 rep = (cel + 0.5) * cs - 0.5 * asp;          // repouso, na grade
+            vec2 uvRep = (giro * rep + c) / asp;               // onde fica na camada
+            if (uvRep.x < 0.0 || uvRep.y < 0.0 || uvRep.x > 1.0 || uvRep.y > 1.0) continue;
+            vec4 s = texture(inputImg, uvRep);
+            float l = luma(s.rgb);
+            if (l * s.a < threshold / 100.0) continue;
+
+            float onda = (waveAmp / 100.0) * sin(rep.x * waveFreq * 6.0 + rep.y * waveFreq * 4.0 + acTime * waveSpeed);
+            float desloc = clamp(l * displace / 100.0 + onda, -maxDesloc, maxDesloc);
+            vec2 pos = rep + vec2(0.0, -desloc);               // Y para baixo: negativo sobe
+
+            float r = max(cs * 0.5 * (dotSize / 100.0) * mix(0.6, 1.0, l), 0.0005);
+            float d = length(p - pos);
+            float nucleo = 1.0 - smoothstep(r * 0.7, r, d);
+            float halo = exp(-d / (r * 2.0)) * glow / 100.0 * 0.5;
+            float v = (nucleo + halo) * s.a;
+            if (v > melhor) {
+                melhor = v;
+                melhorCor = colorMode == 0 ? s.rgb : dotColor.rgb;
+            }
+        }
+    }
+
+    vec3 pontos = melhorCor * min(melhor, 1.5);
+    float a = clamp(melhor, 0.0, 1.0);
+    vec4 o = texture(inputImg, acScreenNorm);
+
+    if (layerMode == 1) {
+        vec3 fundo = o.rgb * (layerDim / 100.0);
+        fragColor = vec4(clamp(pontos + fundo * (1.0 - a), 0.0, 1.0), max(o.a, a));
+    } else if (layerMode == 2) {
+        fragColor = vec4(clamp(o.rgb + pontos, 0.0, 1.0), max(o.a, a));
+    } else {
+        fragColor = vec4(clamp(pontos, 0.0, 1.0), a);
+    }
+}
+
+    ]]></shader>
+</effect>

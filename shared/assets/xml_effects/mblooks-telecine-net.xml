@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Telecine Net (`tele`, linear): a imagem multiplicada pelo próprio desfoque, como a
+  rede (meia de seda) na frente da lente do telecine — escurece e suaviza o contraste fino; a compensação de exposição
+  clareia de volta. Lido no `MBLooksUI_5_0.dll` (11/11/2026): o render `0x1804001e0`, o Gaussiano do motor
+  `0x1803e54e0` (o da Diffusion), o `CoreKernel_MulAddBlendBuffer` e o `MulAdd` do Exposure
+  (tools/looks/benchmark/tele.py); o host é o `ContasDoLooks.telecineNet`. m = desfoque·imagem; saída = ((imagem − m)·
+  (1 − Strength) + m)·2^Exposure Compensation.
+
+  Os padrões NÃO estão no motor (o slot 9 devolve 0 — num bloco curto o que falta fica 0; o importador completa com 0,
+  `faltaVale`). O efeito nasce num bloco da pasta de presets: Size 5, Strength 40, +1 stop.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Telecine Net).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100. Precisa de compute shader (GLES 3.1) para o desfoque.
+-->
+<effect
+    id="nova.effect.mblooks.telecinenet"
+    name="Looks: Telecine Net"
+    name-en="Looks: Telecine Net"
+    desc="A ferramenta Telecine Net do Magic Bullet Looks: a imagem multiplicada pelo próprio desfoque, como uma rede na frente da lente — suaviza e escurece, com a exposição para compensar."
+    desc-en="Magic Bullet Looks' Telecine Net tool: the image multiplied by its own blur, like a net in front of the lens — softens and darkens, with exposure to compensate."
+    category="looks"
+    stage="mblooks"
+    looks="tele"
+    tags="magic bullet,looks,red giant,telecine,net,rede,difusão,diffusion,suavizar,filme,film">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="size" label="Size" default="5.0" min="0.0" max="100.0" step="0.1" min-digitado="0.0" max-digitado="400.0" />
+        <slider id="strength" label="Strength" default="40.0" min="0.0" max="100.0" step="0.1" min-digitado="-100.0" max-digitado="200.0" />
+        <slider id="exposure" label="Exposure Compensation" default="1.0" min="-5.0" max="5.0" step="0.01" />
+    </params>
+
+    <!-- Na vitrine: a rede mais forte e mais larga (o bloco do CCSunset). -->
+    <preview>
+        <set param="size" value="70.0" />
+        <set param="strength" value="60.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

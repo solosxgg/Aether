@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Oil Paint (CapCut) — Kuwahara simplificado: pincela a imagem em quadrantes.
+-->
+<effect
+    id="nova.effect.capcut.oil.paint"
+    name="Oil Paint (CapCut)"
+    name-en="Oil Paint (CapCut)"
+    desc="Pintura a óleo por filtro Kuwahara."
+    desc-en="Oil-paint look via Kuwahara filter."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,oil,paint,kuwahara,artistico">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="radius" label="Pincel" default="4.0" min="1.0" max="12.0" step="1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+vec4 regionMean(vec2 uv, vec2 ts, int r, ivec2 dir) {
+    vec3 mean = vec3(0.0);
+    vec3 sq = vec3(0.0);
+    int n = 0;
+    // Rascunho do play/arraste (19/11/2026): com raio 3+, um texel sim, um não, na mesma área — 1/4 das leituras.
+    // Parado, no cache e no export (acRascunho = 0), a conta de sempre.
+    int passo = (acRascunho == 1 && r >= 3) ? 2 : 1;
+    for (int ix = 0; ix <= 6; ix++) {
+        int x = ix * passo;
+        if (x > r) break;
+        for (int iy = 0; iy <= 6; iy++) {
+            int y = iy * passo;
+            if (y > r) break;
+            vec3 c = texture(inputImg, uv + vec2(float(x * dir.x), float(y * dir.y)) * ts).rgb;
+            mean += c;
+            sq += c * c;
+            n++;
+        }
+    }
+    float fn = float(n);
+    mean /= fn;
+    vec3 var = sq / fn - mean * mean;
+    return vec4(mean, var.r + var.g + var.b);
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    int r = int(radius);
+    vec2 ts = acTexelSize;
+
+    vec4 a = regionMean(uv, ts, r, ivec2(-1, -1));
+    vec4 b = regionMean(uv, ts, r, ivec2( 1, -1));
+    vec4 c = regionMean(uv, ts, r, ivec2(-1,  1));
+    vec4 d = regionMean(uv, ts, r, ivec2( 1,  1));
+
+    vec4 best = a;
+    if (b.a < best.a) best = b;
+    if (c.a < best.a) best = c;
+    if (d.a < best.a) best = d;
+
+    fragColor = vec4(best.rgb, texture(inputImg, uv).a);
+}
+
+    ]]></shader>
+</effect>

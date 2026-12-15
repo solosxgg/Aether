@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Arithmetic (After Effects nativo).
+  EXATO — formulas publicas do Adobe AE Effects Reference § Channel › Arithmetic:
+    AND:       bitwise (round(c * 255) & valor) / 255
+    OR:        (round(c * 255) | valor) / 255
+    XOR:       (round(c * 255) ^ valor) / 255
+    ADD:       clamp(c + valor/255, 0, 1)
+    SUBTRACT:  clamp(c - valor/255, 0, 1)
+    MULTIPLY:  c * (valor/255)
+    SCREEN:    1 - (1 - c) * (1 - valor/255)
+    DIFFERENCE: abs(c - valor/255)
+    LIGHTER:   max(c, valor/255)
+    DARKER:    min(c, valor/255)
+  "Clip Result Values" fica ligado no default do AE — ja incluido no clamp.
+-->
+<effect
+    id="nova.effect.ae.arithmetic"
+    name="Arithmetic"
+    name-en="Arithmetic"
+    desc="O Arithmetic do AE: 10 operadores exatos entre canal e valor (AND/OR/XOR/ADD/SUB/MUL/SCREEN/DIFF/LIGHTER/DARKER). EXATO."
+    desc-en="AE's Arithmetic: 10 exact operators between channel and value. EXACT."
+    category="color"
+    tags="arithmetic,aritmetica,canal,operador,bitwise,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="op"    label="Operator (0=AND 1=OR 2=XOR 3=ADD 4=SUB 5=MUL 6=SCREEN 7=DIFF 8=LIGHTER 9=DARKER)" default="3.0" min="0.0" max="9.0" step="1.0" snap="3.0" />
+        <slider id="red"   label="Red Value"   default="128.0" min="0.0" max="255.0" step="1.0" snap="0.0,128.0,255.0" />
+        <slider id="green" label="Green Value" default="128.0" min="0.0" max="255.0" step="1.0" snap="0.0,128.0,255.0" />
+        <slider id="blue"  label="Blue Value"  default="128.0" min="0.0" max="255.0" step="1.0" snap="0.0,128.0,255.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float applyOp(float c, float v255, int op) {
+    float v = v255 / 255.0;
+    if (op == 0) { // AND
+        int ic = int(floor(c * 255.0 + 0.5));
+        int iv = int(v255);
+        return float(ic & iv) / 255.0;
+    }
+    if (op == 1) { // OR
+        int ic = int(floor(c * 255.0 + 0.5));
+        int iv = int(v255);
+        return float(ic | iv) / 255.0;
+    }
+    if (op == 2) { // XOR
+        int ic = int(floor(c * 255.0 + 0.5));
+        int iv = int(v255);
+        return float(ic ^ iv) / 255.0;
+    }
+    if (op == 3) return clamp(c + v, 0.0, 1.0);          // ADD
+    if (op == 4) return clamp(c - v, 0.0, 1.0);          // SUBTRACT
+    if (op == 5) return c * v;                           // MULTIPLY
+    if (op == 6) return 1.0 - (1.0 - c) * (1.0 - v);     // SCREEN
+    if (op == 7) return abs(c - v);                      // DIFFERENCE
+    if (op == 8) return max(c, v);                       // LIGHTER
+    return min(c, v);                                    // DARKER
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    int o = int(clamp(op, 0.0, 9.0));
+    fragColor = vec4(
+        applyOp(src.r, red,   o),
+        applyOp(src.g, green, o),
+        applyOp(src.b, blue,  o),
+        src.a
+    );
+}
+    ]]></shader>
+</effect>

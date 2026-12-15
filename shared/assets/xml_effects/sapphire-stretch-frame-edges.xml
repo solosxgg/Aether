@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_STRETCHFRAMEEDGES — o Stretch Frame Edges do Sapphire (Boris FX), lido da sapphire_ae.dll e medido no AE
+  ============================================================================
+  Item 1 da docs/LISTA-100-EFEITOS-AE.md (20 presets). A receita está em texto na DLL (def_effect StretchFrameEdges +
+  PARAB_A/B/C, `tools/sapphire/extrair.py StretchFrameEdges`). Só o x muda; xy com x em −1..1 na largura da camada:
+      d0 = Border Width − 1, d1 = −Center Width, d2 = Center Width, d3 = 1 − Border Width
+      s0 = −1 − Shift X, s1 = máx(d1·Squeeze, −0,99) − Shift X, s2 = mín(d2·Squeeze, 0,99) − Shift X, s3 = 1 − Shift X
+      miolo (d1 < x ≤ d2): a reta de (d1, s1) a (d2, s2), inclinação m
+      lados: lerp(reta, parábola, Smooth); a parábola passa por (d0, s0) e (d1, s1) [à direita (d3, s3) e (d2, s2)]
+             com inclinação m no ponto de dentro
+      saída = warp(Fonte, (srcx, y), Wrap, Wrap, filtro 0)
+  O warp é o do S_WarpBubble/S_WarpWaves sem filtro (a bilinear do motor, com 1 px de folga: No = transparente,
+  Tile = a outra ponta, Reflect = a própria borda). MEDIDO: este efeito interpola a cor RETA (cada canal sozinho),
+  não a pré-multiplicada — na borda transparente sai cor cheia com o alfa parcial.
+  MEDIDO (tools/flavio100/benchmark, `stretch.py r26` e `stretch_gpu.py r26`, 8 bpc, 15 casos: Squeeze 0,5/1,333/2,
+  Center Width 0,05/0,7, Border Width, Shift ±, Smooth 0/1, os três Wrap, alfa, retrato): ≤ 1 nível do AE em
+  99,8–100% dos pixels. Nada rodou em aparelho. Substitui a aproximação de 04/12.
+-->
+<effect
+    id="nova.effect.sstretchframeedges"
+    name="S_StretchFrameEdges"
+    name-en="S_StretchFrameEdges"
+    desc="O Stretch Frame Edges do Sapphire: aperta o miolo e estica as bordas do quadro na horizontal, igual ao After Effects."
+    desc-en="Sapphire's Stretch Frame Edges: squeezes the middle and stretches the frame edges horizontally, as in After Effects."
+    category="distort"
+    tags="s_stretchframeedges,stretch frame edges,stretchframeedges,sapphire,esticar,estica,bordas,squeeze,apertar,impacto,transicao,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="centerSqueeze" label="Center Squeeze" default="1.333" min="0.0" max="2.0" step="0.001" snap="1.0,1.333" />
+        <slider id="centerWidth" label="Center Width" default="0.4" min="0.0" max="0.99" step="0.01" snap="0.4" />
+        <slider id="borderWidth" label="Border Width" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="shiftX" label="Shift X" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="smoothAmount" label="Smooth" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <selector id="wrap" label="Wrap" default="0" options="No|Tile|Reflect" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="centerSqueeze" value="1.8" />
+    </preview>
+
+    <shader><![CDATA[
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+}
+
+/** A coluna i da linha (px do buffer), com a folga do motor do Sapphire: No = transparente, Tile = a outra ponta,
+ *  Reflect = a própria borda. A cor é a RETA (medido). */
+vec4 coluna(int i, int linha) {
+    int n = gN.x;
+    if (i < 0 || i >= n) {
+        if (wrap == 0) return vec4(0.0);
+        i = wrap == 1 ? (i < 0 ? n - 1 : 0) : (i < 0 ? 0 : n - 1);
+    }
+    return texelFetch(inputImg, ivec2(gInicio.x + i, linha), 0);
+}
+
+/** envolve do motor: Tile leva a [0, n), Reflect a (0, n] espelhando; No deixa (e prende em −1..n). */
+float envolve(float f) {
+    float n = float(gN.x);
+    if (wrap == 0) return clamp(f, -1.0, n);
+    float m = mod(f, n);
+    if (wrap == 1) return m;
+    float per = trunc(trunc(f) / n);
+    bool impar = mod(abs(per), 2.0) == 1.0;
+    bool refl = f < 0.0 ? !impar : impar;
+    return refl ? n - m : m;
+}
+
+// PARAB_A/B/C da DLL: a parábola por (x0, y0) e (x1, y1) com inclinação m em x1.
+vec3 parabola(float x0, float y0, float x1, float y1, float m) {
+    float d2 = (x1 - x0) * (x1 - x0);
+    float a = (m * (x1 - x0) - (y1 - y0)) / d2;
+    float b = (m * (x0 * x0 - x1 * x1) + 2.0 * (x1 * (y1 - y0))) / d2;
+    float c = (m * (x0 * (x1 * x1) - x1 * (x0 * x0)) + ((x0 * x0) * y1 + (-2.0 * (x0 * (x1 * y1)) + (x1 * x1) * y0))) / d2;
+    return vec3(a, b, c);
+}
+
+float origemX(float x) {
+    float d0 = borderWidth - 1.0, d1 = -centerWidth, d2 = centerWidth, d3 = 1.0 - borderWidth;
+    float s0 = -1.0 - shiftX;
+    float s1 = max(d1 * centerSqueeze, -0.99) - shiftX;
+    float s2 = min(d2 * centerSqueeze, 0.99) - shiftX;
+    float s3 = 1.0 - shiftX;
+    float m = (s2 - s1) / (d2 - d1);
+    if (x > d2) {
+        float lin = s2 + (s3 - s2) / (d3 - d2) * (x - d2);
+        vec3 p = parabola(d3, s3, d2, s2, m);
+        return lin + (x * x * p.x + (x * p.y + p.z) - lin) * smoothAmount;
+    }
+    if (x > d1) return s1 + m * (x - d1);
+    float lin = s0 + (s1 - s0) / (d1 - d0) * (x - d0);
+    vec3 p = parabola(d0, s0, d1, s1, m);
+    return lin + (x * x * p.x + (x * p.y + p.z) - lin) * smoothAmount;
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+    if (fora) { fragColor = texelFetch(inputImg, t, 0); return; }
+
+    float W = float(gN.x);
+    float x = (float(q.x) + 0.5) * 2.0 / W - 1.0;
+    float fx = envolve((origemX(x) + 1.0) * 0.5 * W - 0.5);
+    // a bilinear do motor (só em x: o y não muda)
+    float i0 = floor(fx);
+    float tx = fx - i0;
+    vec4 c = coluna(int(i0), t.y) * (1.0 - tx) + coluna(int(i0) + 1, t.y) * tx;
+    fragColor = floor(clamp(c, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+}
+]]></shader>
+</effect>

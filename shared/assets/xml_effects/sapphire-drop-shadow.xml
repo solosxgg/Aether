@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_DROPSHADOW — o Drop Shadow do Sapphire (Boris FX), versão PRÓPRIA do Nova
+  ============================================================================
+
+  Pedido do snow (12/11/2026): "S_DropShadow e BCC Halftone".
+
+  COMO FOI FEITO: escrito do zero a partir do que a Boris FX documenta publicamente
+  (borisfx.com/documentation/sapphire/ae/dropshadow): os nomes, os padrões e o que cada controle faz. Nada foi
+  lido de dentro da DLL do plugin e o arquivo não traz código nem tabela dele.
+
+      sombra = alfa da camada (ou a luminância, Matte Use), deslocado por Shift, desfocado por Shadow Blur
+      saída  = camada · Fg Opacity por cima de (Shadow Color · Shadow Opacity · sombra)
+
+  As medidas do Sapphire são FRAÇÃO da largura da camada (o mesmo `xy` de −1..1 do S_HalfTone), y para cima:
+  Shift (0,042, −0,042) leva a sombra 0,042 · largura/2 para a direita e para baixo. Shadow Blur é o desvio-padrão
+  de uma gaussiana: 0,1 vale 0,025 da largura (a conversão é do Nova, não medida no plugin; é a parte a ajustar
+  com um S_DropShadow do AE ao lado).
+
+  O desfoque é uma gaussiana separável de até 65 leituras por passada (o passo cresce quando a sombra é grande).
+  A sombra pode sair do quadro e voltar (o Expand Borders do Sapphire, aqui sempre ligado: moldura de 256 px).
+
+  O QUE NÃO ENTROU: o Mocha inteiro (Mocha Project, Resize, Dilate, Combine Masks…), a entrada Matte separada,
+  Comp Premult, Expand Borders desligado, o Opacity All Opaque / As Premult e a Show Shift. Nada rodou em aparelho:
+  conferir no ManifestSanityTest, no ShaderCompileTest e olhar na tela.
+-->
+<effect
+    id="nova.effect.sdropshadow"
+    name="S_DropShadow"
+    name-en="S_DropShadow"
+    desc="Sombra projetada no estilo Sapphire: a sombra da camada, deslocada e suavizada, com cor e opacidade."
+    desc-en="Sapphire-style drop shadow: the layer's shadow, offset and softened, with color and opacity."
+    category="stylize"
+    tags="s_dropshadow,drop shadow,dropshadow,sombra,sombra projetada,shadow,sapphire,boris,profundidade,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="dsA" src="buffer" margin="256" />
+        <texture id="dsB" src="buffer" margin="256" />
+
+        <color id="shadowColor" label="Shadow Color" default="#000000" />
+        <slider id="shadowOpacity" label="Shadow Opacity" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="shadowBlur" label="Shadow Blur" default="0.1" min="0.0" max="2.0" step="0.001" snap="0.1" />
+        <slider id="shiftX" label="Shift X" default="0.042" min="-2.0" max="2.0" step="0.001" snap="0.042,0.0" />
+        <slider id="shiftY" label="Shift Y" default="-0.042" min="-2.0" max="2.0" step="0.001" snap="-0.042,0.0" />
+        <slider id="fgOpacity" label="Fg Opacity" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" snap="1.0" />
+        <selector id="matteUse" label="Matte Use" default="1" options="Luma|Alpha" />
+        <switch id="invertMatte" label="Invert Matte" default="false" />
+    </params>
+
+    <preview amostra="figura">
+        <set param="shiftX" value="0.08" />
+        <set param="shiftY" value="-0.08" />
+    </preview>
+
+    <passes>
+        <pass target="dsA" />                               <!-- 0: o matte deslocado (bilinear) -->
+        <pass target="dsB" skipIfZero="shadowBlur" />      <!-- 1: gaussiana na horizontal -->
+        <pass target="dsA" skipIfZero="shadowBlur" />      <!-- 2: gaussiana na vertical -->
+        <pass />                                            <!-- 3: a camada por cima da sombra -->
+    </passes>
+
+    <shader><![CDATA[
+const int MARGEM = 256;            // = margin dos buffers
+const int META = 32;               // leituras de cada lado do desfoque
+
+// O deslocamento em px do buffer. Shift e Shadow Blur são fração da largura (−1..1 = a largura toda), y para cima.
+vec2 deslocamento() {
+    float W = float(textureSize(inputImg, 0).x);
+    vec2 v = vec2(shiftX, -shiftY) * (W * 0.5);          // x para a direita, y para BAIXO, como a imagem do AE
+    return vec2(v.x, acEntradaDePe == 1 ? -v.y : v.y);
+}
+
+float sigma() {
+    return max(shadowBlur, 0.0) * float(textureSize(inputImg, 0).x) * 0.25;
+}
+
+// O matte da camada num pixel; fora do quadro, vazio.
+float matte(ivec2 c) {
+    ivec2 t = textureSize(inputImg, 0);
+    if (any(lessThan(c, ivec2(0))) || any(greaterThanEqual(c, t))) return 0.0;
+    vec4 s = texelFetch(inputImg, c, 0);
+    float m = matteUse == 1 ? s.a : dot(s.rgb * s.a, vec3(0.3125, 0.5, 0.1875));
+    return invertMatte ? 1.0 - m : m;
+}
+
+// 24 bits fixos no RGB de um RGBA8.
+vec4 guardar(float v) {
+    uint q = min(uint(clamp(v, 0.0, 1.0) * 16777216.0), 16777215u);
+    return vec4(float(q >> 16u), float((q >> 8u) & 255u), float(q & 255u), 255.0) / 255.0;
+}
+float abrir(sampler2D b, ivec2 c) {
+    ivec2 p = c + MARGEM;
+    ivec2 n = textureSize(b, 0);
+    if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, n))) return 0.0;
+    uvec3 k = uvec3(floor(texelFetch(b, p, 0).rgb * 255.0 + 0.5));
+    return float((k.x << 16u) | (k.y << 8u) | k.z) / 16777216.0;
+}
+
+void main() {
+    if (acPass == 0) {
+        // o matte em (c − deslocamento), bilinear
+        vec2 p = vec2(ivec2(gl_FragCoord.xy) - MARGEM) - deslocamento();
+        vec2 b = floor(p);
+        vec2 f = p - b;
+        ivec2 i = ivec2(b);
+        float m = mix(mix(matte(i), matte(i + ivec2(1, 0)), f.x),
+                      mix(matte(i + ivec2(0, 1)), matte(i + ivec2(1, 1)), f.x), f.y);
+        fragColor = guardar(m);
+        return;
+    }
+
+    if (acPass < 3) {
+        // gaussiana separável: horizontal no passe 1 (lê dsA), vertical no 2 (lê dsB)
+        ivec2 c = ivec2(gl_FragCoord.xy) - MARGEM;
+        vec2 eixo = acPass == 1 ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+        float s = max(sigma(), 0.05);
+        float passo = max(1.0, 3.0 * s / float(META));
+        float soma = 0.0;
+        float peso = 0.0;
+        for (int k = -META; k <= META; k++) {
+            float d = float(k) * passo;
+            float w = exp(-0.5 * d * d / (s * s));
+            ivec2 q = c + ivec2(floor(eixo * d + 0.5));
+            soma += w * (acPass == 1 ? abrir(dsA, q) : abrir(dsB, q));
+            peso += w;
+        }
+        fragColor = guardar(soma / peso);
+        return;
+    }
+
+    // A camada (reta) × Fg Opacity por cima da sombra: normal.
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    float m = clamp(abrir(dsA, c) * max(shadowOpacity, 0.0), 0.0, 1.0);
+    vec4 l = texelFetch(inputImg, c, 0);
+    float la = l.a * clamp(fgOpacity, 0.0, 1.0);
+    float sa = m * (1.0 - la);
+    float a = la + sa;
+    vec3 rgb = a > 0.0 ? (l.rgb * la + shadowColor.rgb * sa) / a : shadowColor.rgb;
+    fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

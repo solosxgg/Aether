@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Polar Coordinates (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Distort › Polar Coordinates):
+    Dois tipos:
+      Rect to Polar:  (x, y) ∈ [0,1]^2 → (r, theta) → sample em (0.5 + r*cos(theta), 0.5 + r*sin(theta))
+      Polar to Rect:  inverso.
+    Interpolation em 0..100% controla intensidade entre identidade (0) e o mapeamento total (100).
+-->
+<effect
+    id="nova.effect.ae.polarcoord"
+    name="Polar Coordinates"
+    name-en="Polar Coordinates"
+    desc="O Polar Coordinates do AE: converte retangular para polar ou vice-versa. EXATO."
+    desc-en="AE's Polar Coordinates: rectangular to polar or vice versa. EXACT."
+    category="distort"
+    tags="polar coordinates,polar,distort,warp,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="interpolation" label="Interpolation" default="100.0" min="0.0" max="100.0" step="1.0" snap="0.0,50.0,100.0" />
+        <slider id="type" label="Type (0=Rect to Polar 1=Polar to Rect)" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+const float PI = 3.141592653589793;
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 polar;
+    if (type < 0.5) {
+        // Rect to Polar: trata x como angulo (0..2PI), y como raio (0..0.5).
+        float theta = uv.x * 2.0 * PI - PI;
+        float r = (1.0 - uv.y) * 0.5;
+        polar = vec2(0.5 + r * sin(theta), 0.5 - r * cos(theta));
+    } else {
+        // Polar to Rect: do centro (0.5,0.5), coord (r, theta) vira (x=theta/2PI, y=r/0.5).
+        vec2 p = uv - 0.5;
+        float r = length(p);
+        float theta = atan(p.x, -p.y);
+        polar = vec2((theta + PI) / (2.0 * PI), 1.0 - r / 0.5);
+    }
+    polar = mix(uv, polar, clamp(interpolation / 100.0, 0.0, 1.0));
+    fragColor = texture(inputImg, clamp(polar, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

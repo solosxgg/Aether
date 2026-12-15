@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Clouds — item 43 da LISTA-100 (6 presets usam, 2 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). BCC criptografado. Rodar `tools/bccclouds/benchmark`.
+  Ja existe `clouds.xml` no repo (sintetizador de nuvens, gerador). O BCC Clouds e DISTINTO:
+  geradores de nuvem com color stops + evolution + wind direction, estilo volumetrico 2D.
+-->
+<effect
+    id="nova.effect.bccclouds"
+    name="BCC Clouds"
+    name-en="BCC Clouds"
+    desc="O Clouds do BCC: gerador de nuvens com cores customizaveis, evolucao e vento. APROXIMADO."
+    desc-en="BCC's Clouds: cloud generator with color stops, evolution and wind. APPROXIMATE."
+    category="generate"
+    tags="bcc clouds,clouds,nuvens,vento,gerador,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="scale"    label="Scale"    default="3.0" min="0.5" max="20.0" step="0.1" snap="3.0" />
+        <slider id="density"  label="Density"  default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="evolution" label="Evolution" default="0.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="windX"    label="Wind X"   default="0.5" min="-4.0" max="4.0" step="0.05" snap="0.0,0.5" />
+        <slider id="windY"    label="Wind Y"   default="0.0" min="-4.0" max="4.0" step="0.05" snap="0.0" />
+        <color  id="cloudColor" label="Cloud Color" default="#FFFFFF" />
+        <color  id="skyColor"   label="Sky Color"   default="#5EA0D8" />
+        <slider id="amount"   label="Amount"   default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+    <preview amostra="escuro">
+        <set param="evolution" value="0.0" ate="2.0" />
+    </preview>
+    <shader><![CDATA[
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float valueNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x),
+               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) {
+    return valueNoise(p) * 0.5
+         + valueNoise(p * 2.03 + 11.0) * 0.25
+         + valueNoise(p * 4.07 + 23.0) * 0.125
+         + valueNoise(p * 8.13 + 37.0) * 0.0625;
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 p = acScreenNorm * scale * vec2(acAspect, 1.0)
+           + vec2(windX, windY) * (acTime + evolution);
+    float n = fbm(p);
+    float mask = smoothstep(1.0 - clamp(density, 0.0, 1.0), 1.0 - clamp(density, 0.0, 1.0) + 0.3, n);
+    vec3 nuvem = mix(skyColor.rgb, cloudColor.rgb, mask);
+    vec3 saida = mix(src.rgb, nuvem, clamp(amount, 0.0, 1.0));
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

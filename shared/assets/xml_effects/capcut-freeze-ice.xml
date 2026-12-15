@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Freeze Ice (CapCut) — congelado: azul no todo, granulação de gelo, brilho.
+-->
+<effect
+    id="nova.effect.capcut.freeze.ice"
+    name="Freeze Ice (CapCut)"
+    name-en="Freeze Ice (CapCut)"
+    desc="Gelo: tinge de azul, cristais nas bordas."
+    desc-en="Frozen: blue tint, crystalline edges."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,ice,gelo,congelar,frio">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="0.8" min="0.0" max="1.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 cold = src.rgb * vec3(0.75, 0.95, 1.15);
+    float y = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    cold += vec3(0.0, 0.05, 0.12) * (1.0 - y);
+
+    vec2 cell = floor(acScreenNorm * acResolution / 6.0);
+    float crystal = step(0.95, hash(cell)) * 0.6;
+    cold += vec3(crystal);
+
+    fragColor = vec4(mix(src.rgb, cold, intensity), src.a);
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Bokeh Hearts (CapCut) — pontos de luz em forma de coração flutuando.
+-->
+<effect
+    id="nova.effect.capcut.bokeh.hearts"
+    name="Bokeh Hearts (CapCut)"
+    name-en="Bokeh Hearts (CapCut)"
+    desc="Bokeh em forma de coração."
+    desc-en="Heart-shaped bokeh lights."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,bokeh,heart,romantico,coracao">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density" label="Densidade" default="0.6" min="0.0" max="1.5" step="0.01" />
+        <slider id="speed" label="Velocidade" default="0.3" min="0.0" max="2.0" step="0.05" />
+        <color id="heartColor" label="Cor" default="#FF5599" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+float heart(vec2 p) {
+    p.y += 0.1;
+    p.y = -p.y;
+    float a = atan(p.x, p.y) / 3.141;
+    float r = length(p);
+    float h = abs(a);
+    float d = (13.0*h - 22.0*h*h + 10.0*h*h*h) / (6.0 - 5.0*h);
+    return r - d * 0.1;
+}
+
+void main() {
+    vec2 uv = acScreenNorm * vec2(acAspect, 1.0);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 col = src.rgb;
+    for (int i = 0; i < 8; i++) {
+        float fi = float(i);
+        vec2 pos = vec2(hash(vec2(fi, 1.0)), fract(hash(vec2(fi, 2.0)) - acTime * speed * (0.5 + fi * 0.08)));
+        pos.x *= acAspect;
+        float d = heart((uv - pos) * 12.0);
+        col += heartColor.rgb * smoothstep(0.08, 0.0, d) * density;
+    }
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

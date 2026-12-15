@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.explosion"
+    name="Explosão (Blurrr)"
+    name-en="Explosion (Blurrr)"
+    desc="Zoom radial com clarão e tremor — impacto cinematográfico."
+    desc-en="Radial zoom with flash and shake — cinematic impact."
+    category="distort"
+    tags="blurr,explosion,impact,zoom,shake,flash">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="power"  label="Força"      default="0.25" min="0.0" max="1.0" step="0.005" />
+        <slider id="shake"  label="Tremor"     default="0.02" min="0.0" max="0.1" step="0.001" />
+        <slider id="flash"  label="Clarão"     default="0.5"  min="0.0" max="2.0" step="0.01" />
+        <point  id="center" label="Centro" defaultX="0.5" defaultY="0.5" min="0" max="1" step="0.001" />
+    </params>
+
+    <shader><![CDATA[
+float h12(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 jitter = (vec2(h12(vec2(acTime, 1.1)), h12(vec2(acTime, 2.3))) - 0.5) * shake;
+    vec2 dir = uv - center;
+    const int N = 8;
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < N; i++) {
+        float t = float(i) / float(N - 1);
+        vec2 s = center + dir * (1.0 - t * power);
+        acc += texture(inputImg, s + jitter).rgb;
+    }
+    acc /= float(N);
+    acc += flash * (1.0 - length(dir)) * vec3(1.0, 0.9, 0.7);
+    fragColor = vec4(acc, texture(inputImg, uv).a);
+}
+    ]]></shader>
+</effect>

@@ -132,12 +132,14 @@ data class EffectDefinition(
     val condition: Pair<String, Float>? = null,
     val rawXml: String? = null,
     val xmlAsset: String? = null,
+    val xmlThumb: String? = null,
+    val xmlPack: String? = null,
 ) {
     val available: Boolean get() = status == "ok"
     val isAdded: Boolean get() = id.startsWith(AddedEffectPrefix)
     val isXmlEffect: Boolean get() = rawXml != null || xmlAsset != null || id.startsWith("nova.effect.")
-    val thumbnail: String get() = if (isAdded) addedPicture ?: "added/$key.webp" else "thumb/${shortcut ?: key}.webp"
-    val hero: String get() = if (isAdded) addedHero ?: thumbnail else "thumb/${shortcut ?: key}.hero.avif"
+    val thumbnail: String get() = xmlThumb ?: if (isAdded) addedPicture ?: "added/$key.webp" else if (isXmlEffect) "" else "thumb/${shortcut ?: key}.webp"
+    val hero: String get() = if (isAdded) addedHero ?: thumbnail else if (isXmlEffect) thumbnail else "thumb/${shortcut ?: key}.hero.avif"
 
     fun shortcutTiles(): List<EffectDefinition> = shortcuts.map { s ->
         copy(name = s.name, description = s.description, since = s.since ?: since, shortcut = s.key, shortcuts = emptyList(), alsoIn = s.also, aliases = emptyList())
@@ -291,6 +293,60 @@ data class EffectDefinition(
             }
             return EffectPreset(name, values, keys)
         }
+
+        private fun JSONObject.optNonNullString(key: String): String? =
+            if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
+
+        fun parseXmlIndexEntry(json: JSONObject): EffectDefinition? = runCatching {
+            val id = json.optNonNullString("id") ?: return null
+            val file = json.optNonNullString("file") ?: return null
+            val key = file.removeSuffix(".xml")
+            val name = json.optNonNullString("name") ?: key
+            val desc = json.optNonNullString("desc").orEmpty()
+            val category = json.optNonNullString("category")
+            val pack = json.optNonNullString("pack")
+            val thumb = json.optNonNullString("thumb")
+            val tagsArr = json.optJSONArray("tags")
+            val tags = if (tagsArr != null) {
+                List(tagsArr.length()) { tagsArr.optString(it) }.filter { it.isNotBlank() }
+            } else emptyList()
+            val paramsArr = json.optJSONArray("params")
+            val params = if (paramsArr != null) {
+                List(paramsArr.length()) { i ->
+                    val p = paramsArr.getJSONObject(i)
+                    val pid = p.getString("id")
+                    val kind = p.getString("kind")
+                    val optsArr = p.optJSONArray("options")
+                    val options = if (optsArr != null) List(optsArr.length()) { optsArr.optString(it) } else emptyList()
+                    EffectParam(
+                        id = pid,
+                        label = p.optNonNullString("label") ?: pid,
+                        kind = kind,
+                        default = p.getString("default"),
+                        min = p.optDouble("min", -Float.MAX_VALUE.toDouble()).toFloat(),
+                        max = p.optDouble("max", Float.MAX_VALUE.toDouble()).toFloat(),
+                        step = p.optDouble("step", 0.01).toFloat(),
+                        percent = p.optBoolean("percent", false),
+                        options = options,
+                        unit = p.optNonNullString("unit").orEmpty(),
+                        section = p.optNonNullString("group"),
+                        hidden = p.optBoolean("hidden", false),
+                    )
+                }
+            } else emptyList()
+            EffectDefinition(
+                id = id,
+                key = key,
+                name = name,
+                category = category,
+                description = desc,
+                params = params,
+                aliases = tags,
+                xmlAsset = "xml_effects/$file",
+                xmlThumb = thumb,
+                xmlPack = pack,
+            )
+        }.getOrNull()
 
         fun parseXmlEffect(xml: String, fileKey: String): EffectDefinition? =
             parseXmlEffect(java.io.StringReader(xml), fileKey, rawXml = xml, xmlAsset = null)

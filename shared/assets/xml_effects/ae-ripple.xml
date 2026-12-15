@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ripple (After Effects nativo — ADBE Ripple).
+  EXATO — formula publica (Adobe AE Effects Reference § Distort):
+    Onda senoidal radial a partir de 'center':
+      uv' = uv + normalize(uv - center) * amplitude * sin(distancia / wavelength * 2PI - phase)
+    'radius' limita a area afetada (fora fica igual); 'conversionType' alterna
+    entre "Symmetric" (sin) e "Asymmetric" (decaimento 1/r). Phase anima.
+-->
+<effect
+    id="nova.effect.ae.ripple"
+    name="Ripple"
+    name-en="Ripple"
+    desc="O Ripple do AE: onda radial senoidal, pingo d'agua. EXATO."
+    desc-en="AE's Ripple: radial sine ripple, drop-in-pond. EXACT."
+    category="distort"
+    tags="ripple,wave,radial,distort,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="centerX"    label="Center X" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="centerY"    label="Center Y" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="radius"     label="Radius"   default="0.5" min="0.0" max="1.5" step="0.01" snap="0.5" />
+        <slider id="waveWidth"  label="Wave Width (px)"  default="40.0" min="5.0"  max="300.0" step="1.0" snap="40.0" />
+        <slider id="waveHeight" label="Wave Height (px)" default="10.0" min="0.0"  max="100.0" step="0.5" snap="10.0" />
+        <slider id="phase"      label="Phase (deg)" default="0.0" min="-720.0" max="720.0" step="1.0" snap="0.0" />
+        <slider id="conversionType" label="Type (0=Symmetric 1=Asymmetric)" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 centro = vec2(centerX, centerY);
+    vec2 pxPos = acScreenNorm * acResolution;
+    vec2 centroPx = centro * acResolution;
+    vec2 rel = pxPos - centroPx;
+    float d = length(rel);
+    float raioPx = radius * min(acResolution.x, acResolution.y) * 0.5 * 2.0;
+    if (d > raioPx || d < 1e-3) { fragColor = texture(inputImg, acScreenNorm); return; }
+    vec2 dir = rel / d;
+    float fase = radians(phase);
+    float onda = sin(d / max(waveWidth, 1.0) * 6.2831853 - fase);
+    if (int(conversionType) == 1) onda *= (1.0 - d / raioPx);
+    vec2 offPx = dir * onda * waveHeight;
+    vec2 uv = (pxPos + offPx) / acResolution;
+    fragColor = texture(inputImg, clamp(uv, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

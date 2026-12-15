@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Gradient Map (CapCut) — mapeia luminância em duotone cor1 → cor2.
+-->
+<effect
+    id="nova.effect.capcut.gradient.map"
+    name="Gradient Map (CapCut)"
+    name-en="Gradient Map (CapCut)"
+    desc="Luma mapeada para gradiente de duas cores."
+    desc-en="Luma mapped to a two-color gradient."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,duotone,gradient,map,luma">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="low" label="Cor dos escuros" default="#120032" />
+        <color id="high" label="Cor das luzes" default="#FFC070" />
+        <slider id="gamma" label="Gama" default="1.0" min="0.3" max="3.0" step="0.05" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float y = pow(dot(src.rgb, vec3(0.299, 0.587, 0.114)), gamma);
+    vec3 col = mix(low.rgb, high.rgb, y);
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

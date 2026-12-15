@@ -1,0 +1,583 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   CC SMEAR (Cycore, nativo do After Effects) — a conta do plugin (0.1074.0)
+  ============================================================================
+
+  Pedido do snow (15/11/2026): deixar 100% iguais os efeitos novos do Flavio (14/11), que eram aproximações. O
+  algoritmo foi LIDO do Smear.aex (CycoreFXHD, 38 KB, no Ghidra: tools/ccsmear/leitura), reescrito em Python
+  (tools/ccsmear/benchmark/modelo.py) e conferido com o After Effects 2023 em 8 bpc (27 casos).
+
+  O QUE O PLUGIN FAZ (e este shader repete), em double:
+
+  - From e To em 16.16 (o ponto como fração da camada, × lado, arredondado), Reach × 0,01, Radius em px.
+    d = (From − To) · Reach; o arrasto parte de P = From − d; L = |d| (abaixo de 0,001, nada muda).
+  - Cada pixel é girado para o eixo do arrasto: a = n⊥ · (p − P) (de lado), b = n · (p − P) (ao longo, com n = −d/L).
+    A queda é a suave S(t) = (3 − 2t)·t²: de lado, S(|a|/Radius); ao longo, S(b/Radius) à frente e S(−b/(L + Radius))
+    para trás. O peso w = (1 − S ao longo) · (1 − S de lado); com w = 0, o pixel fica como está.
+  - O pixel lê a camada em p + w·d, em 16.16 (cortado), pelo area_sample de 8 bits do AE: a média de uma caixa cuja
+    meia largura em cada eixo é o quanto o arrasto muda do pixel para o vizinho (o da direita ou o de baixo, o maior),
+    + ½, no máximo 64 px. O area_sample é o do CC Lens (PF.dll 0x1800d83e0), o mesmo código.
+
+  A PRECISÃO: a GPU não tem double, e aqui ele é EMULADO com inteiros (dMul, dSoma, dDiv, dSqrt — os do CC Lens e do
+  CC Vector Blur, conferidos bit a bit). A raiz e as divisões são iguais em todo pixel: o passe 0 as faz uma vez, num
+  buffer de 18 texels.
+
+  O QUE NÃO FICOU 100%: 47 pixels de 4,6 milhões (27 casos) ficam a 1 nível do AE — todos empates em x,5 (a cor exata
+  fica a menos de 0,001 de x,5) dentro do area_sample do AE na caixa, que o modelo não reproduz. Na prévia reduzida a
+  conta é nos px do buffer (Radius × a escala; no AE, a camada cheia: o export é exato). 16 e 32 bpc (o app é 8 bits)
+  e pixel não quadrado ficam de fora.
+-->
+<effect
+    id="nova.effect.ccsmear"
+    name="CC Smear"
+    name-en="CC Smear"
+    desc="O CC Smear do After Effects: arrasta a imagem do From para o To, como tinta fresca puxada por um dedo, com a borda macia no Radius."
+    desc-en="After Effects' CC Smear: drags the image from From towards To, like wet paint pulled by a finger, with a soft edge set by Radius."
+    category="distort"
+    pontos="camada"
+    tags="cc smear,smear,arrastar,escorrer,tinta,pintura,dedo,liquify,cycore,after effects,distorcer">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="constantes" src="buffer" width="18" height="1" />
+
+        <point id="from" label="From" defaultX="0.5" defaultY="0.5" />
+        <point id="to" label="To" defaultX="0.75" defaultY="0.25" />
+        <slider id="reach" label="Reach" default="100.0" min="-1000.0" max="1000.0" step="0.1" snap="0.0,100.0" />
+        <slider id="radius" label="Radius" default="80.0" min="0.0" max="4000.0" step="0.1" snap="80.0" />
+    </params>
+
+    <passes>
+        <pass target="constantes" />    <!-- 0: P, d, n⊥, 1/(L + Radius), 1/Radius e se há arrasto — em double -->
+        <pass />                        <!-- 1: o arrasto -->
+    </passes>
+
+    <shader><![CDATA[
+
+// ============================================================ o float32 do AE (PF.dll)
+// `um` vale 1, mas o compilador não sabe (vem de `acIterationCount`, que é 1 neste efeito). (a·b)·um não se funde
+// com a soma seguinte num fma: cada produto arredonda sozinho, como na SSE do AE.
+float um;
+int z0;
+float fixa(float x) { return x * um; }
+vec3 fixa3(vec3 x) { return x * um; }
+vec4 fixa4(vec4 x) { return x * um; }
+float mul(float a, float b) { return (a * b) * um; }
+vec3 mul3(float a, vec3 b) { return (a * b) * um; }
+vec4 mul4(vec4 a, float b) { return (a * b) * um; }
+
+/** a·b = p + e, exato (Dekker). */
+vec2 produtoExato(float a, float b) {
+    float p = mul(a, b);
+    float t = mul(4097.0, a);
+    float ah = t - fixa(t - a);
+    float al = a - ah;
+    t = mul(4097.0, b);
+    float bh = t - fixa(t - b);
+    float bl = b - bh;
+    float e = fixa(fixa(fixa(mul(ah, bh) - p) + mul(ah, bl)) + mul(al, bh)) + mul(al, bl);
+    return vec2(p, e);
+}
+
+float restoDaDivisao(float a, float b, float q) {
+    vec2 p = produtoExato(q, b);
+    return fixa(a - p.x) - p.y;
+}
+
+/** a / b arredondado como no IEEE (a ≥ 0, b > 0): a divisão da GPU pode errar o último bit. */
+float divisao(float a, float b) {
+    if (a == 0.0) return 0.0;
+    float q = a / b;
+    float e = restoDaDivisao(a, b, q);
+    for (int i = 0; i < 4; i++) {
+        float q2 = uintBitsToFloat(floatBitsToUint(q) + (e > 0.0 ? 1u : 0xFFFFFFFFu));
+        float e2 = restoDaDivisao(a, b, q2);
+        if (abs(e2) < abs(e)) { q = q2; e = e2; } else break;
+    }
+    return q;
+}
+
+/** O valor do controle em 16.16, como o AE o entrega ao plugin: ele GUARDA o slider em float32 (202,36 fica
+ *  202,36000061) e arredonda esse float · 65536, meio para longe do zero — o mesmo float que o app tem. O produto é
+ *  exato (potência de 2); o + 0,5 não seria (acima de 2²³ o float não tem a meia unidade): compara a fração. */
+int fixo(float v) {
+    float m = abs(v) * 65536.0;
+    float i = floor(m);
+    int r = int(i) + (m - i >= 0.5 ? 1 : 0);
+    return v < 0.0 ? -r : r;
+}
+
+// ============================================================ o double do plugin, emulado (o do CC Vector Blur)
+// uvec2(alto, baixo) com os bits de um double IEEE-754. Só números normais e zero (é o que a conta usa).
+const uvec2 D_ZERO = uvec2(0u, 0u);
+const uvec2 D_UM = uvec2(0x3FF00000u, 0u);
+const uvec2 D_MEIO = uvec2(0x3FE00000u, 0u);
+const uvec2 D_TRES = uvec2(0x40080000u, 0u);
+const uvec2 D_64 = uvec2(0x40500000u, 0u);
+const uvec2 D_CENTESIMO = uvec2(0x3F847AE1u, 0x47AE147Bu);   // 0,01
+const uvec2 D_MILESIMO = uvec2(0x3F50624Du, 0xD2F1A9FCu);    // 0,001
+
+bool dZero(uvec2 a) { return (a.x & 0x7FFFFFFFu) == 0u && a.y == 0u; }
+uint dSinal(uvec2 a) { return a.x >> 31; }
+int dExpo(uvec2 a) { return int((a.x >> 20) & 0x7FFu) - 1023; }
+uvec2 dMant(uvec2 a) { return uvec2((a.x & 0xFFFFFu) | 0x100000u, a.y); }
+uvec2 dNeg(uvec2 a) { return dZero(a) ? a : uvec2(a.x ^ 0x80000000u, a.y); }
+uvec2 dAbs(uvec2 a) { return uvec2(a.x & 0x7FFFFFFFu, a.y); }
+uvec2 dEscala2(uvec2 a, int k) { return dZero(a) ? a : uvec2(a.x + uint(k << 20), a.y); }
+
+uvec2 soma64(uvec2 a, uvec2 b) { uint lo = a.y + b.y; return uvec2(a.x + b.x + (lo < a.y ? 1u : 0u), lo); }
+uvec2 sub64(uvec2 a, uvec2 b) { return uvec2(a.x - b.x - (a.y < b.y ? 1u : 0u), a.y - b.y); }
+bool menor64(uvec2 a, uvec2 b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }
+uvec2 shl64(uvec2 a, int n) {
+    if (n == 0) return a;
+    if (n >= 64) return uvec2(0u);
+    if (n >= 32) return uvec2(a.y << (n - 32), 0u);
+    return uvec2((a.x << n) | (a.y >> (32 - n)), a.y << n);
+}
+uvec2 shr64(uvec2 a, int n) {
+    if (n == 0) return a;
+    if (n >= 64) return uvec2(0u);
+    if (n >= 32) return uvec2(0u, a.x >> (n - 32));
+    return uvec2(a.x >> n, (a.y >> n) | (a.x << (32 - n)));
+}
+
+uvec2 dMontar(uint s, int e, uvec2 m) {
+    return uvec2((s << 31) | (uint(e + 1023) << 20) | (m.x & 0xFFFFFu), m.y);
+}
+
+/** m56 em [2^55, 2^56): 53 bits + guarda + 2 de resto (o último já com o que saiu); ao par. */
+uvec2 dArredondar(uint s, int e, uvec2 m56) {
+    uint extra = m56.y & 7u;
+    uvec2 m = shr64(m56, 3);
+    if (extra > 4u || (extra == 4u && (m.y & 1u) == 1u)) m = soma64(m, uvec2(0u, 1u));
+    if (m.x >= 0x200000u) { m = shr64(m, 1); e += 1; }
+    return dMontar(s, e, m);
+}
+
+/** O produto das mantissas em dígitos de 16 bits (laços de limite fixo: o compilador desenrola). */
+uvec2 dMul(uvec2 a, uvec2 b) {
+    if (dZero(a) || dZero(b)) return uvec2((dSinal(a) ^ dSinal(b)) << 31, 0u);
+    uvec2 ma = dMant(a), mb = dMant(b);
+    uint A[4];
+    uint B[4];
+    uint P[8];
+    A[0] = ma.y & 0xFFFFu; A[1] = ma.y >> 16; A[2] = ma.x & 0xFFFFu; A[3] = ma.x >> 16;
+    B[0] = mb.y & 0xFFFFu; B[1] = mb.y >> 16; B[2] = mb.x & 0xFFFFu; B[3] = mb.x >> 16;
+    for (int i = 0; i < 8; i++) P[i] = 0u;
+    for (int i = 0; i < 4; i++) {
+        uint c = 0u;
+        for (int j = 0; j < 4; j++) {
+            uint t = A[i] * B[j] + P[i + j] + c;
+            P[i + j] = t & 0xFFFFu;
+            c = t >> 16;
+        }
+        P[i + 4] = c;
+    }
+    uvec2 alto = uvec2((P[7] << 16) | P[6], (P[5] << 16) | P[4]);
+    uvec2 baixo = uvec2((P[3] << 16) | P[2], (P[1] << 16) | P[0]);
+    int e = dExpo(a) + dExpo(b);
+    int sh = 49;
+    if ((alto.x & 0x200u) != 0u) { sh = 50; e += 1; }
+    uvec2 m = shl64(alto, 64 - sh) | shr64(baixo, sh);
+    if (shl64(baixo, 64 - sh) != uvec2(0u)) m.y |= 1u;
+    return dArredondar(dSinal(a) ^ dSinal(b), e, m);
+}
+
+uvec2 dSoma(uvec2 a, uvec2 b) {
+    if (dZero(a)) return dZero(b) ? uvec2((dSinal(a) & dSinal(b)) << 31, 0u) : b;
+    if (dZero(b)) return a;
+    if (menor64(uvec2(a.x & 0x7FFFFFFFu, a.y), uvec2(b.x & 0x7FFFFFFFu, b.y))) { uvec2 t = a; a = b; b = t; }
+    int e = dExpo(a);
+    int d = e - dExpo(b);
+    uvec2 ma = shl64(dMant(a), 3), mb = shl64(dMant(b), 3);
+    if (d >= 60) {
+        mb = uvec2(0u, 1u);
+    } else if (d > 0) {
+        uvec2 r = shr64(mb, d);
+        if (shl64(r, d) != mb) r.y |= 1u;
+        mb = r;
+    }
+    uvec2 m;
+    if (dSinal(a) == dSinal(b)) {
+        m = soma64(ma, mb);
+        if (m.x >= 0x1000000u) {
+            uint st = m.y & 1u;
+            m = shr64(m, 1);
+            m.y |= st;
+            e += 1;
+        }
+    } else {
+        m = sub64(ma, mb);
+        if (m == uvec2(0u)) return uvec2(0u);
+        while (m.x < 0x800000u) { m = shl64(m, 1); e -= 1; }
+    }
+    return dArredondar(dSinal(a), e, m);
+}
+
+uvec2 dSub(uvec2 a, uvec2 b) { return dSoma(a, dNeg(b)); }
+
+uvec2 dDiv(uvec2 a, uvec2 b) {
+    uint s = dSinal(a) ^ dSinal(b);
+    if (dZero(a)) return uvec2(s << 31, 0u);
+    uvec2 ma = dMant(a), mb = dMant(b);
+    int e = dExpo(a) - dExpo(b);
+    if (menor64(ma, mb)) { ma = shl64(ma, 1); e -= 1; }
+    uvec2 q = uvec2(0u), resto = ma;
+    for (int i = 0; i < 55 + z0; i++) {
+        q = shl64(q, 1);
+        if (!menor64(resto, mb)) { resto = sub64(resto, mb); q.y |= 1u; }
+        resto = shl64(resto, 1);
+    }
+    q = shl64(q, 1);
+    if (resto != uvec2(0u)) q.y |= 1u;
+    return dArredondar(s, e, q);
+}
+
+uvec2 dSqrt(uvec2 a) {
+    if (dZero(a)) return uvec2(0u);
+    uvec2 m = dMant(a);
+    int k = dExpo(a) - 52;
+    if ((k & 1) != 0) { m = shl64(m, 1); k -= 1; }
+    // a raiz inteira de m · 2^58, dois bits por vez: 56 bits
+    uvec2 resto = uvec2(0u), raiz = uvec2(0u);
+    for (int i = 0; i < 56 + z0; i++) {
+        uint par = i < 27 ? (shr64(m, 52 - 2 * i).y & 3u) : 0u;
+        resto = shl64(resto, 2);
+        resto.y |= par;
+        uvec2 tentativa = shl64(raiz, 2);
+        tentativa.y |= 1u;
+        raiz = shl64(raiz, 1);
+        if (!menor64(resto, tentativa)) { resto = sub64(resto, tentativa); raiz.y |= 1u; }
+    }
+    if (resto != uvec2(0u)) raiz.y |= 1u;
+    return dArredondar(0u, k / 2 + 26, raiz);
+}
+
+/** trunc (para o zero), para |a| < 2^31. */
+int dTrunc(uvec2 a) {
+    if (dZero(a)) return 0;
+    int e = dExpo(a);
+    if (e < 0) return 0;
+    if (e > 30) return dSinal(a) == 1u ? -0x7FFFFFFF : 0x7FFFFFFF;
+    int v = int(shr64(dMant(a), 52 - e).y);
+    return dSinal(a) == 1u ? -v : v;
+}
+
+uvec2 dDeInt(int i) {
+    if (i == 0) return uvec2(0u);
+    uint u = uint(abs(i));
+    int e = 31;
+    while ((u & 0x80000000u) == 0u) { u <<= 1; e--; }
+    return dMontar(i < 0 ? 1u : 0u, e, shl64(uvec2(0u, u), 21));
+}
+
+uvec2 dDeFloat(float f) {
+    uint b = floatBitsToUint(f);
+    uint E = (b >> 23) & 0xFFu;
+    if (E == 0u) return uvec2(b & 0x80000000u, 0u);
+    uvec2 m = shl64(uvec2(0u, b & 0x7FFFFFu), 29);
+    return uvec2((b & 0x80000000u) | (uint(int(E) - 127 + 1023) << 20) | m.x, m.y);
+}
+
+/** a < b */
+bool dMenor(uvec2 a, uvec2 b) {
+    bool za = dZero(a), zb = dZero(b);
+    if (za && zb) return false;
+    if (za) return dSinal(b) == 0u;
+    if (zb) return dSinal(a) == 1u;
+    if (dSinal(a) != dSinal(b)) return dSinal(a) == 1u;
+    uvec2 ma = uvec2(a.x & 0x7FFFFFFFu, a.y), mb = uvec2(b.x & 0x7FFFFFFFu, b.y);
+    return dSinal(a) == 0u ? menor64(ma, mb) : menor64(mb, ma);
+}
+
+// ============================================================ a camada
+int W, H;                 // a camada do AE (px), dentro do buffer a partir de `inicio`
+ivec2 inicio;
+bool dePe;
+
+/** Um pixel da camada (RGBA 0..255, cor reta) na orientação da IMAGEM (a linha 0 é o topo); fora, transparente. */
+ivec4 daCamada(int x, int y) {
+    if (x < 0 || y < 0 || x >= W || y >= H) return ivec4(0);
+    ivec2 b = inicio + ivec2(x, dePe ? H - 1 - y : y);
+    return ivec4(texelFetch(inputImg, b, 0) * 255.0 + 0.5);
+}
+
+/** O índice inteiro de uma posição 16.16 como o AE: (short)(X >> 16). */
+int indice(int X) { return int(uint(X >> 16) << 16) >> 16; }
+
+/**
+ * O subpixel_sample de 8 bits do AE (PF_SubpixelSample_Straight, PF.dll; o do Displacement Map), na ordem da SSE
+ * dele. Sem fração: o pixel. Os quatro iguais: o pixel. Alfas iguais: cada canal (p3·w3 + p2·w2) + (p1·w1 + p0·w0)
+ * + 0,5. Senão: a cor pesada pelo alfa, vezes 1/S, + 0,5; o alfa S + 0,5. Fora da camada conta como zero.
+ */
+ivec4 amostraDoAe(int X, int Y) {
+    int ix = indice(X), iy = indice(Y);
+    int fx = X & 0xFFFF, fy = Y & 0xFFFF;
+    ivec4 p0 = daCamada(ix, iy);
+    if (fx == 0 && fy == 0) return p0;
+    ivec4 p1 = daCamada(ix + 1, iy);
+    ivec4 p2 = daCamada(ix, iy + 1);
+    ivec4 p3 = daCamada(ix + 1, iy + 1);
+    if (p0 == p1 && p1 == p2 && p2 == p3) return p0;
+    float wx = float(fx) * (1.0 / 65536.0);
+    float wy = float(fy) * (1.0 / 65536.0);
+    float w3 = mul(wy, wx);
+    float w1 = fixa(wx - w3);
+    float w2 = fixa(wy - w3);
+    float w0 = fixa(fixa(fixa(1.0 - w1) - w2) - w3);
+    if (p0.a == p1.a && p2.a == p3.a && p0.a == p2.a) {
+        if (p0.a == 0) return ivec4(0);
+        vec4 t = fixa4(mul4(vec4(p3), w3) + mul4(vec4(p2), w2));
+        vec4 u = fixa4(mul4(vec4(p1), w1) + mul4(vec4(p0), w0));
+        ivec4 r = ivec4(floor(fixa4(t + u) + 0.5));
+        r.a = p0.a;
+        return clamp(r, 0, 255);
+    }
+    float a0 = mul(float(p0.a), w0), a1 = mul(float(p1.a), w1), a2 = mul(float(p2.a), w2), a3 = mul(float(p3.a), w3);
+    float S = fixa(fixa(a3 + a2) + fixa(a1 + a0));
+    if (S < 0.5) return ivec4(0);
+    float rcp = divisao(1.0, S);
+    vec3 n = fixa3(fixa3(mul3(a3, vec3(p3.rgb)) + mul3(a2, vec3(p2.rgb))) + fixa3(mul3(a1, vec3(p1.rgb)) + mul3(a0, vec3(p0.rgb))));
+    ivec3 c = ivec3(floor(mul3(rcp, n) + 0.5));
+    return clamp(ivec4(c, int(floor(S + 0.5))), 0, 255);
+}
+
+// ============================================================ o area_sample de 8 bits do AE (PF.dll, 0x1800d83e0)
+// A caixa [X − RX + ½, X + RX + ½) × [Y − RY + ½, Y + RY + ½) em 16.16, presa à camada. Cada pixel pesa a parte dele
+// que cai dentro — os cantos (borda x · 2⁻³²) · borda y, as bordas (65536 − f)/65536 ou f/65536, o miolo 1 —, vezes
+// o alfa; soma em float32 linha a linha, da esquerda para a direita (a ordem muda o último bit). Com RX ou RY de meio
+// px ou menos, a caixa é uma linha (ou coluna) de subpixel_sample, sem prender à camada.
+// A caixa tem no máximo 2 · 64 px mais as duas pontas: 130 pixels de lado (o laço para no tamanho de verdade, que
+// costuma ser de poucos px: é a diferença do arrasto entre um pixel e o vizinho).
+const int CAIXA = 132;
+const float K32 = 2.3283064365386963e-10;   // 2⁻³²
+const float K16 = 1.52587890625e-05;        // 2⁻¹⁶
+float S;
+vec4 A;
+
+void somar(float wa, ivec4 p) {
+    S = fixa(S + wa);
+    A = fixa4(A + mul4(vec4(p), wa));
+}
+
+/** Uma linha (RY pequeno: x anda, y = Y) ou uma coluna (RX pequeno). */
+void tira(bool linha, int X, int Y, int C0, int C1, float o) {
+    int c0 = C0 >> 16, f0 = C0 & 0xFFFF;
+    int c1 = C1 >> 16, f1 = C1 & 0xFFFF;
+    if (f0 != 0) {
+        ivec4 p = linha ? amostraDoAe(c0 << 16, Y) : amostraDoAe(X, c0 << 16);
+        somar(mul(mul(mul(float(65536 - f0), K32), o), float(p.a)), p);
+    }
+    int ini = f0 != 0 ? c0 + 1 : c0;
+    float wm = mul(o, K16);
+    for (int t = 0; t < CAIXA; t++) {
+        int c = ini + t;
+        if (c >= c1) break;
+        ivec4 p = linha ? amostraDoAe(c << 16, Y) : amostraDoAe(X, c << 16);
+        somar(mul(wm, float(p.a)), p);
+    }
+    if (f1 != 0) {
+        ivec4 p = linha ? amostraDoAe(c1 << 16, Y) : amostraDoAe(X, c1 << 16);
+        somar(mul(mul(mul(float(f1), K32), o), float(p.a)), p);
+    }
+}
+
+ivec4 areaDoAe(int X, int Y, int RX, int RY) {
+    S = 0.0;
+    A = vec4(0.0);
+    int L = X - RX + 0x8000, R = X + RX + 0x8000;
+    int T = Y - RY + 0x8000, B = Y + RY + 0x8000;
+    bool baixoY = RY <= 0x8000, baixoX = RX <= 0x8000;
+    if (baixoY && baixoX) {
+        ivec4 p = amostraDoAe(X, Y);
+        somar(mul(mul(mul(float(R - L), K32), float(B - T)), float(p.a)), p);
+    } else if (baixoY) {
+        tira(true, X, Y, L, R, float(2 * RY));
+    } else if (baixoX) {
+        tira(false, X, Y, T, B, float(2 * RX));
+    } else {
+        int Lc = clamp(L, 0, W << 16), Rc = clamp(R, 0, W << 16);
+        int Tc = clamp(T, 0, H << 16), Bc = clamp(B, 0, H << 16);
+        int fL = Lc & 0xFFFF, fR = Rc & 0xFFFF, fT = Tc & 0xFFFF, fB = Bc & 0xFFFF;
+        int x0 = Lc >> 16, y0 = Tc >> 16;
+        int ncol = (Rc >> 16) + (fR != 0 ? 1 : 0) - x0;
+        int nlin = (Bc >> 16) + (fB != 0 ? 1 : 0) - y0;
+        for (int j = 0; j < CAIXA; j++) {
+            if (j >= nlin) break;
+            bool topo = fT != 0 && j == 0;
+            bool base = fB != 0 && j == nlin - 1 && !topo;
+            float ey = topo ? float(65536 - fT) : float(fB);
+            for (int i = 0; i < CAIXA; i++) {
+                if (i >= ncol) break;
+                bool esq = fL != 0 && i == 0;
+                bool dir = fR != 0 && i == ncol - 1 && !esq;
+                float ex = esq ? float(65536 - fL) : float(fR);
+                ivec4 p = daCamada(x0 + i, y0 + j);
+                float a = float(p.a);
+                float wa;
+                if ((topo || base) && (esq || dir)) wa = mul(mul(mul(ex, K32), ey), a);
+                else if (topo || base) wa = mul(mul(ey, K16), a);
+                else if (esq || dir) wa = mul(mul(ex, K16), a);
+                else wa = a;
+                somar(wa, p);
+            }
+        }
+    }
+    if (S == 0.0) return ivec4(0);
+    float alfa = min(mul(S, divisao(1073741824.0, mul(float(RX), float(RY)))), 255.0);
+    if (alfa == 0.0) return ivec4(0);
+    vec3 c = min(vec3(divisao(A.r, S), divisao(A.g, S), divisao(A.b, S)), vec3(255.0));
+    return clamp(ivec4(ivec3(fixa3(c + 0.5)), int(fixa(alfa + 0.5))), 0, 255);
+}
+
+// ============================================================ as constantes (passe 0)
+uvec2 cPX, cPY, cDX, cDY, cP4, cP5, cP6, cP7;
+bool temArrasto;
+ivec2 buf, tam;
+
+/** O ponto (fração da CAMADA, como o AE o guarda em float32) em 16.16 da camada: round(fração · lado · 65536). */
+int pontoFixo(float fracao, int lado) {
+    uvec2 v = dEscala2(dMul(dDeFloat(abs(fracao)), dDeInt(lado)), 16);
+    int r = dTrunc(dSoma(v, D_MEIO));
+    return fracao < 0.0 ? -r : r;
+}
+
+/** Um `<point>` do efeito em 16.16 da camada. O ponto do app já é a fração da composição em float32 (o conversor
+ *  divide em float): com a camada do tamanho do buffer é a MESMA fração e chega crua (`pontos="camada"`, como no
+ *  CC Lens); só vai ao buffer quando a camada não o ocupa inteiro (folga, grupo solto, mídia menor). */
+ivec2 pontoDaCamada(vec2 ponto) {
+    vec2 uv = acPontoNoBuffer(ponto);
+    vec2 simples = dePe ? vec2(ponto.x, 1.0 - ponto.y) : ponto;
+    vec2 fr;
+    if (tam == buf && all(lessThan(abs(uv - simples), vec2(1.0e-6)))) {
+        fr = ponto;
+    } else {
+        vec2 cb = vec2(mul(uv.x, float(buf.x)), mul(uv.y, float(buf.y))) - vec2(inicio);
+        if (dePe) cb.y = fixa(float(H) - cb.y);
+        fr = vec2(sign(cb.x) * divisao(abs(cb.x), float(W)), sign(cb.y) * divisao(abs(cb.y), float(H)));
+    }
+    return ivec2(pontoFixo(fr.x, W), pontoFixo(fr.y, H));
+}
+
+void calcularConstantes(int rF, int raF) {
+    ivec2 de = pontoDaCamada(from), para = pontoDaCamada(to);
+    uvec2 reachD = dMul(dEscala2(dDeInt(rF), -16), D_CENTESIMO);
+    uvec2 raio = dEscala2(dDeInt(raF), -16);
+    // na prévia reduzida, os px do Radius são os da camada cheia (From e To já vêm em px do buffer)
+    float esc = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+    if (esc != 1.0) raio = dMul(raio, dDeFloat(esc));
+    uvec2 fx = dEscala2(dDeInt(de.x), -16), fy = dEscala2(dDeInt(de.y), -16);
+    cDX = dMul(dSub(fx, dEscala2(dDeInt(para.x), -16)), reachD);
+    cDY = dMul(dSub(fy, dEscala2(dDeInt(para.y), -16)), reachD);
+    cPX = dSub(fx, cDX);
+    cPY = dSub(fy, cDY);
+    uvec2 ln = dSqrt(dSoma(dMul(cDY, cDY), dMul(cDX, cDX)));
+    temArrasto = rF != 0 && raF != 0 && !dMenor(ln, D_MILESIMO);
+    if (!temArrasto) { cP4 = D_ZERO; cP5 = D_ZERO; cP6 = D_ZERO; cP7 = D_ZERO; return; }
+    cP4 = dNeg(dDiv(cDY, ln));
+    cP5 = dNeg(dDiv(cDX, ln));
+    cP6 = dDiv(D_UM, dSoma(ln, raio));
+    cP7 = dDiv(D_UM, raio);
+}
+
+// Um uint inteiro nos 4 bytes de um texel RGBA8 (o buffer do motor é de 8 bits).
+vec4 guardar(uint b) {
+    return vec4(float(b & 255u), float((b >> 8) & 255u), float((b >> 16) & 255u), float(b >> 24)) / 255.0;
+}
+uint lerUint(int i) {
+    uvec4 c = uvec4(texelFetch(constantes, ivec2(i, 0), 0) * 255.0 + 0.5);
+    return c.x | (c.y << 8) | (c.z << 16) | (c.w << 24);
+}
+uvec2 lerDouble(int k) { return uvec2(lerUint(2 * k), lerUint(2 * k + 1)); }
+
+// ============================================================ o arrasto (passe 1, o pixel do plugin)
+bool dPositivo(uvec2 a) { return !dZero(a) && dSinal(a) == 0u; }
+
+/** A queda suave do plugin: 0 se t ≤ 0, 1 se t ≥ 1, (3 − 2t)·(t·t) no meio. */
+uvec2 suave(uvec2 t) {
+    if (dZero(t) || dSinal(t) == 1u) return D_ZERO;
+    if (!dMenor(t, D_UM)) return D_UM;
+    return dMul(dSub(D_TRES, dEscala2(t, 1)), dMul(t, t));
+}
+
+/** Ao longo do arrasto: atrás (b < 0) a queda é em L + Radius, à frente em Radius. */
+uvec2 aoLongo(uvec2 b) { return dMenor(b, D_ZERO) ? dNeg(dMul(b, cP6)) : dMul(cP7, b); }
+
+/** A meia largura da caixa num eixo: max(|d·w1 − d·w|, |d·w2 − d·w|), no máximo 64; em 16.16 com o + ½. */
+int meiaCaixa(uvec2 d, uvec2 w, uvec2 w1, uvec2 w2) {
+    uvec2 dw = dMul(d, w);
+    uvec2 r1 = dAbs(dSub(dMul(d, w1), dw)), r2 = dAbs(dSub(dMul(d, w2), dw));
+    uvec2 r = dMenor(r1, r2) ? r2 : r1;
+    if (dMenor(D_64, r)) r = D_64;
+    return dTrunc(dSoma(dEscala2(r, 16), dEscala2(D_MEIO, 16)));
+}
+
+void main() {
+    um = float(min(acIterationCount, 1));
+    z0 = min(acIteration, 0);
+    buf = textureSize(inputImg, 0);
+    // A camada do AE dentro do buffer (a mídia encaixada; texto, forma e sólido: a composição inteira)
+    tam = clamp(ivec2(floor(acCamada * vec2(buf) + 0.5)), ivec2(1), buf);
+    inicio = (buf - tam) / 2;
+    W = tam.x; H = tam.y;
+    dePe = acEntradaDePe == 1;
+    int rF = fixo(reach), raF = fixo(radius);
+
+    if (acPass == 0) {
+        calcularConstantes(rF, raF);
+        int i = int(gl_FragCoord.x);
+        if (i >= 16) { fragColor = temArrasto ? vec4(1.0) : vec4(0.0); return; }
+        uvec2 v = i < 2 ? cPX : i < 4 ? cPY : i < 6 ? cDX : i < 8 ? cDY : i < 10 ? cP4 : i < 12 ? cP5 : i < 14 ? cP6 : cP7;
+        fragColor = guardar((i & 1) == 0 ? v.x : v.y);
+        return;
+    }
+
+    // A conta é na orientação da IMAGEM (a linha 0 é o topo, como no plugin). Numa cena guardada de pé (camada de
+    // ajuste, grupo solto) a linha 0 do buffer é a BASE.
+    ivec2 aqui = ivec2(floor(acScreenNorm * acResolution));
+    ivec2 local = aqui - inicio;
+    int x = local.x, y = dePe ? H - 1 - local.y : local.y;
+    ivec4 fonte = daCamada(x, y);
+    // fora da camada o plugin não escreve; sem arrasto (Reach ou Radius 0, From = To) a saída é a camada
+    if (x < 0 || y < 0 || x >= W || y >= H || texelFetch(constantes, ivec2(16, 0), 0).r < 0.5) {
+        fragColor = vec4(fonte) / 255.0;
+        return;
+    }
+    cPX = lerDouble(0); cPY = lerDouble(1); cDX = lerDouble(2); cDY = lerDouble(3);
+    cP4 = lerDouble(4); cP5 = lerDouble(5); cP6 = lerDouble(6); cP7 = lerDouble(7);
+
+    uvec2 X = dDeInt(x), Y = dDeInt(y);
+    uvec2 u = dSub(X, cPX), v = dSub(Y, cPY);
+    uvec2 a = dSub(dMul(cP4, u), dMul(cP5, v));     // de lado
+    uvec2 b = dSoma(dMul(cP5, u), dMul(cP4, v));    // ao longo
+    uvec2 lado1 = dSub(D_UM, suave(dAbs(dMul(cP7, a))));
+    uvec2 longo1 = dSub(D_UM, suave(aoLongo(b)));
+    if (!dPositivo(lado1) || !dPositivo(longo1)) { fragColor = vec4(fonte) / 255.0; return; }
+    uvec2 w = dMul(longo1, lado1);
+
+    // o peso no vizinho da direita (w1) e no de baixo (w2): o de baixo só pesa se o da direita valeu, como no plugin
+    uvec2 e15 = dSub(D_UM, suave(dAbs(dMul(dSoma(cP4, a), cP7))));
+    uvec2 s1 = dSub(D_UM, suave(aoLongo(dSoma(cP5, b))));
+    bool cl = dPositivo(e15) && dPositivo(s1);
+    uvec2 e17 = dSub(D_UM, suave(dAbs(dMul(dSub(a, cP5), cP7))));
+    bool al = dPositivo(e17);
+    uvec2 w1 = D_ZERO, w2 = D_ZERO;
+    if (cl) {
+        uvec2 s2 = dSub(D_UM, suave(aoLongo(dSoma(cP4, b))));
+        w1 = dMul(s1, e15);
+        w2 = dMul(s2, e17);
+        al = al && dPositivo(s2);
+    }
+    int RX = 0x8000, RY = 0x8000;
+    if (al || cl) {
+        RX = meiaCaixa(cDX, w, w1, w2);
+        RY = meiaCaixa(cDY, w, w1, w2);
+    }
+    int SX = dTrunc(dEscala2(dSoma(dMul(w, cDX), X), 16));
+    int SY = dTrunc(dEscala2(dSoma(dMul(w, cDY), Y), 16));
+    fragColor = vec4(areaDoAe(SX, SY, RX, RY)) / 255.0;
+}
+
+    ]]></shader>
+</effect>

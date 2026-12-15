@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strobe (CapCut) — alterna preto e imagem rapidamente.
+-->
+<effect
+    id="nova.effect.capcut.strobe"
+    name="Strobe (CapCut)"
+    name-en="Strobe (CapCut)"
+    desc="Alterna preto e imagem (strobe)."
+    desc-en="Black-and-image strobe."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,strobe,flash,alterna,batida">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="rate" label="Velocidade" default="8.0" min="1.0" max="30.0" step="0.5" />
+        <slider id="duty" label="Pulso" default="0.5" min="0.05" max="0.95" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float t = fract(acTime * rate);
+    float gate = step(t, duty);
+    fragColor = vec4(src.rgb * gate, src.a);
+}
+
+    ]]></shader>
+</effect>

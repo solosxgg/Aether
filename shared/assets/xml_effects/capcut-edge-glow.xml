@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Edge Glow (CapCut) — detecta bordas por Sobel e as acende em cor.
+-->
+<effect
+    id="nova.effect.capcut.edge.glow"
+    alcance="0"
+    name="Edge Glow (CapCut)"
+    name-en="Edge Glow (CapCut)"
+    desc="Bordas detectadas e iluminadas em cor."
+    desc-en="Detected edges lit in color."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,edge,contorno,sobel,glow">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="edgeColor" label="Cor da borda" default="#55F7FF" />
+        <slider id="strength" label="Força" default="1.2" min="0.0" max="3.0" step="0.01" />
+        <slider id="dim" label="Escurecer original" default="0.5" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec2 ts = acTexelSize;
+
+    float tl = luma(texture(inputImg, uv + ts * vec2(-1, -1)).rgb);
+    float t  = luma(texture(inputImg, uv + ts * vec2( 0, -1)).rgb);
+    float tr = luma(texture(inputImg, uv + ts * vec2( 1, -1)).rgb);
+    float l  = luma(texture(inputImg, uv + ts * vec2(-1,  0)).rgb);
+    float r  = luma(texture(inputImg, uv + ts * vec2( 1,  0)).rgb);
+    float bl = luma(texture(inputImg, uv + ts * vec2(-1,  1)).rgb);
+    float bt = luma(texture(inputImg, uv + ts * vec2( 0,  1)).rgb);
+    float br = luma(texture(inputImg, uv + ts * vec2( 1,  1)).rgb);
+
+    float gx = -tl - 2.0*l - bl + tr + 2.0*r + br;
+    float gy = -tl - 2.0*t - tr + bl + 2.0*bt + br;
+    float g = sqrt(gx*gx + gy*gy) * strength;
+
+    vec3 base = src.rgb * (1.0 - dim);
+    vec3 col = base + edgeColor.rgb * g;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

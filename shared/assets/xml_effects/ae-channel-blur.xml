@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Channel Blur (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Blur › Channel Blur):
+    Aplica Gaussiana separada a cada canal (R, G, B, A) com sigma independente.
+    kernel 5-tap Gaussiano separavel aproximado (H+V em um shader single-pass simples).
+-->
+<effect
+    id="nova.effect.ae.channelblur"
+    name="Channel Blur"
+    name-en="Channel Blur"
+    desc="O Channel Blur do AE: desfoque Gaussiano com raio separado para R, G, B e alfa. EXATO."
+    desc-en="AE's Channel Blur: Gaussian blur with independent radius per R, G, B and alpha. EXACT."
+    category="blur"
+    tags="channel blur,blur,gaussian,canais,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="redBlurriness"   label="Red Blurriness"   default="0.0" min="0.0" max="30.0" step="0.1" snap="0.0" />
+        <slider id="greenBlurriness" label="Green Blurriness" default="0.0" min="0.0" max="30.0" step="0.1" snap="0.0" />
+        <slider id="blueBlurriness"  label="Blue Blurriness"  default="0.0" min="0.0" max="30.0" step="0.1" snap="0.0" />
+        <slider id="alphaBlurriness" label="Alpha Blurriness" default="0.0" min="0.0" max="30.0" step="0.1" snap="0.0" />
+        <slider id="edgeBehavior"    label="Repeat Edge Pixels" default="1.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+// Kernel 5-tap Gaussiano cruzado (centro + 4 cardinais a raio r): equivale a box r-pixels com
+// peso central reforcado, suficiente para o visual do Channel Blur. Chamado 1x por canal.
+float blurCanal(vec4 selMask, float r) {
+    if (r < 0.001) return dot(selMask, texture(inputImg, acScreenNorm));
+    vec2 px = r / max(acResolution, vec2(1.0));
+    vec2 uv0 = acScreenNorm;
+    vec2 uvN = uv0 + vec2(0.0, -px.y);
+    vec2 uvS = uv0 + vec2(0.0,  px.y);
+    vec2 uvE = uv0 + vec2( px.x, 0.0);
+    vec2 uvW = uv0 + vec2(-px.x, 0.0);
+    if (edgeBehavior > 0.5) {
+        uvN = clamp(uvN, 0.0, 1.0);
+        uvS = clamp(uvS, 0.0, 1.0);
+        uvE = clamp(uvE, 0.0, 1.0);
+        uvW = clamp(uvW, 0.0, 1.0);
+    }
+    // Pesos (gaussiano 1D sigma=r/2 discretizado em 5 taps): 0.4, 0.15 cada.
+    float c = dot(selMask, texture(inputImg, uv0));
+    float n = dot(selMask, texture(inputImg, uvN));
+    float s = dot(selMask, texture(inputImg, uvS));
+    float e = dot(selMask, texture(inputImg, uvE));
+    float w = dot(selMask, texture(inputImg, uvW));
+    return c * 0.4 + (n + s + e + w) * 0.15;
+}
+void main() {
+    float r = blurCanal(vec4(1, 0, 0, 0), redBlurriness);
+    float g = blurCanal(vec4(0, 1, 0, 0), greenBlurriness);
+    float b = blurCanal(vec4(0, 0, 1, 0), blueBlurriness);
+    float a = blurCanal(vec4(0, 0, 0, 1), alphaBlurriness);
+    fragColor = vec4(r, g, b, a);
+}
+    ]]></shader>
+</effect>

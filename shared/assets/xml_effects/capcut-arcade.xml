@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Arcade (CapCut) — pixel art 8-bit: mosaico + palette crunching + scanline leve.
+-->
+<effect
+    id="nova.effect.capcut.arcade"
+    name="Arcade (CapCut)"
+    name-en="Arcade (CapCut)"
+    desc="Pixel art 8-bit com palette crunch."
+    desc-en="8-bit pixel art with palette crunch."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,arcade,8bit,pixel,retro,game">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="pixels" label="Pixels" default="80.0" min="16.0" max="200.0" step="1.0" />
+        <slider id="colors" label="Cores" default="8.0" min="2.0" max="16.0" step="1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 grid = vec2(pixels, pixels * acResolution.y / acResolution.x);
+    vec2 uv = (floor(acScreenNorm * grid) + 0.5) / grid;
+    vec4 src = texture(inputImg, uv);
+    src.rgb = floor(src.rgb * colors) / colors;
+
+    float line = sin(uv.y * acResolution.y * 1.0) * 0.5 + 0.5;
+    src.rgb *= mix(1.0, line * 0.5 + 0.7, 0.3);
+
+    fragColor = src;
+}
+
+    ]]></shader>
+</effect>

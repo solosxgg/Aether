@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ÓRBITA (Orbit) — preset do Signal (model/Sinal.kt, 0.920.0).
+  Posição em círculo: a camada dá voltas num raio constante (Eixo.ORBITA).
+  stage="transform": não desenha; move a camada. O shader só copia a entrada.
+-->
+<effect
+    id="nova.effect.sig-orbit"
+    name="Órbita"
+    name-en="Orbit"
+    desc="A camada dá voltas em círculo ao longo do tempo, sem quadro-chave (preset do Signal)."
+    desc-en="The layer circles around over time, keyframeless (Signal preset)."
+    category="distort"
+    stage="transform"
+    tags="órbita,orbita,orbit,círculo,circulo,circular,girar em volta,volta,signal,sinal,automático,movimento">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <spinner id="amp" label="Raio" label-en="Radius" default="100.0" min="0.0" max="4000.0" step="1.0" />
+        <spinner id="freq" label="Frequência" label-en="Frequency" default="1.0" min="0.0" max="16.0" step="0.01"
+            ticks="0.25,0.5,1.0,2.0" type="hz" />
+        <spinner id="phase" label="Fase" label-en="Phase" default="0.0" min="-1000.0" max="1000.0" step="0.01" />
+        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

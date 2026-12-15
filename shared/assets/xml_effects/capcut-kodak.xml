@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Kodak (CapCut) — Kodak Portra 400: pele quente, verdes amarelados, pretos levemente marrons.
+-->
+<effect
+    id="nova.effect.capcut.kodak"
+    name="Kodak (CapCut)"
+    name-en="Kodak (CapCut)"
+    desc="Kodak Portra: pele quente, pretos marrons."
+    desc-en="Kodak Portra look, warm skin, brown blacks."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,kodak,portra,filme,analogico,quente,look">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="grain" label="Grão" default="0.06" min="0.0" max="0.3" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 rgb = src.rgb;
+
+    // Curva kodak simplificada
+    vec3 kodak;
+    kodak.r = smoothstep(0.0, 1.0, rgb.r) * 1.05 + 0.02;
+    kodak.g = smoothstep(-0.02, 0.98, rgb.g) * 1.00;
+    kodak.b = smoothstep(0.03, 0.95, rgb.b) * 0.92;
+
+    float y = dot(kodak, vec3(0.299, 0.587, 0.114));
+    kodak += vec3(0.02, 0.01, -0.01) * (1.0 - y);
+
+    float n = (hash(acScreenNorm * acResolution + acTime) - 0.5) * grain;
+    kodak += n;
+
+    fragColor = vec4(mix(rgb, kodak, intensity), src.a);
+}
+
+    ]]></shader>
+</effect>

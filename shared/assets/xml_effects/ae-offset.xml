@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Offset (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Distort › Offset):
+    Translada a imagem com wrap-around: a coordenada que sai de um lado reaparece do outro.
+    `shiftCenterTo` define o novo centro da imagem (default 0.5, 0.5 = sem offset).
+    Blend With Original mistura com a fonte.
+-->
+<effect
+    id="nova.effect.ae.offset"
+    name="Offset (AE)"
+    name-en="Offset (AE)"
+    desc="O Offset do AE: desloca a imagem com wrap (o que sai de um lado volta pelo outro). EXATO."
+    desc-en="AE's Offset: translates the image with wrap (what exits one side returns on the other). EXACT."
+    category="distort"
+    tags="offset,deslocar,wrap,tile,distort,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="shiftCenterTo" label="Shift Center To" defaultX="0.5" defaultY="0.5" />
+        <slider id="blendWithOriginal" label="Blend With Original" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 delta = shiftCenterTo - vec2(0.5);
+    vec2 uv = fract(acScreenNorm - delta);
+    vec4 deslocado = texture(inputImg, uv);
+    fragColor = mix(deslocado, src, clamp(blendWithOriginal, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

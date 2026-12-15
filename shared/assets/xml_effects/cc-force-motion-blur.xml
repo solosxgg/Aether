@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   CC FORCE MOTION BLUR (Cycore, nativo do After Effects)
+  ============================================================================
+
+  Força o desfoque de movimento na camada: ela é redesenhada em vários instantes
+  DENTRO da abertura do obturador e as imagens são misturadas (média). O que se
+  mexe nesse intervalo — posição, giro e escala animados, texto animado, efeito
+  que depende do tempo — borra; o que está parado fica nítido.
+
+  - **Shutter Angle** — quanto do quadro o obturador fica aberto: 360° = um
+    quadro inteiro, 180° = meio quadro (o cinema), 0° = não borra. A abertura é
+    centrada no quadro atual.
+  - **Motion Blur Samples** — quantas imagens entram na média (no máximo 25;
+    um número par sobe um, para o quadro atual estar entre elas).
+
+  COMO RODA: `stage="widetime"` — o mesmo caminho do CC Wide Time. O compositor lê
+  os dois parâmetros por nome (`TempoAmplo.planoDoObturador`) e redesenha a
+  camada em cada instante; o `<shader>` daqui é só uma cópia da entrada. A
+  posição na lista importa como no CC Wide Time: o que está ACIMA entra em cada
+  amostra (um Transform animado acima borra), o que está ABAIXO age na mistura.
+
+  LIMITES: um vídeo tem um quadro por instante, então os instantes dentro do
+  quadro repetem a mesma imagem — para borrar o movimento DENTRO do vídeo, use o
+  Desfoque de movimento com "Conteúdo do vídeo" ou o Pixel Motion Blur. Camada de
+  ajuste tem o tratamento do CC Wide Time (redesenha a cena embaixo dela).
+  Não foi medido contra o plugin do After Effects.
+-->
+<effect
+    id="nova.effect.ccforcemotionblur"
+    name="CC Force Motion Blur"
+    name-en="CC Force Motion Blur"
+    desc="Força o desfoque de movimento: mistura a camada em vários instantes dentro do obturador."
+    desc-en="Forces motion blur: blends the layer at several instants inside the shutter."
+    category="blur"
+    stage="widetime"
+    tags="force motion blur,cc force motion blur,motion blur,obturador,shutter,desfoque,movimento,amostras">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="shutterAngle" label="Shutter Angle"
+                default="180.0" min="0.0" max="720.0" step="1.0" type="angle"
+                snap="0.0,180.0,360.0" ticks="0.0,180.0,360.0,720.0" />
+        <slider id="motionBlurSamples" label="Motion Blur Samples"
+                default="16" min="2" max="25" step="1" type="integer" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

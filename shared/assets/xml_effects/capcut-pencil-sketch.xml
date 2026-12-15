@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pencil Sketch (CapCut) — desenho a lápis: inverte, borra, color dodge.
+-->
+<effect
+    id="nova.effect.capcut.pencil.sketch"
+    name="Pencil Sketch (CapCut)"
+    name-en="Pencil Sketch (CapCut)"
+    desc="Desenho a lápis por color dodge."
+    desc-en="Pencil sketch via color dodge blend."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,pencil,sketch,desenho,lapis,artistico">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="softness" label="Suavidade" default="0.5" min="0.1" max="1.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    float y = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+
+    vec2 ts = acTexelSize * (softness * 6.0);
+    float blur = 0.0;
+    int count = 0;
+    for (int x = -3; x <= 3; x++) {
+        for (int y2 = -3; y2 <= 3; y2++) {
+            vec4 s = texture(inputImg, uv + vec2(float(x), float(y2)) * ts);
+            blur += 1.0 - dot(s.rgb, vec3(0.299, 0.587, 0.114));
+            count++;
+        }
+    }
+    blur /= float(count);
+
+    float sketch = y / (1.0 - blur + 0.001);
+    sketch = clamp(sketch, 0.0, 1.0);
+
+    fragColor = vec4(vec3(sketch), src.a);
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Portrait Beauty (CapCut) — suavização de pele (bilateral simplificado) + leve brilho.
+  Suavização em frequência: mistura blur suave com a imagem, preservando bordas por luminância.
+-->
+<effect
+    id="nova.effect.capcut.portrait.beauty"
+    name="Portrait Beauty (CapCut)"
+    name-en="Portrait Beauty (CapCut)"
+    desc="Suavização de pele com brilho leve."
+    desc-en="Skin smoothing with light brightness."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,beauty,pele,suave,portrait,skin">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="smoothness" label="Suavização" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="brightness" label="Brilho" default="0.1" min="0.0" max="0.4" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec2 ts = acTexelSize * 2.5;
+
+    vec4 blur = vec4(0.0);
+    for (int x = -2; x <= 2; x++) {
+        for (int y = -2; y <= 2; y++) {
+            blur += texture(inputImg, uv + vec2(float(x), float(y)) * ts);
+        }
+    }
+    blur /= 25.0;
+
+    // Preserva bordas: onde diff for grande, usa o original
+    vec3 diff = abs(blur.rgb - src.rgb);
+    float edge = max(max(diff.r, diff.g), diff.b);
+    float keep = smoothstep(0.05, 0.2, edge);
+    vec3 beauty = mix(blur.rgb, src.rgb, keep);
+
+    beauty = mix(src.rgb, beauty, smoothness);
+    beauty += brightness;
+
+    fragColor = vec4(beauty, src.a);
+}
+
+    ]]></shader>
+</effect>

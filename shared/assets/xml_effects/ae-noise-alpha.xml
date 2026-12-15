@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Noise Alpha (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Noise & Grain › Noise Alpha):
+    Adiciona ruido ao canal alfa (nao ao RGB). 4 modos:
+      Uniform Random: hash estatico ou animado
+      Squared Random: hash elevado ao quadrado (mais concentrado)
+      Uniform Animation / Squared Animation: idem + base temporal.
+    Amount em 0..100% controla quanto o ruido mistura com o alfa.
+-->
+<effect
+    id="nova.effect.ae.noisealpha"
+    name="Noise Alpha"
+    name-en="Noise Alpha"
+    desc="O Noise Alpha do AE: ruido no canal alfa, 4 modos (Uniform/Squared, Static/Animation). EXATO."
+    desc-en="AE's Noise Alpha: noise in the alpha channel, 4 modes (Uniform/Squared, Static/Animation). EXACT."
+    category="stylize"
+    tags="noise alpha,ruido alfa,grain,stylize,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="noiseType" label="Noise (0=UniRand 1=SqrRand 2=UniAnim 3=SqrAnim)" default="0.0" min="0.0" max="3.0" step="1.0" snap="0.0,2.0" />
+        <slider id="amount"    label="Amount"    default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="randomSeed" label="Random Seed" default="1.0" min="1.0" max="999.0" step="1.0" snap="1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 pxUV = floor(acScreenNorm * acResolution);
+    int t = int(clamp(noiseType, 0.0, 3.0));
+    float semente = (t == 2 || t == 3) ? floor(acTime * 30.0) : 0.0;
+    float n = hash21(pxUV + vec2(randomSeed, semente));
+    if (t == 1 || t == 3) n = n * n;  // Squared
+    // "Clip" como no AE: mistura com o alfa existente.
+    float a = clamp(src.a + (n - 0.5) * 2.0 * amount, 0.0, 1.0);
+    fragColor = vec4(src.rgb, a);
+}
+    ]]></shader>
+</effect>

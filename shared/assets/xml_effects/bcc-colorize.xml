@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Colorize (Boris FX BCC) — item 16 da LISTA-100 (14 presets usam, 6 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Shaders do BCC sao criptografados; conta real precisa de medicao
+  direta contra o AE+BCC. Rodar `tools/bcccolorize/benchmark` para fechar.
+  Nocao: luma da fonte → mix entre dark/midColor/light pela luma, amount mistura com a fonte.
+-->
+<effect
+    id="nova.effect.bcccolorize"
+    name="BCC Colorize"
+    name-en="BCC Colorize"
+    desc="O Colorize do BCC: recolore a imagem passando por tres cores (escuro, meio, claro) pela luminancia. APROXIMADO."
+    desc-en="BCC's Colorize: recolors through three colors (dark, mid, light) based on luminance. APPROXIMATE."
+    category="color"
+    tags="bcc colorize,colorize,recolorir,tres cores,gradient,boris,bcc,after effects">
+    <params>
+        <texture id="inputImg" src="content" />
+        <color  id="darkColor"  label="Dark Color"  default="#1A1A3E" />
+        <color  id="midColor"   label="Mid Color"   default="#B07040" />
+        <color  id="lightColor" label="Light Color" default="#FFE9A8" />
+        <slider id="midPoint"   label="Mid Point" default="0.5" min="0.05" max="0.95" step="0.01" snap="0.5" />
+        <slider id="amount"     label="Amount"    default="1.0" min="0.0" max="1.0"  step="0.01" snap="0.0,1.0" />
+        <slider id="saturation" label="Saturation" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem">
+        <set param="amount" value="0.9" />
+    </preview>
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float a = src.a;
+    vec3 reta = a > 0.0 ? src.rgb / a : vec3(0.0);
+    float l = dot(reta, vec3(0.299, 0.587, 0.114));
+    float mp = clamp(midPoint, 0.05, 0.95);
+    vec3 cor = l < mp
+        ? mix(darkColor.rgb,  midColor.rgb,   smoothstep(0.0, mp, l))
+        : mix(midColor.rgb,   lightColor.rgb, smoothstep(mp, 1.0, l));
+    vec3 desat = mix(vec3(l), reta, clamp(saturation, 0.0, 1.0));
+    vec3 saida = mix(desat, cor, clamp(amount, 0.0, 1.0));
+    fragColor = vec4(saida * a, a);
+}
+    ]]></shader>
+</effect>

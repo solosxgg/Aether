@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Light Leak (CapCut) — vazamento de luz colorida de um canto, misturando por screen/blend aditivo com queda gaussiana.
+  Posição do vazamento, Cor, Intensidade e Raio controlam o derrame.
+-->
+<effect
+    id="nova.effect.capcut.light-leak"
+    alcance="0"
+    name="Light Leak (CapCut)"
+    name-en="Light Leak (CapCut)"
+    desc="Vazamento de luz colorida de um canto."
+    desc-en="Colored light leak bleed from an edge."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,light-leak,leak,vazamento,filme">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="posX" label="Posição X" default="0.1" min="0.0" max="1.0" step="0.01" />
+        <slider id="posY" label="Posição Y" default="0.9" min="0.0" max="1.0" step="0.01" />
+        <color  id="leakColor" label="Cor" default="#FFB070" />
+        <slider id="intensity" label="Intensidade" default="0.7" min="0.0" max="2.0" step="0.01" />
+        <slider id="radius" label="Raio" default="0.55" min="0.1" max="1.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 c = texture(inputImg, uv);
+    float d = distance(uv, vec2(posX, posY));
+    float falloff = exp(-(d * d) / (radius * radius * 0.5));
+    vec3 leak = leakColor.rgb * falloff * intensity;
+    vec3 outc = 1.0 - (1.0 - c.rgb) * (1.0 - leak);
+    fragColor = vec4(outc, c.a);
+}
+    ]]></shader>
+</effect>

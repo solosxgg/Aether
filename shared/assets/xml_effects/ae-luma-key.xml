@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Luma Key (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Keying › Luma Key):
+    luma = 0.299*R + 0.587*G + 0.114*B
+    Modos:
+      0 = Key Out Brighter:  alpha = 1 - clamp((luma - threshold + tolerance) / softness, 0, 1)
+      1 = Key Out Darker:    alpha = clamp((luma - threshold + tolerance) / softness, 0, 1)
+      2 = Key Out Similar:   alpha = 1 - clamp(1 - |luma - threshold| / tolerance, 0, 1) softened
+      3 = Key Out Dissimilar: alpha = clamp(1 - |luma - threshold| / tolerance, 0, 1) softened
+  Pedestal reduz o alpha final (lift preto do matte).
+-->
+<effect
+    id="nova.effect.ae.lumakey"
+    name="Luma Key"
+    name-en="Luma Key"
+    desc="O Luma Key do AE: chave por luminancia Rec. 601 com 4 modos e tolerancia/softness. EXATO."
+    desc-en="AE's Luma Key: Rec. 601 luminance key with 4 modes and tolerance/softness. EXACT."
+    category="key"
+    tags="luma key,key,chave,luminancia,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="mode"      label="Mode (0=Brighter 1=Darker 2=Similar 3=Dissimilar)" default="0.0" min="0.0" max="3.0" step="1.0" snap="0.0" />
+        <slider id="threshold" label="Threshold" default="0.5" min="0.0" max="1.0" step="0.005" snap="0.5" />
+        <slider id="tolerance" label="Tolerance" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="softness"  label="Edge Thinness/Feather" default="0.05" min="0.001" max="1.0" step="0.005" snap="0.05" />
+        <slider id="pedestal"  label="Pedestal" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float luma = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    float s = max(softness, 0.001);
+    int m = int(clamp(mode, 0.0, 3.0));
+    float a;
+    if (m == 0) {
+        // Key Out Brighter: pixel acima do threshold vira transparente.
+        a = 1.0 - clamp((luma - threshold + tolerance) / s, 0.0, 1.0);
+    } else if (m == 1) {
+        // Key Out Darker: pixel abaixo vira transparente.
+        a = clamp((luma - threshold + tolerance) / s, 0.0, 1.0);
+    } else if (m == 2) {
+        // Key Out Similar: pixels proximos do threshold viram transparentes.
+        float d = abs(luma - threshold);
+        a = clamp((d - tolerance) / s, 0.0, 1.0);
+    } else {
+        // Key Out Dissimilar: pixels distantes do threshold viram transparentes.
+        float d = abs(luma - threshold);
+        a = 1.0 - clamp((d - tolerance) / s, 0.0, 1.0);
+    }
+    a *= (1.0 - pedestal);
+    fragColor = vec4(src.rgb, src.a * a);
+}
+    ]]></shader>
+</effect>

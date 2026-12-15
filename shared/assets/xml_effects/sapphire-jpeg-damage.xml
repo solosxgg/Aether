@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_JPEGDAMAGE — o JPEG Damage do Sapphire (Boris FX), igual ao do After Effects (0.1007.0)
+  ============================================================================
+
+  Pedido do snow (11/11/2026): "JPEG damage! 100% igual". Está em 47 presets da pasta dele (quase todo o pacote do
+  Opium, Ryan's VHS, utilize crt, vito oneframe 13, impact fayn 15, Preset 11).
+
+  DE ONDE VEIO (tools/sjpegdamage, LEIAME.md): o plugin roda o libjpeg 6b (27-Mar-1998) compilado dentro da
+  sapphire_ae.dll — lido no código:
+      a camada, um ponto a cada Res Factor px (Res Rel X no x)
+      -> 4 faixas horizontais, cada uma um JPEG 4:2:0 (RGB -> YCbCr, média 2×2, DCT rápida IFAST,
+         a tabela padrão de jpeg_set_quality com Quality × 100)
+      -> decodificado com a tabela de quantização TROCADA: cada frequência (u, v) × X/Y Freq Scale (pela direção)
+         × Low/Mid/High (pela faixa max(u, v)) × All, misturada com 1 por Affect Luma/Chroma
+      -> os erros (Error Rate, Err Block Density, Error Amp, Error Coherence, Rand Seed, Jitter Frames): o plugin
+         pôs um gancho DENTRO da IDCT que soma números do hash do Sapphire nos coeficientes, bloco a bloco
+      -> IDCT ISLOW (o range_limit dá a volta nos valores grandes: o "estrago"), fancy upsampling, RGB
+      -> o Res Factor de volta (vizinho mais próximo) -> sat_scale -> Scale Lights / Offset Darks
+  Medido no AE (8 bpc): a cor passa por 12 bits com 1,0 = 4096 (o byte v volta como v/256: v ≥ 129 sai 1 abaixo);
+  os sliders chegam em 16.16; o Jitter arredonda o quadro para baixo; a cor RETA entra e o alfa passa intacto.
+
+  COMO É FEITO AQUI: um motor próprio (`stage="jpegdamage"`, `render/PasseDoJpegDamage.kt`, shaders em
+  `assets/sjpegdamage`, as tabelas e os erros em `model/ContasDoJpegDamage.kt`): a mesma conta inteira, em alvos de
+  inteiros de 32 bits. Na GPU do PC: 0 nível do AE de 8 bpc nos 137 quadros da bancada (todos os controles, os erros
+  em vários quadros, alfa, retrato, tamanho ímpar, 1080p e os valores dos presets). ~27 ms por quadro em 1080p.
+
+  O QUE NÃO ENTROU: Mask from Layer / Mask from Path (Mask Use, Blur Mask, Invert Mask) e o Mocha — o efeito vale
+  na camada inteira. Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.sjpegdamage"
+    name="S_JpegDamage"
+    name-en="S_JpegDamage"
+    desc="O JPEG Damage do Sapphire: a imagem comprimida como um JPEG ruim, com blocos, frequências estouradas e erros de bloco, igual ao After Effects."
+    desc-en="Sapphire's JPEG Damage: the image compressed like a bad JPEG, with blocks, blown-out frequencies and block errors, as in After Effects."
+    category="stylize"
+    stage="jpegdamage"
+    tags="s_jpegdamage,jpeg damage,jpegdamage,jpeg,compressao,compression,artefato,artifact,bloco,block,glitch,datamosh,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="quality" label="Quality" default="0.1" min="0.01" max="1.0" step="0.001" snap="0.1" />
+        <slider id="resFactor" label="Res Factor" default="1.0" min="1.0" max="32.0" step="1.0" snap="1.0" />
+        <slider id="resRelX" label="Res Rel X" default="1.0" min="0.01" max="32.0" step="0.01" snap="1.0" />
+        <slider id="allFreqScale" group="Frequency" label="All Freq Scale" default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="xFreqScale" group="Frequency" label="X Freq Scale" default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="yFreqScale" group="Frequency" label="Y Freq Scale" default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="lowFreqScale" group="Frequency" label="Low Freq Scale" default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="midFreqScale" group="Frequency" label="Mid Freq Scale" default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="highFreqScale" group="Frequency" label="High Freq Scale" default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="affectLuma" group="Frequency" label="Affect Luma" default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="affectChroma" group="Frequency" label="Affect Chroma" default="0.5" min="0.0" max="100.0" step="0.01" snap="0.5" />
+        <slider id="errorRate" group="Errors" label="Error Rate" default="0.0" min="0.0" max="100.0" step="0.01" snap="0.0" />
+        <slider id="errBlockDensity" group="Errors" label="Err Block Density" default="0.75" min="0.0" max="1.0" step="0.01" snap="0.75" />
+        <slider id="errorAmp" group="Errors" label="Error Amp" default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="errorCoherence" group="Errors" label="Error Coherence" default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="jitterFrames" group="Errors" label="Jitter Frames" default="1.0" min="0.0" max="1000.0" step="1.0" snap="1.0" />
+        <slider id="randSeed" group="Errors" label="Rand Seed" default="0.123" min="0.0" max="1000.0" step="0.001" snap="0.123" />
+        <slider id="scaleLights" label="Scale Lights" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="offsetDarks" label="Offset Darks" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="saturation" label="Saturation" default="1.0" min="-2.0" max="8.0" step="0.01" snap="1.0" />
+    </params>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoJpegDamage` (ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

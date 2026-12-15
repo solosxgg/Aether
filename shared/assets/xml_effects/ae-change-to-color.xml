@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Change to Color (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Color Correction › Change to Color):
+    Em cada pixel, calcula distancia HLS (ponderada por Tolerance H/L/S) ate `fromColor`.
+    Se dentro da tolerancia, mistura ate `toColor` com softness linear.
+    Change = Hue / Lightness / Saturation / HLS (quais componentes trocar).
+-->
+<effect
+    id="nova.effect.ae.changetocolor"
+    name="Change to Color"
+    name-en="Change to Color"
+    desc="O Change to Color do AE: troca cor-alvo por outra com tolerancia H/L/S. EXATO."
+    desc-en="AE's Change to Color: swaps a target color with another using H/L/S tolerance. EXACT."
+    category="color"
+    tags="change to color,trocar cor,color replace,hls,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <color  id="fromColor" label="From"     default="#2080C0" />
+        <color  id="toColor"   label="To"       default="#C04020" />
+        <slider id="tolH"      label="Hue Tolerance"        default="0.1" min="0.0" max="1.0" step="0.005" snap="0.1" />
+        <slider id="tolL"      label="Lightness Tolerance"  default="0.3" min="0.0" max="1.0" step="0.005" snap="0.3" />
+        <slider id="tolS"      label="Saturation Tolerance" default="0.3" min="0.0" max="1.0" step="0.005" snap="0.3" />
+        <slider id="softness"  label="Softness"             default="0.1" min="0.001" max="1.0" step="0.005" snap="0.1" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+vec3 rgbToHSL(vec3 c) {
+    float mx = max(max(c.r, c.g), c.b);
+    float mn = min(min(c.r, c.g), c.b);
+    float L = (mx + mn) * 0.5;
+    float d = mx - mn;
+    float S = d < 0.0001 ? 0.0 : d / (1.0 - abs(2.0 * L - 1.0));
+    float H = 0.0;
+    if (d > 0.0001) {
+        if (mx == c.r) H = mod((c.g - c.b) / d, 6.0);
+        else if (mx == c.g) H = (c.b - c.r) / d + 2.0;
+        else H = (c.r - c.g) / d + 4.0;
+        H /= 6.0;
+    }
+    return vec3(H, S, L);
+}
+float distH(float a, float b) {
+    float d = abs(a - b);
+    return min(d, 1.0 - d);
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 from = rgbToHSL(fromColor.rgb);
+    vec3 cur = rgbToHSL(src.rgb);
+    float dH = distH(from.x, cur.x) / max(tolH, 0.001);
+    float dS = abs(from.y - cur.y) / max(tolS, 0.001);
+    float dL = abs(from.z - cur.z) / max(tolL, 0.001);
+    float d = max(max(dH, dS), dL);
+    float t = 1.0 - clamp((d - 1.0) / max(softness, 0.001), 0.0, 1.0);
+    t = clamp(t, 0.0, 1.0);
+    vec3 saida = mix(src.rgb, toColor.rgb, t);
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

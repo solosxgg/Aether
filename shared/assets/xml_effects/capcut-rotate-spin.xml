@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Rotate Spin (CapCut) — borrão angular / spin ao redor de um ponto.
+-->
+<effect
+    id="nova.effect.capcut.rotate.spin"
+    name="Rotate Spin (CapCut)"
+    name-en="Rotate Spin (CapCut)"
+    desc="Blur radial angular ao redor de um ponto."
+    desc-en="Angular spin blur around a point."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,spin,rotate,angular,blur,giro">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+        <slider id="amount" label="Intensidade" default="0.2" min="0.0" max="1.5" step="0.01" />
+        <slider id="samples" label="Qualidade" default="16.0" min="4.0" max="48.0" step="1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    int n = int(samples);
+    vec4 acc = vec4(0.0);
+    for (int i = 0; i < 48; i++) {
+        if (i >= n) break;
+        float t = (float(i) / float(n) - 0.5) * amount;
+        float c = cos(t);
+        float s = sin(t);
+        vec2 p = uv - center;
+        p *= vec2(acAspect, 1.0);
+        vec2 r = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+        r /= vec2(acAspect, 1.0);
+        acc += texture(inputImg, clamp(r + center, 0.0, 1.0));
+    }
+    fragColor = acc / float(n);
+}
+
+    ]]></shader>
+</effect>

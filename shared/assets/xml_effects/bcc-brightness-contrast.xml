@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BRIGHTNESS-CONTRAST (estilo BCC) — implementação própria do Nova, escrita do zero.
+
+  Inspirado no comportamento público do BCC Brightness-Contrast (Boris FX Continuum): brilho e
+  contraste em -100..100, um Gamma e o centro do contraste ajustável (o cinza em torno do qual a
+  imagem abre ou fecha). Não usa nada do plugin: é a ideia, não a conta.
+
+  Nasce neutro (todos os controles no padrão não mudam um pixel), por isso tem <preview>.
+  O conversor do .aep liga o `BCC3Brightness-Contrast` a este efeito com os padrões.
+-->
+<effect
+    id="nova.effect.bccbrightnesscontrast"
+    name="Brilho e contraste (estilo BCC)"
+    name-en="Brightness-Contrast (BCC style)"
+    desc="Brilho, contraste com centro ajustável e gamma, nas escalas de -100 a 100."
+    desc-en="Brightness, contrast around an adjustable centre and gamma, on -100 to 100 scales."
+    category="color"
+    blend="true"
+    tags="bcc,boris,continuum,brilho,contraste,gamma,brightness,contrast,cor,correção">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="bccBrightness" label="Brightness" default="0.0" min="-100.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="bccContrast" label="Contrast" default="0.0" min="-100.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="bccGamma" label="Gamma" default="1.0" min="0.1" max="5.0" step="0.01" snap="1.0" />
+        <slider id="contrastCenter" label="Contrast Center" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+    </params>
+
+    <preview>
+        <set param="bccContrast" value="35.0" />
+        <set param="bccBrightness" value="8.0" />
+    </preview>
+
+    <shader><![CDATA[
+void main() {
+    vec4 c = texture(inputImg, acScreenNorm);
+    vec3 rgb = c.rgb;
+
+    // Contraste: escala em torno do centro escolhido. -100 achata tudo no centro; +100 dobra.
+    float k = 1.0 + clamp(bccContrast, -100.0, 100.0) / 100.0;
+    rgb = (rgb - contrastCenter) * k + contrastCenter;
+
+    // Brilho: desloca por inteiro. ±100 = ±metade da escala.
+    rgb += clamp(bccBrightness, -100.0, 100.0) / 200.0;
+
+    // Gamma depois: 1 não muda nada; acima de 1 clareia os meios-tons.
+    rgb = pow(clamp(rgb, 0.0, 1.0), vec3(1.0 / max(bccGamma, 0.1)));
+
+    fragColor = vec4(clamp(rgb, 0.0, 1.0), c.a);
+}
+]]></shader>
+</effect>

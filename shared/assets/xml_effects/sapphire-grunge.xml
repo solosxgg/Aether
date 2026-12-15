@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_Grunge (Sapphire) — item 50 da LISTA-100 (2 presets usam, 2 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Rodar `tools/sgrunge/benchmark`.
+  Ja existe `am-grunge.xml` (Alight Motion). O Sapphire difere: mapa de "desgaste" (worn mask) com
+  fBm + aging por luminancia + tint analogo ao papel velho.
+-->
+<effect
+    id="nova.effect.sgrunge"
+    name="S_Grunge"
+    name-en="S_Grunge"
+    desc="O Grunge do Sapphire: textura de desgaste + envelhecimento por luminancia + tinta de papel velho. APROXIMADO."
+    desc-en="Sapphire's Grunge: wear texture + luminance-aged tint + paper tone. APPROXIMATE."
+    category="stylize"
+    tags="s_grunge,grunge,desgaste,papel velho,envelhecido,sapphire,boris">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount"    label="Amount"    default="0.6" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="scale"     label="Scale"     default="4.0" min="0.5" max="40.0" step="0.5" snap="4.0" />
+        <slider id="detail"    label="Detail"    default="0.6" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="aging"     label="Aging"     default="0.4" min="0.0" max="1.0" step="0.01" snap="0.0,0.5" />
+        <color  id="tint"      label="Paper Tint" default="#D4C09A" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float valueNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x),
+               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y);
+}
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 p = acScreenNorm * scale * vec2(acAspect, 1.0);
+    float n = valueNoise(p);
+    n = mix(n, n * 0.5 + valueNoise(p * 2.07 + 11.0) * 0.5, detail);
+    n = mix(n, n * 0.7 + valueNoise(p * 4.13 + 19.0) * 0.3, detail * 0.6);
+    // Aging: areas claras envelhecem mais (como papel exposto ao sol).
+    float l = luma(src.rgb);
+    float ageMask = mix(1.0, l, aging);
+    float desgaste = mix(1.0, n, amount * ageMask);
+    vec3 saida = mix(src.rgb * desgaste, src.rgb * desgaste * tint.rgb * 2.0, aging * 0.5);
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

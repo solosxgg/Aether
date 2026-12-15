@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   HALAÇÃO
+  ============================================================================
+
+  O brilho quente que aparece em volta das luzes em filme analógico. É o
+  vermelho-alaranjado que "sangra" por fora das áreas superexpostas — assinatura
+  de look de celulóide (Kodak 500T, Super 8, câmera antiga em geral).
+
+  ============================================================================
+   DE ONDE SAI A HALAÇÃO FÍSICA
+  ============================================================================
+
+  No filme real, a luz atravessa a camada fotossensível, reflete na base e
+  volta — e a camada vermelha é a mais sensível, por isso a halação é
+  avermelhada. O efeito só aparece em áreas MUITO claras, por isso a assinatura
+  é "contorno quente em volta das luzes", não um banho vermelho na imagem toda.
+
+  ============================================================================
+   RECEITA DO SHADER
+  ============================================================================
+
+  Três passos:
+    1. Extrair o que está acima de um `threshold` de luminância (as luzes).
+    2. Borrar esse recorte radialmente em 16 amostras em círculo (cheap glow).
+    3. Multiplicar pela cor da halação (vermelho-alaranjado padrão) e somar à
+       imagem em modo SCREEN.
+-->
+<effect
+    id="nova.effect.halation"
+    name="Halação"
+    name-en="Halation"
+    desc="Brilho quente em volta das luzes, assinatura de filme analógico."
+    desc-en="Warm bleed around highlights, a signature of analog film."
+    category="stylize"
+    tags="halação,halation,filme,analógico,quente,luzes,bleed,kodak">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <color id="haloColor" label="Cor da halação" default="#FF5522FF" />
+        <slider id="threshold" label="Limiar (luz)"
+                default="0.75" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="softness" label="Suavidade do limiar"
+                default="0.15" min="0.0" max="0.5" step="0.01" snap="0.0" />
+        <slider id="radius" label="Raio (px)"
+                default="12.0" min="1.0" max="60.0" step="0.5" snap="0.0" />
+        <slider id="intensity" label="Intensidade"
+                default="1.2" min="0.0" max="4.0" step="0.05" snap="0.0" />
+    </params>
+
+    <!-- Na vitrine, mais intensidade e raio pra ver o contorno. -->
+    <preview>
+        <set param="intensity" value="2.5" />
+    </preview>
+    <!-- Presets oficiais (redesign da biblioteca, 19/11/2026): cada um diz o que faz (desc) e quando usar (uso). -->
+    <presets>
+        <preset id="filmHalation" name="Halação de filme" name-en="Film Halation"
+                desc="Halo vermelho-alaranjado em volta das luzes fortes." desc-en="Red-orange halo around strong lights."
+                uso="Acabamento de película em cenas com luzes." uso-en="Film-stock finish on shots with lights.">
+            <value param="haloColor" value="#FF5522" />
+            <value param="threshold" value="0.7" />
+            <value param="softness" value="0.2" />
+            <value param="radius" value="14" />
+            <value param="intensity" value="1.2" />
+        </preset>
+        <preset id="softHighlights" name="Luzes suaves" name-en="Soft Highlights"
+                desc="Halo claro e largo que amacia as luzes." desc-en="Wide, pale halo that softens the highlights."
+                uso="Cinematic MMV e cenas de dia." uso-en="Cinematic MMV and daytime shots.">
+            <value param="haloColor" value="#FFC8A0" />
+            <value param="threshold" value="0.8" />
+            <value param="softness" value="0.25" />
+            <value param="radius" value="24" />
+            <value param="intensity" value="0.8" />
+        </preset>
+    </presets>
+
+    <shader><![CDATA[
+
+const int AMOSTRAS = 16;
+const float TAU = 6.2831853;
+
+/** Luminância ITU-R BT.709. */
+float luma(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+/** Só o que está acima do limiar da luz, com transição suave. */
+float apenasAsLuzes(vec3 c) {
+    float l = luma(c);
+    return smoothstep(threshold, threshold + max(softness, 1e-4), l);
+}
+
+void main() {
+    vec4 original = texture(inputImg, acScreenNorm);
+
+    vec2 tam = vec2(textureSize(inputImg, 0));
+    vec2 passo = radius / tam;
+
+    // Borrão radial do recorte das luzes: 16 amostras num círculo.
+    float acumulado = apenasAsLuzes(original.rgb) * 0.5;
+    float peso = 0.5;
+    for (int i = 0; i < AMOSTRAS; i++) {
+        float ang = TAU * (float(i) + 0.5) / float(AMOSTRAS);
+        vec2 d = vec2(cos(ang), sin(ang)) * passo;
+        vec3 cor = texture(inputImg, acScreenNorm + d).rgb;
+        acumulado += apenasAsLuzes(cor);
+        peso += 1.0;
+    }
+    float brilhoBorrado = acumulado / peso;
+
+    vec3 halo = haloColor.rgb * brilhoBorrado * intensity * haloColor.a;
+
+    // Screen: luz nunca apaga luz.
+    vec3 cor = 1.0 - (1.0 - original.rgb) * (1.0 - halo);
+
+    fragColor = vec4(cor, original.a);
+}
+
+    ]]></shader>
+</effect>

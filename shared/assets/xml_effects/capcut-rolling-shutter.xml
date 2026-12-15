@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Rolling Shutter (CapCut) — cada linha lê a imagem em um instante defasado.
+  Sem histórico (editor pula no tempo); aproxima com deslocamento horizontal animado pela linha.
+-->
+<effect
+    id="nova.effect.capcut.rolling.shutter"
+    name="Rolling Shutter (CapCut)"
+    name-en="Rolling Shutter (CapCut)"
+    desc="Inclinação rolling shutter animada."
+    desc-en="Animated rolling-shutter skew."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,rolling shutter,skew,cmos">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="skew" label="Inclinação" default="0.04" min="0.0" max="0.2" step="0.001" />
+        <slider id="speed" label="Velocidade" default="1.5" min="0.0" max="6.0" step="0.05" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float phase = sin(acTime * speed);
+    uv.x += (uv.y - 0.5) * skew * phase;
+    fragColor = texture(inputImg, clamp(uv, 0.0, 1.0));
+}
+
+    ]]></shader>
+</effect>

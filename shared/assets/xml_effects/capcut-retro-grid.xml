@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Retro Grid (CapCut) — grade perspectiva synthwave no chão.
+-->
+<effect
+    id="nova.effect.capcut.retro.grid"
+    name="Retro Grid (CapCut)"
+    name-en="Retro Grid (CapCut)"
+    desc="Grade perspectiva synthwave."
+    desc-en="Synthwave perspective grid."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,retro grid,synthwave,perspectiva,80s">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="horizon" label="Horizonte" default="0.55" min="0.3" max="0.9" step="0.01" />
+        <slider id="speed" label="Velocidade" default="0.5" min="0.0" max="3.0" step="0.05" />
+        <color id="gridColor" label="Cor" default="#FF1EB2" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec3 col = src.rgb;
+    if (uv.y > horizon) {
+        float y = (uv.y - horizon) / max(1.0 - horizon, 0.001);
+        y = pow(y, 2.0);
+        float yLine = fract(y * 10.0 + acTime * speed);
+        float xLine = fract((uv.x - 0.5) / (y + 0.01) * 10.0 + 10.0);
+        float line = step(0.95, yLine) + step(0.95, xLine);
+        col = mix(col, gridColor.rgb, clamp(line * 0.8, 0.0, 1.0));
+    }
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

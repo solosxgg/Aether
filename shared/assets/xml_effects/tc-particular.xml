@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   PARTICULAR — INSPIRADO NO PARTICULAR DO TRAPCODE
+  ============================================================================
+
+  Emissor de partículas com os controles mais usados do Particular: taxa de
+  nascimento, vida, tamanho de emissão, velocidade, direção e abertura,
+  gravidade, vento, resistência do ar, turbulência, tamanho/opacidade/cor ao
+  longo da vida e três tipos de partícula (esfera macia, brilho e estrela).
+  Não usa código do Trapcode (proprietário, só roda no After Effects) e NÃO é o
+  Particular inteiro: não tem 3D, câmera, sub-emissores nem texturas. Para um
+  sistema 3D completo, veja o `cc-particle-world.xml`.
+
+  COMO FUNCIONA (sem estado entre quadros, igual ao `cc-particle-world`): há
+  96 "vagas" de partícula. A vaga i nasce no tempo i / taxa e renasce a cada
+  96 / taxa segundos; a idade dela sai só do tempo (`acTime`), então tocar de
+  qualquer ponto dá o mesmo quadro. O sorteio de cada partícula vem de um hash
+  da vaga, do número do ciclo e da Semente — nada de estado.
+
+  Limite: no máximo 96 partículas vivas (taxa x vida). Com taxa x vida acima
+  disso, o efeito se comporta como se a taxa fosse menor. Na prévia em
+  movimento (`acRascunho`) só metade das vagas é desenhada.
+
+  UNIDADES: tamanhos, velocidade e gravidade em % da ALTURA da camada (por
+  segundo, e por segundo ao quadrado). Y para baixo; a Direção é em graus,
+  0 = para cima, sentido horário.
+
+  Dois passes: 0. as partículas, em meia resolução; 1. a composição.
+-->
+<effect
+    id="nova.effect.tc-particular"
+    name="Particular"
+    name-en="Particular"
+    desc="Emissor de partículas com velocidade, direção, gravidade, vento e turbulência. Inspirado no Particular do Trapcode (versão 2D simplificada)."
+    desc-en="Particle emitter with velocity, direction, gravity, wind and turbulence. Inspired by Trapcode Particular (simplified 2D version)."
+    category="generate"
+    blend="true"
+    tags="particular,trapcode,particulas,partículas,particles,emissor,emitter,faiscas,sparks,poeira,dust,neve,snow,brilho,glow,estrelas">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="partBuf" src="buffer" scale="0.5" />
+
+        <point id="center" label="Emitter Position" defaultX="0.5" defaultY="0.8" min="-1.0" max="2.0" unit="px" />
+        <slider id="emitterSize" group="Emitter" label="Emitter Size (% height)"
+                default="3.0" min="0.0" max="100.0" step="0.1" snap="3.0" />
+        <slider id="particlesPerSec" group="Emitter" label="Particles / sec"
+                default="30.0" min="1.0" max="300.0" step="1.0" snap="30.0" />
+        <slider id="lifeSec" group="Emitter" label="Life (sec)"
+                default="3.0" min="0.1" max="10.0" step="0.1" snap="3.0" />
+        <slider id="velocity" group="Emitter" label="Velocity (% height/sec)"
+                default="25.0" min="0.0" max="200.0" step="0.5" snap="25.0" />
+        <slider id="velocityRandom" group="Emitter" label="Velocity Random %"
+                default="40.0" min="0.0" max="100.0" step="1.0" snap="40.0" />
+        <slider id="direction" group="Emitter" label="Direction" type="angle"
+                default="0.0" min="-180.0" max="180.0" step="1.0" snap="0.0,90.0,-90.0,180.0" />
+        <slider id="spread" group="Emitter" label="Spread"
+                default="40.0" min="0.0" max="360.0" step="1.0" snap="40.0,360.0" />
+
+        <slider id="gravity" group="Physics" label="Gravity (+ falls)"
+                default="-6.0" min="-100.0" max="100.0" step="0.5" snap="0.0" />
+        <slider id="wind" group="Physics" label="Wind (+ right)"
+                default="0.0" min="-100.0" max="100.0" step="0.5" snap="0.0" />
+        <slider id="airResistance" group="Physics" label="Air Resistance"
+                default="0.0" min="0.0" max="5.0" step="0.05" snap="0.0" />
+        <slider id="turbulence" group="Physics" label="Turbulence"
+                default="3.0" min="0.0" max="30.0" step="0.1" snap="0.0,3.0" />
+
+        <selector id="particleType" group="Particle" label="Particle Type" default="1"
+                  options="Sphere|Glow|Star" />
+        <slider id="size" group="Particle" label="Size (% height)"
+                default="1.5" min="0.1" max="30.0" step="0.1" snap="1.5" />
+        <slider id="sizeRandom" group="Particle" label="Size Random %"
+                default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
+        <selector id="sizeOverLife" group="Particle" label="Size over Life" default="3"
+                  options="Constant|Grow|Shrink|Grow then Shrink" />
+        <slider id="softness" group="Particle" label="Softness (Sphere)"
+                default="60.0" min="0.0" max="100.0" step="1.0" snap="60.0" />
+        <slider id="opacity" group="Particle" label="Opacity"
+                default="100.0" min="0.0" max="100.0" step="1.0" snap="100.0" />
+        <slider id="fadeOut" group="Particle" label="Fade Out %"
+                default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
+        <color id="colorStart" group="Particle" label="Color at Birth" default="#FFE9A8" />
+        <color id="colorEnd" group="Particle" label="Color at Death" default="#FF6A1F" />
+        <slider id="intensity" group="Particle" label="Intensity"
+                default="100.0" min="0.0" max="500.0" step="1.0" snap="100.0" />
+
+        <slider id="preRoll" group="Time" label="Pre-roll (sec)"
+                default="0.0" min="0.0" max="30.0" step="0.1" snap="0.0" />
+        <slider id="seed" group="Time" label="Random Seed"
+                default="1.0" min="0.0" max="1000.0" step="1.0" snap="1.0" />
+        <selector id="transferMode" group="Time" label="Transfer Mode" default="0"
+                  options="Add|Screen|Normal|Particles Only" />
+    </params>
+
+    <!-- Na vitrine (tempo 0) ainda não há partícula viva: o pré-roll as põe no ar. -->
+    <preview>
+        <set param="preRoll" value="4.0" />
+    </preview>
+
+    <passes>
+        <pass target="partBuf" />
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+
+const int MAXP = 96;
+const float PI = 3.14159265;
+
+float h1(float n) {
+    return fract(sin(n * 127.1 + 311.7) * 43758.5453);
+}
+
+float luma(vec3 c) {
+    return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+void main() {
+    // 0. As partículas, somadas (luz): rgb = cor x força, a = força.
+    if (acPass == 0) {
+        vec2 asp = vec2(acAspect, 1.0);
+        vec2 p = acScreenNorm * asp;
+        float rate = max(particlesPerSec, 0.01);
+        float periodo = float(MAXP) / rate;
+        float vida = max(lifeSec, 0.05);
+        float tempo = acTime + preRoll;
+        vec4 acc = vec4(0.0);
+
+        for (int i = 0; i < MAXP; i++) {
+            if (acRascunho == 1 && (i % 2) == 1) continue;
+
+            float tt = tempo - float(i) / rate;
+            if (tt < 0.0) continue;
+            float ciclo = floor(tt / periodo);
+            float idade = tt - ciclo * periodo;
+            if (idade > vida) continue;
+            float u = idade / vida;
+
+            float s = float(i) * 7.13 + ciclo * 131.7 + seed * 3.71;
+
+            // O nascimento: um ponto dentro do disco do emissor.
+            float a0 = h1(s) * 2.0 * PI;
+            float rr = sqrt(h1(s + 1.0)) * (emitterSize / 100.0);
+            vec2 nasce = center * asp + vec2(cos(a0), sin(a0)) * rr;
+
+            // A velocidade e a direção (0 = cima, horário; Y para baixo).
+            float spd = (velocity / 100.0) * (1.0 + (h1(s + 3.0) - 0.5) * 2.0 * velocityRandom / 100.0);
+            float ang = radians(direction) + (h1(s + 5.0) - 0.5) * radians(spread);
+            vec2 dir = vec2(sin(ang), -cos(ang));
+
+            // Com resistência o deslocamento satura: (1 - e^(-k t)) / k.
+            float desloc = airResistance > 0.001
+                ? (1.0 - exp(-airResistance * idade)) / airResistance
+                : idade;
+            vec2 pos = nasce + dir * spd * desloc;
+            pos.y += 0.5 * (gravity / 100.0) * idade * idade;
+            pos.x += (wind / 100.0) * idade * idade * 0.5;
+
+            // A turbulência: um balanço lento e diferente em cada partícula.
+            float fase = h1(s + 9.0) * 2.0 * PI;
+            float amp = (turbulence / 100.0) * min(idade, 1.0);
+            pos += amp * vec2(sin(idade * 2.1 + fase), cos(idade * 1.7 + fase * 1.3));
+
+            // O tamanho: sorteado, e moldado pela idade.
+            float forma = 1.0;
+            if (sizeOverLife == 1) forma = u;
+            else if (sizeOverLife == 2) forma = 1.0 - u;
+            else if (sizeOverLife == 3) forma = sin(u * PI);
+            float sz = (size / 100.0) * (1.0 + (h1(s + 7.0) - 0.5) * 2.0 * sizeRandom / 100.0) * max(forma, 0.05);
+            sz = max(sz, 0.0005);
+
+            vec2 v = p - pos;
+            if (length(v) > sz * 3.0) continue;
+
+            // O formato.
+            float forca;
+            if (particleType == 0) {
+                float d = length(v) / sz;
+                float interno = 1.0 - softness / 100.0;
+                forca = 1.0 - smoothstep(interno * 0.98, 1.0, d);
+            } else if (particleType == 1) {
+                float d = length(v) / sz;
+                forca = exp(-d * d * 2.5);
+            } else {
+                vec2 q = abs(v) / sz;
+                float cruz = max(exp(-q.x * 9.0 - q.y * 0.8), exp(-q.y * 9.0 - q.x * 0.8));
+                float miolo = exp(-dot(q, q) * 3.0);
+                forca = max(cruz, miolo);
+            }
+
+            // A opacidade: surge rápido e some no fim.
+            float entra = smoothstep(0.0, 0.08, u);
+            float sai = 1.0 - smoothstep(1.0 - fadeOut / 100.0, 1.0, u);
+            float op = (opacity / 100.0) * entra * sai;
+
+            vec3 cor = mix(colorStart.rgb, colorEnd.rgb, u);
+            float f = forca * op;
+            acc.rgb += cor * f;
+            acc.a += f;
+        }
+
+        fragColor = acc;
+        return;
+    }
+
+    // 1. A composição.
+    vec4 original = texture(inputImg, acScreenNorm);
+    vec4 part = texture(partBuf, acScreenNorm);
+    vec3 luz = part.rgb * (intensity / 100.0);
+    float cobre = clamp(part.a * (intensity / 100.0), 0.0, 1.0);
+
+    vec3 o = original.rgb;
+    vec3 resultado;
+    if (transferMode == 1) {
+        resultado = 1.0 - (1.0 - o) * (1.0 - clamp(luz, 0.0, 1.0));   // Screen
+    } else if (transferMode == 2) {
+        // Normal: a cor das partículas por cima, na medida da força delas.
+        vec3 corMedia = luz / max(part.a * (intensity / 100.0), 0.0001);
+        resultado = mix(o, clamp(corMedia, 0.0, 1.0), cobre);
+    } else if (transferMode == 3) {
+        resultado = luz;                                               // Particles Only
+    } else {
+        resultado = o + luz;                                           // Add
+    }
+
+    // O alfa: a camada, e onde há partícula ela também aparece (é luz no ar).
+    float alfa = (transferMode == 3) ? cobre : max(original.a, cobre);
+    fragColor = vec4(clamp(resultado, 0.0, 1.0), alfa);
+}
+
+    ]]></shader>
+</effect>

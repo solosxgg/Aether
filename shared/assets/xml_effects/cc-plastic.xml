@@ -1,0 +1,423 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   CC PLASTIC (Cycore, nativo do After Effects) — a conta do plugin
+  ============================================================================
+
+  Pedido do snow (25/11/2026): "faz os efeitos CC Plastic, CC Glass e S_GradientMulti 100% igual o After Effects". A
+  conta foi LIDA do Plastic.aex (CycoreFXHD; tools/ccplastic/leitura: Ghidra + o asm, o render de 8 bpc 0x180006a20 e o
+  pixel 0x1800056b0), reescrita em Python (tools/ccplastic/leitura/modelo.py: 0 pixels diferentes do .aex rodando fora
+  do AE em 114 casos) e conferida no After Effects 2023 em 8 bpc (tools/ccplastic/benchmark: 82 casos, 3 pixels a 1
+  nível em 5,6 milhões). Ver tools/ccplastic/LEIAME.md.
+
+  O QUE O PLUGIN FAZ (e este shader repete):
+
+  1. A ALTURA, em float32, da própria camada (o AE entrega a cor RETA a este efeito): o canal do Property — R, G, B,
+     A, Luminância (117R + 204G + 64B)/385 ou Lightness (R + G + B)/3, divisões inteiras — vezes 1/255, menos
+     cmin = (float)(Cut Min · 0,01 − 1e-6). Cut Min ≥ Cut Max inverte: h = (1 − v/255) − (1 − cmin). O topo é
+     |cmax − cmin|, cmax = (float)(Cut Max · 0,01 + 1e-6). Cut Min = Cut Max: a camada some.
+  2. O DESFOQUE da altura, horizontal e depois vertical, de raio r = Softness (≤ 500): núcleo w0 = 1,
+     wi = (3 − 2t)·t² com t = (r + 1 − i)/(r + 1), i = 1..⌊r+1⌋+1, todos vezes 0,5/(0,5 + Σwi); m = ⌊r⌋ + 1 vizinhos de
+     cada lado, somados em float32 na ordem do plugin (o centro, a esquerda, a direita); na borda, a ponta recebe o
+     resto do núcleo (a soma dos pesos que sobraram).
+  3. O PIXEL, com o vizinho da esquerda (hl) e o de cima (hu): N = ((hl − h)·Height, (hu − h)·Height, h + 1e-5),
+     normalizado. A luz: distante L = (sen θ·(1 − |lh|), −cos θ·(1 − |lh|), lh) normalizado (θ = Light Direction,
+     lh = Light Height · 0,01); de ponto L = (P − p, (W + H)/2 · lh) / (|L| + 1e-5). d = N·L; d > 0 soma
+     d · Diffuse · I · cor; senão d = mín(9d², 1); o "Dust" soma (1 − d)·Dust/2 · I · cor; o especular
+     s = −L·(V − 2·Nz·N), V = (0, 0, 1): s > 0 soma s^(1/Roughness) · Specular · I · cor (I = Intensity · 0,01/255,
+     cor em bytes). A cor c (0..1): ((c − 1)·Metal + 1)·especular + c·(Ambient·ambiente + difusa) + dust, truncada.
+  4. O ALFA: os três (h, hl, hu) abaixo de 0 ou os três acima do topo -> transparente (a cor fica a da entrada);
+     algum abaixo de 0 -> a·máx/(máx − mín + 1e-5); algum acima do topo -> a·(1 − (máx − topo)/(máx − mín + 1e-5)),
+     truncado. A cor NÃO é multiplicada pelo alfa novo (é reta).
+
+  PRECISÃO: a altura e o desfoque são o float32 do plugin (produtos com `mul`, que não viram fma; a divisão
+  arredondada como no IEEE; constantes em bits exatos) e ficam num buffer de 32 bits por pixel (os 4 bytes de um
+  RGBA8). A luz o plugin faz em double; aqui é float32: a diferença só aparece no último bit antes do trunc (1 nível).
+
+  OS PASSES: 0 — o núcleo (os pesos e as somas do resto, 512 × 2); 1 — a altura com o desfoque horizontal; 2 — o
+  vertical; 3 — o pixel.
+
+  A ORIENTAÇÃO: a conta é na orientação da IMAGEM (a linha 0 é o topo, como no plugin: o vizinho "de cima" é o da
+  linha anterior). Numa cena de pé (camada de ajuste) a linha 0 do buffer é a base: o ponto chega cru
+  (`pontos="camada"`) e o shader vira a imagem.
+
+  O QUE NÃO ENTROU (ver docs/PENDENCIAS-DOS-EFEITOS-AE.md): o Bump Layer de OUTRA camada (o efeito usa a própria —
+  o padrão do AE); "Using: AE Lights" (as luzes da composição; o importador avisa e o efeito usa a luz dele, como o
+  plugin faz quando a comp não tem luz); 16 e 32 bpc (o app é 8 bits); pixel não quadrado; o Draft. Na prévia reduzida
+  a Softness, a Height e as posições seguem a escala (acEscalaDePixel), como o plugin faz com o downsample.
+-->
+<effect
+    id="nova.effect.ccplastic"
+    name="CC Plastic"
+    name-en="CC Plastic"
+    desc="O CC Plastic do After Effects, conta por conta: a camada vira relevo de plástico ou metal iluminado, com luz distante ou de ponto."
+    desc-en="After Effects' CC Plastic, step by step: the layer becomes lit plastic or metal relief, with a distant or point light."
+    category="stylize"
+    pontos="camada"
+    tags="cc plastic,plastic,plástico,relevo,bump,emboss,metal,metálico,luz,light,especular,specular,cycore,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <!-- linha 0: os pesos w[k]; linha 1: a soma do resto cum[k] = w[k] + … + w[n] -->
+        <texture id="nucleo" src="buffer" width="512" height="2" />
+        <!-- a altura (float32 nos 4 bytes), desfocada na horizontal e depois na vertical -->
+        <texture id="alturaH" src="buffer" />
+        <texture id="alturaV" src="buffer" />
+
+        <selector id="propriedade" group="Surface Bump" label="Property" default="4" options="Red|Green|Blue|Alpha|Luminance|Lightness" />
+        <slider id="suavidade" group="Surface Bump" label="Softness" default="20.0" min="0.0" max="500.0" step="0.1" snap="20.0" />
+        <slider id="altura" group="Surface Bump" label="Height" default="25.0" min="-100.0" max="100.0" step="0.1" snap="0.0,25.0" />
+        <slider id="cortaMin" group="Surface Bump" label="Cut Min" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="cortaMax" group="Surface Bump" label="Cut Max" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+
+        <slider id="intensidade" group="Light" label="Light Intensity" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
+        <color id="corLuz" group="Light" label="Light Color" default="#FFFFFF" />
+        <selector id="tipoLuz" group="Light" label="Light Type" default="0" options="Distant Light|Point Light" />
+        <slider id="alturaLuz" group="Light" label="Light Height" default="65.0" min="-100.0" max="100.0" step="0.1" snap="65.0" />
+        <point id="posLuz" group="Light" label="Light Position" defaultX="0.25" defaultY="0.25" />
+        <slider id="direcaoLuz" group="Light" label="Light Direction" default="-45.0" min="-36000.0" max="36000.0" step="1.0" type="angle" snap="-45.0" />
+        <color id="corAmbiente" group="Light" label="Ambient Light Color" default="#FFFFFF" />
+
+        <slider id="ambiente" group="Shading" label="Ambient" default="75.0" min="0.0" max="200.0" step="0.1" snap="75.0" />
+        <slider id="difusa" group="Shading" label="Diffuse" default="25.0" min="0.0" max="100.0" step="0.1" snap="25.0" />
+        <slider id="poeira" group="Shading" label="Dust" default="25.0" min="0.0" max="100.0" step="0.1" snap="25.0" />
+        <slider id="especular" group="Shading" label="Specular" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="rugosidade" group="Shading" label="Roughness" default="0.025" min="0.001" max="0.5" step="0.001" snap="0.025" />
+        <slider id="metal" group="Shading" label="Metal" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+    </params>
+
+    <passes>
+        <pass target="nucleo" />    <!-- 0: o núcleo do desfoque -->
+        <pass target="alturaH" />   <!-- 1: a altura e o desfoque horizontal -->
+        <pass target="alturaV" />   <!-- 2: o desfoque vertical -->
+        <pass />                    <!-- 3: o pixel -->
+    </passes>
+
+    <shader><![CDATA[
+// ============================================================ o float32 do plugin
+// `um` vale 1, mas o compilador não sabe (vem de `acIterationCount`, que é 1 neste efeito). (a·b)·um não se funde
+// com a soma seguinte num fma: cada produto arredonda sozinho, como no plugin.
+float um;
+float fixa(float x) { return x * um; }
+float mul(float a, float b) { return (a * b) * um; }
+
+/** a·b = p + e, exato (Dekker). */
+vec2 produtoExato(float a, float b) {
+    float p = mul(a, b);
+    float t = mul(4097.0, a);
+    float ah = t - fixa(t - a);
+    float al = a - ah;
+    t = mul(4097.0, b);
+    float bh = t - fixa(t - b);
+    float bl = b - bh;
+    float e = fixa(fixa(fixa(mul(ah, bh) - p) + mul(ah, bl)) + mul(al, bh)) + mul(al, bl);
+    return vec2(p, e);
+}
+
+float restoDaDivisao(float a, float b, float q) {
+    vec2 p = produtoExato(q, b);
+    return fixa(a - p.x) - p.y;
+}
+
+/** a / b arredondado como no IEEE (a ≥ 0, b > 0): a divisão da GPU pode errar o último bit. */
+float divisao(float a, float b) {
+    if (a == 0.0) return 0.0;
+    float q = a / b;
+    float e = restoDaDivisao(a, b, q);
+    for (int i = 0; i < 4; i++) {
+        float q2 = uintBitsToFloat(floatBitsToUint(q) + (e > 0.0 ? 1u : 0xFFFFFFFFu));
+        float e2 = restoDaDivisao(a, b, q2);
+        if (abs(e2) < abs(e)) { q = q2; e = e2; } else break;
+    }
+    return q;
+}
+
+/** O valor do controle em 16.16, como o AE o entrega ao plugin: o float32 · 65536, meio para longe do zero. */
+int fixo(float v) {
+    float m = abs(v) * 65536.0;
+    float i = floor(m);
+    int r = int(i) + (m - i >= 0.5 ? 1 : 0);
+    return v < 0.0 ? -r : r;
+}
+
+/** O 16.16 de volta: (double)i · (1/65536) — em float (24 bits) basta para o que a luz usa. */
+float deFixo(int i) { return float(i) * (1.0 / 65536.0); }
+
+// Um uint inteiro nos 4 bytes de um texel RGBA8 (o buffer do motor é de 8 bits).
+vec4 guardar(uint b) {
+    return vec4(float(b & 255u), float((b >> 8) & 255u), float((b >> 16) & 255u), float(b >> 24)) / 255.0;
+}
+uint lerUint(sampler2D t, ivec2 p) {
+    uvec4 c = uvec4(texelFetch(t, p, 0) * 255.0 + 0.5);
+    return c.x | (c.y << 8) | (c.z << 16) | (c.w << 24);
+}
+float lerFloat(sampler2D t, ivec2 p) { return uintBitsToFloat(lerUint(t, p)); }
+
+// ============================================================ a camada
+int W, H;                 // a camada do AE (px), dentro do buffer a partir de `inicio`
+ivec2 inicio;
+bool dePe;
+float escala;             // a escala da resolução (1 na exportação), como o downsample do plugin
+
+/** Um pixel da camada (RGBA 0..255, cor reta) na orientação da IMAGEM (a linha 0 é o topo). */
+ivec4 daCamada(int x, int y) {
+    ivec2 b = inicio + ivec2(x, dePe ? H - 1 - y : y);
+    return ivec4(texelFetch(inputImg, b, 0) * 255.0 + 0.5);
+}
+
+/** O texel de um buffer de altura que guarda o pixel (x, y) da imagem. */
+ivec2 noBuffer(int x, int y) { return inicio + ivec2(x, dePe ? H - 1 - y : y); }
+
+// ============================================================ dois floats (~48 bits), para o double das constantes
+vec2 somaExata(float a, float b) {
+    float s = fixa(a + b);
+    float bb = fixa(s - a);
+    return vec2(s, fixa(fixa(a - fixa(s - bb)) + fixa(b - bb)));
+}
+vec2 somaRapida(float a, float b) {
+    float s = fixa(a + b);
+    return vec2(s, fixa(b - fixa(s - a)));
+}
+vec2 dfSoma(vec2 a, vec2 b) {
+    vec2 s = somaExata(a.x, b.x);
+    vec2 t = somaExata(a.y, b.y);
+    s = somaRapida(s.x, fixa(s.y + t.x));
+    return somaRapida(s.x, fixa(s.y + t.y));
+}
+vec2 dfMul(vec2 a, vec2 b) {
+    vec2 p = produtoExato(a.x, b.x);
+    return somaRapida(p.x, fixa(p.y + fixa(mul(a.x, b.y) + mul(a.y, b.x))));
+}
+// Macros, não `const`: o GLSL ES 3.00 não aceita uintBitsToFloat num inicializador constante (28/11/2026: o
+// compilador de referência e os drivers estritos recusavam o shader inteiro; o efeito sumia).
+#define D_0_01 vec2(uintBitsToFloat(0x3C23D70Au), uintBitsToFloat(0x2F75C28Fu))
+#define D_1E6 vec2(uintBitsToFloat(0x358637BDu), uintBitsToFloat(0x2735ED8Du))
+
+// ============================================================ o relevo (0x180006a20 até o desfoque)
+#define UM_255 uintBitsToFloat(0x3B808081u)   // (float)(1/255), a constante do plugin
+
+float cmin, topo;
+bool inverte, vazio;
+float raio;               // o raio do desfoque, (float)r
+int lado;                 // m = ⌊r⌋ + 1 vizinhos de cada lado (0 = sem desfoque)
+int prop;
+
+/** (float)(Cut · 1/65536 · 0,01 ± 1e-6): o double do plugin em dois floats (o 16.16 do Cut cabe exato no float). */
+float corteEmFloat(float cut, float sinal) {
+    vec2 x = dfMul(vec2(deFixo(fixo(cut)), 0.0), D_0_01);
+    vec2 s = dfSoma(x, sinal * D_1E6);
+    return s.x;
+}
+
+void constantes() {
+    float a = corteEmFloat(cortaMin, -1.0);
+    float b = corteEmFloat(cortaMax, 1.0);
+    vazio = a == b;
+    inverte = b <= a;
+    cmin = inverte ? fixa(1.0 - a) : a;
+    topo = abs(fixa(b - a));
+    prop = clamp(propriedade, 0, 5);
+    int fs = fixo(suavidade);
+    lado = 0;
+    raio = 0.0;
+    if (fs > 0) {
+        float r = min(deFixo(fs), 500.0);
+        if (escala != 1.0) r = r * escala;
+        raio = min(r, 1000.0);
+        lado = int(raio) + 1;
+    }
+}
+
+/** O canal do Property (0x180005bd0), em inteiros, do pixel reto. */
+int canal(ivec4 p) {
+    if (prop == 0) return p.r;
+    if (prop == 1) return p.g;
+    if (prop == 2) return p.b;
+    if (prop == 3) return p.a;
+    if (prop == 4) return (p.g * 204 + p.r * 117 + p.b * 64) / 385;
+    return (p.b + p.g + p.r) / 3;
+}
+
+/** A altura do pixel (x, y), antes do desfoque. */
+float alturaDe(int x, int y) {
+    float v = mul(float(canal(daCamada(x, y))), UM_255);
+    return inverte ? fixa(fixa(1.0 - v) - cmin) : fixa(v - cmin);
+}
+
+// ============================================================ o núcleo (0x1800078e0)
+int nNucleo;
+float f17, inv17;
+
+float pesoCru(int i) {
+    float t = mul(fixa(f17 - float(i)), inv17);
+    if (!(t > 0.0)) return 0.0;
+    if (!(t < 1.0)) return 1.0;
+    return mul(fixa(3.0 - mul(t, 2.0)), mul(t, t));
+}
+
+float peso(int k) { return lerFloat(nucleo, ivec2(k, 0)); }
+float resto(int k) { return lerFloat(nucleo, ivec2(k, 1)); }
+
+// ============================================================ o efeito
+void main() {
+    um = float(min(acIterationCount, 1));
+    ivec2 buf = textureSize(inputImg, 0);
+    // A camada do AE dentro do buffer (a mídia encaixada; texto, forma e sólido: a composição inteira): o efeito do AE
+    // roda no tamanho DELA. Fora dela não há saída.
+    ivec2 tam = clamp(ivec2(floor(acCamada * vec2(buf) + 0.5)), ivec2(1), buf);
+    inicio = (buf - tam) / 2;
+    W = tam.x; H = tam.y;
+    dePe = acEntradaDePe == 1;
+    escala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+    constantes();
+    ivec2 t = ivec2(gl_FragCoord.xy);
+
+    if (acPass == 0) {
+        // o núcleo: linha 0 = w[k], linha 1 = cum[k] (a soma de w[k..n], de n para baixo, como o plugin)
+        if (lado == 0) { fragColor = vec4(0.0); return; }
+        f17 = fixa(raio + 1.0);
+        nNucleo = int(f17) + 1;
+        inv17 = divisao(1.0, f17);
+        float soma = 0.5;
+        for (int i = 1; i <= nNucleo; i++) soma = fixa(soma + pesoCru(i));
+        float esc = divisao(0.5, soma);
+        int k = t.x;
+        if (k > nNucleo) { fragColor = vec4(0.0); return; }
+        if (t.y == 0) {
+            fragColor = guardar(floatBitsToUint(mul(k == 0 ? 1.0 : pesoCru(k), esc)));
+            return;
+        }
+        float acc = 0.0;
+        // (o limite de baixo vai DENTRO do laço: com `j >= k` no for, o driver da AMD do PC rodou o laço inteiro)
+        for (int j = nNucleo; j >= 1; j--) {
+            if (j >= k) acc = fixa(acc + mul(pesoCru(j), esc));
+        }
+        fragColor = guardar(floatBitsToUint(acc));
+        return;
+    }
+
+    // os passes da imagem: o pixel (x, y) da camada na orientação da imagem
+    ivec2 local = t - inicio;
+    if (local.x < 0 || local.y < 0 || local.x >= W || local.y >= H || vazio) { fragColor = vec4(0.0); return; }
+    int x = local.x, y = dePe ? H - 1 - local.y : local.y;
+
+    if (acPass == 1) {
+        // FUN_180007af0 + 0x180007800: a linha, com a borda repetida pela soma do resto
+        if (lado == 0) { fragColor = guardar(floatBitsToUint(alturaDe(x, y))); return; }
+        float f = mul(alturaDe(x, y), peso(0));
+        for (int k = 1; k <= lado; k++) {
+            int q = x - k;
+            if (q <= 0) { f = fixa(f + mul(resto(k), alturaDe(0, y))); break; }
+            f = fixa(f + mul(peso(k), alturaDe(q, y)));
+        }
+        for (int k = 1; k <= lado; k++) {
+            int q = x + k;
+            if (q >= W - 1) { f = fixa(f + mul(resto(k), alturaDe(W - 1, y))); break; }
+            f = fixa(f + mul(peso(k), alturaDe(q, y)));
+        }
+        fragColor = guardar(floatBitsToUint(f));
+        return;
+    }
+
+    if (acPass == 2) {
+        // FUN_180007ce0: a coluna, do mesmo jeito
+        float c0 = lerFloat(alturaH, noBuffer(x, y));
+        if (lado == 0) { fragColor = guardar(floatBitsToUint(c0)); return; }
+        float f = mul(c0, peso(0));
+        for (int k = 1; k <= lado; k++) {
+            int q = y - k;
+            if (q <= 0) { f = fixa(f + mul(resto(k), lerFloat(alturaH, noBuffer(x, 0)))); break; }
+            f = fixa(f + mul(peso(k), lerFloat(alturaH, noBuffer(x, q))));
+        }
+        for (int k = 1; k <= lado; k++) {
+            int q = y + k;
+            if (q >= H - 1) { f = fixa(f + mul(resto(k), lerFloat(alturaH, noBuffer(x, H - 1)))); break; }
+            f = fixa(f + mul(peso(k), lerFloat(alturaH, noBuffer(x, q))));
+        }
+        fragColor = guardar(floatBitsToUint(f));
+        return;
+    }
+
+    // ============================================================ o pixel (0x1800056b0)
+    ivec4 p = daCamada(x, y);
+    float h = lerFloat(alturaV, noBuffer(x, y));
+    float hl = lerFloat(alturaV, noBuffer(max(x - 1, 0), y));
+    float hu = lerFloat(alturaV, noBuffer(x, max(y - 1, 0)));
+    bool algumNeg = h < 0.0 || hl < 0.0 || hu < 0.0;
+    bool todosNeg = h < 0.0 && hl < 0.0 && hu < 0.0;
+    bool algumAcima = h > topo || hl > topo || hu > topo;
+    bool todosAcima = h > topo && hl > topo && hu > topo;
+    if (todosNeg || todosAcima || p.a == 0) { fragColor = vec4(0.0); return; }
+
+    // a normal
+    float k = deFixo(fixo(altura)) * escala;
+    float nx = (hl - h) * k, ny = (hu - h) * k, nz = h + 1.0e-5;
+    float il = 1.0 / sqrt(ny * ny + nx * nx + nz * nz);
+    nx *= il; ny *= il; nz *= il;
+
+    // a luz (FUN_180002980 distante, FUN_180002da0 de ponto)
+    float Wc = float(W) / escala, Hc = float(H) / escala;   // a camada em px do tamanho cheio
+    float lh = deFixo(fixo(alturaLuz)) * 0.01;
+    float Lx, Ly, Lz;
+    if (tipoLuz == 1) {
+        // O ponto como FRAÇÃO da camada, na orientação da imagem: cru (`pontos="camada"`), como no CC Burn Film, e
+        // levado ao buffer só quando a camada não o ocupa inteiro.
+        vec2 uv = acPontoNoBuffer(posLuz);
+        vec2 simples = dePe ? vec2(posLuz.x, 1.0 - posLuz.y) : posLuz;
+        vec2 fr = posLuz;
+        if (!(ivec2(W, H) == textureSize(inputImg, 0) && all(lessThan(abs(uv - simples), vec2(1.0e-6))))) {
+            vec2 cb = uv * vec2(textureSize(inputImg, 0)) - vec2(inicio);
+            if (dePe) cb.y = float(H) - cb.y;
+            fr = cb / vec2(W, H);
+        }
+        float Px = deFixo(fixo(fr.x * Wc)), Py = deFixo(fixo(fr.y * Hc));
+        float dx = Px - float(x) / escala, dy = Py - float(y) / escala, dz = (Hc + Wc) * lh * 0.5;
+        float r = 1.0 / (sqrt(dy * dy + dx * dx + dz * dz) + 1.0e-5);
+        Lx = r * dx; Ly = r * dy; Lz = dz * r;
+    } else {
+        // o ângulo em 16.16, reduzido a uma volta (sen e cos não mudam) antes de virar radiano
+        int af = fixo(direcaoLuz);
+        int volta = 360 * 65536;
+        int aa = abs(af);
+        aa = aa - volta * (aa / volta);
+        float th = deFixo(af < 0 ? -aa : aa) * 0.017453292519943295;
+        float u = 1.0 - abs(lh);
+        Lx = sin(th) * u; Ly = -cos(th) * u; Lz = lh;
+        float n = sqrt(Ly * Ly + Lx * Lx + Lz * Lz);
+        if (n != 0.0) { Lx /= n; Ly /= n; Lz /= n; }
+    }
+    float d = ny * Ly + nx * Lx + nz * Lz;
+    bool frente = d > 0.0;
+    float d2 = frente ? d : min(d * d * 9.0, 1.0);
+    float q2 = nz * -2.0;
+    float s = -(Ly * q2 * ny + Lx * q2 * nx + Lz * (nz * q2 + 1.0));
+    float expo = 65536.0 / float(max(fixo(rugosidade), 1));
+    if (expo <= 0.5) expo = 0.5;
+    float ps = s > 0.0 ? pow(s, expo) : 0.0;
+
+    // as cores dos controles em bytes, como o plugin as recebe em 8 bpc
+    vec3 cl = floor(clamp(corLuz.rgb, 0.0, 1.0) * 255.0 + 0.5);
+    vec3 ca = floor(clamp(corAmbiente.rgb, 0.0, 1.0) * 255.0 + 0.5);
+    float I = deFixo(fixo(intensidade)) * 0.01 * (1.0 / 255.0);
+    float A = deFixo(fixo(ambiente)) * 0.01, D = deFixo(fixo(difusa)) * 0.01, Du = deFixo(fixo(poeira)) * 0.01;
+    float S = deFixo(fixo(especular)) * 0.01, M = deFixo(fixo(metal)) * 0.01;
+    vec3 cor = cl * I;
+    vec3 amb = A * (ca * (1.0 / 255.0));
+    vec3 dif = amb + (frente ? d2 * (D * cor) : vec3(0.0));
+    vec3 dust = (1.0 - d2) * (Du * 0.5 * cor);
+    vec3 esp = ps * (S * max(cor, vec3(0.0)));
+    vec3 c = vec3(p.rgb) * (1.0 / 255.0);
+    vec3 v = (((c - 1.0) * M + 1.0) * esp + c * dif + dust) * 255.0;
+    vec3 rgb = clamp(floor(max(v, vec3(0.0))), 0.0, 255.0);
+
+    // o alfa e o corte (a cor não é multiplicada pelo alfa novo: é reta)
+    float a = float(p.a);
+    float mx = max(max(h, hl), hu), mn = min(min(h, hl), hu);
+    if (algumNeg) a = a * mx / ((mx - mn) + 1.0e-5);
+    else if (algumAcima) a = (1.0 - (mx - topo) / (((mx - topo) - (mn - topo)) + 1.0e-5)) * a;
+    int A8 = int(a) & 255;
+    fragColor = A8 == 0 ? vec4(0.0) : vec4(rgb, float(A8)) / 255.0;
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Clean (CapCut) — correção leve: whites lifted, pele mais clara, contraste leve.
+-->
+<effect
+    id="nova.effect.capcut.clean"
+    name="Clean (CapCut)"
+    name-en="Clean (CapCut)"
+    desc="Correção limpa: brancos lifted, pele clara."
+    desc-en="Clean correction: lifted whites, brightened skin."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,clean,limpo,brilho,natural,look">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 rgb = src.rgb;
+
+    vec3 clean = pow(rgb, vec3(0.92));
+    float y = dot(clean, vec3(0.299, 0.587, 0.114));
+    clean += vec3(0.04, 0.03, 0.02) * smoothstep(0.3, 0.9, y);
+    clean = clamp(clean, 0.0, 1.0);
+
+    // Saturacao limpa
+    float gray = dot(clean, vec3(0.299, 0.587, 0.114));
+    clean = mix(vec3(gray), clean, 1.08);
+
+    fragColor = vec4(mix(rgb, clean, intensity), src.a);
+}
+
+    ]]></shader>
+</effect>

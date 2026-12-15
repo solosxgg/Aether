@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_PARALLAXSTRIPS — o Parallax Strips do Sapphire (Boris FX), lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  Item 2 da docs/LISTA-100-EFEITOS-AE.md (usado em 16 presets).
+  Leitura: `tools/flavio100/ghidra/PARALLAX-LEIAME.md` (conta = entrada 53 da vtable, 0x180d81310); modelo
+  `tools/flavio100/benchmark/parallax.py`; shader × AE: `parallax_gpu.py`. xy com x em −1..1 e y = H/W no topo.
+      semente  = trunc(Seed · 4096)/4096                      (0x18110cf60)
+      faixa i  : u = hA(bits(i)); r(C) = −1 + 2·hB((u + C) ^ bits(semente))·2⁻³²;  z = i/(N − 1)
+                 esc = √(1 + Depth)^(2z − 1); velocidade, tamanho (Size·(2, 2·Rel Height), Size Vary X/Y) e shift
+                 variam com r(C) e levam esc; Full Height = altura 1000
+      posição  : grade 10 × 10 embaralhada (Fisher–Yates com hB(hA(bits(r + 1)) + bits(semente + 0,9))) + sorteio na
+                 célula; a faixa de x cresce do lado para onde as faixas andam (|Strip Speed| + Strip Speed Vary)
+      retângulo: canto = pos + (Motion · velocidade − largura/2, −altura/2), girado por Angle e somado ao
+                 All Strips Shift (px); a última faixa (z = 1) fica por cima
+      textura  : amostra bilinear em (xy − dir · shift_i · rtime^(1 + Slow Fade)) · Z Dist, com o Wrap; o pixel é
+                 avaliado no CANTO; fora das faixas, a fonte (· Z Dist) no centro do pixel
+      tempo    : quanto = quadro/(N − 1) (Automatic) ou 1 − Manual Amount; Fade End inverte o tempo, a velocidade e o shift
+      Show     : Result; Strips Over Source/Black = faixa i em cinza (i + 1)/N sobre a fonte / sobre preto
+  Dentro das faixas sai a cor RETA opaca (o alfa da camada não entra); fora, a fonte com o alfa dela.
+  MEDIDO (rodada 11, 8 bpc, 16 casos: 1, 2, 5 e 50 faixas, semente, tamanho, ângulo, All Strips Shift, movimento,
+  shift, Full Height, Size Vary, Z Dist, os três Show, quadro 20): ver os números em `parallax_gpu.py r11`.
+  O QUE SOBRA: o AE suaviza a borda das faixas (≈ 1 px; aqui a borda é dura) e algumas faixas cuja textura passa da
+  borda direita saem 1 px para o lado; o Ensure Full Coverage e as máscaras do Sapphire não entram.
+  Substitui a aproximação de 04/12 (faixas fixas com hash), que não tinha os controles do S_ParallaxStrips.
+  Nada rodou em aparelho.  iOS: GLSL ES 3.0 puro.
+-->
+<effect
+    id="nova.effect.sparallaxstrips"
+    name="S_ParallaxStrips"
+    name-en="S_ParallaxStrips"
+    desc="O Parallax Strips do Sapphire: faixas da imagem que andam em velocidades diferentes, como no After Effects."
+    desc-en="Sapphire's Parallax Strips: strips of the image moving at different speeds, as in After Effects."
+    category="distort"
+    tags="s_parallaxstrips,parallax strips,parallax,faixas,strips,profundidade,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <selector id="mode" label="Mode" default="0" options="Automatic|Manual" />
+        <slider id="manualAmount" label="Manual Amount" default="1.0" min="0.0" max="10.0" step="0.01" snap="0.0,1.0" showIf="mode=1" />
+        <slider id="nStrips" label="N Strips" default="50.0" min="1.0" max="1000.0" step="1.0" snap="1.0,10.0,50.0,100.0" />
+        <slider id="size" label="Size" default="0.35" min="0.0" max="2.0" step="0.01" snap="0.35" />
+        <slider id="relHeight" label="Rel Height" default="0.3" min="0.001" max="5.0" step="0.01" snap="0.3,1.0" />
+        <slider id="sizeVaryX" label="Size Vary X" default="0.1" min="0.0" max="1.0" step="0.01" snap="0.0,0.1" />
+        <slider id="sizeVaryY" label="Size Vary Y" default="0.1" min="0.0" max="1.0" step="0.01" snap="0.0,0.1" />
+        <slider id="angle" label="Angle" default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0,90.0,-90.0" />
+        <slider id="depth" label="Depth" default="2.0" min="0.0" max="20.0" step="0.1" snap="0.0,2.0" />
+        <slider id="stripSpeed" label="Strip Speed" default="0.4" min="-2.0" max="2.0" step="0.01" snap="0.0,0.4" />
+        <slider id="stripSpeedVary" label="Strip Speed Vary" default="0.0" min="0.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="shiftAmount" label="Shift Amount" default="0.6" min="-2.0" max="2.0" step="0.01" snap="0.0,0.6" />
+        <slider id="shiftVary" label="Shift Vary" default="0.0" min="0.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="allShiftX" label="All Strips Shift X" default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="allShiftY" label="All Strips Shift Y" default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="zDist" label="Z Dist" default="1.0" min="0.2" max="2.0" step="0.01" snap="1.0" />
+        <selector id="show" label="Show" default="0" options="Result|Strips Over Source|Strips Over Black" />
+        <slider id="slowFade" label="Slow Fade" default="0.9" min="0.0" max="2.0" step="0.01" snap="0.9" />
+        <switch id="fullHeight" label="Full Height" default="false" />
+        <selector id="fade" label="Fade" default="1" options="Start|End" />
+        <selector id="wrap" label="Wrap" default="2" options="No|Tile|Reflect" />
+        <slider id="seed" label="Seed" default="0.123" min="0.0" max="100.0" step="0.001" />
+        <!-- A grade 10 × 10 embaralhada, montada uma vez por quadro (passe 0): perm[k] no R de cada texel. -->
+        <texture id="permT" src="buffer" width="100" height="1" filter="nearest" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="mode" value="1" />
+        <set param="manualAmount" value="0.6" ate="0.0" />
+    </preview>
+
+    <passes>
+        <pass target="permT" />    <!-- 0: a grade embaralhada (só depende da semente), 100 números -->
+        <pass />                   <!-- 1: as faixas -->
+    </passes>
+
+    <shader><![CDATA[
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para cima). */
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (o All Strips Shift é em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? clamp(acEscalaDePixel, 1e-3, 1.0) : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+/** O texel (x, linha a partir do TOPO) da camada. */
+vec4 texel(int x, int y) {
+    int yb = gDePe ? gN.y - 1 - y : y;
+    return texelFetch(inputImg, gInicio + ivec2(x, yb), 0);
+}
+
+// ---- os hashes do Sapphire (0x180d7b240) ------------------------------------------------------
+uint hA(uint x) {
+    x += x << 12u; x ^= x >> 22u; x += x << 4u; x ^= x >> 9u;
+    x += x << 10u; x ^= x >> 2u; x += x << 7u; x ^= x >> 12u;
+    return x;
+}
+uint hB(uint x) {
+    x += x << 16u; x ^= x >> 13u; x += x << 4u; x ^= x >> 7u;
+    x += x << 10u; x ^= x >> 5u; x += x << 8u; x ^= x >> 16u;
+    return x;
+}
+float u01(uint h) { return float(h) * 2.3283064365386963e-10; }
+
+/** O Wrap na coordenada contínua do pixel (0..n): No deixa sair, Tile repete, Reflect espelha em 0 e em n. */
+float dobra(float u, float n) {
+    if (wrap == 2) { u = u - 2.0 * n * floor(u / (2.0 * n)); return u > n ? 2.0 * n - u : u; }
+    if (wrap == 1) return u - n * floor(u / n);
+    return u;
+}
+
+vec4 pega(int x, int y, bool opaca) {
+    if (wrap == 0 && (x < 0 || y < 0 || x >= gN.x || y >= gN.y)) return vec4(0.0);
+    vec4 s = texel(clamp(x, 0, gN.x - 1), clamp(y, 0, gN.y - 1));
+    return opaca ? vec4(s.rgb, 1.0) : vec4(s.rgb * s.a, s.a);
+}
+
+/** Bilinear em X, Y do Sapphire (a imagem vai de x −1..1, y = H/W no topo). Devolve pré-multiplicado. */
+vec4 amostra(vec2 P, bool opaca) {
+    float W = float(gN.x), H = float(gN.y);
+    float px = dobra((P.x + 1.0) * W * 0.5 - 0.5, W);
+    float py = dobra((H / W - P.y) * W * 0.5 - 0.5, H);
+    float fx0 = floor(px), fy0 = floor(py);
+    int x0 = int(fx0), y0 = int(fy0);
+    float fx = px - fx0, fy = py - fy0;
+    vec4 a = mix(pega(x0, y0, opaca), pega(x0 + 1, y0, opaca), fx);
+    vec4 b = mix(pega(x0, y0 + 1, opaca), pega(x0 + 1, y0 + 1, opaca), fx);
+    return mix(a, b, fy);
+}
+
+/** Quanto da animação já passou: quadro/(N − 1) da camada (Automatic) ou 1 − Manual Amount. */
+float quanto() {
+    if (mode == 1) return 1.0 - q16(manualAmount);
+    float dq = acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0;
+    int N = max(int(floor(acDuracaoDaCamada / dq + 0.5)), 1);
+    float f = floor(acTime / dq + 0.5);
+    return N > 1 ? f / float(N - 1) : 0.0;
+}
+
+void main() {
+    // ---- 0: a grade 10 × 10 embaralhada (0x180d7bcb0). Só depende da semente: antes era refeita em CADA pixel (100
+    // trocas num vetor com índice variável). Contas inteiras e a mesma semente da conta abaixo: bit a bit igual.
+    if (acPass == 0) {
+        float sd0 = trunc(q16(seed) * 4096.0) * (1.0 / 4096.0);
+        float sd90 = sd0 + 0.9;
+        uint sp0 = floatBitsToUint(sd90);
+        int perm[100];
+        for (int k = 0; k < 100; k++) perm[k] = k;
+        for (int r = 99; r >= 1; r--) {
+            uint h = hB(hA(floatBitsToUint(float(r + 1))) + sp0);
+            int j = int(floor(float(h) * 2.3283064e-05)) % (r + 1);
+            int tmp = perm[r]; perm[r] = perm[j]; perm[j] = tmp;
+        }
+        fragColor = vec4(float(perm[clamp(int(gl_FragCoord.x), 0, 99)]) / 255.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN))) {
+        fragColor = texelFetch(inputImg, t, 0);
+        return;
+    }
+    if (gDePe) q.y = gN.y - 1 - q.y;           // q.y = linha a partir do topo
+
+    float W = float(gN.x);
+    float Wcheia = W / gEscala;
+    float a = float(gN.y) / W;
+    // o desenho avalia o pixel no CANTO; a fonte sem faixa, no centro
+    vec2 X = vec2(float(q.x) * 2.0 / W - 1.0, a - float(q.y) * 2.0 / W);
+
+    int n = clamp(int(floor(q16(nStrips) + 0.5)), 1, 1000);
+    bool fim = fade == 1;
+    float speed = fim ? -q16(stripSpeed) : q16(stripSpeed);
+    float shift = fim ? -q16(shiftAmount) : q16(shiftAmount);
+    float speedv = q16(stripSpeedVary);
+    float sd = trunc(q16(seed) * 4096.0) * (1.0 / 4096.0);
+    uint sb = floatBitsToUint(sd);
+    float sd9 = sd + 0.9;
+    uint sp = floatBitsToUint(sd9);
+
+    float amount = quanto();
+    float rt = fim ? 1.0 - amount : amount;
+    float motion = rt;
+    float shp = pow(max(rt, 0.0), 1.0 + q16(slowFade));
+
+    float th = q16(angle) / 360.0 * 6.283185307179586;
+    float c = cos(th), s = sin(th);
+    vec2 Q = X - vec2(q16(allShiftX), q16(allShiftY)) * 2.0 / Wcheia;
+    vec2 S = vec2(Q.x * c + Q.y * s, -Q.x * s + Q.y * c);
+
+    // a grade 10 × 10 embaralhada (0x180d7bcb0): montada no passe 0
+    float e = abs(speed) + speedv;
+    vec2 lo = vec2(-1.1 - (speed >= 0.0 ? e : 0.0), -1.1);
+    vec2 hi = vec2(1.1 + (speed >= 0.0 ? 0.0 : e), 1.1);
+    vec2 cel = (hi - lo) / 10.0;
+    float sz = q16(size);
+    vec2 s2 = vec2(2.0 * sz, 2.0 * sz * q16(relHeight));
+    float vx = q16(sizeVaryX), vy = q16(sizeVaryY), dep = q16(depth), shv = q16(shiftVary);
+    float base = sqrt(1.0 + dep);
+
+    // a última faixa (z = 1) fica por cima: procura de trás para a frente
+    int dono = -1;
+    float shDono = 0.0;
+    for (int i = n - 1; i >= 0; i--) {
+        float z = n > 1 ? float(i) / float(n - 1) : 0.0;
+        float esc = pow(base, 2.0 * clamp(z, 0.0, 1.0) - 1.0);
+        uint u = hA(floatBitsToUint(float(i)));
+        float spI = (speed + speedv * (-1.0 + 2.0 * u01(hB((u + 0xf404fdacu) ^ sb)))) * esc;
+        vec2 tam = vec2((s2.x + s2.x * vx * (-1.0 + 2.0 * u01(hB((u + 0xc6bd3423u) ^ sb)))) * esc,
+                        (s2.y + s2.y * vy * (-1.0 + 2.0 * u01(hB((u + 0x4c2bab1du) ^ sb)))) * esc);
+        if (fullHeight) tam.y = 1000.0;
+        int k = int(floor(texelFetch(permT, ivec2(i % 100, 0), 0).r * 255.0 + 0.5));
+        vec2 pos = lo + vec2(float(k % 10), float(k / 10)) * cel
+                 + cel * vec2(u01(hB((u + 0x56afcf08u) ^ sp)), u01(hB((u + 0x36722e55u) ^ sp)));
+        vec2 p0 = vec2(pos.x + motion * spI - tam.x * 0.5, pos.y - tam.y * 0.5);
+        vec2 p1 = p0 + tam;
+        if (S.x >= p0.x && S.x < p1.x && S.y >= p0.y && S.y < p1.y) {
+            dono = i;
+            shDono = (shift + shv * (-1.0 + 2.0 * u01(hB((u + 0x6255b502u) ^ sb)))) * esc;
+            break;
+        }
+    }
+
+    float zd = q16(zDist);
+    vec4 r;
+    if (dono >= 0) {
+        if (show != 0) {
+            float g = float(dono + 1) / float(n);
+            r = vec4(g, g, g, 1.0);
+        } else {
+            float off = -shDono * shp;      // medido: amostra em X − direção · shift
+            r = amostra((X + vec2(c, s) * off) * zd, true);
+        }
+    } else if (show == 2) {
+        r = vec4(0.0, 0.0, 0.0, 1.0);
+    } else {
+        vec2 Xc = vec2((float(q.x) + 0.5) * 2.0 / W - 1.0, a - (float(q.y) + 0.5) * 2.0 / W);
+        r = amostra(Xc * zd, false);
+    }
+
+    float al = clamp(r.a, 0.0, 1.0);
+    vec3 reta = al > 0.0 ? clamp(r.rgb / al, 0.0, 1.0) : vec3(0.0);
+    fragColor = vec4(reta, al);
+}
+    ]]></shader>
+</effect>

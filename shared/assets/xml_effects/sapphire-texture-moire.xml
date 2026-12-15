@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_TEXTUREMOIRE — o Texture Moire do Sapphire (Boris FX), lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  A receita está em texto na DLL (def_effect Texture_Moire + defun moire_tex + dest_combine_texture_with_bg,
+  `tools/sapphire/extrair.py Texture_Moire`). W = a largura da camada, xy com x em −1..1 e y = H/W no topo:
+      d_A   = |rotate(xy − A Center, A Rotate/360 voltas)·(1/A Rel Width, 1)|   (B igual; o Rotate do AE com o sinal trocado)
+      f     = Frequency/2 · (Rel Freq Red, Green, Blue);  f_A = A Rel Freq · f
+      fase  = Phase Start + Phase Speed·t + (Phase Red, Green, Blue);  m = Moire Phase + Moire Speed·t   (t em segundos)
+      moire = sen(2π(d_A·f_A − (fase + m)))·A Color·A Brightness + sen(2π(d_B·f_B − (fase − m)))·B Color·B Brightness
+      tex   = sat_scale(lerp(Offset0 + Color0, Brightness1·Color1, Double Space Rings ? moire : |moire|), Saturation)
+              sat_scale(c, k) = k·c + (1 − k)·(5R + 8G + 3B)/16
+      saída = Combine(tex, b = camada pré-multiplicada · Bg Brightness): Texture Only tex, Mult tex·b, Add tex + b,
+              Screen máx(tex, b, tex + b − tex·b), Difference |tex − b|, Overlay (decide pelo b), como cor reta com o
+              alfa da camada (Output Opacity Normal)
+  O padrão do AE para os centros é uma fração da camada: A (0,45; 0,56) e B (0,54; 0,43); A Color e B Color 127/255.
+  MEDIDO (tools/flavio100/benchmark, `texturemoire.py r21` e `r24`, 8 bpc, 20 casos): o modelo ≤ 1 nível do AE em
+  99,5–99,9% dos pixels; este shader na GPU do PC (`texturemoire_gpu.py`) ≤ 1 nível em 100% dos pixels de todos os casos (frequências por canal, fases no tempo, Moire Phase/Speed, Rel Freq/Width/Rotate de A e B, brilhos, cores,
+  Color0/Color1/Brightness1/Offset0, Saturation 0 e 2, Double Space Rings, os 6 Combine, alfa).
+  O QUE NÃO ENTROU: Input Opacity e Output Opacity fora do padrão, as máscaras e o mocha. Nada rodou em aparelho.
+  Substitui a aproximação de 04/12.
+-->
+<effect
+    id="nova.effect.stexturemoire"
+    name="S_TextureMoire"
+    name-en="S_TextureMoire"
+    desc="O Texture Moire do Sapphire: dois conjuntos de anéis que se cruzam e formam o moiré colorido, igual ao After Effects."
+    desc-en="Sapphire's Texture Moire: two sets of rings crossing into a colored moire, as in After Effects."
+    category="generate"
+    tags="s_texturemoire,texture moire,moire,moiré,aneis,anéis,interferencia,textura,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="frequency" label="Frequency" default="20.0" min="0.5" max="200.0" step="0.1" snap="20.0" />
+        <slider id="relFreqRed" label="Rel Freq Red" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="relFreqGreen" label="Rel Freq Green" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="relFreqBlue" label="Rel Freq Blue" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <switch id="doubleSpaceRings" label="Double Space Rings" default="false" />
+        <slider id="phaseStart" label="Phase Start" default="0.0" min="-5.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="phaseSpeed" label="Phase Speed" default="1.0" min="-10.0" max="10.0" step="0.01" snap="0.0,1.0" />
+        <slider id="phaseRed" label="Phase Red" default="0.2" min="-5.0" max="5.0" step="0.01" snap="0.2" />
+        <slider id="phaseGreen" label="Phase Green" default="0.1" min="-5.0" max="5.0" step="0.01" snap="0.1" />
+        <slider id="phaseBlue" label="Phase Blue" default="0.0" min="-5.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="moirePhase" label="Moire Phase" default="0.0" min="-5.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="moireSpeed" label="Moire Speed" default="1.0" min="-10.0" max="10.0" step="0.01" snap="0.0,1.0" />
+        <point id="aCenter" group="A Details" label="A Center" defaultX="0.45" defaultY="0.56" />
+        <slider id="aBrightness" group="A Details" label="A Brightness" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <color id="aColor" group="A Details" label="A Color" default="#7F7F7F" />
+        <slider id="aRelFreq" group="A Details" label="A Rel Freq" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="aRelWidth" group="A Details" label="A Rel Width" default="1.0" min="0.2" max="10.0" step="0.01" snap="1.0" />
+        <slider id="aRotate" group="A Details" label="A Rotate" default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0" />
+        <point id="bCenter" group="B Details" label="B Center" defaultX="0.54" defaultY="0.43" />
+        <slider id="bBrightness" group="B Details" label="B Brightness" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <color id="bColor" group="B Details" label="B Color" default="#7F7F7F" />
+        <slider id="bRelFreq" group="B Details" label="B Rel Freq" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="bRelWidth" group="B Details" label="B Rel Width" default="1.0" min="0.2" max="10.0" step="0.01" snap="1.0" />
+        <slider id="bRotate" group="B Details" label="B Rotate" default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0" />
+        <slider id="brightness1" label="Brightness1" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <color id="color1" label="Color1" default="#FFFFFF" />
+        <color id="color0" label="Color0" default="#000000" />
+        <slider id="offset0" label="Offset0" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="saturation" label="Saturation" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="bgBrightness" label="Bg Brightness" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <selector id="combine" label="Combine" default="0" options="Texture Only|Mult|Add|Screen|Difference|Overlay" />
+    </params>
+
+    <preview amostra="escuro">
+        <set param="frequency" value="12.0" />
+    </preview>
+
+    <shader><![CDATA[
+const float DOIS_PI = 6.283185307179586;
+
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para cima). */
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+vec3 cor8(vec4 c) { return floor(c.rgb * 255.0 + 0.5) / 255.0; }
+
+ivec2 gT, gN, gIni;
+bool gDePe;
+
+/** O ponto da Nova (0..1 da tela) no xy do Sapphire. */
+vec2 xyDoPonto(vec2 p) {
+    float W = float(gN.x);
+    vec2 cq = p * vec2(gT) - vec2(gIni);
+    if (gDePe) cq.y = float(gN.y) - cq.y;
+    return vec2(cq.x * 2.0 / W - 1.0, float(gN.y) / W - cq.y * 2.0 / W);
+}
+
+float distancia(vec2 xy, vec2 c, float relW, float giro) {
+    float th = q16(giro) / 360.0 * DOIS_PI;
+    vec2 d = xy - c;
+    vec2 r = vec2(d.x * cos(th) - d.y * sin(th), d.x * sin(th) + d.y * cos(th));
+    return length(r * vec2(1.0 / max(q16(relW), 1e-4), 1.0));
+}
+
+void main() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gIni = (gT - gN) / 2;
+    gDePe = acEntradaDePe == 1;
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    vec4 src = texelFetch(inputImg, t, 0);
+    ivec2 q = t - gIni;
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN))) { fragColor = src; return; }
+    if (gDePe) q.y = gN.y - 1 - q.y;
+
+    float W = float(gN.x);
+    vec2 xy = vec2((float(q.x) + 0.5) * 2.0 / W - 1.0, float(gN.y) / W - (float(q.y) + 0.5) * 2.0 / W);
+    float dA = distancia(xy, xyDoPonto(aCenter), aRelWidth, aRotate);
+    float dB = distancia(xy, xyDoPonto(bCenter), bRelWidth, bRotate);
+    vec3 f = q16(frequency) * 0.5 * vec3(q16(relFreqRed), q16(relFreqGreen), q16(relFreqBlue));
+    float tempo = acTime;
+    vec3 fase = vec3(q16(phaseStart) + q16(phaseSpeed) * tempo) + vec3(q16(phaseRed), q16(phaseGreen), q16(phaseBlue));
+    float m = q16(moirePhase) + q16(moireSpeed) * tempo;
+    vec3 mo = sin(DOIS_PI * (dA * q16(aRelFreq) * f - (fase + m))) * cor8(aColor) * q16(aBrightness)
+            + sin(DOIS_PI * (dB * q16(bRelFreq) * f - (fase - m))) * cor8(bColor) * q16(bBrightness);
+    vec3 k = doubleSpaceRings ? mo : abs(mo);
+    vec3 c0 = cor8(color0) + q16(offset0);
+    vec3 c1 = cor8(color1) * q16(brightness1);
+    vec3 tex = c0 + (c1 - c0) * k;
+    float sat = q16(saturation);
+    if (sat != 1.0) tex = tex * sat + (1.0 - sat) * dot(tex, vec3(0.3125, 0.5, 0.1875));
+
+    float A = src.a;
+    vec3 b = src.rgb * A * q16(bgBrightness);
+    vec3 rgb = tex;
+    if (combine == 1) rgb = tex * b;
+    else if (combine == 2) rgb = tex + b;
+    else if (combine == 3) rgb = max(tex, max(b, tex + (1.0 - tex) * b));
+    else if (combine == 4) rgb = abs(tex - b);
+    else if (combine == 5) {
+        for (int i = 0; i < 3; i++) {
+            float x = tex[i], y = b[i];
+            rgb[i] = (x > 1.0 || y > 1.0) ? max(x, y) : (y <= 0.5 ? 2.0 * x * y : 1.0 - 2.0 * (1.0 - x) * (1.0 - y));
+        }
+    }
+    fragColor = vec4(floor(clamp(rgb, 0.0, 1.0) * 255.0 + 0.5) / 255.0, A);
+}
+    ]]></shader>
+</effect>

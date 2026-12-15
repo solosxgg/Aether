@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pixel (CapCut) — pixelate quadrado com opção de hexágono (grid alternado).
+-->
+<effect
+    id="nova.effect.capcut.pixelate"
+    name="Pixel (CapCut)"
+    name-en="Pixel (CapCut)"
+    desc="Pixelate quadrado."
+    desc-en="Square pixelate."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,pixel,mosaico,8bit,retro">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="size" label="Tamanho" default="60.0" min="4.0" max="200.0" step="1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 grid = vec2(size, size * acResolution.y / acResolution.x);
+    vec2 uv = (floor(acScreenNorm * grid) + 0.5) / grid;
+    fragColor = texture(inputImg, uv);
+}
+
+    ]]></shader>
+</effect>

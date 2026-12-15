@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Electricity (CapCut) — arcos elétricos animados nas bordas da imagem.
+-->
+<effect
+    id="nova.effect.capcut.electricity"
+    name="Electricity (CapCut)"
+    name-en="Electricity (CapCut)"
+    desc="Arcos elétricos animados nas bordas."
+    desc-en="Animated electric arcs at edges."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,electric,raios,eletricidade,energia">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="0.8" min="0.0" max="2.0" step="0.01" />
+        <slider id="speed" label="Velocidade" default="2.0" min="0.1" max="8.0" step="0.1" />
+        <color id="arcColor" label="Cor" default="#80D0FF" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
+    return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
+               mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+}
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 uv = acScreenNorm;
+    float t = acTime * speed;
+
+    float arc = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float y = noise(vec2(uv.x * 8.0 + t * 1.5 + fi * 10.0, t * 0.5));
+        float d = abs(uv.y - y);
+        arc += smoothstep(0.02, 0.0, d) * (0.7 + 0.3 * fi);
+    }
+    arc *= intensity;
+
+    vec3 col = src.rgb + arcColor.rgb * arc;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

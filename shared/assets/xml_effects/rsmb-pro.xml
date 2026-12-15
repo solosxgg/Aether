@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   RSMB PRO — o ReelSmart Motion Blur Pro (RE:Vision) do After Effects
+  ============================================================================
+
+  Pedido do snow (12/11/2026): "faça o rsmb 100% igual do after effects". O
+  painel é o do RSMB Pro 6 do AE ("RS Motion Blur Pro A 3.x"), lido no
+  `RSMBPro_64.aex`: Display, Main_BG: Blur Amt (-2 a 10, padrão 0,5), Track
+  Frame (Auto | Previous | Next), Track Enhance (None | Delinearize) e
+  Main_BG: Sensitivity (0 a 100, padrão 70). O fluxo e o borrão são os do RSMB
+  comum (`render/PasseDoRsmb.kt`); o Track Frame escolhe o vizinho e o
+  Delinearize passa o cinza por gama 2,2 antes da pirâmide (OCLImageEnhanceGamma).
+
+  O QUE NÃO É O DO AE (docs/PENDENCIAS-DOS-EFEITOS-AE.md, RSMB): FG1 (camada
+  de frente com matte), Track Points, as máscaras do Main_BG, Track RGB+A,
+  360 Video, Draw Geom, Alt Motion Src e Blur Amt negativo. Display "FG 1
+  Blurred"/"BG Blurred" sem camada de frente é o mesmo borrado.
+-->
+<effect
+    id="nova.effect.rsmbpro"
+    name="RSMB Pro"
+    name-en="RSMB Pro"
+    desc="O ReelSmart Motion Blur Pro do After Effects: o mesmo borrão pelo movimento do RSMB, com o quadro rastreado (anterior ou seguinte), o realce do rastreio e o Display de lá."
+    desc-en="After Effects' ReelSmart Motion Blur Pro: the same motion-vector blur as RSMB, with the tracked frame (previous or next), track enhance and Display from there."
+    category="blur"
+    stage="rsmb"
+    tags="rsmb,rsmb pro,reelsmart,reel smart,revision,re:vision,motion blur,desfoque de movimento,borrão de movimento,optical flow,fluxo,smart motion blur">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <selector id="display" label="Mostrar"
+                  options="Cor borrada|Cor sem borrão" default="0" />
+        <slider id="blurAmount" group="Main_BG" label="Quantidade do borrão"
+                default="0.5" min="0.0" max="2.0" max-digitado="10.0" step="0.01" snap="0.5,1.0" />
+        <selector id="trackFrame" group="Rastreio" label="Quadro rastreado"
+                  options="Automático|Anterior|Seguinte" default="0" />
+        <selector id="trackEnhance" group="Rastreio" label="Realce do rastreio"
+                  options="Nenhum|Delinearizar" default="0" />
+        <slider id="motionSensitivity" group="Main_BG" label="Sensibilidade do movimento"
+                default="70.0" min="0.0" max="100.0" step="1.0" snap="70.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

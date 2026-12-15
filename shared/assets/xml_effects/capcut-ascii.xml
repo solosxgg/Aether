@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ASCII (CapCut) — simula arte ASCII: luma → densidade de "caractere" procedural.
+-->
+<effect
+    id="nova.effect.capcut.ascii"
+    name="ASCII (CapCut)"
+    name-en="ASCII (CapCut)"
+    desc="Arte ASCII procedural."
+    desc-en="Procedural ASCII art."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,ascii,arte,caracter,retro">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="size" label="Tamanho" default="80.0" min="20.0" max="200.0" step="1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 grid = vec2(size, size * acResolution.y / acResolution.x);
+    vec2 cell = floor(acScreenNorm * grid);
+    vec2 inner = fract(acScreenNorm * grid);
+    vec4 avg = texture(inputImg, (cell + 0.5) / grid);
+    float y = dot(avg.rgb, vec3(0.299, 0.587, 0.114));
+
+    // 5 níveis: vazio, ponto, linha curta, X, bloco
+    float v = 0.0;
+    if (y > 0.2) v = smoothstep(0.4, 0.3, distance(inner, vec2(0.5)));
+    if (y > 0.4) v = max(v, step(0.4, 1.0 - abs(inner.y - 0.5) * 2.0) * step(0.1, inner.x) * step(inner.x, 0.9));
+    if (y > 0.6) v = max(v, step(0.1, 1.0 - abs(inner.x - inner.y) - 0.1) + step(0.1, 1.0 - abs(1.0 - inner.x - inner.y) - 0.1));
+    if (y > 0.8) v = 1.0;
+    fragColor = vec4(vec3(v), avg.a);
+}
+
+    ]]></shader>
+</effect>

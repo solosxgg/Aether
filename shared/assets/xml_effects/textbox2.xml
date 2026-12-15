@@ -1,0 +1,394 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   CAIXA DE TEXTO (TextBox 2 do Plugin Everything, recriado)
+  ============================================================================
+
+  O TextBox 2 do After Effects desenha, na própria camada de texto, uma forma
+  que se ajusta sozinha ao texto — sem pai, sem matte, sem expressão. Ele tem:
+  forma automática / quadrada / círculo / polígono, expansão, cantos
+  arredondados e rotação própria. Este efeito faz o mesmo e leva o resto das
+  versões seguintes (borda, degradê, tamanho fixo).
+
+  ============================================================================
+   COMO ELE ACHA O TAMANHO DO TEXTO (quatro passes)
+  ============================================================================
+
+  Um shader de fragmento só enxerga o próprio pixel, e a caixa precisa saber
+  onde o texto COMEÇA e ACABA na camada inteira. Por isso uma redução em
+  pirâmide, de 8 bits, que só guarda os cantos:
+
+      passe 0  `blocos`  (1/16)   cada texel olha o seu bloco da camada e guarda
+                                   o menor e o maior canto do que tem alfa,
+                                   LOCAL ao bloco (cabe em 8 bits)
+      passe 1  `minimos` (1/256)  junta 16×16 blocos; grava o canto mínimo em
+                                   coordenada GLOBAL de 16 bits (alto/baixo)
+      passe 2  `maximos` (1/256)  o mesmo, para o canto máximo
+      passe 3  desenha: lê os poucos texels de `minimos`/`maximos`, acha a
+                                   caixa do texto e pinta a forma
+
+  Codificação: 0 = vazio (nenhum alfa no bloco). Valor real guardado como
+  1 + n, então um canto em zero nunca se confunde com "vazio". O tamanho do
+  texel do buffer vem de `dFdx(acScreenNorm)`, e não de `acResolution`: vale
+  também onde o buffer travou no mínimo de 8 px.
+
+  Medidas em pixel (expansão, borda, tamanho fixo) são da COMPOSIÇÃO e
+  passam por `acEscalaDePixel`, como pede o guia de efeitos.
+-->
+<effect
+    id="nova.effect.textbox2"
+    name="Caixa de texto"
+    name-en="TextBox"
+    desc="Uma forma que acompanha o texto sozinha: retângulo, quadrado, círculo, elipse ou polígono, com expansão, cantos arredondados, borda e degradê."
+    desc-en="A shape that follows your text automatically: rectangle, square, circle, ellipse or polygon, with expansion, rounded corners, border and gradient."
+    category="text"
+    layer="text"
+    tags="caixa,caixa de texto,textbox,text box,fundo do texto,legenda,etiqueta,label,destaque,highlight,forma,retângulo,círculo,polígono,arredondado,borda,padding,expansão,plugin everything">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="blocos" src="buffer" scale="0.0625" />
+        <texture id="minimos" src="buffer" scale="0.00390625" />
+        <texture id="maximos" src="buffer" scale="0.00390625" />
+
+        <selector id="shapeKind" label="Forma" default="0"
+            options="Automática|Retângulo|Quadrado|Círculo|Elipse|Polígono" />
+        <slider id="expand" label="Expansão" default="24.0" min="-200.0" max="500.0" step="0.5" snap="0.0" />
+        <slider id="roundness" label="Arredondamento" default="0.25" min="0.0" max="1.0" step="0.005"
+                type="relative-percent" snap="0.0" />
+        <color id="fillColor" label="Cor" default="#1A1A1AFF" />
+        <slider id="boxOpacity" label="Opacidade" default="1.0" min="0.0" max="1.0" step="0.005"
+                type="relative-percent" snap="1.0" />
+        <selector id="drawOrder" label="Ordem" default="0"
+            options="Atrás do texto|Na frente do texto|Só a caixa" />
+
+        <!-- ============================== Tamanho ========================== -->
+        <slider id="expX" group="Tamanho" label="Expansão horizontal" default="0.0" min="-200.0" max="500.0" step="0.5" snap="0.0" />
+        <slider id="expY" group="Tamanho" label="Expansão vertical" default="0.0" min="-200.0" max="500.0" step="0.5" snap="0.0" />
+        <slider id="polySides" group="Tamanho" label="Lados do polígono" default="6.0" min="3.0" max="16.0" step="1.0"
+                type="integer" showIf="shapeKind=5" />
+        <switch id="fixedSize" group="Tamanho" label="Tamanho fixo" default="false" />
+        <slider id="fixW" group="Tamanho" label="Largura fixa" default="400.0" min="1.0" max="4000.0" step="1.0"
+                showIf="fixedSize=true" />
+        <slider id="fixH" group="Tamanho" label="Altura fixa" default="120.0" min="1.0" max="4000.0" step="1.0"
+                showIf="fixedSize=true" />
+
+        <!-- ============================== Posição ========================== -->
+        <slider id="offX" group="Posição" label="Deslocamento X" default="0.0" min="-1000.0" max="1000.0" step="0.5" snap="0.0" />
+        <slider id="offY" group="Posição" label="Deslocamento Y" default="0.0" min="-1000.0" max="1000.0" step="0.5" snap="0.0" />
+        <spinner id="boxRot" group="Posição" label="Rotação" default="0.0" min="-3600.0" max="3600.0" step="0.1"
+                 ticks="0.0" type="angle" />
+
+        <!-- ============================== Borda ============================ -->
+        <slider id="borderW" group="Borda" label="Espessura da borda" default="0.0" min="0.0" max="100.0" step="0.5" snap="0.0" />
+        <color id="borderColor" group="Borda" label="Cor da borda" default="#FFFFFFFF" />
+        <selector id="borderPos" group="Borda" label="Posição da borda" default="0"
+            options="Dentro|Centro|Fora" />
+
+        <!-- ============================== Degradê ========================== -->
+        <switch id="useGradient" group="Degradê" label="Degradê" default="false" />
+        <color id="fillColor2" group="Degradê" label="Segunda cor" default="#FF2D55FF" showIf="useGradient=true" />
+        <spinner id="gradAngle" group="Degradê" label="Ângulo do degradê" default="90.0" min="-3600.0" max="3600.0" step="0.1"
+                 ticks="0.0,90.0,180.0,270.0" type="angle" showIf="useGradient=true" />
+
+        <!-- ============================== Avançado ========================= -->
+        <slider id="softness" group="Avançado" label="Suavidade da borda" default="0.5" min="0.0" max="40.0" step="0.1" snap="0.5" />
+        <slider id="alphaCut" group="Avançado" label="Limiar do alfa" default="0.05" min="0.0" max="1.0" step="0.005" snap="0.05" />
+    </params>
+
+    <presets>
+        <preset id="legenda" name="Legenda" name-en="Caption">
+            <value param="shapeKind" value="1" />
+            <value param="expand" value="18" />
+            <value param="roundness" value="0.2" />
+            <value param="fillColor" value="#000000" />
+            <value param="boxOpacity" value="0.75" />
+        </preset>
+        <preset id="capsula" name="Cápsula" name-en="Pill">
+            <value param="shapeKind" value="1" />
+            <value param="expand" value="20" />
+            <value param="roundness" value="1" />
+            <value param="fillColor" value="#FF2D55" />
+        </preset>
+        <preset id="circulo" name="Círculo" name-en="Circle">
+            <value param="shapeKind" value="3" />
+            <value param="expand" value="30" />
+            <value param="fillColor" value="#FFD400" />
+        </preset>
+        <preset id="hexagono" name="Hexágono" name-en="Hexagon">
+            <value param="shapeKind" value="5" />
+            <value param="polySides" value="6" />
+            <value param="expand" value="30" />
+            <value param="roundness" value="0.15" />
+            <value param="fillColor" value="#3B82F6" />
+        </preset>
+        <preset id="contorno" name="Só contorno" name-en="Outline only">
+            <value param="shapeKind" value="1" />
+            <value param="expand" value="22" />
+            <value param="roundness" value="0.3" />
+            <value param="boxOpacity" value="0" />
+            <value param="borderW" value="6" />
+            <value param="borderColor" value="#FFFFFF" />
+        </preset>
+    </presets>
+
+    <passes>
+        <pass target="blocos" />
+        <pass target="minimos" />
+        <pass target="maximos" />
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+
+#define PI 3.14159265
+#define MAXN 24
+
+// ---------------------------------------------------------------------------
+//  Codificação dos buffers de 8 bits
+// ---------------------------------------------------------------------------
+
+/** 8 bits: valor 0..1 -> 1..254 (0 fica livre para "vazio"). */
+float cod8(float v) { return (1.0 + floor(clamp(v, 0.0, 1.0) * 253.0 + 0.5)) / 255.0; }
+float dec8(float c) { return (floor(c * 255.0 + 0.5) - 1.0) / 253.0; }
+
+/** 16 bits em dois canais (alto, baixo); q = 0 é "vazio". */
+vec2 cod16(float u) {
+    float q = 1.0 + floor(clamp(u, 0.0, 1.0) * 65533.0 + 0.5);
+    float hi = floor(q / 256.0);
+    return vec2(hi, q - hi * 256.0) / 255.0;
+}
+float dec16(vec2 c) {
+    float q = floor(c.x * 255.0 + 0.5) * 256.0 + floor(c.y * 255.0 + 0.5);
+    return (q - 1.0) / 65533.0;
+}
+bool vazio(vec4 c) { return (c.r + c.g + c.b + c.a) < 0.002; }
+
+/** A célula do texel de saída, em uv: [c0, c1). Sai de dFdx/dFdy, não de acResolution. */
+void celula(out vec2 c0, out vec2 c1) {
+    vec2 d = vec2(abs(dFdx(acScreenNorm.x)), abs(dFdy(acScreenNorm.y)));
+    c0 = acScreenNorm - 0.5 * d;
+    c1 = acScreenNorm + 0.5 * d;
+}
+
+// ---------------------------------------------------------------------------
+//  Passe 0: cantos do alfa em cada bloco
+// ---------------------------------------------------------------------------
+vec4 passeBlocos() {
+    ivec2 S = textureSize(inputImg, 0);
+    vec2 Sf = vec2(S);
+    vec2 c0, c1;
+    celula(c0, c1);
+    ivec2 t0 = clamp(ivec2(ceil(c0 * Sf - 0.5)), ivec2(0), S);
+    ivec2 t1 = clamp(ivec2(ceil(c1 * Sf - 0.5)), ivec2(0), S);
+    ivec2 n = min(t1 - t0, ivec2(MAXN));
+    ivec2 mn = ivec2(1000000);
+    ivec2 mx = ivec2(-1);
+    for (int j = 0; j < MAXN; j++) {
+        if (j >= n.y) break;
+        for (int i = 0; i < MAXN; i++) {
+            if (i >= n.x) break;
+            ivec2 t = t0 + ivec2(i, j);
+            if (texelFetch(inputImg, t, 0).a > alphaCut) {
+                mn = min(mn, t);
+                mx = max(mx, t);
+            }
+        }
+    }
+    if (mx.x < 0) return vec4(0.0);
+    vec2 d = c1 - c0;
+    vec2 lo = clamp((vec2(mn) / Sf - c0) / d, 0.0, 1.0);
+    vec2 hi = clamp((vec2(mx + 1) / Sf - c0) / d, 0.0, 1.0);
+    return vec4(cod8(lo.x), cod8(lo.y), cod8(hi.x), cod8(hi.y));
+}
+
+// ---------------------------------------------------------------------------
+//  Passes 1 e 2: junta os blocos (mínimo ou máximo), coordenada global 16 bits
+// ---------------------------------------------------------------------------
+vec4 passeJunta(bool maximo) {
+    ivec2 S = textureSize(blocos, 0);
+    vec2 Sf = vec2(S);
+    vec2 c0, c1;
+    celula(c0, c1);
+    ivec2 t0 = clamp(ivec2(ceil(c0 * Sf - 0.5)), ivec2(0), S);
+    ivec2 t1 = clamp(ivec2(ceil(c1 * Sf - 0.5)), ivec2(0), S);
+    ivec2 n = min(t1 - t0, ivec2(MAXN));
+    vec2 mn = vec2(2.0);
+    vec2 mx = vec2(-1.0);
+    bool achou = false;
+    for (int j = 0; j < MAXN; j++) {
+        if (j >= n.y) break;
+        for (int i = 0; i < MAXN; i++) {
+            if (i >= n.x) break;
+            ivec2 t = t0 + ivec2(i, j);
+            vec4 v = texelFetch(blocos, t, 0);
+            if (vazio(v)) continue;
+            vec2 g0 = (vec2(t) + vec2(dec8(v.r), dec8(v.g))) / Sf;
+            vec2 g1 = (vec2(t) + vec2(dec8(v.b), dec8(v.a))) / Sf;
+            mn = min(mn, g0);
+            mx = max(mx, g1);
+            achou = true;
+        }
+    }
+    if (!achou) return vec4(0.0);
+    vec2 r = maximo ? mx : mn;
+    return vec4(cod16(r.x), cod16(r.y));
+}
+
+// ---------------------------------------------------------------------------
+//  Geometria (distância assinada, em pixels do buffer; negativo = dentro)
+// ---------------------------------------------------------------------------
+float sdfRetangulo(vec2 p, vec2 metade, float raio) {
+    vec2 q = abs(p) - metade + vec2(raio);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - raio;
+}
+
+float sdfElipse(vec2 p, vec2 r) {
+    r = max(r, vec2(1e-3));
+    float k0 = length(p / r);
+    float k1 = length(p / (r * r));
+    return k1 < 1e-6 ? -min(r.x, r.y) : k0 * (k0 - 1.0) / k1;
+}
+
+/** Polígono regular; `r` é o raio do círculo que passa pelos vértices. */
+float sdfPoligono(vec2 p, float r, float lados) {
+    float an = PI / lados;
+    float acs = cos(an);
+    float asn = sin(an);
+    float bn = mod(atan(p.x, p.y), 2.0 * an) - an;
+    p = length(p) * vec2(cos(bn), abs(sin(bn)));
+    p -= r * vec2(acs, asn);
+    p.y += clamp(-p.y, 0.0, r * asn);
+    return length(p) * sign(p.x);
+}
+
+vec4 sobre(vec4 topo, vec4 base) {
+    float a = topo.a + base.a * (1.0 - topo.a);
+    if (a <= 1e-5) return vec4(0.0);
+    return vec4((topo.rgb * topo.a + base.rgb * base.a * (1.0 - topo.a)) / a, a);
+}
+
+float cobre(float d, float ate, float w) {
+    return 1.0 - smoothstep(-w, w, d - ate);
+}
+
+// ---------------------------------------------------------------------------
+//  Passe 3: acha a caixa do texto e desenha
+// ---------------------------------------------------------------------------
+vec4 passeFinal() {
+    vec4 original = texture(inputImg, acScreenNorm);
+
+    // 1) A caixa do texto: junta os poucos texels de minimos/maximos.
+    ivec2 S = textureSize(minimos, 0);
+    vec2 mn = vec2(2.0);
+    vec2 mx = vec2(-1.0);
+    bool achou = false;
+    for (int j = 0; j < 32; j++) {
+        if (j >= S.y) break;
+        for (int i = 0; i < 32; i++) {
+            if (i >= S.x) break;
+            vec4 a = texelFetch(minimos, ivec2(i, j), 0);
+            vec4 b = texelFetch(maximos, ivec2(i, j), 0);
+            if (vazio(a) || vazio(b)) continue;
+            mn = min(mn, vec2(dec16(a.xy), dec16(a.zw)));
+            mx = max(mx, vec2(dec16(b.xy), dec16(b.zw)));
+            achou = true;
+        }
+    }
+    if (!achou) return original;   // sem texto, sem caixa
+
+    float k = acEscalaDePixel;
+    vec2 R = acResolution;
+    vec2 bmin = mn * R;
+    vec2 bmax = mx * R;
+    vec2 ht = (bmax - bmin) * 0.5;                  // meio tamanho do texto
+    vec2 ctr = (bmin + bmax) * 0.5 + vec2(offX, offY) * k;
+    float ex = expand * k;
+    vec2 pxy = vec2(expX, expY) * k;
+
+    // 2) O ponto, girado para o referencial da caixa.
+    vec2 q = acScreenNorm * R - ctr;
+    float ar = radians(boxRot);
+    float cs = cos(ar);
+    float sn = sin(ar);
+    vec2 p = vec2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y);
+
+    // 3) A forma.
+    int tipo = shapeKind;
+    vec2 h = ht + vec2(ex) + pxy;
+    if (fixedSize) h = vec2(fixW, fixH) * 0.5 * k;
+    h = max(h, vec2(0.5));
+    vec2 hb = h;                                    // meia caixa que contém a forma (degradê)
+    float d;
+    if (tipo == 0) {
+        // Automática: quase quadrado vira quadrado; o resto, retângulo.
+        if (max(h.x, h.y) / min(h.x, h.y) < 1.25) h = vec2(max(h.x, h.y));
+        hb = h;
+        d = sdfRetangulo(p, h, roundness * min(h.x, h.y));
+    } else if (tipo == 1) {
+        d = sdfRetangulo(p, h, roundness * min(h.x, h.y));
+    } else if (tipo == 2) {
+        h = vec2(max(h.x, h.y));
+        hb = h;
+        d = sdfRetangulo(p, h, roundness * h.x);
+    } else if (tipo == 3) {
+        float rr = max(length(ht) + ex, 1.0);
+        if (fixedSize) rr = min(h.x, h.y);
+        hb = vec2(rr);
+        d = length(p) - rr;
+    } else if (tipo == 4) {
+        vec2 re = ht * 1.41421356 + vec2(ex) + pxy;
+        if (fixedSize) re = h;
+        re = max(re, vec2(0.5));
+        hb = re;
+        d = sdfElipse(p, re);
+    } else {
+        float lados = floor(polySides + 0.5);
+        float an = PI / lados;
+        float rin = max(length(ht) + ex, 1.0);      // raio até o meio de cada lado
+        if (fixedSize) rin = min(h.x, h.y);
+        float rad = roundness * rin;
+        float rv = max((rin - rad) / cos(an), 0.5);
+        hb = vec2(rin / cos(an));
+        d = sdfPoligono(p, rv, lados) - rad;
+    }
+
+    // 4) Pintura.
+    float w = max(softness * k, 0.5);
+    vec4 cor = fillColor;
+    if (useGradient) {
+        float ag = radians(gradAngle);
+        vec2 dir = vec2(cos(ag), sin(ag));
+        float ext = max(abs(hb.x * dir.x) + abs(hb.y * dir.y), 1e-3);
+        float t = clamp(dot(p, dir) / (2.0 * ext) + 0.5, 0.0, 1.0);
+        cor = mix(fillColor, fillColor2, t);
+    }
+    vec4 caixa = vec4(cor.rgb, cor.a * boxOpacity * cobre(d, 0.0, w));
+
+    if (borderW > 0.0) {
+        float bw = borderW * k;
+        float dlo = 0.0;
+        float dhi = 0.0;
+        if (borderPos == 0) { dlo = -bw; dhi = 0.0; }
+        else if (borderPos == 1) { dlo = -bw * 0.5; dhi = bw * 0.5; }
+        else { dlo = 0.0; dhi = bw; }
+        float anel = clamp(cobre(d, dhi, w) - cobre(d, dlo, w), 0.0, 1.0);
+        caixa = sobre(vec4(borderColor.rgb, borderColor.a * anel), caixa);
+    }
+
+    // 5) Junta com o texto.
+    int ordem = drawOrder;
+    if (ordem == 1) return sobre(caixa, original);
+    if (ordem == 2) return caixa;
+    return sobre(original, caixa);
+}
+
+void main() {
+    if (acPass == 0) fragColor = passeBlocos();
+    else if (acPass == 1) fragColor = passeJunta(false);
+    else if (acPass == 2) fragColor = passeJunta(true);
+    else fragColor = passeFinal();
+}
+
+    ]]></shader>
+</effect>

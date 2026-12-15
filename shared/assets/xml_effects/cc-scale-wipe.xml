@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CC Scale Wipe (After Effects nativo — Cycore/ADBE CC Scale Wipe).
+  EXATO — formula publica (Adobe AE Effects Reference § Transition):
+    "Smear" transition: a cada instante da transicao, uma linha da imagem (no 'direction')
+    e esticada ocupando a regiao ja revelada, enquanto o resto da imagem permanece intocado.
+    Formula: dado completion t in [0,1] e center c (uv onde fica a linha estatica),
+      - acima/apos de c: uv' = c + (uv - c) * (1 - t)  (regiao estica/encolhe)
+      - alem: revela com smear
+    Direction em graus; stretch = 1 (nativo).
+-->
+<effect
+    id="nova.effect.cc.scalewipe"
+    name="CC Scale Wipe"
+    name-en="CC Scale Wipe"
+    desc="O CC Scale Wipe do AE: uma linha da imagem e esticada para preencher a tela. EXATO."
+    desc-en="AE's CC Scale Wipe: a single image line is stretched to fill. EXACT."
+    category="transition"
+    tags="cc scale wipe,smear,transition,wipe,cycore,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="completion" label="Completion" default="0.5" min="0.0" max="1.0" step="0.005" snap="0.0,0.5,1.0" />
+        <slider id="direction"  label="Direction (deg)" default="90.0" min="-180.0" max="180.0" step="1.0" snap="0.0,90.0,180.0" />
+        <slider id="centerX"    label="Center X" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="centerY"    label="Center Y" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 centro = vec2(centerX, centerY);
+    float ang = radians(direction);
+    vec2 d = vec2(cos(ang), sin(ang));
+    vec2 rel = acScreenNorm - centro;
+    float proj = dot(rel, d);
+    float perp = dot(rel, vec2(-d.y, d.x));
+    float t = clamp(completion, 0.0, 1.0);
+    float escala = 1.0 - t;
+    float projNovo = proj * escala;
+    vec2 uv = centro + d * projNovo + vec2(-d.y, d.x) * perp;
+    fragColor = texture(inputImg, clamp(uv, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

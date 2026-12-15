@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_TVDAMAGE — o TV Damage do Sapphire (Boris FX)
+  ============================================================================
+
+  Item 22 da docs/LISTA-100-EFEITOS-AE.md (usado em 27 presets, destrava 4).
+
+  ATENCAO — ESTE EFEITO E APROXIMADO, NAO MEDIDO (04/12/2026).
+
+  TV Damage = conjunto dos defeitos classicos da TV analogica: scanlines (listras horizontais), chroma shift
+  (sangramento de cor), noise (chuvisco), vertical roll/jitter (imagem pulando), tracking error (bandas horizontais
+  com desvio lateral). Visual de VHS, TV quebrada, drive-in dos anos 80.
+
+  O S_TVDamage real tem dezenas de params; aqui entregamos a CARA (os 5 defeitos principais somados), com os
+  pesos individuais. Rodar `tools/sapphire/extrair.py TVDamage` para ler a conta oficial.
+
+  iOS: hash + sin + fract puros. Compila.
+-->
+<effect
+    id="nova.effect.stvdamage"
+    name="S_TVDamage"
+    name-en="S_TVDamage"
+    desc="O TV Damage do Sapphire: scanlines, chroma shift, chuvisco, pulo vertical e tracking error, tudo somado. APROXIMADO: ainda nao medido contra o After Effects."
+    desc-en="Sapphire's TV Damage: scanlines, chroma shift, noise, vertical roll and tracking error combined. APPROXIMATE: not yet measured against After Effects."
+    category="distort"
+    blend="mode"
+    tags="s_tvdamage,tv damage,vhs,scanlines,chroma,chuvisco,glitch,analogico,retro,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="scanlines"   label="Scanlines"     default="0.35" min="0.0" max="1.0"   step="0.01" snap="0.0,0.5" />
+        <slider id="scanFreq"    label="Scan Frequency" default="250.0" min="40.0" max="800.0" step="1.0" snap="250.0" />
+        <slider id="chromaShift" label="Chroma Shift"  default="0.004" min="0.0" max="0.03"  step="0.0005" snap="0.0" />
+        <slider id="noise"       label="Noise"         default="0.15" min="0.0" max="1.0"   step="0.01" snap="0.0" />
+        <slider id="jitter"      label="Vertical Jitter" default="0.01" min="0.0" max="0.1"  step="0.001" snap="0.0" />
+        <slider id="trackErr"    label="Tracking Error" default="0.008" min="0.0" max="0.05" step="0.0005" snap="0.0" />
+        <slider id="speed"       label="Speed"         default="1.0"  min="0.0" max="4.0"  step="0.05" snap="1.0" />
+        <slider id="opacity"     label="Opacity"       default="1.0"  min="0.0" max="1.0"  step="0.01" snap="0.0,1.0" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="jitter" value="0.02" ate="0.005" />
+    </preview>
+
+    <shader><![CDATA[
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float t = acTime * max(speed, 0.0);
+
+    // 1) Vertical jitter: a imagem toda pula um pouco, com frequencia irregular.
+    float jump = (hash21(vec2(floor(t * 11.0), 7.0)) - 0.5) * 2.0 * jitter;
+    uv.y += jump;
+
+    // 2) Tracking error: em certas FAIXAS horizontais, desloca U.
+    float faixa = floor(uv.y * 12.0 + t * 2.0);
+    float faixaRng = hash21(vec2(faixa, 3.1));
+    if (faixaRng > 0.7) {
+        uv.x += (faixaRng - 0.85) * 4.0 * trackErr;
+    }
+
+    // 3) Chroma shift: R puxa pra esquerda, B pra direita; G fica.
+    vec4 r = texture(inputImg, clamp(uv + vec2(-chromaShift, 0.0), 0.0, 1.0));
+    vec4 g = texture(inputImg, clamp(uv, 0.0, 1.0));
+    vec4 b = texture(inputImg, clamp(uv + vec2( chromaShift, 0.0), 0.0, 1.0));
+    float a = max(max(r.a, g.a), b.a);
+    vec3 cor = vec3(r.r, g.g, b.b);
+
+    // 4) Scanlines: multiplica por onda senoidal na vertical.
+    float scan = 1.0 - scanlines * (0.5 + 0.5 * sin(acScreenNorm.y * scanFreq));
+    cor *= scan;
+
+    // 5) Noise / chuvisco: ruido branco por pixel, levemente tingido.
+    float rnd = hash21(acScreenNorm * vec2(acResolution) + vec2(t * 13.0));
+    cor = mix(cor, vec3(rnd), noise * 0.35);
+
+    cor = mix(texture(inputImg, acScreenNorm).rgb, cor, clamp(opacity, 0.0, 1.0));
+    fragColor = vec4(cor, a);
+}
+
+    ]]></shader>
+</effect>

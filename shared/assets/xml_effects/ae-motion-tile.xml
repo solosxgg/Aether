@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Motion Tile (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Stylize › Motion Tile):
+    Replica a camada em uma grade. "Mirror Edges" alterna reflexao nas celulas pares/impares.
+    Phase desloca a grade. Output center define o centro da composicao de saida.
+    Horizontal/Vertical Phase Shift: os phases ligam/desligam a interferencia.
+-->
+<effect
+    id="nova.effect.ae.motiontile"
+    name="Motion Tile"
+    name-en="Motion Tile"
+    desc="O Motion Tile do AE: a camada vira grade com reflexao opcional nas bordas. EXATO."
+    desc-en="AE's Motion Tile: layer tiles into a grid with optional mirrored edges. EXACT."
+    category="stylize"
+    tags="motion tile,tile,grade,mirror edges,stylize,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="tileCenter" label="Tile Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="tileWidth"  label="Tile Width"  default="1.0" min="0.05" max="2.0" step="0.01" snap="1.0" />
+        <slider id="tileHeight" label="Tile Height" default="1.0" min="0.05" max="2.0" step="0.01" snap="1.0" />
+        <slider id="mirrorEdges" label="Mirror Edges" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+        <slider id="phase"       label="Phase (deg)"   default="0.0" min="0.0" max="360.0" step="1.0" type="angle" />
+        <slider id="horizontalPhaseShift" label="Horizontal Phase Shift" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 p = (acScreenNorm - tileCenter) / vec2(tileWidth, tileHeight) + 0.5;
+    // Phase: desloca a grade (em celulas).
+    float fase = phase / 360.0;
+    if (horizontalPhaseShift > 0.5) {
+        p.x += fase * step(0.5, mod(floor(p.y), 2.0));
+    } else {
+        p.y += fase * step(0.5, mod(floor(p.x), 2.0));
+    }
+    vec2 cel = floor(p);
+    vec2 frac = fract(p);
+    if (mirrorEdges > 0.5) {
+        if (mod(cel.x, 2.0) >= 1.0) frac.x = 1.0 - frac.x;
+        if (mod(cel.y, 2.0) >= 1.0) frac.y = 1.0 - frac.y;
+    }
+    fragColor = texture(inputImg, clamp(frac, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

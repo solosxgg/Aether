@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   BORDAS INTERNAS
+  ============================================================================
+
+  Contorno desenhado POR DENTRO do alfa da camada, com largura e suavidade. É o
+  par natural do contorno externo que já existe — e o truque é diferente.
+
+  ============================================================================
+   O ALFA JÁ É O DESENHO
+  ============================================================================
+
+  A camada chega aqui com uma máscara própria: onde o pixel é opaco, tem desenho;
+  onde é transparente, não tem. A borda interna é o LIMITE visto por dentro: os
+  pixels que estão opacos mas perto de algum vizinho transparente.
+
+  O shader faz amostras em volta — 8 direções, no raio da largura — e pergunta
+  se ALGUMA caiu fora do alfa. Se o pixel está dentro e um vizinho está fora, o
+  pixel está no anel da borda. A suavidade vem de amostrar em dois raios: um
+  marca o INÍCIO da faixa (bem na quina), outro o FIM (afastado para dentro). Um
+  `smoothstep` entre os dois dá a transição.
+
+  ============================================================================
+   POR QUE 8 AMOSTRAS, E NÃO UM BLUR DE VERDADE
+  ============================================================================
+
+  Um SDF do alfa — a distância ao limite mais próximo — daria resolução perfeita
+  em qualquer largura, mas precisa de um PASSE próprio só para montar o mapa de
+  distâncias. Oito amostras custam oito `texture()` por pixel e cobrem bem até ~12
+  px de largura, que é a faixa em que a borda é usada na prática.
+-->
+<effect
+    id="nova.effect.inner-border"
+    alcance="2"
+    name="Bordas internas"
+    name-en="Inner Border"
+    desc="Contorno desenhado por dentro do alfa da camada."
+    desc-en="Outline drawn inside the layer's alpha."
+    category="stylize"
+    tags="borda,contorno,interno,inside,stroke,anel,moldura">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <color id="borderColor" label="Cor" default="#FF000000" />
+        <slider id="width" label="Largura (px)"
+                default="4.0" min="0.5" max="40.0" step="0.5" snap="0.0" />
+        <slider id="offset" label="Afastar da quina (px)"
+                default="0.0" min="0.0" max="20.0" step="0.5" snap="0.0" />
+        <slider id="softness" label="Suavidade"
+                default="1.5" min="0.0" max="12.0" step="0.5" snap="0.0" />
+        <slider id="opacity" label="Opacidade"
+                default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+    </params>
+
+    <!-- Na vitrine, mais grossa que o padrão: 12 px dá para ler. -->
+    <preview>
+        <set param="width" value="12.0" />
+    </preview>
+
+    <shader><![CDATA[
+
+const int AMOSTRAS = 8;
+
+/** O alfa num pixel com deslocamento em px (vai pra UV pela textura de entrada). */
+float alfaEm(vec2 uv, vec2 deslocamentoPx) {
+    vec2 tam = vec2(textureSize(inputImg, 0));
+    return texture(inputImg, uv + deslocamentoPx / tam).a;
+}
+
+/** 1 = algum vizinho no raio dado (px) está transparente; 0 = tudo opaco em volta. */
+float foraNoRaio(vec2 uv, float raio) {
+    float maximo = 0.0;
+    for (int i = 0; i < AMOSTRAS; i++) {
+        float a = 6.2831853 * (float(i) + 0.5) / float(AMOSTRAS);
+        vec2 d = vec2(cos(a), sin(a)) * raio;
+        maximo = max(maximo, 1.0 - alfaEm(uv, d));
+    }
+    return maximo;
+}
+
+const int ANEIS = 24;
+
+void main() {
+    vec4 original = texture(inputImg, acScreenNorm);
+
+    // Fora do alfa, o pixel não ganha borda.
+    if (original.a < 1e-3) {
+        fragColor = original;
+        return;
+    }
+
+    // A distância até a quina (px), medida em anéis cada vez maiores: o quanto se anda antes de ver o lado de fora.
+    // (28/11/2026: antes era a diferença de dois anéis, que quase sempre dava zero, e a borda não aparecia.)
+    float suave = max(softness, 0.0);
+    float alcance = max(offset, 0.0) + max(width, 0.5) + suave + 1.0;
+    float passo = alcance / float(ANEIS);
+    float distancia = 0.0;
+    float dentro = 1.0;
+    for (int k = 1; k <= ANEIS; k++) {
+        dentro *= 1.0 - foraNoRaio(acScreenNorm, float(k) * passo);
+        distancia += passo * dentro;
+        if (dentro < 1e-3) break;
+    }
+
+    // A faixa vai de `offset` a `offset + width` da quina, com `softness` px de rampa em cada ponta (a de fora
+    // só quando há `offset`: sem ele a faixa começa colada na quina).
+    float de = max(offset, 0.0);
+    float ate = de + max(width, 0.5);
+    float entra = de > 0.0 ? smoothstep(de - suave - 1e-3, de, distancia) : 1.0;
+    float sai = 1.0 - smoothstep(ate, ate + suave + 1e-3, distancia);
+    float noAnel = clamp(entra * sai, 0.0, 1.0);
+
+    // A borda sempre pinta sobre o alfa original (não transborda).
+    float forca = noAnel * opacity * original.a * borderColor.a;
+    fragColor = vec4(mix(original.rgb, borderColor.rgb, forca), original.a);
+}
+
+    ]]></shader>
+</effect>

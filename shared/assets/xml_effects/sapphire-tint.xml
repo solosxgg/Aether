@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_TINT — o S_Tint do Sapphire, lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  A receita está em texto na DLL (def_effect Tint, `tools/sapphire/extrair.py Tint`):
+      d = sat_scale(Source, Source Saturation)
+      resultado = d · SCALE_LIGHTS(Tint Lights · Scale Lights, Tint Darks + Offset Darks) + (Tint Darks + Offset Darks)
+      SCALE_LIGHTS(s, o) = (s/|s|) · máx(0, |s| − o), canal a canal; o alfa fica como está.
+  A sat_scale é a do S_HueSatBright (luma 0,3125 R + 0,5 G + 0,1875 B, R primeiro) e valem as mesmas medidas: entrada
+  c·(1/255) em float32, saída floor(v·255 + 0,5), sliders em 16.16, cores em 8 bits arredondados e n/255 dividido, a etapa neutra
+  (saturação 1) tirada pelo avaliador, a conta na cor RETA.
+  Medido em tools/flavio100/benchmark (8 bpc). Substitui a aproximação de 04/12, que tinha controles (Midtones,
+  Amount) que o S_Tint não tem.
+
+  O QUE NÃO ENTROU: as máscaras do Sapphire (Mask, Mocha), que o app faz pela máscara da camada; 16 e 32 bpc.
+-->
+<effect
+    id="nova.effect.stint"
+    name="S_Tint"
+    name-en="S_Tint"
+    desc="Tinge as sombras e as luzes com duas cores, igual ao S_Tint do Sapphire."
+    desc-en="Tints the shadows and the lights with two colors, just like Sapphire's S_Tint."
+    category="color"
+    tags="s_tint,tint,sapphire,tingir,duas cores,colorizar,sombras,luzes,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="tintLights" label="Tint Lights" default="#FFFFFF" />
+        <color id="tintDarks" label="Tint Darks" default="#000000" />
+        <slider id="sourceSaturation" label="Source Saturation" default="1.0" min="-2.0" max="8.0" step="0.01" snap="0.0,1.0" />
+        <slider id="scaleLights" label="Scale Lights" default="1.0" min="0.0" max="8.0" step="0.01" snap="1.0" />
+        <slider id="offsetDarks" label="Offset Darks" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="tintLights" color="#FFD9A8" />
+        <set param="tintDarks" color="#14193A" />
+        <set param="sourceSaturation" value="0.3" />
+    </preview>
+
+    <shader><![CDATA[
+// Cada conta arredonda sozinha, como na DLL. O compilador da AMD reassocia (c·s)·255 em c·(s·255) e pula um
+// arredondamento (visto no S_HueSatBright): a trava passa o valor pelos bits com um XOR por um zero que só se sabe na
+// hora (`acIterationCount` − 1).
+uint zero;
+float fixa(float x) { return uintBitsToFloat(floatBitsToUint(x) ^ zero); }
+float mul(float a, float b) { return fixa(a * b); }
+
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para longe do zero). */
+float fixo(float v) {
+    float m = abs(v) * 65536.0;
+    float i = floor(m);
+    float r = (i + (m - i >= 0.5 ? 1.0 : 0.0)) / 65536.0;
+    return v < 0.0 ? -r : r;
+}
+
+const float K_R = 0.3125, K_G = 0.5, K_B = 0.1875;
+
+vec3 saturar(vec3 c, float s) {
+    float lum = fixa(fixa(mul(c.r, K_R) + mul(c.g, K_G)) + mul(c.b, K_B));
+    float m = mul(fixa(1.0 - s), lum);
+    return vec3(fixa(mul(c.r, s) + m), fixa(mul(c.g, s) + m), fixa(mul(c.b, s) + m));
+}
+
+/** A fonte: os 8 bits vezes 1/255 em float32 (0x3B808081), a multiplicação, como a DLL recebe a imagem. */
+vec3 fonte8(vec4 c) {
+    vec3 n = floor(clamp(c.rgb, 0.0, 1.0) * 255.0 + 0.5);
+    float inv = uintBitsToFloat(0x3B808081u);
+    return vec3(mul(n.r, inv), mul(n.g, inv), mul(n.b, inv));
+}
+
+/**
+ * Um controle de cor: chega em 8 bits arredondados e vira n/255 DIVIDIDO em float32 (medido: com ·(1/255) erra). As
+ * duas contas só diferem quando o segundo bit mais alto de n está ligado (3, 6–7, 12–15 … 192–254): ali n/255 fica
+ * um bit abaixo. Conta exata sem divisão na GPU, que pode errar o último bit.
+ */
+float canal8(float v) {
+    float n = floor(clamp(v, 0.0, 1.0) * 255.0 + 0.5);
+    float q = mul(n, uintBitsToFloat(0x3B808081u));
+    if (n >= 3.0 && n < 255.0 && (floatBitsToUint(n) & 0x00400000u) != 0u) q = uintBitsToFloat(floatBitsToUint(q) - 1u);
+    return q;
+}
+vec3 cor8(vec4 c) { return vec3(canal8(c.r), canal8(c.g), canal8(c.b)); }
+
+void main() {
+    zero = uint(max(acIterationCount, 1) - 1);
+    vec4 fonte = texture(inputImg, acScreenNorm);
+    vec3 c = fonte8(fonte);
+
+    float s = fixo(sourceSaturation);
+    if (s != 1.0) c = saturar(c, s);
+
+    vec3 luz = cor8(tintLights);
+    vec3 esc = cor8(tintDarks);
+    float sl = fixo(max(scaleLights, 0.0));
+    float off = fixo(offsetDarks);
+    vec3 o;
+    for (int k = 0; k < 3; k++) {
+        float e = mul(luz[k], sl);
+        float d = fixa(esc[k] + off);
+        float f = e == 0.0 ? 0.0 : max(0.0, fixa(e - d));
+        o[k] = fixa(mul(c[k], f) + d);
+    }
+    vec3 q = clamp(floor(vec3(fixa(mul(o.r, 255.0) + 0.5), fixa(mul(o.g, 255.0) + 0.5), fixa(mul(o.b, 255.0) + 0.5))), 0.0, 255.0);
+    fragColor = vec4(q / 255.0, fonte.a);
+}
+    ]]></shader>
+</effect>

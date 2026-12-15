@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Barcode (CapCut) — faixas horizontais de dados tipo barcode errando.
+-->
+<effect
+    id="nova.effect.capcut.barcode"
+    name="Barcode (CapCut)"
+    name-en="Barcode (CapCut)"
+    desc="Faixas horizontais tipo barcode."
+    desc-en="Horizontal barcode-like stripes."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,barcode,glitch,dados,digital">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="rows" label="Linhas" default="100.0" min="20.0" max="300.0" step="1.0" />
+        <slider id="rate" label="Velocidade" default="6.0" min="0.0" max="30.0" step="0.1" />
+        <slider id="strength" label="Intensidade" default="0.5" min="0.0" max="1.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float tick = floor(acTime * rate);
+    float row = floor(uv.y * rows);
+    float v = hash(vec2(row, tick));
+    uv.x = fract(uv.x + (v - 0.5) * 0.02 * strength);
+    vec4 col = texture(inputImg, uv);
+    float gate = smoothstep(0.4, 0.42, v) * strength;
+    col.rgb = mix(col.rgb, 1.0 - col.rgb, gate * 0.3);
+    fragColor = col;
+}
+
+    ]]></shader>
+</effect>

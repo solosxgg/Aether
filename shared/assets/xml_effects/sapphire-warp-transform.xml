@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_WARPTRANSFORM — o Warp Transform do Sapphire (Boris FX), igual ao do After Effects
+  ============================================================================
+  Substitui a aproximação de 14/11/2026 (Transform com barril inventado; os controles não eram os do plugin).
+
+  A RECEITA (texto na sapphire_ae.dll, `tools/sapphire/extrair.py Warp_Transform`):
+      coords = tilt(xy, (Swivel, Tilt), Perspective Amount, −Shift, −Rotate, Z Dist / scale_safe, −Shear, Wrap)
+      saída  = warp(make_mipmap(Fonte, Wrap, Filter), coords, Wrap, Filter)
+  O `tilt` foi lido no Ghidra (versão genérica 0x1812097c0) e confere a 0 ulp com a própria DLL
+  (tools/swarptransform/benchmark/coords.py). scale_safe = Scale preso a ±0,001. O AE guarda Rotate, Swivel e Tilt com o sinal
+  trocado. O warp e o mipmap são os do S_WarpBubble: quem desenha é o `PasseDoWarpBubble` (`uFonte` = 4 no warp.frag).
+
+  MEDIDO (tools/flavio100/benchmark, rodada 30, `gpu_warps.py`: o warp.frag na GPU do PC x o AE de 8 bpc): ≤1 nível
+  em 100% dos px nos 17 casos (padrão 0 px, Filter, Shift, Rotate, Scale 2/0,6/0,3/negativo, Z Dist, Shear, Tilt e
+  Swivel — até 30° — com Perspective, Wrap Tile/Reflect). O `tilt_alpha` (Tilt/Swivel acima de 10°) não apagou nada
+  visível no Tilt 20°.
+
+  Fora: o Motion Blur do Sapphire, Matte from Layer/Path, Mocha e Crop
+  (o importador avisa).
+-->
+<effect
+    id="nova.effect.swarptransform"
+    name="S_WarpTransform"
+    name-en="S_WarpTransform"
+    desc="O Warp Transform do Sapphire: escala, deslocamento, giro, inclinação com perspectiva e cisalhamento, igual ao After Effects."
+    desc-en="Sapphire's Warp Transform: scale, shift, rotation, perspective tilt and shear, as in After Effects."
+    category="distort"
+    stage="warpbubble"
+    tags="s_warptransform,warp transform,transformar,transform,escala,giro,perspectiva,tilt,swivel,shear,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="scaleX" label="Scale X" default="1.0" min="-20.0" max="20.0" step="0.001" snap="1.0" />
+        <slider id="scaleY" label="Scale Y" default="1.0" min="-20.0" max="20.0" step="0.001" snap="1.0" />
+        <point id="shift" label="Shift" defaultX="0.5" defaultY="0.5" />
+        <slider id="zDist" label="Z Dist" default="1.0" min="0.001" max="20.0" step="0.001" snap="1.0" />
+        <slider id="rotate" label="Rotate" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="swivel" label="Swivel" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="tilt" label="Tilt" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="perspectiveAmount" label="Perspective Amount" default="1.0" min="0.25" max="4.0" step="0.01" snap="1.0" />
+        <slider id="shearX" label="Shear X" default="0.0" min="-10.0" max="10.0" step="0.001" snap="0.0" />
+        <slider id="shearY" label="Shear Y" default="0.0" min="-10.0" max="10.0" step="0.001" snap="0.0" />
+        <selector id="wrapX" label="Wrap X" default="0" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="0" options="No|Tile|Reflect" />
+        <switch id="useFilter" label="Filter" default="true" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="rotate" value="15.0" />
+        <set param="scaleX" value="1.2" />
+        <set param="scaleY" value="1.2" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoWarpBubble` (ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

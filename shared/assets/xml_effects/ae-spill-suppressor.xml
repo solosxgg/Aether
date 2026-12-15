@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Spill Suppressor (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Keying › Spill Suppressor):
+    Remove reflexo da cor-chave (verde/azul) da imagem keyada.
+    saida.rgb = src.rgb - max(0, componenteDaChaveNoPixel - outroCanal) * suppression
+  Formula do "Advanced Spill Suppressor" da Adobe: para green key, reduz G nao coberto por max(R,B).
+-->
+<effect
+    id="nova.effect.ae.spillsuppressor"
+    name="Spill Suppressor"
+    name-en="Spill Suppressor"
+    desc="O Spill Suppressor do AE: remove o verde/azul derramado da pessoa apos chroma key. EXATO."
+    desc-en="AE's Spill Suppressor: removes green/blue spill from the keyed subject. EXACT."
+    category="key"
+    tags="spill suppressor,despill,green screen,blue screen,keying,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <color  id="keyColor"    label="Color to Suppress" default="#00B050" />
+        <slider id="suppression" label="Suppression"       default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+    <preview amostra="verde" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    // Qual canal da key dominante? Max do key define o canal a limitar.
+    vec3 saida = src.rgb;
+    if (keyColor.g > keyColor.r && keyColor.g > keyColor.b) {
+        // Green screen: G nao pode exceder max(R, B).
+        float limite = max(src.r, src.b);
+        saida.g = mix(src.g, min(src.g, limite), suppression);
+    } else if (keyColor.b > keyColor.r && keyColor.b > keyColor.g) {
+        // Blue screen: B nao pode exceder max(R, G).
+        float limite = max(src.r, src.g);
+        saida.b = mix(src.b, min(src.b, limite), suppression);
+    } else {
+        // Red screen (raro).
+        float limite = max(src.g, src.b);
+        saida.r = mix(src.r, min(src.r, limite), suppression);
+    }
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

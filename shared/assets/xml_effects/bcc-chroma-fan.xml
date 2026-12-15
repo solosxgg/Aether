@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   BCC CHROMA FAN & HOOP — os elementos Chroma Fan e Chroma Hoop do BCC Lens Flare 3D (Boris Continuum)
+  ============================================================================
+
+  DE ONDE VEIO (tools/bcclensflare3d): o Lensflare3DRenderer da Continuum_AE_8Bit.dll, lido no assembly
+  (leitura/fan.asm 0x180a8e7e0, hoop.asm 0x180a8db40, NOTAS.md), e o que a leitura não fecha MEDIDO no AE em 16 bpc
+  (benchmark/r1, r2). O oráculo em numpy é tools/bcclensflare3d/modelo/modelo.py; bate com o AE em ≤ 0,004.
+  É o pedido da comunidade "chroma fan in / fan out" (o Position Offset leva o leque para dentro/fora no eixo do
+  flare) e "chroma hoop with noise" (o Noise do Hoop).
+
+  O QUE O PLUGIN FAZ (OpenGL): uma pilha de matrizes, unidades de LARGURA com origem no centro e y para cima,
+  e planos [-1, 1]² somados (GL_ONE, GL_ONE) com o shader eBlurStrip:
+      x' e y' em 0..1 no plano; peso = (x' < ½ ? ss(0; 0,4) : 1 − ss(0,6; 1)) · (y' < ½ ? ss(0; ½) : 1 − ss(½; 1))
+  e a cor do vértice presa em 0..1 (gl_Color). O Rotate do GL gira no sentido do AE (horário na tela).
+  O eixo do flare vai do Pivot até a luz; um elemento com Position Offset k fica em luz + k·(luz − pivô).
+
+  CHROMA FAN: Cycle anéis (peso exp(−3i²/C²), raio r0 + i·0,05/C) de round(Density·5) raios espalhados em
+  Spread·0,09°, cada raio com um sorteio do LCG (x·0x41c64e6d + 0x3039) no ângulo (Noise), em três planos R/G/B
+  deslocados pelo Color Offset, e o raio espelhado (180°). Taper: exp(−2t²) do meio para as pontas.
+  CHROMA HOOP: Count anéis no eixo (Interval, Interval Variance), round(Density·50) segmentos de três planos R/G/B
+  em volta, perfil pelo Arc Completeness, altura pelo Softness, o Angle separa as cores.
+
+  SAÍDA (medida): o flare × 0,9917 em Screen sobre a camada; Global Intensity e Mix With Original multiplicam a
+  intensidade (g = (100 − Mix)·GI/10⁴, g² se g > 1).
+
+  CONTRA O AE: o modelo dá ≤ 0,004 em 77 casos. Fora: a câmera 3D, a luz da comp/Light Source Type, os outros
+  elementos do Lens Flare 3D e o Apply Mode (só o padrão, Screen). Softness < 10 no Hoop: até 0,049 em poucos px.
+-->
+<effect
+    id="nova.effect.bccchromafan"
+    name="BCC Chroma Fan e Hoop"
+    name-en="BCC Chroma Fan &amp; Hoop"
+    desc="Os elementos Chroma Fan e Chroma Hoop do BCC Lens Flare 3D do After Effects: leque e anel de cores no eixo do flare."
+    desc-en="After Effects' BCC Lens Flare 3D Chroma Fan and Chroma Hoop elements: a chromatic fan and hoop on the flare axis."
+    category="procedural"
+    tags="bcc,boris,continuum,lens flare 3d,chroma fan,chroma hoop,fan in,fan out,hoop,leque,anel,flare,reflexo,lente,cromático,arco-íris">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <point id="lightPos" label="Posição da luz" defaultX="0.78125" defaultY="0.324074" />
+        <point id="pivot" label="Pivô" defaultX="0.499353" defaultY="0.500511" />
+        <slider id="globalIntensity" label="Intensidade global" default="88.29" min="0.0" max="300.0" step="0.01" snap="88.29,100.0" />
+        <slider id="globalScale" label="Escala global" default="0.65" min="0.0" max="10.0" step="0.01" snap="0.65,1.0" />
+        <color id="flareColor" label="Cor do flare (Global)" default="#DF4FB7" />
+        <slider id="mixWithOriginal" label="Misturar com o original" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+
+        <switch id="fanOn" group="Chroma Fan" label="Ligado" default="true" />
+        <selector id="fanColorChoice" group="Chroma Fan" label="Cor" default="1" options="Global|Personalizada" />
+        <color id="fanColor" group="Chroma Fan" label="Cor personalizada" default="#FFFFFF" />
+        <slider id="fanIntensity" group="Chroma Fan" label="Intensidade" default="55.0" min="0.0" max="500.0" step="0.1" snap="55.0" />
+        <slider id="fanColorOffset" group="Chroma Fan" label="Deslocamento da cor" default="25.0" min="0.1" max="50.0" step="0.1" snap="25.0" />
+        <slider id="fanScale" group="Chroma Fan" label="Escala" default="0.85" min="0.0" max="10.0" step="0.01" snap="0.85,1.0" />
+        <slider id="fanPosOffset" group="Chroma Fan" label="Deslocamento da posição (in/out)" default="0.0" min="-3.0" max="3.0" step="0.01" snap="0.0" />
+        <slider id="fanRadial" group="Chroma Fan" label="Deslocamento radial" default="185.0" min="0.0" max="2000.0" step="1.0" snap="185.0" />
+        <slider id="fanAngle" group="Chroma Fan" label="Ângulo" default="0.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="0.0" />
+        <slider id="fanCycle" group="Chroma Fan" label="Ciclos" default="3.0" min="1.0" max="100.0" step="1.0" snap="3.0" />
+        <slider id="fanSpread" group="Chroma Fan" label="Abertura" default="450.0" min="0.0" max="2000.0" step="1.0" snap="450.0" />
+        <slider id="fanDensity" group="Chroma Fan" label="Densidade" default="6.0" min="1.0" max="100.0" step="0.1" snap="6.0" />
+        <slider id="fanNoise" group="Chroma Fan" label="Ruído" default="3.0" min="0.0" max="100.0" step="0.1" snap="3.0" />
+        <switch id="fanTaper" group="Chroma Fan" label="Afinar nas pontas" default="true" />
+
+        <switch id="hoopOn" group="Chroma Hoop" label="Ligado" default="true" />
+        <selector id="hoopColorChoice" group="Chroma Hoop" label="Cor" default="1" options="Global|Personalizada" />
+        <color id="hoopColor" group="Chroma Hoop" label="Cor personalizada" default="#FFFFFF" />
+        <slider id="hoopIntensity" group="Chroma Hoop" label="Intensidade" default="40.0" min="0.0" max="500.0" step="0.1" snap="40.0" />
+        <slider id="hoopScale" group="Chroma Hoop" label="Escala" default="0.96" min="0.0" max="10.0" step="0.01" snap="0.96,1.0" />
+        <slider id="hoopPosOffset" group="Chroma Hoop" label="Deslocamento da posição" default="0.0" min="-3.0" max="3.0" step="0.01" snap="0.0" />
+        <slider id="hoopSoftness" group="Chroma Hoop" label="Suavidade" default="12.0" min="0.1" max="50.0" step="0.1" snap="12.0" />
+        <slider id="hoopAngle" group="Chroma Hoop" label="Ângulo" default="90.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="90.0" />
+        <slider id="hoopDensity" group="Chroma Hoop" label="Densidade" default="22.0" min="1.0" max="100.0" step="0.1" snap="22.0" />
+        <slider id="hoopNoise" group="Chroma Hoop" label="Ruído" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="hoopArc" group="Chroma Hoop" label="Arco completo" default="1750.0" min="0.0" max="2000.0" step="1.0" snap="1750.0" />
+        <slider id="hoopCount" group="Chroma Hoop" label="Quantidade" default="1.0" min="0.0" max="10.0" step="1.0" snap="1.0" />
+        <slider id="hoopInterval" group="Chroma Hoop" label="Intervalo" default="0.5" min="0.0" max="3.0" step="0.01" snap="0.5" />
+        <slider id="hoopVariance" group="Chroma Hoop" label="Variação do intervalo" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+    </params>
+
+    <shader><![CDATA[
+const float GANHO = 0.9917;          // medido no AE: igual em todos os casos (composto do BCC ainda não lido)
+
+float ss(float e0, float e1, float x) {
+    float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+/** O eBlurStrip no plano [-1, 1)² (0 fora). */
+float faixa(float u, float v) {
+    if (u < -1.0 || u >= 1.0 || v < -1.0 || v >= 1.0) return 0.0;
+    float xc = (u + 1.0) * 0.5, yc = (v + 1.0) * 0.5;
+    float xw = xc < 0.5 ? ss(0.0, 0.4, xc) : 1.0 - ss(0.6, 1.0, xc);
+    float yw = yc < 0.5 ? ss(0.0, 0.5, yc) : 1.0 - ss(0.5, 1.0, yc);
+    return xw * yw;
+}
+
+/** O inverso do Rotate(0, 0, g) do plugin (que gira −g com y para cima): do pai para o plano. */
+vec2 desgira(vec2 q, float g) {
+    float a = radians(g), c = cos(a), s = sin(a);
+    return vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+}
+
+// ---------------------------------------------------------------- o LCG do plugin, com salto (semente 1)
+float sorteio(int n) {
+    uint am = 1u, ap = 0u, cm = 0x41c64e6du, cp = 0x3039u;
+    uint k = uint(n);
+    for (int i = 0; i < 32; i++) {
+        if (k == 0u) break;
+        if ((k & 1u) != 0u) { am *= cm; ap = ap * cm + cp; }
+        cp = (cm + 1u) * cp; cm *= cm; k >>= 1;
+    }
+    return float(((am + ap) >> 16) & 0x7fffu);
+}
+
+float inten(float x) {
+    float g = (100.0 - mixWithOriginal) * globalIntensity * 1e-4;
+    return g > 1.0 ? g * g * x : g * x;
+}
+
+/** Os três planos R/G/B (deslocados em y por dy) de cor presa em 0..1. */
+vec3 rgb3(float u, vec3 v, float a, vec3 cor) {
+    return vec3(clamp(a * cor.r, 0.0, 1.0) * faixa(u, v.r),
+                clamp(a * cor.g, 0.0, 1.0) * faixa(u, v.g),
+                clamp(a * cor.b, 0.0, 1.0) * faixa(u, v.b));
+}
+
+float ateMeiaVolta(float t) { return t - 360.0 * floor((t + 180.0) / 360.0); }   // em [−180, 180)
+
+// ---------------------------------------------------------------- Chroma Fan (0x180a8e7e0)
+vec3 chromaFan(vec2 P, vec2 luz, vec2 eixo, float W) {
+    int D = int(floor(fanDensity * 5.0 + 0.5)), D2 = D >> 1;
+    int C = int(floor(fanCycle + 0.5));
+    float G = globalScale * fanScale;
+    if (D <= 0 || C <= 0 || G <= 0.0) return vec3(0.0);
+    float I = inten(fanIntensity * 0.008);
+    float sp = fanSpread * 0.0005 * 180.0, passo = sp / float(D), inicio = sp * -0.5;
+    float c = fanColorOffset * 0.025, co = c * (c * 0.67 + 0.33);
+    vec3 desl = vec3(1.0 - co, 1.0, 1.0 + co);
+    float r0 = W * (fanRadial * 2.77777815e-07);
+    float s30 = (0.05 / float(C)) * 0.5;
+    float ruido = fanNoise * 0.04 * passo;
+    vec3 cor = fanColorChoice == 0 ? flareColor.rgb : fanColor.rgb;
+
+    vec2 q = desgira((P - (luz + eixo * fanPosOffset)) / G, fanAngle);
+    float rho = length(q), th = degrees(atan(q.x, q.y));
+    float larg = rho > 0.002 ? degrees(asin(0.002 / rho)) : 180.0;
+    int m = passo > 0.0 ? int(ceil((larg + 0.5 * abs(ruido)) / passo)) + 1 : D;
+    bool todos = 2 * m + 1 >= D;
+
+    vec3 soma = vec3(0.0);
+    for (int i = 0; i < 100; i++) {
+        if (i >= C) break;
+        float ri = r0 + float(i) * (0.05 / float(C));
+        if (rho < ri - s30 * (co + 0.1) - 0.003 || rho > ri + s30 * (2.0 + co) + 0.003) continue;
+        float w = exp(float(i * i) * (1.0 / float(C * C)) * -3.0);
+        for (int e = 0; e < 2; e++) {
+            int j0 = 0, j1 = D - 1;
+            if (!todos) {
+                float t = ateMeiaVolta(th - 180.0 * float(e) - inicio - 90.0) + 90.0;   // em [−90, 270)
+                int jc = int(floor(t / passo + 0.5));
+                j0 = max(jc - m, 0); j1 = min(jc + m, D - 1);
+            }
+            for (int j = j0; j <= j1; j++) {
+                float r = sorteio(2 * (i * D + j) + 2);
+                float g = inicio + float(j) * passo + (r * 3.05185094e-05 - 0.5) * ruido + 180.0 * float(e);
+                vec2 l = desgira(q, g);
+                float tj = D2 > 0 ? float(abs(D2 - j)) * (1.0 / float(D2)) : 0.0;
+                float a = w * (fanTaper ? exp(tj * tj * -2.0) * I : I);
+                soma += rgb3(l.x / 0.002, vec3((l.y - ri) / s30) - desl, a, cor);
+            }
+        }
+    }
+    return soma;
+}
+
+// ---------------------------------------------------------------- Chroma Hoop (0x180a8db40)
+vec3 chromaHoop(vec2 P, vec2 luz, vec2 eixo) {
+    int D = int(floor(hoopDensity * 50.0 + 0.5)), D2 = D >> 1;
+    int K = int(floor(hoopCount + 0.5));
+    float x1 = hoopArc * 0.0005 * -0.449999988;
+    float a2 = x1 + 0.5, a6c = 1.0 - a2, a68 = (0.5 - a2) * x1;
+    if (D <= 1 || K <= 0 || a68 == 0.0) return vec3(0.0);     // Arc 0: a DLL divide por 0 e não desenha
+    float passo = 360.0 / float(D);
+    float I = inten(hoopIntensity * 0.01);
+    float x10 = hoopScale * globalScale;
+    float suave = (hoopSoftness - 10.0) * 0.0599999987;
+    float x7c = x10 * 3.0 - 3.0;
+    vec3 cor = hoopColorChoice == 0 ? flareColor.rgb : hoopColor.rgb;
+    float angh = hoopAngle * (1.0 / 180.0);
+    vec3 dy = vec3(1.0 - angh, 1.0, 1.0 + angh);
+    float var = hoopVariance * 0.01;
+    float ruido = hoopNoise * 0.02 * passo;
+    vec2 piv = luz - eixo;
+    // o maior perfil (u em 0..1: as pontas e o vértice ½)
+    float pm = 0.0;
+    for (int s = 0; s < 3; s++) {
+        float u = float(s) * 0.5;
+        pm = max(pm, (u - a6c) * ((u - a2) * (2.0 / a68)));
+    }
+
+    vec3 soma = vec3(0.0);
+    for (int k = 0; k < 10; k++) {
+        if (k >= K) break;
+        float off = hoopPosOffset;
+        if (k > 0) {
+            float mm = (sorteio(k * (D + 1)) * 6.10370189e-05 - 1.0) * var + 1.0;
+            off = (k & 1) == 1 ? float((k + 1) / 2) * hoopInterval * mm + hoopPosOffset
+                               : hoopPosOffset - float(k / 2) * hoopInterval * mm;
+        }
+        vec2 pos = piv + eixo * off;
+        vec2 d = pos - luz;
+        float comp = length(d);
+        if (x10 < 1.0) { comp *= x10; pos = luz + d * x10; }
+        float rot = degrees(atan(-d.y, d.x)) - 90.0;
+        if (k == 0) I *= ss(0.0, 0.25, comp * x10);
+        if (comp <= 0.0 || I <= 0.0) continue;
+        // T(pos)·Rz(rot)·T(0, comp)·S(1,2; 1)·T(0, −comp)
+        vec2 q = desgira(P - pos, rot);
+        q.y -= comp; q.x /= 1.2; q.y += comp;
+        float rho = length(q), th = degrees(atan(q.x, q.y));
+        float alc = pm * comp * abs(suave) * (1.0 + max(abs(dy.r), abs(dy.b))) + 0.004;
+        float e8max = comp * max(x10, 1.0) * 1.2;
+        if (rho > e8max + alc) continue;
+        float larg = rho > alc ? degrees(asin(alc / rho)) : 180.0;
+        int m = int(ceil((larg + 0.5 * abs(ruido)) / passo)) + 1;
+        bool todos = 2 * m + 1 >= D;
+        float base = float(k * D) * passo;
+        int jc = int(floor(mod(th, 360.0) / passo + 0.5));
+        int n = todos ? D : 2 * m + 1;
+        for (int z = 0; z < 5000; z++) {
+            if (z >= n) break;
+            int j = todos ? z : jc - m + z;
+            j = j - D * int(floor(float(j) / float(D)));          // o anel é fechado
+            float u = float(j) / float(D);
+            float prof = max((u - a6c) * comp * ((u - a2) * (2.0 / a68)), 0.0);
+            float alt = prof * suave;
+            if (alt == 0.0) continue;
+            float g = (sorteio(k * (D + 1) + j + 1) * 3.05185094e-05 - 0.5) * ruido + (base + float(j) * passo);
+            float angS = (1.0 - float(D2 - abs(D2 - j)) * (1.0 / float(D2))) * (j < D2 ? 90.0 : -90.0);
+            float e8 = 1.0;
+            if (x10 >= 1.0) {
+                if (g >= 0.0 && g < 90.0) {
+                    e8 = ((0.0222222228 - x10 * 0.0222222228) * g + x7c) * g * (g * 0.00012345679) + 1.0;
+                } else if (g >= 90.0 && g < 270.0) {
+                    e8 = x10;
+                } else {
+                    float h = 360.0 - g;
+                    e8 = ((0.0222222228 - x10 * 0.0222222228) * h + x7c) * h * (h * 0.00012345679) + 1.0;
+                }
+            }
+            vec2 l = desgira(q, g);
+            l.y -= e8 * comp;
+            l = desgira(l, angS);
+            soma += rgb3(l.x / 0.002, vec3(l.y / alt) - dy, prof * I, cor);
+        }
+    }
+    return soma;
+}
+
+void main() {
+    ivec2 T = textureSize(inputImg, 0);
+    vec4 fonte = texture(inputImg, acScreenNorm);
+    vec2 lado = vec2(T) / acEscalaDePixel;            // a composição em px
+    float W = lado.x, H = lado.y;
+    vec2 p = acScreenNorm * lado;                      // centro do pixel, y para baixo
+    // unidades de largura, origem no centro, y para cima
+    vec2 P = vec2(p.x - 0.5 * W, 0.5 * H - p.y) / W;
+    vec2 luz = vec2(lightPos.x * W - 0.5 * W, 0.5 * H - lightPos.y * H) / W;
+    vec2 pv = vec2(pivot.x * W - 0.5 * W, 0.5 * H - pivot.y * H) / W;
+    vec2 eixo = luz - pv;
+    vec3 f = vec3(0.0);
+    if (hoopOn) f += chromaHoop(P, luz, eixo);
+    if (fanOn) f += chromaFan(P, luz, eixo, W);
+    f = clamp(f * GANHO, 0.0, 1.0);
+    // Screen sobre a camada (pré-multiplicada); o alfa cresce com o flare
+    vec3 s = fonte.rgb * fonte.a;
+    vec3 pre = 1.0 - (1.0 - s) * (1.0 - f);
+    float a = max(fonte.a, max(f.r, max(f.g, f.b)));
+    fragColor = a > 0.0 ? vec4(clamp(pre / a, 0.0, 1.0), a) : vec4(0.0);
+}
+]]></shader>
+</effect>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.leave_color"
+    name="Preservar Cor (Blurrr)"
+    name-en="Leave Color (Blurrr)"
+    desc="Dessatura tudo exceto o matiz escolhido."
+    desc-en="Desaturates everything except the chosen hue."
+    category="color"
+    tags="blurr,leavecolor,isolate,hue,desaturate">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="target"    label="Cor Alvo"    default="#ffff0000" />
+        <slider id="tolerance" label="Tolerância" default="0.15" min="0.0" max="0.5" step="0.005" />
+        <slider id="softness"  label="Suavidade"  default="0.1"  min="0.0" max="0.5" step="0.005" />
+        <slider id="desat"     label="Dessaturar" default="1.0"  min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0/3.0, 2.0/3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-10;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float hSrc = rgb2hsv(src.rgb).x;
+    float hKey = rgb2hsv(target.rgb).x;
+    float dh = abs(hSrc - hKey);
+    dh = min(dh, 1.0 - dh);
+    float keep = 1.0 - smoothstep(tolerance, tolerance + softness + 0.001, dh);
+    float gray = dot(src.rgb, LUMA);
+    vec3 col = mix(vec3(gray), src.rgb, mix(1.0 - desat, 1.0, keep));
+    fragColor = vec4(col, src.a);
+}
+    ]]></shader>
+</effect>

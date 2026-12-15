@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Median (After Effects nativo — ADBE Median).
+  EXATO — formula publica (Adobe AE Effects Reference § Noise & Grain):
+    Para cada pixel, substitui a cor pela MEDIANA dos valores em vizinhanca (2R+1)x(2R+1).
+    Mediana e tomada por canal: R/G/B/A independentes (ou luma, com flag).
+    Para R <= 2 (max 25 amostras) a implementacao nativa em kernel e exata.
+    Reduz ruido impulsivo (sal e pimenta) sem borrar bordas, ao contrario de gaussiana.
+-->
+<effect
+    id="nova.effect.ae.median"
+    name="Median"
+    name-en="Median"
+    desc="O Median do AE: cada canal recebe a mediana da vizinhanca — tira sal e pimenta sem borrar bordas. EXATO."
+    desc-en="AE's Median: each channel takes the neighborhood median — kills salt-and-pepper without blurring edges. EXACT."
+    category="noise"
+    tags="median,mediana,denoise,noise,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="radius" label="Radius (px)" default="1.0" min="1.0" max="2.0" step="1.0" snap="1.0,2.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float mediana9(float v[9]) {
+    for (int i = 0; i < 9; i++) {
+        for (int j = i + 1; j < 9; j++) {
+            if (v[j] < v[i]) { float t = v[i]; v[i] = v[j]; v[j] = t; }
+        }
+    }
+    return v[4];
+}
+float mediana25(float v[25]) {
+    for (int i = 0; i < 25; i++) {
+        for (int j = i + 1; j < 25; j++) {
+            if (v[j] < v[i]) { float t = v[i]; v[i] = v[j]; v[j] = t; }
+        }
+    }
+    return v[12];
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 px = 1.0 / max(acResolution, vec2(1.0));
+    int R = int(clamp(radius, 1.0, 2.0));
+    if (R == 1) {
+        float r9[9]; float g9[9]; float b9[9];
+        int k = 0;
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                vec4 c = texture(inputImg, clamp(acScreenNorm + vec2(float(x), float(y)) * px, 0.0, 1.0));
+                r9[k] = c.r; g9[k] = c.g; b9[k] = c.b; k++;
+            }
+        }
+        fragColor = vec4(mediana9(r9), mediana9(g9), mediana9(b9), src.a);
+    } else {
+        float r25[25]; float g25[25]; float b25[25];
+        int k = 0;
+        for (int y = -2; y <= 2; y++) {
+            for (int x = -2; x <= 2; x++) {
+                vec4 c = texture(inputImg, clamp(acScreenNorm + vec2(float(x), float(y)) * px, 0.0, 1.0));
+                r25[k] = c.r; g25[k] = c.g; b25[k] = c.b; k++;
+            }
+        }
+        fragColor = vec4(mediana25(r25), mediana25(g25), mediana25(b25), src.a);
+    }
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Add Noise (VEGAS Pro).
+  Medido no próprio VEGAS 22 (tools/vegas/rodar_oraculo.py fotos, 06/12/2026; rampa de cinza rampa_h.png → nz_*.png,
+  Noise Level 0,1, 0,5 e 1, as quatro combinações de Monochromatic e Gaussian Noise):
+    - Ruído branco por pixel (sem correlação com o vizinho), SOMADO à imagem e cortado em 0..1; não depende do brilho.
+    - Uniforme: de −L/2 a +L/2 (L = 0,1 → ±13 níveis, desvio 7,4). Gaussiano: desvio L (0,1 → 25,5 níveis).
+    - Monochromatic: o mesmo número nos três canais; senão, um por canal.
+    - Animate: um ruído novo a cada quadro; desligado, o mesmo ruído o tempo todo.
+  O sorteio não é o do VEGAS (a imagem não bate pixel a pixel, só a estatística).
+-->
+<effect
+    id="nova.effect.vegasaddnoise"
+    name="Adição de ruído (VEGAS)"
+    name-en="Add Noise (VEGAS)"
+    desc="A Adição de ruído do VEGAS Pro: a mesma quantidade, uniforme ou gaussiano, colorido ou monocromático."
+    desc-en="VEGAS Pro's Add Noise: the same amount, uniform or gaussian, color or monochromatic."
+    category="stylize"
+    tags="vegas,ruido,noise,grao,grain">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="level" label="Nível de ruído" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <switch id="mono" label="Monocromático" default="true" />
+        <switch id="gauss" label="Ruído Gaussiano" default="false" />
+        <switch id="animar" label="Animar" default="true" />
+    </params>
+    <preview>
+        <set param="level" value="0.2" />
+    </preview>
+    <shader><![CDATA[
+uint misturar(uint x) {
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return x;
+}
+float sorteio(inout uint s) { s = misturar(s + 0x9e3779b9u); return (float(s >> 8) + 0.5) / 16777216.0; }
+
+float numero(inout uint s) {
+    if (!gauss) return sorteio(s) - 0.5;   // uniforme em ±1/2
+    float u1 = sorteio(s), u2 = sorteio(s);
+    return sqrt(-2.0 * log(u1)) * cos(6.2831853 * u2);   // desvio 1
+}
+
+void main() {
+    vec4 c = texture(inputImg, acScreenNorm);
+    float L = clamp(level, 0.0, 1.0);
+    if (L <= 0.0) { fragColor = c; return; }
+    uvec2 p = uvec2(floor(acScreenNorm * acResolution));
+    float dq = acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0;
+    uint quadro = animar ? uint(floor(max(acTime, 0.0) / dq + 0.001)) : 0u;
+    uint s = misturar(p.x * 1973u + misturar(p.y * 9277u + misturar(quadro * 26699u)));
+    vec3 r;
+    r.r = numero(s);
+    if (mono) r.gb = vec2(r.r);
+    else { r.g = numero(s); r.b = numero(s); }
+    fragColor = vec4(clamp(c.rgb + L * r, 0.0, 1.0), c.a);
+}
+    ]]></shader>
+</effect>

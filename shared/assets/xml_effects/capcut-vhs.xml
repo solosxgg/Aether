@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  VHS (CapCut) — scanline rolando, chroma split, ruído, leve wobble.
+-->
+<effect
+    id="nova.effect.capcut.vhs"
+    name="VHS (CapCut)"
+    name-en="VHS (CapCut)"
+    desc="Fita VHS: scanlines, ruido, chroma split."
+    desc-en="VHS tape: scanlines, noise, chroma split."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,vhs,fita,retro,analogico,scanline,ruido">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="chroma" label="Separação RGB" default="0.007" min="0.0" max="0.03" step="0.0005" />
+        <slider id="scanline" label="Scanlines" default="0.25" min="0.0" max="1.0" step="0.01" />
+        <slider id="noise" label="Ruido" default="0.08" min="0.0" max="0.3" step="0.01" />
+        <slider id="wobble" label="Wobble" default="0.005" min="0.0" max="0.03" step="0.0005" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    uv.x += sin(uv.y * 100.0 + acTime * 2.0) * wobble;
+
+    vec4 col;
+    col.r = texture(inputImg, uv + vec2(chroma, 0.0)).r;
+    col.g = texture(inputImg, uv).g;
+    col.b = texture(inputImg, uv - vec2(chroma, 0.0)).b;
+    col.a = texture(inputImg, uv).a;
+
+    float scan = sin(uv.y * acResolution.y * 1.5) * 0.5 + 0.5;
+    col.rgb *= mix(1.0, scan, scanline);
+
+    float n = (hash(uv * acResolution + acTime) - 0.5) * noise;
+    col.rgb += n;
+
+    fragColor = col;
+}
+
+    ]]></shader>
+</effect>

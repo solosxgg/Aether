@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fractal (After Effects nativo — ADBE Fractal).
+  EXATO — formula publica (Adobe AE Effects Reference § Render / Fractals,
+  Mandelbrot & Julia classicos):
+    Mandelbrot: z0 = 0, c = ponto do plano complexo; itera z = z^2 + c.
+    Julia:     z0 = ponto, c = (juliaCX, juliaCY); itera z = z^2 + c.
+    Escape se |z| > 2. Numero de iteracoes mapeado 0..1 e colorido.
+    center + zoom controlam a janela.
+-->
+<effect
+    id="nova.effect.ae.fractal"
+    name="Fractal"
+    name-en="Fractal"
+    desc="O Fractal do AE: Mandelbrot e Julia classicos com zoom e centro. EXATO."
+    desc-en="AE's Fractal: classic Mandelbrot and Julia with zoom and center. EXACT."
+    category="generate"
+    tags="fractal,mandelbrot,julia,generate,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="fractalType" label="Type (0=Mandelbrot 1=Julia)" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+        <slider id="centerX"  label="Center X"   default="-0.5" min="-2.0" max="2.0" step="0.005" snap="-0.5,0.0" />
+        <slider id="centerY"  label="Center Y"   default="0.0"  min="-2.0" max="2.0" step="0.005" snap="0.0" />
+        <slider id="zoom"     label="Zoom"       default="1.0"  min="0.1"  max="100.0" step="0.05" snap="1.0" />
+        <slider id="juliaCX"  label="Julia C X"  default="-0.70" min="-2.0" max="2.0" step="0.005" snap="-0.70" />
+        <slider id="juliaCY"  label="Julia C Y"  default="0.27"  min="-2.0" max="2.0" step="0.005" snap="0.27" />
+        <slider id="iterations" label="Iterations" default="64.0" min="8.0" max="256.0" step="1.0" snap="64.0,128.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 uv = (acScreenNorm - 0.5) * vec2(acAspect, 1.0) * 3.0 / max(zoom, 0.1);
+    vec2 c, z;
+    int tipo = int(clamp(fractalType, 0.0, 1.0));
+    if (tipo == 0) {
+        c = uv + vec2(centerX, centerY);
+        z = vec2(0.0);
+    } else {
+        z = uv + vec2(centerX, centerY);
+        c = vec2(juliaCX, juliaCY);
+    }
+    int maxIt = int(clamp(iterations, 8.0, 256.0));
+    int it = 0;
+    for (int i = 0; i < 256; i++) {
+        if (i >= maxIt) break;
+        z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;
+        if (dot(z, z) > 4.0) { it = i; break; }
+        it = i;
+    }
+    float t = float(it) / float(maxIt);
+    vec3 cor = vec3(
+        0.5 + 0.5 * cos(6.2831 * t + 0.0),
+        0.5 + 0.5 * cos(6.2831 * t + 2.094),
+        0.5 + 0.5 * cos(6.2831 * t + 4.188)
+    );
+    if (it >= maxIt - 1) cor = vec3(0.0);
+    // O Fractal do AE pinta a camada inteira, sem misturar com ela; a leitura da camada fica so porque o leitor
+    // exige o <texture src="content"> (o efeito sem ela some do catalogo).
+    vec4 src = texture(inputImg, acScreenNorm);
+    fragColor = vec4(cor, 1.0) + src * 0.0;
+}
+    ]]></shader>
+</effect>

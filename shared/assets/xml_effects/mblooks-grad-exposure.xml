@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Grad Exposure (`grex`, linear): a exposição em stops que cai ao longo de uma reta,
+  como um filtro degradê de densidade neutra na frente da lente (o céu mais claro ou mais escuro que o chão). Lido no
+  `MBLooksUI_5_0.dll` (11/11/2026): o render `0x1803f3ac0`, o wrapper `0x180440d70` → o host do Gradient
+  `0x18043cbd0` e o kernel `FXKernel_GradientMul` (tools/looks/benchmark/grex.py); o host é o
+  `ContasDoLooks.gradExposure`. t = 1 no ponto 1 e 0 no ponto 2 (a projeção na reta); a máscara m é a curva S do Spot
+  Exposure com o meio em Falloff; a cor = (Red, Green, Blue)·2^Stops; saída = c + (c·cor − c)·Strength·m.
+
+  X1/Y1 e X2/Y2 em % a partir do meio da camada (−50 = a borda), Y para baixo. Os padrões NÃO estão no motor (o slot
+  9 devolve 0 para todos — num bloco curto o que falta fica 0; o importador completa com 0, `faltaVale`). O efeito
+  nasce na reta mais comum da pasta de presets (de cima para baixo, meio em 0,5, cor branca, Strength 100) com 1 stop.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Grad Exposure).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.gradexposure"
+    name="Looks: Grad Exposure"
+    name-en="Looks: Grad Exposure"
+    desc="A ferramenta Grad Exposure do Magic Bullet Looks: a exposição em stops caindo ao longo de uma reta, como um filtro degradê na frente da lente."
+    desc-en="Magic Bullet Looks' Grad Exposure tool: exposure in stops falling off along a line, like a graduated filter in front of the lens."
+    category="looks"
+    stage="mblooks"
+    looks="grex"
+    tags="magic bullet,looks,red giant,grad exposure,gradient,exposição,exposure,degradê,degrade,filtro degradê,graduated filter,nd,céu,stops">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="stops" label="Stops" default="1.0" min="-5.0" max="5.0" step="0.01" min-digitado="-10.0" max-digitado="10.0" />
+        <slider id="x1" group="Start" label="X1" default="0.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="y1" group="Start" label="Y1" default="-50.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="x2" group="End" label="X2" default="0.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="y2" group="End" label="Y2" default="50.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="falloff" label="Falloff" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="strength" label="Strength" default="100.0" min="0.0" max="100.0" step="0.1" min-digitado="0.0" max-digitado="200.0" />
+        <slider id="red" group="Color" label="Red" default="1.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="green" group="Color" label="Green" default="1.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="blue" group="Color" label="Blue" default="1.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+    </params>
+
+    <!-- Na vitrine: o céu quente do AlvarCCFonda, mais leve. -->
+    <preview>
+        <set param="stops" value="1.5" />
+        <set param="red" value="0.486" />
+        <set param="blue" value="0.9324" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.venetian_blinds"
+    name="Persiana (Blurrr)"
+    name-en="Venetian Blinds (Blurrr)"
+    desc="Faixas tipo persiana revelando a camada."
+    desc-en="Blind-style bands revealing the layer."
+    category="transition"
+    tags="blurr,blinds,reveal,transition,bars">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="progress" label="Progresso" default="0.5" min="0.0" max="1.0" step="0.005" />
+        <slider id="count"    label="Lâminas"   default="12.0" min="2.0" max="40.0" step="1.0" />
+        <slider id="feather"  label="Suavidade" default="0.1" min="0.0" max="0.5" step="0.01" />
+        <selector id="axis" style="dropdown" default="0" label="Direção">
+            <choice label="Horizontal" value="0" />
+            <choice label="Vertical" value="1" />
+        </selector>
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    float t = (axis == 0) ? uv.y : uv.x;
+    float f = fract(t * count);
+    float keep = step(1.0 - progress, f) + step(f, progress) - 1.0;
+    float mask = smoothstep(1.0 - progress - feather, 1.0 - progress + feather, f);
+    vec4 src = texture(inputImg, uv);
+    fragColor = vec4(src.rgb * mask, src.a * mask);
+}
+    ]]></shader>
+</effect>

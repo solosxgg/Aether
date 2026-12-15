@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sepia (CapCut) — virada em sépia padrão (matriz Reuters). Intensidade mistura com o original.
+-->
+<effect
+    id="nova.effect.capcut.sepia"
+    name="Sepia (CapCut)"
+    name-en="Sepia (CapCut)"
+    desc="Tonalização sépia padrão."
+    desc-en="Classic sepia tone shift."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,sepia,vintage,marrom">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 c = texture(inputImg, uv);
+    vec3 s = vec3(
+        dot(c.rgb, vec3(0.393, 0.769, 0.189)),
+        dot(c.rgb, vec3(0.349, 0.686, 0.168)),
+        dot(c.rgb, vec3(0.272, 0.534, 0.131))
+    );
+    fragColor = vec4(mix(c.rgb, s, amount), c.a);
+}
+    ]]></shader>
+</effect>

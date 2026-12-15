@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  B&W Film (CapCut) — preto e branco de filme: pesos diferenciados, grão leve.
+-->
+<effect
+    id="nova.effect.capcut.bw.film"
+    name="B&amp;W Film (CapCut)"
+    name-en="B&amp;W Film (CapCut)"
+    desc="Preto e branco com pesagem e grão."
+    desc-en="B/W with weighted luminance and grain."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,bw,preto branco,filme,grão">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="red" label="Vermelho" default="0.4" min="0.0" max="1.0" step="0.01" />
+        <slider id="green" label="Verde" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="blue" label="Azul" default="0.1" min="0.0" max="1.0" step="0.01" />
+        <slider id="grain" label="Grão" default="0.08" min="0.0" max="0.4" step="0.005" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float sum = red + green + blue;
+    float y = (src.r * red + src.g * green + src.b * blue) / max(sum, 0.001);
+    float g = (hash(acScreenNorm * acResolution + acTime * 60.0) - 0.5) * grain;
+    fragColor = vec4(vec3(y + g), src.a);
+}
+
+    ]]></shader>
+</effect>

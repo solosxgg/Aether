@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Rays Puffy (Boris FX BCC) — item 60 da LISTA-100 (12 presets usam, 1 destrava).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Rodar `tools/bccrayspuffy/benchmark`.
+  Nocao: god rays mais "gordos" (puffy) — modulados por ruido fbm radial, dando a impressao de volume
+  em vez de raios finos.
+-->
+<effect
+    id="nova.effect.bccrayspuffy"
+    name="BCC Rays Puffy"
+    name-en="BCC Rays Puffy"
+    desc="Os Rays Puffy do BCC: raios saindo do centro com volume (ruido radial). APROXIMADO."
+    desc-en="BCC's Rays Puffy: rays from a center with volumetric puffiness (radial noise). APPROXIMATE."
+    category="light"
+    blend="mode"
+    tags="bcc rays puffy,rays,puffy,volume,god rays,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="center"    label="Center"    defaultX="0.5" defaultY="0.5" />
+        <slider id="threshold" label="Threshold" default="0.6"  min="0.0" max="1.0" step="0.01" snap="0.5,0.6" />
+        <slider id="intensity" label="Intensity" default="1.2"  min="0.0" max="4.0" step="0.05" snap="1.0" />
+        <slider id="puff"      label="Puff"      default="0.5"  min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="noiseScale" label="Puff Scale" default="30.0" min="1.0" max="120.0" step="1.0" snap="30.0" />
+        <color  id="color"     label="Color"     default="#FFE4B0" />
+    </params>
+    <preview amostra="personagem">
+        <set param="intensity" value="1.6" />
+    </preview>
+    <shader><![CDATA[
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float valueNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x),
+               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y);
+}
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 p = (acScreenNorm - center) * vec2(acAspect, 1.0);
+    float r = length(p);
+    float ang = atan(p.y, p.x);
+    // "Puff": modula a direcao angular com ruido rolando radialmente.
+    float n = valueNoise(vec2(ang * 6.0, r * noiseScale));
+    float mod_ = mix(1.0, n * 2.0, clamp(puff, 0.0, 1.0));
+    // 8 amostras indo para o centro.
+    float acc = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float t = float(i) / 7.0;
+        vec2 amostra = mix(acScreenNorm, center, t);
+        float l = luma(texture(inputImg, clamp(amostra, 0.0, 1.0)).rgb);
+        acc += smoothstep(threshold - 0.08, threshold + 0.08, l) * (1.0 - t);
+    }
+    float brilho = acc / 8.0 * intensity * mod_;
+    vec3 saida = src.rgb + color.rgb * brilho * src.a;
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

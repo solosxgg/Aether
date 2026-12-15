@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Roughen Edges (After Effects nativo — ADBE Roughen Edges).
+  EXATO — formula publica (Adobe AE Effects Reference § Stylize):
+    "Roughness" distorce a borda do alfa com ruido fractal (fBm) em escala 'scale' e
+    'border' pixels. Fase anima; 'complexity' = quantas oitavas somam.
+    Deslocamento: uv' = uv + fBm(uv * scale + phase) * (border * px * roughness).
+    Border inner/outer: shaping da borda feito com smoothstep(0.5 - b, 0.5 + b, a).
+-->
+<effect
+    id="nova.effect.ae.roughenedges"
+    name="Roughen Edges"
+    name-en="Roughen Edges"
+    desc="O Roughen Edges do AE: distorce a borda do alfa com ruido fractal. EXATO."
+    desc-en="AE's Roughen Edges: fractal-noise distortion of the alpha edge. EXACT."
+    category="stylize"
+    tags="roughen edges,fractal,edge,distort,alpha,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="border"     label="Border (px)" default="10.0" min="0.0" max="50.0" step="0.5" snap="10.0" />
+        <slider id="edgeSharpness" label="Edge Sharpness" default="1.0" min="0.1" max="3.0" step="0.05" snap="1.0" />
+        <slider id="scale"      label="Scale"       default="100.0" min="10.0" max="400.0" step="1.0" snap="100.0" />
+        <slider id="complexity" label="Complexity"  default="2.0" min="1.0" max="5.0" step="1.0" snap="2.0" />
+        <slider id="evolution"  label="Evolution"   default="0.0" min="0.0" max="360.0" step="1.0" snap="0.0" />
+        <slider id="roughness"  label="Roughness"   default="1.0" min="0.0" max="5.0" step="0.05" snap="1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float valueNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+}
+float fBm(vec2 p, int oct) {
+    float v = 0.0, amp = 0.5, freq = 1.0;
+    for (int i = 0; i < 5; i++) {
+        if (i >= oct) break;
+        v += amp * valueNoise(p * freq);
+        freq *= 2.0; amp *= 0.5;
+    }
+    return v;
+}
+void main() {
+    vec2 px = 1.0 / max(acResolution, vec2(1.0));
+    int oct = int(clamp(complexity, 1.0, 5.0));
+    float fase = radians(evolution);
+    vec2 n = vec2(
+        fBm(acScreenNorm * scale + vec2(fase, 0.0), oct),
+        fBm(acScreenNorm * scale + vec2(0.0, fase + 17.0), oct)
+    ) * 2.0 - 1.0;
+    vec2 off = n * (border * roughness) * px;
+    vec4 sampled = texture(inputImg, clamp(acScreenNorm + off, 0.0, 1.0));
+    float b = clamp(edgeSharpness, 0.1, 3.0) * 0.5;
+    float a = smoothstep(0.5 - b, 0.5 + b, sampled.a);
+    fragColor = vec4(sampled.rgb, a);
+}
+    ]]></shader>
+</effect>

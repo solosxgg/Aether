@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TikTok Retro (CapCut) — split RGB fixo clássico do TikTok, intensidade alta.
+-->
+<effect
+    id="nova.effect.capcut.tiktok.retro"
+    name="TikTok Retro (CapCut)"
+    name-en="TikTok Retro (CapCut)"
+    desc="Split cromático retrô estilo TikTok."
+    desc-en="TikTok-retro chromatic split."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,tiktok,retro,chromatic,rgb,split">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="split" label="Separação" default="0.012" min="0.0" max="0.04" step="0.0005" />
+        <slider id="vertical" label="Vertical" default="0.0" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 off = mix(vec2(split, 0.0), vec2(0.0, split), vertical);
+
+    vec4 col;
+    col.r = texture(inputImg, uv + off).r;
+    col.g = texture(inputImg, uv).g;
+    col.b = texture(inputImg, uv - off).b;
+    col.a = texture(inputImg, uv).a;
+
+    fragColor = col;
+}
+
+    ]]></shader>
+</effect>

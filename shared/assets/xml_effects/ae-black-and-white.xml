@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   BLACK & WHITE — o Black and White do After Effects (nativo)
+  ============================================================================
+
+  Item 93 da docs/LISTA-100-EFEITOS-AE.md (usado em 27 presets).
+
+  ATENCAO — ESTE EFEITO E APROXIMADO, NAO MEDIDO (04/12/2026).
+
+  O repo tem `mblooks-black-white.xml` (ferramenta Black and White do Magic Bullet Looks), mas nao tem o AE
+  nativo com os 6 sliders de canal (Reds, Yellows, Greens, Cyans, Blues, Magentas) que os presets de 27 projetos
+  do relatorio.txt pedem. Este arquivo supre isso.
+
+  Conta aproximada (a do AE real e publica desde o CS3, mas nao ha script `tools/aebw` neste repo para
+  benchmark contra o AE em cada nivel):
+   - Converte RGB -> HSL para pegar hue + luma;
+   - Para cada hue bucket (seis bins centrados em 0 / 60 / 120 / 180 / 240 / 300 graus), peso = mix
+     interpolado dos 6 sliders;
+   - Luma final = luma_base + (peso - 1) * saturacao
+   - Se `tintar` ligado, mix com cor = colorTint;
+
+  Rodar `tools/aebw/benchmark` (criar) para fechar.
+
+  iOS: puro GLSL ES 3.0.
+-->
+<effect
+    id="nova.effect.aeblackandwhite"
+    name="Preto e branco (AE)"
+    name-en="Black &amp; White (AE)"
+    desc="Black and White do After Effects: 6 sliders de canal (vermelho, amarelo, verde, ciano, azul, magenta) controlando o cinza de cada cor. APROXIMADO."
+    desc-en="After Effects Black &amp; White: 6 channel sliders (reds, yellows, greens, cyans, blues, magentas) controlling the gray of each color. APPROXIMATE."
+    category="color"
+    tags="black and white,preto e branco,bw,grayscale,cinza,ae,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="reds"     label="Reds"     default="40.0"  min="-200.0" max="300.0" step="1.0" snap="40.0" />
+        <slider id="yellows"  label="Yellows"  default="60.0"  min="-200.0" max="300.0" step="1.0" snap="60.0" />
+        <slider id="greens"   label="Greens"   default="40.0"  min="-200.0" max="300.0" step="1.0" snap="40.0" />
+        <slider id="cyans"    label="Cyans"    default="60.0"  min="-200.0" max="300.0" step="1.0" snap="60.0" />
+        <slider id="blues"    label="Blues"    default="20.0"  min="-200.0" max="300.0" step="1.0" snap="20.0" />
+        <slider id="magentas" label="Magentas" default="80.0"  min="-200.0" max="300.0" step="1.0" snap="80.0" />
+        <switch id="tint"     label="Tint"      default="false" />
+        <color  id="tintColor" label="Tint Color" default="#E9D5B0" />
+    </params>
+
+    <preview amostra="personagem" />
+
+    <shader><![CDATA[
+
+// RGB -> HSL (classico). Devolve hue em graus [0, 360).
+vec3 rgb2hsl(vec3 c) {
+    float mx = max(max(c.r, c.g), c.b);
+    float mn = min(min(c.r, c.g), c.b);
+    float h = 0.0, s = 0.0;
+    float l = (mx + mn) * 0.5;
+    float d = mx - mn;
+    if (d > 0.0001) {
+        s = l < 0.5 ? d / (mx + mn) : d / (2.0 - mx - mn);
+        if (mx == c.r) h = (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0);
+        else if (mx == c.g) h = (c.b - c.r) / d + 2.0;
+        else h = (c.r - c.g) / d + 4.0;
+        h *= 60.0;
+    }
+    return vec3(h, s, l);
+}
+
+// Peso do pixel: interpolacao entre os 6 sliders pelos 6 bins de hue (r=0, y=60, g=120, c=180, b=240, m=300).
+// Sliders em % do AE sao / 100.
+float pesoDoHue(float hueGraus) {
+    float h = mod(hueGraus, 360.0) / 60.0;  // 0..6
+    int b = int(floor(h));
+    float t = fract(h);
+    float w0, w1;
+    if      (b == 0) { w0 = reds;     w1 = yellows;  }
+    else if (b == 1) { w0 = yellows;  w1 = greens;   }
+    else if (b == 2) { w0 = greens;   w1 = cyans;    }
+    else if (b == 3) { w0 = cyans;    w1 = blues;    }
+    else if (b == 4) { w0 = blues;    w1 = magentas; }
+    else             { w0 = magentas; w1 = reds;     }
+    return mix(w0, w1, t) * 0.01;  // sliders em %
+}
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float a = src.a;
+    vec3 reta = a > 0.0 ? src.rgb / a : vec3(0.0);
+
+    vec3 hsl = rgb2hsl(reta);
+    float lBase = hsl.z;
+    float peso = pesoDoHue(hsl.x);
+
+    // Deslocamento de luminancia proporcional a saturacao (cores insaturadas nao mudam).
+    float cinza = clamp(lBase + (peso - 0.4) * hsl.y, 0.0, 1.0);
+
+    vec3 saida = tint ? mix(vec3(cinza), tintColor.rgb * cinza * 2.0, 0.5) : vec3(cinza);
+    fragColor = vec4(saida * a, a);
+}
+
+    ]]></shader>
+</effect>

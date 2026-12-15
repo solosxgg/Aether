@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Saturation Boost (CapCut) — ganho de saturação com clamp e vibrancia.
+-->
+<effect
+    id="nova.effect.capcut.saturation"
+    name="Saturation (CapCut)"
+    name-en="Saturation (CapCut)"
+    desc="Ganho de saturação com clamp."
+    desc-en="Saturation gain with clamp."
+    category="capcut"
+    blend="mode"
+    tags="capcut,filtro,saturacao,vibrancia,cor">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount" label="Saturação" default="0.3" min="-1.0" max="2.0" step="0.01" snap="0.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float g = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 col = mix(vec3(g), src.rgb, 1.0 + amount);
+    fragColor = vec4(clamp(col, 0.0, 1.0), src.a);
+}
+
+    ]]></shader>
+</effect>

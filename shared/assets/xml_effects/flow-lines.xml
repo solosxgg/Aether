@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LINHAS FLUIDAS: traços ondulantes com ruído, gradiente e brilho.
+
+  Efeito ORIGINAL, inspirado no tipo de visual que plugins de traço do After Effects
+  (como o Volna) fazem: feixes de linhas que fluem e se torcem. Não usa código nem
+  arquivo de nenhum plugin de terceiros.
+
+  ============================================================================
+   POR QUE ELE NÃO TRAVA (leia antes de mexer)
+  ============================================================================
+
+  1. SEM LAÇO POR LINHA. O jeito ingênuo é somar uma curva para cada linha (40
+     linhas = 40 voltas por pixel). Aqui a distorção é aplicada UMA vez na
+     coordenada vertical e depois a coordenada é "dobrada" com floor/fract: o pixel
+     descobre a linha mais próxima por conta fechada. Custo igual com 2 ou 80 linhas.
+  2. UM PASSE SÓ e nenhuma leitura extra de textura além da camada (só para o fundo).
+  3. O ruído é de 3 oitavas fixas (laço de contagem constante, aceito por driver
+     móvel). Com `acRascunho == 1` (play e arraste) cai para 2 oitavas; parado e na
+     exportação são as 3 inteiras.
+  4. Tudo é medido em FRAÇÃO da imagem/espaçamento das linhas, nunca em pixel do
+     buffer. Por isso o resultado é o mesmo em qualquer resolução da prévia e não
+     precisa de `acEscalaDePixel`.
+  5. Sem `discard`, sem uniform escrito no código, sem NaN (denominadores guardados).
+-->
+<effect
+    id="nova.effect.flowlines"
+    name="Linhas fluidas"
+    name-en="Flow Lines"
+    desc="Feixes de linhas ondulantes com ruído, gradiente, afinamento nas pontas e brilho."
+    desc-en="Flowing noisy strokes with gradient, tapered ends and glow."
+    category="generate"
+    tags="linhas,traço,fluxo,onda,gradiente,brilho,lines,stroke,flow,volna,strokes,wave">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="lines" label="Quantidade de linhas"
+                default="14.0" min="1.0" max="80.0" step="1.0" type="integer" snap="14.0" />
+
+        <slider id="thick" label="Espessura"
+                default="0.16" min="0.01" max="1.0" step="0.01" snap="0.16" />
+
+        <slider id="amp" label="Ondulação"
+                default="0.22" min="0.0" max="1.0" step="0.01" snap="0.0,0.22" />
+
+        <slider id="freq" label="Escala do ruído"
+                default="1.6" min="0.2" max="8.0" step="0.1" snap="1.6" />
+
+        <slider id="spd" label="Velocidade"
+                default="0.35" min="-4.0" max="4.0" step="0.05" snap="0.0,0.35" />
+
+        <color id="colA" label="Cor inicial" default="#FF3D7BFF" />
+        <color id="colB" label="Cor final" default="#FFFF4FD8" />
+
+        <slider id="glowAmt" label="Brilho"
+                default="0.6" min="0.0" max="3.0" step="0.05" snap="0.0,0.6" />
+
+        <slider id="bgOpacity" label="Opacidade do fundo"
+                default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+
+        <slider id="rot" group="Avançado" label="Rotação"
+                default="0.0" min="-180.0" max="180.0" step="1.0" type="angle" snap="0.0" />
+
+        <slider id="taper" group="Avançado" label="Afinar nas pontas"
+                default="0.6" min="0.0" max="1.0" step="0.01" snap="0.0,0.6" />
+
+        <slider id="soft" group="Avançado" label="Suavidade da borda"
+                default="0.08" min="0.005" max="0.5" step="0.005" snap="0.08" />
+
+        <slider id="varia" group="Avançado" label="Variação entre linhas"
+                default="0.5" min="0.0" max="1.0" step="0.01" snap="0.0,0.5" />
+
+        <slider id="seed" group="Avançado" label="Semente"
+                default="0.0" min="0.0" max="100.0" step="1.0" type="integer" snap="0.0" />
+
+        <selector id="gradDir" group="Avançado" label="Direção do gradiente" default="0"
+                  options="Entre as linhas|Ao longo das linhas|Ambos" />
+    </params>
+
+    <presets>
+        <preset id="calmo" name="🌊 Calmo" name-en="🌊 Calm">
+            <value param="lines" value="22" />
+            <value param="thick" value="0.08" />
+            <value param="amp" value="0.12" />
+            <value param="spd" value="0.2" />
+            <value param="glowAmt" value="0.4" />
+        </preset>
+        <preset id="turbulento" name="🌀 Turbulento" name-en="🌀 Turbulent">
+            <value param="lines" value="30" />
+            <value param="thick" value="0.12" />
+            <value param="amp" value="0.55" />
+            <value param="freq" value="2.8" />
+            <value param="spd" value="0.9" />
+            <value param="glowAmt" value="1.0" />
+        </preset>
+        <preset id="neon" name="💡 Neon" name-en="💡 Neon">
+            <value param="lines" value="8" />
+            <value param="thick" value="0.05" />
+            <value param="amp" value="0.3" />
+            <value param="glowAmt" value="2.2" />
+            <value param="colA" value="#00F0FF" />
+            <value param="colB" value="#FF2BD6" />
+            <value param="bgOpacity" value="0.25" />
+        </preset>
+    </presets>
+
+    <preview>
+        <set param="bgOpacity" value="0.0" />
+    </preview>
+
+    <shader><![CDATA[
+
+float fh(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// Ruído de valor suave. Barato: quatro hashes e uma mistura.
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = fh(i);
+    float b = fh(i + vec2(1.0, 0.0));
+    float c = fh(i + vec2(0.0, 1.0));
+    float d = fh(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+void main() {
+    vec4 base = texture(inputImg, acScreenNorm);
+
+    // Centro da imagem em 0, altura de -0.5..0.5, largura corrigida pelo aspecto.
+    vec2 p = (acScreenNorm - 0.5) * vec2(acAspect, 1.0);
+
+    float ca = cos(radians(rot));
+    float sa = sin(radians(rot));
+    p = vec2(ca * p.x - sa * p.y, sa * p.x + ca * p.y);
+
+    float t = acTime * spd + seed * 3.7;
+
+    // Distorção: UMA vez na coordenada, não uma por linha.
+    // Rascunho (play/arraste) usa 2 oitavas; parado e exportação, as 3.
+    int oct = (acRascunho == 1) ? 2 : 3;
+    float disp = 0.0;
+    float amplitude = 0.5;
+    float f = freq;
+    float norm = 0.0;
+    for (int i = 0; i < 3; i++) {
+        if (i >= oct) break;
+        vec2 q = vec2(p.x * f + t * 0.35, p.y * f * 0.5 + t * 0.2 + float(i) * 7.3);
+        disp += (vnoise(q) - 0.5) * 2.0 * amplitude;
+        norm += amplitude;
+        f *= 2.0;
+        amplitude *= 0.5;
+    }
+    disp = disp / max(norm, 0.0001);
+
+    float y = p.y + disp * amp;
+
+    // Índice contínuo da linha e distância (em espaçamentos) até a mais próxima.
+    float n = max(lines, 1.0);
+    float u = (y + 0.5) * n;
+    float cell = floor(u);
+    float dist = abs(u - cell - 0.5);   // 0 no eixo da linha, 0.5 entre duas linhas
+
+    // Afinamento nas pontas: 1 no meio da largura, 0 nas bordas.
+    float xn = clamp(p.x / max(0.5 * acAspect, 0.0001), -1.0, 1.0);
+    float env = mix(1.0, max(1.0 - xn * xn, 0.0), taper);
+
+    // Espessura individual de cada linha (hash do índice, estável no tempo).
+    float rnd = fh(vec2(cell, seed + 1.0));
+    float half_w = thick * 0.5 * env * (1.0 - varia * 0.7 * rnd);
+
+    float sw = max(soft, 0.001) * 0.5;
+    float core = 1.0 - smoothstep(half_w - sw, half_w + sw, dist);
+    core *= step(0.0005, half_w);
+
+    // Brilho: cai exponencialmente a partir da borda da linha.
+    float halo = glowAmt * exp(-max(dist - half_w, 0.0) * 9.0) * env * 0.5;
+
+    // Gradiente de cor.
+    float gLine = clamp(u / n, 0.0, 1.0);
+    float gAlong = clamp(xn * 0.5 + 0.5, 0.0, 1.0);
+    float g = gLine;
+    if (gradDir == 1) g = gAlong;
+    else if (gradDir == 2) g = 0.5 * (gLine + gAlong);
+    vec3 lineCol = mix(colA.rgb, colB.rgb, g);
+
+    float la = clamp(core + halo * 0.6, 0.0, 1.0);
+    vec3 lineRgb = lineCol * (core + halo);
+
+    // Composição sobre o fundo (cor direta, alfa direto).
+    float ba = base.a * bgOpacity;
+    float outA = la + ba * (1.0 - la);
+    vec3 rgb = (min(lineRgb, vec3(1.5)) * la + base.rgb * ba * (1.0 - la)) / max(outA, 0.0001);
+    // O brilho pode passar de 1 no núcleo; o buffer clampa, então a luz "estoura" para o branco de forma natural.
+    fragColor = vec4(rgb, outA);
+}
+
+    ]]></shader>
+</effect>

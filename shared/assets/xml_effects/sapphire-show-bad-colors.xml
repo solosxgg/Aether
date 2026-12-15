@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_SHOWBADCOLORS — o S_ShowBadColors do Sapphire, lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  A receita está em texto na DLL (def_effect Show_Bad_Colors, `tools/sapphire/extrair.py Show_Bad`):
+      max3 = mín(Max, Max RGB), min3 = máx(Min, Min RGB), canal a canal
+      luma = monochrome(Source) = (0,3125 R + 0,5 G) + 0,1875 B;  croma = maior canal − menor canal (SÓ RGB: o alfa
+      não entra, medido)
+      alto  = algum canal > max3, ou luma > Max Luma, ou croma > Max Chroma
+      baixo = não alto e (algum canal < min3, ou luma < Min Luma, ou croma < Min Chroma)
+      saída = Source·(não alto nem baixo) + High Color·alto + Low Color·baixo; com Output Matte, a máscara alto + baixo
+      (invertida com Invert Matte) em cinza. O alfa fica como está; a conta é na cor reta.
+  Medido em tools/flavio100/benchmark (rodada 2, 8 bpc): 0 pixels diferentes do AE, também no alfa parcial. Fonte
+  c·(1/255) em float32; sliders em 16.16; cores n/255 dividido.
+  Substitui a aproximação de 04/12 (Low/High Limit de broadcast, que o S_ShowBadColors não tem).
+
+  O QUE NÃO ENTROU: 16 e 32 bpc (lá os valores passam de 0..1, que é o uso do efeito em material HDR).
+-->
+<effect
+    id="nova.effect.sshowbadcolors"
+    name="S_ShowBadColors"
+    name-en="S_ShowBadColors"
+    desc="Pinta os pixels fora dos limites de cor, brilho e saturação, igual ao S_ShowBadColors do Sapphire."
+    desc-en="Paints pixels outside the color, brightness and saturation limits, just like Sapphire's S_ShowBadColors."
+    category="utility"
+    tags="s_showbadcolors,show bad colors,diagnostico,broadcast,safe,gamut,limite,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="minimo" label="Min" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="maximo" label="Max" default="1.0" min="0.0" max="1.0" step="0.005" snap="1.0" />
+        <slider id="minLuma" label="Min Luma" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="maxLuma" label="Max Luma" default="1.0" min="0.0" max="1.0" step="0.005" snap="1.0" />
+        <slider id="minChroma" label="Min Chroma" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="maxChroma" label="Max Chroma" default="1.0" min="0.0" max="1.0" step="0.005" snap="1.0" />
+        <color id="minRgb" label="Min RGB" default="#000000" />
+        <color id="maxRgb" label="Max RGB" default="#FFFFFF" />
+        <color id="highColor" label="High Color" default="#FF0000" />
+        <color id="lowColor" label="Low Color" default="#0000FF" />
+        <switch id="outputMatte" label="Output Matte" default="false" />
+        <switch id="invertMatte" label="Invert Matte" default="false" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="maximo" value="0.85" />
+        <set param="minimo" value="0.12" />
+    </preview>
+
+    <shader><![CDATA[
+// Cada conta arredonda sozinha, como na DLL. O compilador da AMD reassocia (c·s)·255 em c·(s·255) e pula um
+// arredondamento (visto no S_HueSatBright): a trava passa o valor pelos bits com um XOR por um zero que só se sabe na
+// hora (`acIterationCount` − 1).
+uint zero;
+float fixa(float x) { return uintBitsToFloat(floatBitsToUint(x) ^ zero); }
+float mul(float a, float b) { return fixa(a * b); }
+
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para longe do zero). */
+float fixo(float v) {
+    float m = abs(v) * 65536.0;
+    float i = floor(m);
+    float r = (i + (m - i >= 0.5 ? 1.0 : 0.0)) / 65536.0;
+    return v < 0.0 ? -r : r;
+}
+
+const float K_R = 0.3125, K_G = 0.5, K_B = 0.1875;
+
+/** A fonte: os 8 bits vezes 1/255 em float32 (0x3B808081), a multiplicação, como a DLL recebe a imagem. */
+vec3 fonte8(vec4 c) {
+    vec3 n = floor(clamp(c.rgb, 0.0, 1.0) * 255.0 + 0.5);
+    float inv = uintBitsToFloat(0x3B808081u);
+    return vec3(mul(n.r, inv), mul(n.g, inv), mul(n.b, inv));
+}
+
+/**
+ * Um controle de cor: chega em 8 bits arredondados e vira n/255 DIVIDIDO em float32 (medido: com ·(1/255) erra). As
+ * duas contas só diferem quando o segundo bit mais alto de n está ligado (3, 6–7, 12–15 … 192–254): ali n/255 fica
+ * um bit abaixo. Conta exata sem divisão na GPU, que pode errar o último bit.
+ */
+float canal8(float v) {
+    float n = floor(clamp(v, 0.0, 1.0) * 255.0 + 0.5);
+    float q = mul(n, uintBitsToFloat(0x3B808081u));
+    if (n >= 3.0 && n < 255.0 && (floatBitsToUint(n) & 0x00400000u) != 0u) q = uintBitsToFloat(floatBitsToUint(q) - 1u);
+    return q;
+}
+vec3 cor8(vec4 c) { return vec3(canal8(c.r), canal8(c.g), canal8(c.b)); }
+
+void main() {
+    zero = uint(max(acIterationCount, 1) - 1);
+    vec4 fonte = texture(inputImg, acScreenNorm);
+    vec3 c = fonte8(fonte);
+
+    vec3 mx3 = min(vec3(fixo(maximo)), cor8(maxRgb));
+    vec3 mn3 = max(vec3(fixo(minimo)), cor8(minRgb));
+    float lum = fixa(fixa(mul(c.r, K_R) + mul(c.g, K_G)) + mul(c.b, K_B));
+    float croma = fixa(max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b));
+
+    bool alto = any(greaterThan(c, mx3)) || lum > fixo(maxLuma) || croma > fixo(maxChroma);
+    bool baixo = !alto && (any(lessThan(c, mn3)) || lum < fixo(minLuma) || croma < fixo(minChroma));
+
+    vec3 o;
+    if (outputMatte) {
+        float m = (alto || baixo) ? 1.0 : 0.0;
+        if (invertMatte) m = 1.0 - m;
+        o = vec3(m);
+    } else {
+        o = alto ? cor8(highColor) : (baixo ? cor8(lowColor) : c);
+    }
+    vec3 q = clamp(floor(vec3(fixa(mul(o.r, 255.0) + 0.5), fixa(mul(o.g, 255.0) + 0.5), fixa(mul(o.b, 255.0) + 0.5))), 0.0, 255.0);
+    fragColor = vec4(q / 255.0, fonte.a);
+}
+    ]]></shader>
+</effect>

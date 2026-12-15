@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Auto Shoulder (`ashl`, linear): o "ombro" do filme — os realces descem suavemente
+  (tanh) em vez de estourar, no linear. Lido no `MBLooksUI_5_0.dll` (11/11/2026): o render `0x1803ebb20` monta
+  k = Strength·0,01 (em float) para o kernel `FXKernel_Shoulder2` (tools/looks/benchmark/ashl.py); o host é o
+  `ContasDoLooks.autoShoulder`. Por canal: x = mín(c, 5); c' = x + (tanh(x) − x)·k. Com Strength 0 o canal ainda fica
+  preso em 5 (só aparece com uma exposição forte antes, numa cadeia).
+
+  O padrão NÃO está no motor (o slot 9 devolve 0 — num bloco vazio fica 0; o importador completa com 0, `faltaVale`).
+  O efeito nasce em 100 (os dois blocos da pasta são 60 e 100).
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Auto Shoulder).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.autoshoulder"
+    name="Looks: Auto Shoulder"
+    name-en="Looks: Auto Shoulder"
+    desc="A ferramenta Auto Shoulder do Magic Bullet Looks: o ombro do filme — os realces descem suavemente em vez de estourar."
+    desc-en="Magic Bullet Looks' Auto Shoulder tool: the film shoulder — highlights roll off smoothly instead of clipping."
+    category="looks"
+    stage="mblooks"
+    looks="ashl"
+    tags="magic bullet,looks,red giant,auto shoulder,shoulder,ombro,realces,highlights,rolloff,estourado,clipping,filme,film">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="strength" label="Strength" default="100.0" min="0.0" max="100.0" step="0.1" min-digitado="-100.0" max-digitado="200.0" />
+    </params>
+
+    <!-- Na vitrine, mais forte que o padrão para o ombro aparecer na miniatura. -->
+    <preview>
+        <set param="strength" value="150.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

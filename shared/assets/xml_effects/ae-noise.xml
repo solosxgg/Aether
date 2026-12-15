@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   NOISE (AE) — o Noise nativo do After Effects, lido do Noise.aex e conferido no AE
+  ============================================================================
+  Decompilado no Ghidra (04/12/2026); o caminho de 8 bpc (FUN_180003f40) com a tabela de FUN_180003330:
+  - quantidade: o slider (%) chega em 16.16 (P16); q = (P16 / 100) · 255; amt = q >> 16; deslocamento = −(q >> 17);
+    amt = 0 não muda nada;
+  - tabela T de 257 × 257: T[i][j] = ((h >> 16) · amt) >> 16, h um hash de inteiros (Jenkins + LCG 0x41C64E6D) da
+    linha i, da coluna j e da semente = o tempo da camada em ticks do AE (quadro × 1024);
+  - pixel (x, y), na orientação da imagem: b = x % 257, a = x / 257, d = y % 257, c = y / 257;
+    s = ((T[a][b] + 1) · d) % 257, l = ((T[c][d] + 1) · b) % 257;
+    R += T[l][s] + desloc; com Use Color Noise G += T[s+1][l] e B += T[s+3][l] (índices % 257), senão os três
+    levam o mesmo valor; Clip Result corta em 0..255 (sem ele, o byte dá a volta); o alfa fica.
+  Conferido no AE (tools/flavio100/benchmark, rodada 3, 8 bpc): modelo (noise.py) com 0 pixels diferentes em 19
+  casos (quadros 0 a 59, quantidades 1 a 100 com casas quebradas, cor, sem corte, alfa parcial).
+
+  O QUE NÃO ENTROU: 16 e 32 bpc (o de 32 bits usa outro hash, por pixel, sem tabela).
+-->
+<effect
+    id="nova.effect.aenoise"
+    name="Ruido (AE)"
+    name-en="Noise (AE)"
+    desc="O Noise do After Effects: o mesmo ruído, pixel a pixel e quadro a quadro, com quantidade, cor e corte."
+    desc-en="After Effects' Noise: the same noise, pixel by pixel and frame by frame, with amount, color and clipping."
+    category="noise"
+    tags="noise,ruido,ae,after effects,static,grao,branco">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amountOfNoise" label="Amount of Noise" default="25.0" min="0.0" max="100.0" step="0.1" snap="0.0,25.0,50.0" />
+        <switch id="useColorNoise" label="Use Color Noise" default="true" />
+        <switch id="clipResult" label="Clip Result Values" default="true" />
+    </params>
+
+    <shader><![CDATA[
+const uint BASE = 0x221bc8b1u, PASSO = 0x15d289b1u;
+
+uint misturar(uint x) {
+    x = (x >> 22u ^ x) * 0x11u;
+    x = (x >> 9u ^ x) * 0x401u;
+    return (x >> 2u ^ x) * 0x81u;
+}
+
+uint semente;
+int amt;
+
+/** T[i][j] da tabela do Noise.aex (FUN_180003330, ramo de 8 bits), calculado na hora. */
+int tabela(int i, int j) {
+    uint l = misturar(BASE + uint(i) * PASSO);
+    uint c = misturar(BASE + uint(j) * PASSO);
+    uint v = ((l >> 12u ^ semente ^ l) * 0x41c64e6du + 0x3039u ^ (c >> 12u ^ c)) * PASSO + BASE;
+    v = misturar(v);
+    return int((((v >> 12u ^ v) >> 16u) * uint(amt)) >> 16u);
+}
+
+int canal(int entrada, int v) {
+    int o = entrada + v;
+    return clipResult ? clamp(o, 0, 255) : (o & 255);
+}
+
+void main() {
+    ivec2 buf = ivec2(acResolution + 0.5);
+    ivec2 aqui = ivec2(floor(acScreenNorm * acResolution));
+    vec4 fonte = texelFetch(inputImg, aqui, 0);
+    int p16 = int(floor(amountOfNoise * 65536.0 + 0.5));
+    int q = (p16 / 100) * 255;
+    amt = q >> 16;
+    int desloc = -(q >> 17);
+    // A camada do AE dentro do buffer: o pixel (0, 0) do plugin é o canto de cima dela.
+    ivec2 tam = clamp(ivec2(floor(acCamada * vec2(buf) + 0.5)), ivec2(1), buf);
+    ivec2 local = aqui - (buf - tam) / 2;
+    if (amt == 0 || any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, tam))) {
+        fragColor = fonte;
+        return;
+    }
+    ivec2 pix = ivec2(local.x, acEntradaDePe == 1 ? tam.y - 1 - local.y : local.y);
+
+    float dq = acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0;
+    int quadro = int(floor(max(acTime, 0.0) / dq + 0.001));
+    semente = uint(quadro) * 1024u;    // o current_time do AE: time_scale = fps × 1024
+
+    int a = pix.x / 257, b = pix.x % 257, c = pix.y / 257, d = pix.y % 257;
+    int s = ((tabela(a, b) + 1) * d) % 257;
+    int l = ((tabela(c, d) + 1) * b) % 257;
+    int v1 = tabela(l, s) + desloc;
+    int v2 = v1, v3 = v1;
+    if (useColorNoise) {
+        int s2 = (s + 1) % 257;
+        v2 = tabela(s2, l) + desloc;
+        v3 = tabela((s2 + 2) % 257, l) + desloc;
+    }
+    ivec3 n = ivec3(floor(clamp(fonte.rgb, 0.0, 1.0) * 255.0 + 0.5));
+    fragColor = vec4(vec3(canal(n.r, v1), canal(n.g, v2), canal(n.b, v3)) / 255.0, fonte.a);
+}
+    ]]></shader>
+</effect>

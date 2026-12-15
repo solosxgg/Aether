@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pop (CapCut) — zoom pulsante na batida (push rápido e volta).
+-->
+<effect
+    id="nova.effect.capcut.pop"
+    name="Pop (CapCut)"
+    name-en="Pop (CapCut)"
+    desc="Zoom pulsante na batida."
+    desc-en="Zoom pulse on the beat."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,pop,zoom,batida,punch,bump">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="rate" label="BPM/60" default="2.0" min="0.2" max="10.0" step="0.05" />
+        <slider id="amount" label="Zoom" default="0.1" min="0.0" max="0.5" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    float t = fract(acTime * rate);
+    float pulse = pow(1.0 - t, 3.0);
+    float scale = 1.0 + amount * pulse;
+    vec2 uv = (acScreenNorm - 0.5) / scale + 0.5;
+    fragColor = texture(inputImg, uv);
+}
+
+    ]]></shader>
+</effect>

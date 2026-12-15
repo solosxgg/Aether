@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Iris Wipe (After Effects nativo — ADBE Iris Wipe).
+  EXATO — formula publica (Adobe AE Effects Reference § Transition):
+    Revela o conteudo atraves de uma iris poligonal regular (n lados) centrada
+    em (cx, cy). Formula do N-gon regular:
+      Dado angulo theta ao centro e N pontas, raio ate a borda da iris e
+      r(theta) = raio * cos(PI/N) / cos(theta_mod - PI/N),
+      onde theta_mod = ((theta + 2PI) mod (2PI/N)).
+    O conteudo e apagado quando distancia(uv, centro) > r(theta) * completion.
+    'useEffectsCenter': centraliza; outerRadius controla o tamanho maximo.
+-->
+<effect
+    id="nova.effect.ae.iriswipe"
+    name="Iris Wipe"
+    name-en="Iris Wipe"
+    desc="O Iris Wipe do AE: iris poligonal regular com N lados, do centro para fora. EXATO."
+    desc-en="AE's Iris Wipe: regular N-gon iris opening from center. EXACT."
+    category="transition"
+    tags="iris wipe,iris,polygon,transition,wipe,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="completion"   label="Completion"   default="0.5" min="0.0" max="1.0" step="0.005" snap="0.0,0.5,1.0" />
+        <slider id="irisPoints"   label="Iris Points"  default="6.0" min="3.0" max="32.0" step="1.0" snap="4.0,6.0,8.0" />
+        <slider id="centerX"      label="Center X"     default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="centerY"      label="Center Y"     default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="outerRadius"  label="Outer Radius" default="0.6" min="0.0" max="1.5" step="0.005" snap="0.5" />
+        <slider id="feather"      label="Feather"      default="0.0" min="0.0" max="0.2" step="0.005" snap="0.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 rel = (acScreenNorm - vec2(centerX, centerY)) * vec2(acAspect, 1.0);
+    float d = length(rel);
+    float theta = atan(rel.y, rel.x);
+    float N = clamp(irisPoints, 3.0, 32.0);
+    float setor = 6.2831853 / N;
+    float tm = mod(theta + 6.2831853, setor);
+    float rBorda = outerRadius * cos(3.1415927 / N) / cos(tm - 0.5 * setor);
+    float raio = rBorda * clamp(completion, 0.0, 1.0);
+    float f = max(feather, 0.0);
+    float revelado = (f > 0.0) ? smoothstep(raio + f, raio - f, d) : step(d, raio);
+    fragColor = vec4(src.rgb, src.a * revelado);
+}
+    ]]></shader>
+</effect>

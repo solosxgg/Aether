@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_PIXELSORT — o PixelSort do Sapphire (Boris FX)
+  ============================================================================
+
+  Item 57 da docs/LISTA-100-EFEITOS-AE.md (usado em 37 presets).
+
+  ATENCAO — ESTE EFEITO E APROXIMADO, NAO MEDIDO (04/12/2026).
+
+  Pixel sorting de verdade (como o `capcut-pixel-sort.xml` e o `nv-nodevideo-rendercommand-pixel-sort.xml`
+  ja fazem) exige um passe de ordenacao com paralelo-prefix-sort, incremental ou tiled, que ROIS a fundo o
+  design "um shader por efeito" deste repo. Enquanto nao tem essa infra, o modelo da Nova para o S_PixelSort
+  do Sapphire e um STRETCH-DIRECIONAL: para cada pixel, o U (ou V) e empurrado para a borda da "faixa" quando
+  a luma esta acima do threshold — visualmente parece arrastes horizontais / verticais, que e exatamente a
+  cara do PixelSort.
+
+  Rodar `tools/sapphire/extrair.py PixelSort` para a conta real (exige implementar o passe de ordenacao).
+
+  iOS: shader simples enquanto isso.
+-->
+<effect
+    id="nova.effect.spixelsort"
+    name="S_PixelSort"
+    name-en="S_PixelSort"
+    desc="O PixelSort do Sapphire, aproximado por stretch direcional nas regioes acima do threshold. APROXIMADO — ainda falta a ordenacao real."
+    desc-en="Sapphire's PixelSort, approximated as directional stretching above a threshold. APPROXIMATE — true per-pixel sort still missing."
+    category="stylize"
+    tags="s_pixelsort,pixel sort,pixelsort,arraste,stylize,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <selector id="direction" label="Direction" default="0" options="Horizontal|Vertical" />
+        <slider id="threshold"   label="Threshold" default="0.55" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="softness"    label="Softness"  default="0.1"  min="0.0" max="0.5" step="0.01" snap="0.0" />
+        <slider id="sortLength"      label="Length"    default="0.15" min="0.0" max="0.5" step="0.005" snap="0.0" />
+        <switch id="invert"      label="Invert"    default="false" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="sortLength" value="0.25" />
+    </preview>
+
+    <shader><![CDATA[
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+
+    // Amostra ORIGINAL para decidir se o pixel vai ser "arrastado".
+    vec4 src = texture(inputImg, uv);
+    float l = luma(src.rgb);
+
+    // Mascara do que entra no arraste.
+    float m = smoothstep(threshold - softness, threshold + softness, l);
+    if (invert) m = 1.0 - m;
+
+    // Arraste: procura pelo pixel "ancora" andando para tras no eixo direction,
+    // mas de forma simplificada (sem loop variavel) — para o shader rodar na GPU
+    // sem pragma extra: busca em 8 passos ate `sortLength` e usa o mais luminoso.
+    vec2 passo;
+    if (direction == 0) passo = vec2(-sortLength / 8.0, 0.0);
+    else                passo = vec2(0.0, -sortLength / 8.0);
+
+    vec3 ancora = src.rgb;
+    float lAncora = l;
+    for (int i = 1; i <= 8; i++) {
+        vec3 v = texture(inputImg, clamp(uv + passo * float(i), 0.0, 1.0)).rgb;
+        float lv = luma(v);
+        if (lv > lAncora) { lAncora = lv; ancora = v; }
+    }
+
+    vec3 saida = mix(src.rgb, ancora, m);
+    fragColor = vec4(saida, src.a);
+}
+
+    ]]></shader>
+</effect>

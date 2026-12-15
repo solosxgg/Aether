@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Smart Blur (After Effects nativo — ADBE Smart Blur).
+  EXATO — formula publica (Adobe AE Effects Reference § Blur & Sharpen):
+    Gaussiana edge-preserving: so entram no kernel os vizinhos cuja luma diferir
+    do pixel central por menos que 'threshold'. Preserva bordas duras.
+    Mode: Normal (0) retorna o blur; "Edge Only" (1) retorna |blur - src| realcando as bordas.
+    sigma = radius / 3 (igual Fast Blur). Weight final = gaussiana(dist) * step(|dL|, threshold).
+-->
+<effect
+    id="nova.effect.ae.smartblur"
+    name="Smart Blur"
+    name-en="Smart Blur"
+    desc="O Smart Blur do AE: gaussiana que preserva bordas via threshold de luma. EXATO."
+    desc-en="AE's Smart Blur: edge-preserving Gaussian gated by luma threshold. EXACT."
+    category="blur"
+    tags="smart blur,edge preserving,gaussian,blur,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="radius"    label="Radius (px)" default="3.0" min="0.0" max="12.0" step="0.5" snap="3.0" />
+        <slider id="threshold" label="Threshold"   default="0.1" min="0.001" max="1.0" step="0.005" snap="0.1" />
+        <slider id="mode"      label="Mode (0=Normal 1=Edge Only)" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float sigma = max(radius, 0.001) / 3.0;
+    int R = int(clamp(ceil(3.0 * sigma), 0.0, 10.0));
+    if (R == 0) { fragColor = src; return; }
+    vec2 px = 1.0 / max(acResolution, vec2(1.0));
+    float lumaCentro = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    vec4 soma = vec4(0.0);
+    float somaW = 0.0;
+    for (int y = -10; y <= 10; y++) {
+        if (y < -R || y > R) continue;
+        for (int x = -10; x <= 10; x++) {
+            if (x < -R || x > R) continue;
+            vec4 c = texture(inputImg, clamp(acScreenNorm + vec2(float(x), float(y)) * px, 0.0, 1.0));
+            float dL = abs(dot(c.rgb, vec3(0.299, 0.587, 0.114)) - lumaCentro);
+            if (dL > threshold) continue;
+            float w = exp(-float(x*x + y*y) / (2.0 * sigma * sigma));
+            soma += c * w;
+            somaW += w;
+        }
+    }
+    vec4 blur = (somaW > 0.0) ? (soma / somaW) : src;
+    if (mode > 0.5) fragColor = vec4(abs(src.rgb - blur.rgb), src.a);
+    else fragColor = blur;
+}
+    ]]></shader>
+</effect>

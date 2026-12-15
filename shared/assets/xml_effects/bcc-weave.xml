@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BCC Weave (Boris FX BCC) — item 28 da LISTA-100 (6 presets usam, 4 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Shaders do BCC criptografados. Rodar `tools/bccweave/benchmark`.
+  Nocao: grade de "fios" alternando sobre/sob — xadrez animavel. Cada celula da grade mostra a cor da
+  fonte amostrada com um pequeno deslocamento conforme fio vertical ou horizontal.
+-->
+<effect
+    id="nova.effect.bccweave"
+    name="BCC Weave"
+    name-en="BCC Weave"
+    desc="O Weave do BCC: a imagem vira um tecido xadrez de fios verticais e horizontais alternados. APROXIMADO."
+    desc-en="BCC's Weave: image turns into a woven texture of alternating vertical and horizontal threads. APPROXIMATE."
+    category="stylize"
+    tags="bcc weave,weave,tecido,xadrez,trama,fio,boris,bcc">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density"  label="Density"  default="40.0" min="4.0" max="200.0" step="1.0" snap="40.0" />
+        <slider id="depth"    label="Depth"    default="0.3"  min="0.0" max="1.0"  step="0.01" snap="0.0,0.3" />
+        <slider id="gap"      label="Gap"      default="0.1"  min="0.0" max="0.4"  step="0.01" snap="0.1" />
+        <color  id="gapColor" label="Gap Color" default="#000000" />
+    </params>
+    <preview amostra="personagem">
+        <set param="density" value="60.0" />
+    </preview>
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 p = uv * density * vec2(acAspect, 1.0);
+    vec2 cel = floor(p);
+    vec2 f = fract(p);
+    // "Fio" vertical ou horizontal: a paridade de x+y decide qual passa por cima.
+    bool vert = mod(cel.x + cel.y, 2.0) < 1.0;
+    // Gap entre fios.
+    float g = max(gap, 0.0) * 0.5;
+    bool noGap = vert ? (f.x > g && f.x < 1.0 - g) : (f.y > g && f.y < 1.0 - g);
+    if (!noGap) {
+        fragColor = vec4(gapColor.rgb, 1.0);
+        return;
+    }
+    // Sombra nos cantos do fio = profundidade.
+    float sombra = vert
+        ? 1.0 - abs(f.x - 0.5) * 2.0 * depth
+        : 1.0 - abs(f.y - 0.5) * 2.0 * depth;
+    vec4 c = texture(inputImg, uv);
+    fragColor = vec4(c.rgb * sombra, c.a);
+}
+    ]]></shader>
+</effect>

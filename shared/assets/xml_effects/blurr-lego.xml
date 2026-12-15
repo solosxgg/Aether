@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.lego"
+    name="Blocos de Lego (Blurrr)"
+    name-en="Lego (Blurrr)"
+    desc="Converte a imagem em pinos de brinquedo — pixel art 3D."
+    desc-en="Turns the image into toy studs — 3D pixel art."
+    category="stylize"
+    tags="blurr,lego,brick,studs,mosaic,pixel">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="size"     label="Tamanho"    default="48.0" min="8.0" max="200.0" step="1.0" />
+        <slider id="depth"    label="Relevo"     default="0.5"  min="0.0" max="1.0"   step="0.01" />
+        <slider id="studSize" label="Pino"       default="0.35" min="0.1" max="0.5"   step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 cell = floor(uv * size) / size;
+    vec2 center = cell + 0.5 / size;
+    vec4 base = texture(inputImg, center);
+    vec2 local = fract(uv * size) - 0.5;
+    float r = length(local);
+    float stud = 1.0 - smoothstep(studSize, studSize + 0.05, r);
+    vec2 lightDir = normalize(vec2(-1.0, 1.0));
+    float ndl = clamp(dot(normalize(local + vec2(1e-5)), lightDir), 0.0, 1.0);
+    float shade = mix(1.0 - depth * 0.4, 1.0 + depth * 0.35, ndl) * stud;
+    float gap = smoothstep(studSize + 0.07, studSize + 0.03, r);
+    vec3 col = base.rgb * mix(1.0, shade, stud);
+    col *= mix(0.55, 1.0, gap);
+    fragColor = vec4(col, base.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Scan Lines (CapCut) — faixas escuras horizontais ao estilo monitor CRT, sem a distorção de cor do CRT cheio.
+  Densidade é o número de linhas na altura da tela; intensidade é a escuridão da faixa; espessura regula a largura da faixa escura.
+-->
+<effect
+    id="nova.effect.capcut.scan-lines"
+    name="Scan Lines (CapCut)"
+    name-en="Scan Lines (CapCut)"
+    desc="Faixas escuras horizontais no estilo CRT."
+    desc-en="Horizontal dark CRT-style scan lines."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,scanlines,crt,retro,tv">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="density" label="Densidade" default="240.0" min="40.0" max="900.0" step="2.0" />
+        <slider id="intensity" label="Intensidade" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="thickness" label="Espessura" default="0.5" min="0.05" max="0.95" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 c = texture(inputImg, uv);
+    float line = fract(uv.y * density);
+    float band = step(thickness, line);
+    float dark = 1.0 - intensity * (1.0 - band);
+    fragColor = vec4(c.rgb * dark, c.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Paper (CapCut) — textura de papel procedural somada por overlay.
+-->
+<effect
+    id="nova.effect.capcut.paper"
+    name="Paper (CapCut)"
+    name-en="Paper (CapCut)"
+    desc="Textura de papel sobre a imagem."
+    desc-en="Paper texture overlay."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,paper,papel,textura,overlay">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="strength" label="Força" default="0.3" min="0.0" max="1.0" step="0.01" />
+        <slider id="scale" label="Escala" default="1.0" min="0.2" max="3.0" step="0.05" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
+    return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
+               mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec2 p = uv * acResolution / 2.0 / scale;
+    float n = noise(p) * 0.5 + noise(p * 2.0) * 0.25 + noise(p * 4.0) * 0.125;
+    float paper = n - 0.5;
+    vec3 col = src.rgb + paper * strength * 0.5;
+    col *= 1.0 - strength * 0.1;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

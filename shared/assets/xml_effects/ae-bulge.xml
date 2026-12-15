@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Bulge (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Distort › Bulge):
+    Deslocamento radial em volta de `bulgeCenter`:
+      t = clamp(1 - r/radius, 0, 1)
+      offset = -bulgeHeight * t * t * dir   // dir = (uv - center)/r
+    bulgeHeight > 0 estica para fora (bolha), < 0 afunda (buraco).
+    Horizontal/Vertical Radius permitem elipse. Pin edges "prende" bordas do quadro.
+-->
+<effect
+    id="nova.effect.ae.bulge"
+    name="Bulge (AE)"
+    name-en="Bulge (AE)"
+    desc="O Bulge do AE: bolha ou afundamento radial em volta do centro. EXATO."
+    desc-en="AE's Bulge: radial bulge or pinch around a center. EXACT."
+    category="distort"
+    tags="bulge,bolha,distort,warp,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="bulgeCenter"       label="Bulge Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="horizontalRadius"  label="Horizontal Radius" default="0.3" min="0.01" max="1.0" step="0.005" snap="0.3,0.5" />
+        <slider id="verticalRadius"    label="Vertical Radius"   default="0.3" min="0.01" max="1.0" step="0.005" snap="0.3,0.5" />
+        <slider id="bulgeHeight"       label="Bulge Height"      default="0.3" min="-1.0" max="1.0" step="0.01" snap="0.0,0.3,-0.3" />
+        <slider id="taper"             label="Taper Radius"      default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec2 p = acScreenNorm - bulgeCenter;
+    vec2 pN = p / vec2(max(horizontalRadius, 0.001), max(verticalRadius, 0.001));
+    float r = length(pN);
+    float t = clamp(1.0 - r / max(taper, 0.001), 0.0, 1.0);
+    vec2 uv = acScreenNorm - p * bulgeHeight * t * t;
+    fragColor = texture(inputImg, clamp(uv, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

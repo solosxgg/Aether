@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  O efeito mais simples possível. Comece por aqui para entender o formato.
+
+  Três partes:
+    1. os atributos do <effect>  → como ele aparece no catálogo
+    2. os <params>               → viram sliders na UI E uniforms no shader
+    3. o <shader>                → o que roda para cada pixel
+
+  Note que o shader usa `brightness` e `contrast` sem declarar nada. As
+  declarações são geradas a partir dos <params> pelo ShaderPrelude.
+-->
+<effect
+    id="nova.effect.brightcontrast"
+    name="Brilho e contraste"
+    name-en="Brightness and Contrast"
+    desc="Ajusta o brilho e o contraste da camada."
+    desc-en="The two basic corrections, in one pass."
+    category="color"
+    blend="true"
+    tags="cor,básico,correção">
+
+    <params>
+        <!-- Toda cadeia começa lendo o que a camada desenhou. -->
+        <texture id="inputImg" src="content" />
+
+        <slider id="brightness" label="Brilho"
+                default="0.0" min="-1.0" max="1.0" step="0.01"
+                snap="0.0" ticks="-1.0,0.0,1.0" type="relative-percent" />
+
+        <slider id="contrast" label="Contraste"
+                default="0.0" min="-1.0" max="3.0" step="0.01"
+                snap="0.0" ticks="-1.0,0.0,1.0,3.0" type="relative-percent" />
+    </params>
+
+    <!--
+      Só para a MINIATURA do catálogo.
+
+      O padrão deste efeito é neutro de propósito: aplicá-lo não pode mudar a
+      imagem antes de a pessoa mexer em alguma coisa. Mas uma miniatura neutra
+      sai idêntica à imagem de amostra e diz "este efeito não faz nada".
+    -->
+    <preview>
+        <set param="contrast" value="0.9" />
+        <set param="brightness" value="0.08" />
+    </preview>
+    <!-- Presets oficiais (redesign da biblioteca, 19/11/2026): cada um diz o que faz (desc) e quando usar (uso). -->
+    <presets>
+        <preset id="highContrast" name="Alto contraste" name-en="High Contrast"
+                desc="Pretos mais fundos e claros mais fortes." desc-en="Deeper blacks and stronger whites."
+                uso="Ação, anime e cenas que precisam de impacto." uso-en="Action, anime and shots that need impact.">
+            <value param="brightness" value="0" />
+            <value param="contrast" value="0.45" />
+        </preset>
+        <preset id="moodyContrast" name="Contraste sombrio" name-en="Moody Contrast"
+                desc="Imagem mais escura com contraste firme." desc-en="Darker image with firm contrast."
+                uso="Dark MMV e climas pesados." uso-en="Dark MMV and heavy moods.">
+            <value param="brightness" value="-0.12" />
+            <value param="contrast" value="0.3" />
+        </preset>
+        <preset id="softFade" name="Desbotado suave" name-en="Soft Fade"
+                desc="Contraste baixo e leve clareada, como foto antiga." desc-en="Low contrast and slight lift, like an old photo."
+                uso="Romance, memórias e clima nostálgico." uso-en="Romance, memories and nostalgic moods.">
+            <value param="brightness" value="0.05" />
+            <value param="contrast" value="-0.2" />
+        </preset>
+    </presets>
+
+    <shader><![CDATA[
+
+void main() {
+    vec4 color = texture(inputImg, acScreenNorm);
+
+    // Contraste é uma escala em torno do cinza médio (0.5). Escalar em torno do
+    // zero clarearia a imagem em vez de aumentar contraste — erro clássico.
+    vec3 rgb = (color.rgb - 0.5) * (contrast + 1.0) + 0.5;
+
+    // O brilho como no After Effects/Photoshop (sem o "Use Legacy"): o preto fica preto e o branco fica branco, só
+    // os tons do meio sobem ou descem (uma curva de gama). Era `rgb += brightness`, que somava o mesmo a todo pixel:
+    // com 21% o preto virava cinza e a imagem ficava "esbranquiçada", como um véu (relato de 02/12/2026).
+    // +100% leva o meio-tom 0,5 a ~0,8; -100%, a ~0,12.
+    rgb = pow(clamp(rgb, 0.0, 1.0), vec3(exp2(-brightness * 1.6)));
+
+    // O clamp evita que valores estourados virem NaN mais adiante na cadeia.
+    fragColor = vec4(clamp(rgb, 0.0, 1.0), color.a);
+}
+
+    ]]></shader>
+</effect>

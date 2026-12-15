@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Circle (After Effects nativo — ADBE Circle).
+  EXATO — formula publica (Adobe AE Effects Reference § Generate):
+    Desenha um circulo solido ou anel com:
+      - radius (px), thickness (0 = disco cheio)
+      - center (cx, cy)
+      - feather (px) em cada borda
+    Blend mode: "None" (substitui), "Over" (sobre o original), "Behind".
+    Formula do anel: alpha = step(|d - r|, thickness) suavizado com smoothstep
+    quando feather > 0. Disco: alpha = smoothstep(r + f, r - f, d).
+-->
+<effect
+    id="nova.effect.ae.circle"
+    name="Circle"
+    name-en="Circle"
+    desc="O Circle do AE: desenha disco ou anel solido com feather e modo de mesclagem. EXATO."
+    desc-en="AE's Circle: solid disc or ring with feather and blend mode. EXACT."
+    category="generate"
+    tags="circle,disco,anel,generate,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <color  id="circleColor" default="#ffffff" />
+        <slider id="radius"    label="Radius (px)"    default="100.0" min="1.0" max="500.0" step="1.0" snap="50.0,100.0" />
+        <slider id="thickness" label="Thickness (px)" default="0.0" min="0.0" max="200.0" step="1.0" snap="0.0" />
+        <slider id="feather"   label="Feather (px)"   default="2.0" min="0.0" max="50.0" step="1.0" snap="2.0" />
+        <slider id="centerX"   label="Center X"       default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="centerY"   label="Center Y"       default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="blendMode" label="Blend (0=None 1=Over 2=Behind)" default="1.0" min="0.0" max="2.0" step="1.0" snap="0.0,1.0,2.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 pxPos = acScreenNorm * acResolution;
+    vec2 centroPx = vec2(centerX, centerY) * acResolution;
+    float d = distance(pxPos, centroPx);
+    float r = max(radius, 1.0);
+    float f = max(feather, 0.0);
+    float alfa;
+    if (thickness < 0.5) {
+        alfa = (f > 0.0) ? smoothstep(r + f, r - f, d) : step(d, r);
+    } else {
+        float rO = r, rI = max(r - thickness, 0.0);
+        float outer = (f > 0.0) ? smoothstep(rO + f, rO - f, d) : step(d, rO);
+        float inner = (f > 0.0) ? smoothstep(rI + f, rI - f, d) : step(d, rI);
+        alfa = outer - inner;
+    }
+    int bm = int(clamp(blendMode, 0.0, 2.0));
+    if (bm == 0) fragColor = vec4(circleColor.rgb, alfa);
+    else if (bm == 1) fragColor = vec4(mix(src.rgb, circleColor.rgb, alfa), max(src.a, alfa));
+    else fragColor = vec4(mix(circleColor.rgb, src.rgb, src.a), max(src.a, alfa));
+}
+    ]]></shader>
+</effect>

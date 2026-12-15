@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   SIGNAL — animação sem quadro-chave (o motor da família, 0.920.0)
+  ============================================================================
+
+  Pedido do snow (14/11/2026): "Signal é um plugin do after effects adicione
+  todos os metodos e efeitos no app". Este é o efeito MESTRE: escolhe a
+  PROPRIEDADE (posição, giro, escala, opacidade), o eixo, a FORMA DE ONDA
+  (seno, triângulo, quadrada, dente de serra, ruído) e o COMPORTAMENTO
+  (contínuo, decaimento, salto, mola), e anima a camada por conta, sem
+  quadro-chave.
+
+  `stage="transform"`: como o Oscilar/Balanço/Pulso do AM, o efeito não desenha
+  pixel — ele move/gira/escala a camada (e multiplica a opacidade). Quem executa
+  é `model/Sinal.kt`, dentro do `LayerGeometry` (posição/giro/escala) e do
+  `SceneRenderer` (opacidade). O shader abaixo só copia a entrada.
+
+  Os presets de um toque (Salto, Mola, Órbita, Giro, Pêndulo, Pulsar, Piscada,
+  Vibrar) são os outros `sig-*.xml`, sobre o MESMO motor.
+-->
+<effect
+    id="nova.effect.sig-signal"
+    name="Signal"
+    name-en="Signal"
+    desc="Anima a camada sem quadro-chave por uma onda: escolhe a propriedade, a forma de onda e o comportamento (o Signal)."
+    desc-en="Keyframeless animation driven by a wave: pick the property, the waveform and the behavior (Signal)."
+    category="distort"
+    stage="transform"
+    tags="signal,sinal,onda,wave,sem quadro-chave,keyframeless,procedural,oscilar,movimento,automático,animar,loop,bounce,salto,mola,spring,giro,spin,órbita,orbit,pêndulo,pendulum,pulso,pulse,piscar,flicker,vibrar,vibrate,ruído,noise">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <selector id="target" label="Propriedade" label-en="Property"
+            options="Posição|Giro|Escala|Opacidade" default="0" />
+        <selector id="axis" label="Eixo" label-en="Axis"
+            options="Horizontal|Vertical|Órbita" default="0" enabledIf="target=0" />
+        <selector id="wave" label="Onda" label-en="Wave"
+            options="Seno|Triângulo|Quadrada|Dente de serra|Ruído" default="0" />
+        <selector id="behavior" label="Comportamento" label-en="Behavior"
+            options="Contínuo|Decaimento|Salto|Mola" default="0" />
+
+        <spinner id="freq" label="Frequência" label-en="Frequency" default="2.0" min="0.0" max="16.0" step="0.01"
+            ticks="0.5,1.0,2.0,4.0,8.0" type="hz" />
+        <spinner id="amp" label="Amplitude" label-en="Amplitude" default="100.0" min="0.0" max="4000.0" step="1.0" />
+        <spinner id="phase" label="Fase" label-en="Phase" default="0.0" min="-1000.0" max="1000.0" step="0.01" />
+        <spinner id="decay" label="Decaimento" label-en="Decay" default="1.0" min="0.0" max="20.0" step="0.01"
+            enabledIf="behavior=1|2|3" />
+        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+        <spinner id="seed" label="Semente" label-en="Seed" default="0.0" min="0.0" max="1000.0" step="0.01"
+            enabledIf="wave=4" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

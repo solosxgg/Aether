@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   BCC PYRAMID BLUR (Boris Continuum, `BCC3Pyramid Blur`)
+  ============================================================================
+
+  A conta foi LIDA na `ContinuumAE/17/lib/Continuum_AE_8Bit.dll` (tools/bccpyramidblur/benchmark, LEIAME):
+  os controles em 0x1800adfe0, o render em 0x180790550, o passe do triângulo em 0x180620310. É o mesmo núcleo
+  do Pyramid do BCC Drop Shadow (bcc-drop-shadow.xml).
+
+  1. r = Horizontal Blur e Vertical Blur, em px (Lock Blur: o Horizontal nos dois). Os dois abaixo de 0,05 ou
+     Mix with Original ≥ 99,95% = a camada como está.
+  2. Cada passe (horizontal, depois vertical) é um TRIÂNGULO: n = ⌈r⌉, pesos (r + 1) − |k| para |k| ≤ n, em
+     inteiros de 8 bits como a DLL: a cor pré-multiplicada (arredondada /255), a fração dos pesos em 1/2^30
+     arredondada amostra a amostra, a divisão pela soma e a volta à cor reta em ponto fixo; cada passe grava 8 bits
+     retos. r < 1: o núcleo de r = 1 misturado com a camada na fração r (em 1/65536).
+  3. Blur Quality: Box = caixa; Pyramid = o triângulo uma vez; Pyramid Smoother = duas vezes, r × 19/27.
+  4. Blur Alpha desligado: o alfa da camada volta. Mirror Edge: a borda espelha; desligado, repete o último pixel.
+  5. Mix with Original: a mistura com a camada.
+
+  COMO FICOU — este XML rodado na GPU do PC (tools/bccpyramidblur/benchmark/gpu.py) contra o AE 2023 em 8 bpc,
+  24 casos de 640 × 360 (os três Blur Quality de 1 a 40 px, alfa variado com e sem Blur Alpha, Mirror Edge ligado e
+  desligado, Lock desligado com 25 × 6, Mix 25 e 70): 100% dos pixels iguais (0 nível), a cor reta canal a canal.
+  O oráculo em float bate com o AE de 32 bpc a ≤ 0,27 nível em 64 casos (núcleos de 0,25 a 200 px).
+  O QUE NÃO É IGUAL / NÃO FOI MEDIDO:
+    - r > 180 px (Pyramid) e r > 1000 (Box): a DLL troca de laço (0x18061df50 → 0x18061e110, acumulado em outro
+      formato); aqui segue a mesma conta inteira — não medido em 8 bpc (em 32 bpc 200 px bate);
+    - o PixelChooser, o Compare Mode e o Field Rendering (que divide o Vertical por 2): o conversor avisa;
+    - o AE de 16 e 32 bpc faz a conta em ponto flutuante (sem a mistura de r < 1): aqui é sempre a de 8 bits.
+  Nada rodou em aparelho.
+
+  CUSTO: 4 passes de (2n + 1) leituras (n = ⌈r⌉), inteiros; o Smoother lê o dobro com r × 0,7.
+-->
+<effect
+    id="nova.effect.bccpyramidblur"
+    name="BCC Pyramid Blur"
+    name-en="BCC Pyramid Blur"
+    desc="O Pyramid Blur do Boris Continuum: desfoque em triângulo, horizontal e vertical, igual ao After Effects."
+    desc-en="Boris Continuum's Pyramid Blur: a triangle blur, horizontal and vertical, as in After Effects."
+    category="blur"
+    tags="bcc,boris,continuum,pyramid blur,pyramid,desfoque,blur,triângulo,box,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="pbA" src="buffer" />
+        <texture id="pbB" src="buffer" />
+
+        <selector id="blurQuality" label="Qualidade do desfoque" default="1" options="Box|Pyramid|Pyramid Smoother" />
+        <switch id="lockBlur" label="Travar desfoque" default="true" />
+        <slider id="horizontalBlur" label="Desfoque horizontal" default="10.0" min="0.0" max="1000.0" step="0.1" snap="10.0" />
+        <slider id="verticalBlur" label="Desfoque vertical" default="10.0" min="0.0" max="1000.0" step="0.1" snap="10.0" />
+        <switch id="blurAlpha" label="Desfocar alfa" default="true" />
+        <switch id="mirrorEdge" label="Espelhar borda" default="true" />
+        <slider id="mixWithOriginal" label="Misturar com o original" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" snap="0.0" />
+    </params>
+
+    <preview amostra="figura">
+        <set param="horizontalBlur" value="20.0" />
+    </preview>
+
+    <passes>
+        <pass target="pbA" />   <!-- 0: horizontal (lê a camada) -->
+        <pass target="pbB" />   <!-- 1: vertical (lê pbA) -->
+        <pass target="pbA" />   <!-- 2: Smoother: horizontal de novo (lê pbB); senão, copia -->
+        <pass />                <!-- 3: Smoother: vertical (lê pbA); senão pbA; Blur Alpha e Mix -->
+    </passes>
+
+    <shader><![CDATA[
+const float SUAVE = 0.703703701;   // 0x181044f6c (19/27), o raio do Pyramid Smoother
+
+float escala() { return acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0; }
+
+// (a · b + rnd) >> sh em 64 bits com uints de 32 (o GLSL ES 3.0 não tem umulExtended); o resultado cabe em 32.
+uint mulShr(uint a, uint b, uint rnd, int sh) {
+    uint a0 = a & 0xFFFFu, a1 = a >> 16, b0 = b & 0xFFFFu, b1 = b >> 16;
+    uint p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    uint meio = (p00 >> 16) + (p01 & 0xFFFFu) + (p10 & 0xFFFFu);
+    uint lo = (p00 & 0xFFFFu) | (meio << 16);
+    uint hi = p11 + (p01 >> 16) + (p10 >> 16) + (meio >> 16);
+    uint l2 = lo + rnd;
+    if (l2 < lo) hi += 1u;
+    return (hi << uint(32 - sh)) | (l2 >> uint(sh));
+}
+
+uvec4 ler8(sampler2D t, ivec2 c) { return uvec4(floor(texelFetch(t, c, 0) * 255.0 + 0.5)); }
+
+int borda(int i, int L) {
+    if (mirrorEdge) {                       // simétrico: … c b a | a b c … (medido: r1_32 foto1)
+        int m = i % (2 * L);
+        if (m < 0) m += 2 * L;
+        return m >= L ? 2 * L - 1 - m : m;
+    }
+    return clamp(i, 0, L - 1);
+}
+
+// pré-multiplicado como a DLL: t = c·a + 128; (t + (t >> 8)) >> 8
+uvec4 premult(uvec4 v) {
+    uvec3 t = v.rgb * v.a + 128u;
+    return uvec4((t + (t >> 8)) >> 8, v.a);
+}
+
+// Um passe, 8 bits retos na entrada e na saída: o triângulo (0x180620310) ou, com caixa, o Box (0x18061fae0).
+vec4 passe(sampler2D t, ivec2 c, ivec2 eixo, float rr, bool caixa) {
+    uvec4 orig = ler8(t, c);
+    if (rr < 0.05) return vec4(orig) / 255.0;
+    float r = rr;
+    uint s = 65536u;
+    if (r < 1.0 && !caixa) { s = uint(r * 65536.0 + 0.5); r = 1.0; }
+    int n = int(ceil(r));
+    // Triângulo: F arredondado; D = ⌈255·((n+1)² − (2n+1)·F/2^30)⌉ = 255·(n+1)² − ⌊255·(2n+1)·F / 2^30⌋.
+    // Caixa: F truncado; D = 255·(2n+1) − 2·round(255·F / 2^30).
+    uint F = uint((float(n) - r) * 1073741824.0 + (caixa ? 0.0 : 0.5));
+    uint D = caixa ? 255u * uint(2 * n + 1) - 2u * mulShr(255u, F, 0x20000000u, 30)
+                   : 255u * uint((n + 1) * (n + 1)) - mulShr(255u * uint(2 * n + 1), F, 0u, 30);
+    // inv = (D/2 + 255·2^30) / D sem 64 bits: 255·2^24 = q·D + resto, e mais 6 bits de divisão longa
+    uint q = 0xFF000000u / D;
+    uint resto = 0xFF000000u - q * D;
+    for (int b = 0; b < 6; b++) {
+        resto *= 2u; q *= 2u;
+        if (resto >= D) { resto -= D; q += 1u; }
+    }
+    uint inv = q + (resto + (D >> 1) >= D ? 1u : 0u);
+    uint inv16 = (inv + 0x2000u) >> 14;
+
+    ivec2 tam = textureSize(t, 0);
+    int L = eixo.x == 1 ? tam.x : tam.y;
+    int x0 = eixo.x == 1 ? c.x : c.y;
+    uvec4 soma = uvec4(0u);
+    for (int k = -n; k <= n; k++) {
+        int i = borda(x0 + k, L);
+        ivec2 p = eixo.x == 1 ? ivec2(i, c.y) : ivec2(c.x, i);
+        uvec4 v = premult(ler8(t, p));
+        uvec4 fr = uvec4(mulShr(v.r, F, 0x20000000u, 30), mulShr(v.g, F, 0x20000000u, 30),
+                         mulShr(v.b, F, 0x20000000u, 30), mulShr(v.a, F, 0x20000000u, 30));
+        if (caixa) soma += abs(k) == n ? v - fr : v;
+        else soma += uint(n + 1 - abs(k)) * v - fr;
+    }
+    uint A = mulShr(soma.a, inv, 0x20000000u, 30);
+    uvec3 cor = uvec3(0u);
+    if (A == 255u) {
+        cor = uvec3(mulShr(soma.r, inv, 0x20000000u, 30), mulShr(soma.g, inv, 0x20000000u, 30),
+                    mulShr(soma.b, inv, 0x20000000u, 30));
+    } else if (A > 0u) {
+        uint u = ((A >> 1) + 0xFF0000u) / A;
+        uint t1 = mulShr(inv16, u, 0x8000u, 16);   // passa de 32 bits com alfa baixo
+        if (t1 > 0x10000u) {
+            cor = uvec3(mulShr(t1, soma.r, 0x8000u, 16), mulShr(t1, soma.g, 0x8000u, 16), mulShr(t1, soma.b, 0x8000u, 16));
+        } else {
+            uint m2 = mulShr(u, inv, 0x8000u, 16);
+            cor = uvec3(mulShr(soma.r, m2, 0x20000000u, 30), mulShr(soma.g, m2, 0x20000000u, 30),
+                        mulShr(soma.b, m2, 0x20000000u, 30));
+        }
+    }
+    ivec4 o = ivec4(min(cor, uvec3(255u)), min(A, 255u));
+    if (s < 65536u) {
+        ivec4 vo = ivec4(orig);
+        o = (vo + (((o - vo) * int(s)) >> 16)) & 255;
+    }
+    return vec4(o) / 255.0;
+}
+
+void main() {
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    float h = horizontalBlur * escala();
+    float v = (lockBlur ? horizontalBlur : verticalBlur) * escala();
+    bool nada = mixWithOriginal >= 0.9995 || (h < 0.05 && v < 0.05);
+    bool suave = blurQuality == 2;
+    bool caixa = blurQuality == 0;
+    if (suave) { h *= SUAVE; v *= SUAVE; }
+
+    if (acPass == 0) { fragColor = nada ? texelFetch(inputImg, c, 0) : passe(inputImg, c, ivec2(1, 0), h, caixa); return; }
+    if (acPass == 1) { fragColor = nada ? texelFetch(pbA, c, 0) : passe(pbA, c, ivec2(0, 1), v, caixa); return; }
+    if (acPass == 2) { fragColor = suave && !nada ? passe(pbB, c, ivec2(1, 0), h, false) : texelFetch(pbB, c, 0); return; }
+
+    vec4 o = suave && !nada ? passe(pbA, c, ivec2(0, 1), v, false) : texelFetch(pbA, c, 0);
+    vec4 l = texelFetch(inputImg, c, 0);
+    if (nada) { fragColor = l; return; }
+    // Blur Alpha desligado: o alfa da camada volta (o Smoother da DLL passa 1 aqui: sempre desfoca o alfa)
+    if (!blurAlpha && !suave) o.a = l.a;
+    // Mix with Original (0x180408400): w = 1 − mix; w ≤ 0,999 → orig + ((b − orig)·round(256w) >> 8), em 8 bits
+    float w = 1.0 - mixWithOriginal;
+    if (w < 0.001) { fragColor = l; return; }
+    if (w <= 0.999) {
+        ivec4 lo = ivec4(floor(l * 255.0 + 0.5)), bo = ivec4(floor(o * 255.0 + 0.5));
+        o = vec4(lo + (((bo - lo) * int(w * 256.0 + 0.5)) >> 8)) / 255.0;
+    }
+    fragColor = o;
+}
+    ]]></shader>
+</effect>

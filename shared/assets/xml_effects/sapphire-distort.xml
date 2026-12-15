@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_DISTORT — o Distort do Sapphire, lido da sapphire_ae.dll
+  ============================================================================
+  A definição `Distort` (texto na DLL, `tools/sapphire/extrair.py Distort`) é a mesma conta do S_DistortRGB com UM
+  deslocamento para os quatro canais (o alfa também anda):
+
+      scale  = Amount · (Blur Lens + 0,1)
+      campo  = (Fine ? 0,01 : 1) · gira(Amount Rel · grad(monochrome(Lente), Blur Lens, scale), Rotate Warp Dir)
+      saída  = warp_rel(mipmap(Fonte), campo, Wrap, Filter)
+
+  O campo (brilho (5R + 8G + 3B)/16 da cor pré-multiplicada, três caixas por eixo, diferença central / 2, ganho
+  0,4 · W · (Blur Lens + W/80) · Amount) e o `warp_rel` (o rip-map do S_WarpBubble) são os do S_DistortRGB, medidos
+  no AE (tools/sdistortrgb/benchmark). Com Warp 1 nos quatro canais e o Fine, o mesmo motor:
+  `stage="distortrgb"` (render/PasseDoDistortRgb.kt).
+  MEDIDO (tools/flavio100/benchmark, `distort_gpu.py r9`, os shaders do app × o AE de 8 bpc, 17 casos): ≤ 1 nível em
+  97–100% dos pixels em 15 casos (Amount, Fine, Blur Lens 0/20, giro, Rel, Wrap, sem Filter, alfa), como o S_DistortRGB;
+  Blur Lens 237 fica em 96%. NÃO BATE numa camada mais BAIXA que o Blur Lens (rampas de 512 × 64 com Blur Lens 96: 78%)
+  — o modelo em numpy do S_DistortRGB erra igual, falta achar como o Sapphire borra além da borda nesse caso.
+  Substitui a aproximação de 04/12, que era um ruído animado (Scale, Speed, Detail) que o S_Distort não tem.
+
+  O QUE NÃO ENTROU: a Lente de outra camada (aqui a Lente é a própria camada, o padrão do AE), Matte from Layer/Path,
+  Blur Matte, Invert Matte, Matte Use, Mocha e Crop. Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.sdistort"
+    name="S_Distort"
+    name-en="S_Distort"
+    desc="O Distort do Sapphire: o brilho da própria imagem a entorta, como um vidro irregular, igual ao After Effects."
+    desc-en="Sapphire's Distort: the image's own brightness warps it, like uneven glass, as in After Effects."
+    category="distort"
+    stage="distortrgb"
+    tags="s_distort,distort,distorcer,entortar,vidro,lente,lens,warp,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="amount" label="Amount" default="1.0" min="-5.0" max="5.0" step="0.01" snap="0.0,1.0" />
+        <switch id="fine" label="Fine" default="false" />
+        <slider id="blurLens" label="Blur Lens" default="96.0" min="0.0" max="1000.0" step="1.0" snap="96.0" />
+        <slider id="rotateWarpDir" label="Rotate Warp Dir" default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0" />
+        <slider id="amountRelX" label="Amount Rel X" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="amountRelY" label="Amount Rel Y" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <selector id="wrapX" label="Wrap X" default="2" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="2" options="No|Tile|Reflect" />
+        <switch id="useFilter" label="Filter" default="true" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

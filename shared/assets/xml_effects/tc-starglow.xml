@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   STARGLOW — INSPIRADO NO STARGLOW DO TRAPCODE
+  ============================================================================
+
+  Brilho em forma de estrela nos pontos claros da imagem: oito riscos de luz
+  (cima, baixo, esquerda, direita e as quatro diagonais), cada um com o
+  comprimento próprio. Não usa código do Trapcode (proprietário, só roda no
+  After Effects): é um efeito próprio do Nova com controles parecidos.
+
+  Três passes:
+    0. o PRÉ-PROCESSO: só o que passa do Limiar acende (meia resolução);
+    1. os RISCOS: para cada uma das 8 direções, soma a luz que vem "de trás" ao
+       longo da direção, com queda suave (meia resolução, 8 x 16 amostras);
+    2. a COMPOSIÇÃO em tamanho cheio (colorização + Transfer Mode).
+
+  O Comprimento é em pixels da composição (vale igual numa prévia reduzida —
+  ver `acEscalaDePixel`).
+-->
+<effect
+    id="nova.effect.tc-starglow"
+    alcance="streakLength*max(lenUp,lenDown,lenLeft,lenRight,lenUpLeft,lenUpRight,lenDownLeft,lenDownRight)"
+    name="Starglow"
+    name-en="Starglow"
+    desc="Brilho em forma de estrela, com oito riscos de luz nos pontos claros. Inspirado no Starglow do Trapcode."
+    desc-en="Star-shaped glow with eight light streaks from the bright spots. Inspired by Trapcode Starglow."
+    category="stylize"
+    blend="true"
+    tags="starglow,trapcode,estrela,star,brilho,glow,riscos,streak,luz,cintilar">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="preBuf" src="buffer" scale="0.5" />
+        <texture id="streakBuf" src="buffer" scale="0.5" />
+
+        <slider id="threshold" label="Threshold"
+                default="60.0" min="0.0" max="100.0" step="1.0" snap="60.0" />
+        <slider id="thresholdSoft" label="Threshold Softness"
+                default="20.0" min="1.0" max="100.0" step="1.0" snap="20.0" />
+        <slider id="streakLength" label="Streak Length"
+                default="60.0" min="0.0" max="400.0" step="1.0" snap="60.0" />
+        <slider id="boostLight" label="Boost Light"
+                default="10.0" min="0.0" max="50.0" step="0.1" snap="10.0" />
+        <slider id="lenUp" label="Up" default="1.0" min="0.0" max="2.0" step="0.05" snap="1.0" />
+        <slider id="lenDown" label="Down" default="1.0" min="0.0" max="2.0" step="0.05" snap="1.0" />
+        <slider id="lenLeft" label="Left" default="1.0" min="0.0" max="2.0" step="0.05" snap="1.0" />
+        <slider id="lenRight" label="Right" default="1.0" min="0.0" max="2.0" step="0.05" snap="1.0" />
+        <slider id="lenUpLeft" label="Up Left" default="1.0" min="0.0" max="2.0" step="0.05" snap="1.0" />
+        <slider id="lenUpRight" label="Up Right" default="1.0" min="0.0" max="2.0" step="0.05" snap="1.0" />
+        <slider id="lenDownLeft" label="Down Left" default="1.0" min="0.0" max="2.0" step="0.05" snap="1.0" />
+        <slider id="lenDownRight" label="Down Right" default="1.0" min="0.0" max="2.0" step="0.05" snap="1.0" />
+        <selector id="colorize" label="Colorize" default="0" options="None|One Color|Three Colors" />
+        <color id="highlightsColor" label="Highlights Color" default="#FFFFFF" />
+        <color id="midtonesColor" label="Midtones Color" default="#FFC864" showIf="colorize=2" />
+        <color id="shadowsColor" label="Shadows Color" default="#FF4000" showIf="colorize=2" />
+        <selector id="transferMode" label="Transfer Mode" default="0"
+                  options="Add|Screen|Lighten|Glow Only" />
+    </params>
+
+    <passes>
+        <pass target="preBuf" />
+        <pass target="streakBuf" />
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+
+const int PASSOS = 16;
+
+float luma(vec3 c) {
+    return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+/** A luz de uma direção: soma o que está "atrás" do pixel ao longo de [dir], com queda suave. */
+vec3 risco(vec2 dir, float mult) {
+    if (mult <= 0.0) return vec3(0.0);
+    vec2 tam = vec2(textureSize(inputImg, 0));
+    vec2 passoUv = dir / tam * (streakLength * acEscalaDePixel * mult);
+    vec3 soma = vec3(0.0);
+    for (int k = 0; k < PASSOS; k++) {
+        float t = float(k) / float(PASSOS);
+        float w = (1.0 - t) * (1.0 - t);
+        vec2 uv = acScreenNorm - passoUv * t;
+        if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) continue;
+        soma += texture(preBuf, uv).rgb * w;
+    }
+    return soma / float(PASSOS) * 2.5;
+}
+
+void main() {
+    // 0. Pré-processo: só o que passa do Limiar emite luz.
+    if (acPass == 0) {
+        vec4 s = texture(inputImg, acScreenNorm);
+        float t = threshold / 100.0;
+        float suave = max(thresholdSoft / 100.0, 0.01);
+        float k = smoothstep(t, min(t + suave, 1.0), luma(s.rgb));
+        fragColor = vec4(s.rgb * k * s.a, 1.0);
+        return;
+    }
+
+    // 1. Os oito riscos (as diagonais normalizadas, para não ficarem mais longas).
+    if (acPass == 1) {
+        const float d = 0.70710678;
+        vec3 soma = texture(preBuf, acScreenNorm).rgb * 0.5;
+        soma += risco(vec2(0.0, 1.0), lenUp);
+        soma += risco(vec2(0.0, -1.0), lenDown);
+        soma += risco(vec2(-1.0, 0.0), lenLeft);
+        soma += risco(vec2(1.0, 0.0), lenRight);
+        soma += risco(vec2(-d, d), lenUpLeft);
+        soma += risco(vec2(d, d), lenUpRight);
+        soma += risco(vec2(-d, -d), lenDownLeft);
+        soma += risco(vec2(d, -d), lenDownRight);
+        fragColor = vec4(soma, 1.0);
+        return;
+    }
+
+    // 2. Composição.
+    vec4 original = texture(inputImg, acScreenNorm);
+    vec3 brilho = texture(streakBuf, acScreenNorm).rgb * (boostLight / 10.0);
+
+    if (colorize > 0) {
+        float l = clamp(luma(brilho), 0.0, 1.0);
+        vec3 cor;
+        if (colorize == 1) {
+            cor = highlightsColor.rgb;
+        } else {
+            cor = l < 0.5
+                ? mix(shadowsColor.rgb, midtonesColor.rgb, l * 2.0)
+                : mix(midtonesColor.rgb, highlightsColor.rgb, (l - 0.5) * 2.0);
+        }
+        brilho = cor * luma(brilho);
+    }
+
+    vec3 o = original.rgb;
+    vec3 resultado;
+    if (transferMode == 1) {
+        resultado = 1.0 - (1.0 - o) * (1.0 - clamp(brilho, 0.0, 1.0));  // Screen
+    } else if (transferMode == 2) {
+        resultado = max(o, brilho);                                     // Lighten
+    } else if (transferMode == 3) {
+        resultado = brilho;                                             // Glow Only
+    } else {
+        resultado = o + brilho;                                         // Add
+    }
+
+    float alfa = max(original.a, clamp(luma(brilho), 0.0, 1.0));
+    fragColor = vec4(clamp(resultado, 0.0, 1.0), alfa);
+}
+
+    ]]></shader>
+</effect>

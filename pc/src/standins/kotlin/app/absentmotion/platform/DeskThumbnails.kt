@@ -64,7 +64,7 @@ private const val AnimationBytes = 32L shl 20
 
 @Composable
 fun EffectPicture(catalog: app.absentmotion.effects.EffectCatalog, path: String?, scale: ContentScale) {
-    if (path == null) return
+    if (path.isNullOrBlank()) return
     val animation by key(path) {
         produceState(synchronized(animations) { animations[path] }, catalog) {
             if (value == null) value = withContext(Dispatchers.IO) { catalog.bytes(path)?.let(::decode) }?.also { keep(path, it) }

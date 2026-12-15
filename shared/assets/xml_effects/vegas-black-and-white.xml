@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Black and White (VEGAS Pro).
+  Medido no próprio VEGAS 22 (tools/vegas/rodar_oraculo.py fotos, 06/12/2026; fotos cores*.png, bw_b*.png):
+    - O cinza é a MÉDIA simples dos três canais, (R + G + B) / 3 (não a luma): 100 % dos pixels batem no nível exato.
+    - Blend Amount mistura em linha reta a imagem e o cinza (no máximo 1 nível de diferença em 255).
+    - O alfa fica como está.
+-->
+<effect
+    id="nova.effect.vegasblackandwhite"
+    name="Preto e branco (VEGAS)"
+    name-en="Black and White (VEGAS)"
+    desc="O Preto e branco do VEGAS Pro: a média dos três canais, com a mesma mistura."
+    desc-en="VEGAS Pro's Black and White: the average of the three channels, with the same blend."
+    category="color"
+    tags="vegas,preto e branco,black and white,cinza,gray,mono">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="blend" label="Quantidade de mistura" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+    <shader><![CDATA[
+void main() {
+    vec4 c = texture(inputImg, acScreenNorm);
+    float cinza = (c.r + c.g + c.b) / 3.0;
+    fragColor = vec4(mix(c.rgb, vec3(cinza), clamp(blend, 0.0, 1.0)), c.a);
+}
+    ]]></shader>
+</effect>

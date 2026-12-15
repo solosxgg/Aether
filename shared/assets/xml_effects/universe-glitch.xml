@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Universe Glitch (Red Giant Universe) — item 52 da LISTA-100 (2 presets usam, 2 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Rodar `tools/universeglitch/benchmark`.
+  Nocao: composite de displacement em faixas + chroma shift em certas faixas + corte horizontal — o
+  glitch digital "limpo" do Universe, diferente do VHS do Sapphire (S_TVDamage).
+-->
+<effect
+    id="nova.effect.universe.glitch"
+    name="Glitch (Universe)"
+    name-en="Glitch (Universe)"
+    desc="O Glitch do Universe: faixas horizontais deslocadas + chroma shift em seletivo. APROXIMADO."
+    desc-en="Universe's Glitch: shifted horizontal bands with selective chroma offset. APPROXIMATE."
+    category="distort"
+    blend="mode"
+    tags="universe glitch,glitch,digital glitch,bandas,chroma shift,red giant">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount"      label="Amount"      default="0.4"  min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="bandCount"   label="Band Count"  default="18.0" min="2.0" max="80.0" step="1.0" snap="18.0" />
+        <slider id="displacement" label="Displacement" default="0.03" min="0.0" max="0.2" step="0.001" snap="0.0" />
+        <slider id="chromaShift" label="Chroma Shift" default="0.01" min="0.0" max="0.05" step="0.0005" snap="0.0" />
+        <slider id="speed"       label="Speed"       default="2.0"  min="0.0" max="20.0" step="0.1" snap="2.0" />
+    </params>
+    <preview amostra="personagem">
+        <set param="speed" value="4.0" ate="2.0" />
+    </preview>
+    <shader><![CDATA[
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+void main() {
+    vec2 uv = acScreenNorm;
+    float t = acTime * speed;
+    float banda = floor(uv.y * bandCount);
+    float rng = hash21(vec2(banda, floor(t)));
+    // Faixas aleatorias ganham displacement horizontal.
+    float desl = (rng > 1.0 - amount * 0.5) ? (hash21(vec2(banda, floor(t) + 0.3)) - 0.5) * 2.0 * displacement : 0.0;
+    uv.x += desl;
+    // Chroma shift em faixas diferentes.
+    float cs = (hash21(vec2(banda + 7.0, floor(t))) > 1.0 - amount * 0.3) ? chromaShift : 0.0;
+    vec4 r = texture(inputImg, clamp(uv + vec2(-cs, 0.0), 0.0, 1.0));
+    vec4 g = texture(inputImg, clamp(uv, 0.0, 1.0));
+    vec4 b = texture(inputImg, clamp(uv + vec2( cs, 0.0), 0.0, 1.0));
+    fragColor = vec4(r.r, g.g, b.b, g.a);
+}
+    ]]></shader>
+</effect>

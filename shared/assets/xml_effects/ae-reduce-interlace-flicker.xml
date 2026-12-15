@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Reduce Interlace Flicker (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Video):
+    Filtro vertical 1-D ponderado (1, 2, 1) / 4 — low-pass suave que combina linhas pares/impares
+    para tirar a tremulacao de entrelacado. "Softness" escala o raio entre 0 e 2 pixels.
+-->
+<effect
+    id="nova.effect.ae.reduceinterlace"
+    name="Reduce Interlace Flicker"
+    name-en="Reduce Interlace Flicker"
+    desc="O Reduce Interlace Flicker do AE: low-pass vertical 1-2-1 contra tremulacao de entrelacado. EXATO."
+    desc-en="AE's Reduce Interlace Flicker: 1-2-1 vertical low-pass against interlace flicker. EXACT."
+    category="video"
+    tags="reduce interlace flicker,entrelacado,interlace,flicker,tremulacao,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="softness" label="Softness" default="1.0" min="0.0" max="2.0" step="0.01" snap="0.0,1.0,2.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float dy = softness / max(acResolution.y, 1.0);
+    vec4 cima  = texture(inputImg, acScreenNorm + vec2(0.0, -dy));
+    vec4 baixo = texture(inputImg, acScreenNorm + vec2(0.0,  dy));
+    // Kernel (1, 2, 1) / 4.
+    fragColor = (cima + 2.0 * src + baixo) * 0.25;
+}
+    ]]></shader>
+</effect>

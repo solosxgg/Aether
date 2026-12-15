@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Kaleidoscope 8 (CapCut) — kaleidoscópio fixo de 8 segmentos com rotação.
+-->
+<effect
+    id="nova.effect.capcut.kaleid.8"
+    name="Kaleidoscope 8 (CapCut)"
+    name-en="Kaleidoscope 8 (CapCut)"
+    desc="Kaleidoscópio 8 segmentos animado."
+    desc-en="Animated 8-segment kaleidoscope."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,kaleidoscope,8,prism,simetria">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="speed" label="Rotação" default="0.3" min="-2.0" max="2.0" step="0.05" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm - 0.5;
+    uv *= vec2(acAspect, 1.0);
+    float r = length(uv);
+    float a = atan(uv.y, uv.x) + acTime * speed;
+    float seg = 6.283 / 8.0;
+    a = mod(a, seg);
+    a = abs(a - seg * 0.5);
+    vec2 p = vec2(cos(a), sin(a)) * r;
+    p /= vec2(acAspect, 1.0);
+    p += 0.5;
+    fragColor = texture(inputImg, clamp(p, 0.0, 1.0));
+}
+
+    ]]></shader>
+</effect>

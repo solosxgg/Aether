@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Bokeh (CROSSPHERE) — item 10 da LISTA-100 (9 presets usam, 8 destravam).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Rodar `tools/crossspherebokeh/benchmark`.
+  Nocao: hexagonal disc blur de 19 taps (dourados), modulado pela luma acima do `threshold` — os
+  highlights viram bokeh, o resto fica em foco. E o "bokeh" de verdade (nao gaussian).
+-->
+<effect
+    id="nova.effect.crossphere.bokeh"
+    name="Bokeh (CROSSPHERE)"
+    name-en="Bokeh (CROSSPHERE)"
+    desc="O Bokeh do CROSSPHERE: destaca os highlights como circulos de bokeh, o resto fica nitido. APROXIMADO."
+    desc-en="CROSSPHERE's Bokeh: turns highlights into bokeh circles while the rest stays sharp. APPROXIMATE."
+    category="blur"
+    tags="crossphere bokeh,bokeh,desfoque,highlights,foco,lente,profundidade">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="radius"    label="Radius"    default="0.025" min="0.0" max="0.1" step="0.0005" snap="0.0" />
+        <slider id="threshold" label="Threshold" default="0.7"  min="0.0" max="1.0" step="0.01" snap="0.5,0.7" />
+        <slider id="softness"  label="Softness"  default="0.15" min="0.0" max="0.5" step="0.01" snap="0.0" />
+        <slider id="intensity" label="Intensity" default="1.5"  min="0.0" max="4.0" step="0.05" snap="1.0" />
+    </params>
+    <preview amostra="personagem">
+        <set param="radius" value="0.035" />
+        <set param="intensity" value="2.0" />
+    </preview>
+    <shader><![CDATA[
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+// 19 amostras em disco hexagonal — padrao de bokeh fotografico classico.
+const vec2 TAPS[19] = vec2[19](
+    vec2(0.0, 0.0),
+    vec2(1.0, 0.0), vec2(0.5, 0.866), vec2(-0.5, 0.866),
+    vec2(-1.0, 0.0), vec2(-0.5, -0.866), vec2(0.5, -0.866),
+    vec2(2.0, 0.0), vec2(1.5, 0.866), vec2(1.0, 1.732),
+    vec2(0.0, 1.732), vec2(-1.0, 1.732), vec2(-1.5, 0.866),
+    vec2(-2.0, 0.0), vec2(-1.5, -0.866), vec2(-1.0, -1.732),
+    vec2(0.0, -1.732), vec2(1.0, -1.732), vec2(1.5, -0.866)
+);
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 acc = vec3(0.0);
+    float peso = 0.0;
+    vec2 escala = vec2(radius / max(acAspect, 0.001), radius);
+    for (int i = 0; i < 19; i++) {
+        vec2 uv = acScreenNorm + TAPS[i] * escala * 0.5;
+        vec4 c = texture(inputImg, clamp(uv, 0.0, 1.0));
+        float l = luma(c.rgb);
+        float w = smoothstep(threshold - softness, threshold + softness, l);
+        acc += c.rgb * w;
+        peso += w;
+    }
+    if (peso > 0.001) acc /= peso;
+    vec3 saida = src.rgb + acc * intensity * clamp(peso / 19.0, 0.0, 1.0);
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

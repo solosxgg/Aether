@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_DISTORTRGB — o Distort RGB do Sapphire (Boris FX)
+  ============================================================================
+
+  Pedido do snow (19/11/2026): "faz o s_distortrgb 100% igual do after effects".
+
+  DE ONDE VEIO (tools/sdistortrgb): a definição do efeito (`Distort_RGB`, texto na sapphire_ae.dll):
+
+      campo = gira(Amount Rel · grad(brilho da Lente, Blur Lens, Amount · (Blur Lens + 0,1)), Rotate Warp Dir)
+      R, G, B = warp_rel(mipmap(canal da Fonte), campo · Warp Red / Warp Green / Warp Blue, Wrap, Filter)
+      alfa = warp_rel com deslocamento 0 (o layout do AE fixa warp_alpha = 0)
+
+  - O campo é o do S_DistortChroma, medido no AE: brilho (5R + 8G + 3B)/16 da cor pré-multiplicada, o borrão de três
+    caixas por eixo, a diferença central / 2, ganho 0,4 · W · (Blur Lens + W/80) · Amount (W = largura da camada).
+    No pixel da BORDA o gradiente é a diferença de um lado só, inteira (medido aqui; o Chroma repete o pixel).
+  - O `warp_rel` (lido no Ghidra: 0x181062d40 -> 0x1811e6be0) é o warp do S_WarpBubble: com Filter, um rip-map (níveis
+    separados em x e em y), o nível de cada pixel pelas diferenças do DESLOCAMENTO com os vizinhos (sem a identidade:
+    campo constante = nível 0) e três amostras baricêntricas; sem Filter, o bilinear do Sapphire. Wrap: No, Tile, Reflect.
+
+  CONFERIDO (tools/sdistortrgb/benchmark, LEIAME): os shaders deste efeito na GPU do PC × o AE de 8 bpc, 41 casos —
+  ≤ 1 nível de 255 em 99–100% dos pixels em 40 deles (máx 1–9 em pontos de borda nítida); Blur Lens 237 fica em 95%.
+
+  `stage="distortrgb"`: nada disso cabe nos `<passes>` (RGBA8). Quem desenha é o `render/PasseDoDistortRgb.kt`
+  (alvos de inteiros de 32 bits, shaders em assets/sdistortrgb + a tabela de somas de assets/swarpbubble). O shader
+  abaixo só copia a entrada, para o caso de algum caminho que não conhece `stage` executá-lo.
+
+  O QUE NÃO ENTROU: a Lente de outra camada (aqui a Lente é a própria camada, o padrão do AE), Matte from Layer/Path,
+  Blur Matte, Invert Matte, Matte Use e Mocha.
+-->
+<effect
+    id="nova.effect.sdistortrgb"
+    name="S_DistortRGB"
+    name-en="S_DistortRGB"
+    desc="O Distort RGB do Sapphire: o brilho da imagem entorta cada canal de cor numa medida diferente, separando vermelho, verde e azul nas bordas, igual ao After Effects."
+    desc-en="Sapphire's Distort RGB: the image's brightness warps each color channel by a different amount, splitting red, green and blue along the edges, as in After Effects."
+    category="distort"
+    stage="distortrgb"
+    tags="s_distortrgb,distort rgb,distortrgb,rgb split,aberracao cromatica,chromatic,canais,distorcer,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="amount" label="Amount" default="1.0" min="-5.0" max="5.0" step="0.01" snap="0.0,1.0" />
+        <slider id="blurLens" label="Blur Lens" default="96.0" min="0.0" max="1000.0" step="1.0" snap="96.0" />
+        <slider id="rotateWarpDir" label="Rotate Warp Dir" default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0" />
+        <slider id="warpRed" label="Warp Red" default="0.5" min="-2.0" max="2.0" step="0.01" snap="0.5" />
+        <slider id="warpGreen" label="Warp Green" default="0.75" min="-2.0" max="2.0" step="0.01" snap="0.75" />
+        <slider id="warpBlue" label="Warp Blue" default="1.0" min="-2.0" max="2.0" step="0.01" snap="1.0" />
+        <slider id="amountRelX" label="Amount Rel X" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="amountRelY" label="Amount Rel Y" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <selector id="wrapX" label="Wrap X" default="2" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="2" options="No|Tile|Reflect" />
+        <switch id="useFilter" label="Filter" default="true" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Black & White (`mono`, linear): preto e branco pelos pesos de cada canal, como os
+  filtros de cor da fotografia em P&B. Lido no `MBLooksUI_5_0.dll` (11/11/2026): o render `0x1803f8c80`, o wrapper
+  `0x18041f950` e o kernel `ColorKernel_Saturation` (tools/looks/benchmark/mono.py); o host é o
+  `ContasDoLooks.blackWhite`. L = (r·Red + g·Green) + b·Blue, sem normalizar a soma (pesos que somam mais de 1
+  clareiam); saída = (c − L)·0,001 + L — a saturação fixa do Looks deixa 0,1% da cor.
+
+  Os padrões NÃO estão no motor (o slot 9 devolve 0 — num bloco curto o que falta fica 0, e o vazio é PRETO; o
+  importador completa com 0, `faltaVale`). O efeito nasce nos pesos do Rec.709 (o bloco do whiplashcc da pasta).
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Black & White).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.blackwhite"
+    name="Looks: Black &amp; White"
+    name-en="Looks: Black &amp; White"
+    desc="A ferramenta Black &amp; White do Magic Bullet Looks: preto e branco com o peso de cada canal, como os filtros de cor da foto em P&amp;B."
+    desc-en="Magic Bullet Looks' Black &amp; White tool: black and white with a weight for each channel, like color filters in B&amp;W photography."
+    category="looks"
+    stage="mblooks"
+    looks="mono"
+    tags="magic bullet,looks,red giant,black and white,black &amp; white,preto e branco,p&amp;b,monocromático,monochrome,cinza,dessaturar">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="red" label="Red Component" default="0.2126" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="green" label="Green Component" default="0.7152" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="blue" label="Blue Component" default="0.0722" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+    </params>
+
+    <!-- Na vitrine: o "filtro vermelho" do P&B (céu escuro, pele clara). -->
+    <preview>
+        <set param="red" value="0.8" />
+        <set param="green" value="0.3" />
+        <set param="blue" value="0.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

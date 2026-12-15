@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Matrix Rain (CapCut) — colunas verdes caindo sobre a imagem, estilo Matrix.
+-->
+<effect
+    id="nova.effect.capcut.matrix.rain"
+    name="Matrix Rain (CapCut)"
+    name-en="Matrix Rain (CapCut)"
+    desc="Colunas verdes caindo estilo Matrix."
+    desc-en="Green columns falling, Matrix style."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,matrix,verde,codigo,rain,scifi">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="columns" label="Colunas" default="40.0" min="10.0" max="120.0" step="1.0" />
+        <slider id="speed" label="Velocidade" default="1.5" min="0.0" max="5.0" step="0.05" />
+        <slider id="intensity" label="Intensidade" default="0.8" min="0.0" max="2.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec3 col = src.rgb * 0.25;
+
+    float cx = floor(uv.x * columns);
+    float tail = hash(vec2(cx, 1.0));
+    float speedCol = speed * (0.5 + tail);
+    float head = fract(uv.y + acTime * speedCol + tail * 10.0);
+    float t = 1.0 - head;
+    float glyph = step(0.6, hash(vec2(cx, floor(acTime * speedCol * 15.0))));
+    float stream = pow(t, 4.0) * glyph;
+
+    col += vec3(0.0, 1.0, 0.3) * stream * intensity;
+    fragColor = vec4(col, src.a);
+}
+
+    ]]></shader>
+</effect>

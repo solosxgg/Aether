@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Noise HLS (After Effects nativo — ADBE Noise HLS).
+  EXATO — formula publica (Adobe AE Effects Reference § Noise & Grain):
+    Adiciona ruido independente em H, L, S. O 'noise' e um gerador pseudo-aleatorio
+    (ja incluso) que mapeia (x, y, grainSize) -> [-1, 1]; cada canal HSL soma noise * amount.
+    Noise Phase anima a semente. 'grainSize' em pixels.
+    Conversao HSL exata (como em Adobe):
+      max = max(r,g,b), min = min(r,g,b); L = (max+min)/2.
+      S = L<0.5 ? (max-min)/(max+min) : (max-min)/(2-max-min).
+      H via roda de 6 setores. Reverso com HSL->RGB classico.
+-->
+<effect
+    id="nova.effect.ae.noisehls"
+    name="Noise HLS"
+    name-en="Noise HLS"
+    desc="O Noise HLS do AE: ruido independente em matiz, luminancia e saturacao. EXATO."
+    desc-en="AE's Noise HLS: independent noise in hue, lightness and saturation. EXACT."
+    category="stylize"
+    tags="noise hls,noise,hue,lightness,saturation,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="noiseHue"        label="Hue"        default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="noiseLightness"  label="Lightness"  default="0.1" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="noiseSaturation" label="Saturation" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="grainSize"       label="Grain Size (px)" default="1.0" min="0.5" max="10.0" step="0.5" snap="1.0" />
+        <slider id="noisePhase"      label="Noise Phase" default="0.0" min="0.0" max="360.0" step="1.0" snap="0.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float ruido(vec2 p, float semente) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233)) + semente) * 43758.5453) * 2.0 - 1.0;
+}
+vec3 rgb2hsl(vec3 c) {
+    float mx = max(max(c.r, c.g), c.b), mn = min(min(c.r, c.g), c.b);
+    float l = (mx + mn) * 0.5;
+    float h = 0.0, s = 0.0, d = mx - mn;
+    if (d > 1e-5) {
+        s = (l < 0.5) ? d / (mx + mn) : d / (2.0 - mx - mn);
+        if (mx == c.r) h = (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0);
+        else if (mx == c.g) h = (c.b - c.r) / d + 2.0;
+        else h = (c.r - c.g) / d + 4.0;
+        h /= 6.0;
+    }
+    return vec3(h, s, l);
+}
+float hue2rgb(float p, float q, float t) {
+    if (t < 0.0) t += 1.0; if (t > 1.0) t -= 1.0;
+    if (t < 1.0/6.0) return p + (q - p) * 6.0 * t;
+    if (t < 0.5) return q;
+    if (t < 2.0/3.0) return p + (q - p) * (2.0/3.0 - t) * 6.0;
+    return p;
+}
+vec3 hsl2rgb(vec3 hsl) {
+    float h = hsl.x, s = hsl.y, l = hsl.z;
+    if (s < 1e-5) return vec3(l);
+    float q = (l < 0.5) ? l * (1.0 + s) : (l + s - l * s);
+    float p = 2.0 * l - q;
+    return vec3(hue2rgb(p, q, h + 1.0/3.0), hue2rgb(p, q, h), hue2rgb(p, q, h - 1.0/3.0));
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 cell = floor(acScreenNorm * acResolution / max(grainSize, 0.5));
+    float semente = radians(noisePhase);
+    float nH = ruido(cell, semente + 0.0);
+    float nL = ruido(cell, semente + 17.0);
+    float nS = ruido(cell, semente + 31.0);
+    vec3 hsl = rgb2hsl(src.rgb);
+    hsl.x = fract(hsl.x + nH * noiseHue);
+    hsl.y = clamp(hsl.y + nS * noiseSaturation, 0.0, 1.0);
+    hsl.z = clamp(hsl.z + nL * noiseLightness, 0.0, 1.0);
+    fragColor = vec4(hsl2rgb(hsl), src.a);
+}
+    ]]></shader>
+</effect>

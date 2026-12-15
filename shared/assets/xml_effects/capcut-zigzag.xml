@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Zigzag (CapCut) — onda triangular horizontal (não senoidal).
+-->
+<effect
+    id="nova.effect.capcut.zigzag"
+    name="Zigzag (CapCut)"
+    name-en="Zigzag (CapCut)"
+    desc="Onda triangular horizontal."
+    desc-en="Horizontal triangular wave."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,zigzag,triangular,distort">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount" label="Amplitude" default="0.015" min="0.0" max="0.08" step="0.001" />
+        <slider id="frequency" label="Frequência" default="18.0" min="1.0" max="60.0" step="0.5" />
+        <slider id="speed" label="Velocidade" default="1.5" min="0.0" max="8.0" step="0.05" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float p = uv.y * frequency + acTime * speed;
+    float tri = abs(fract(p) * 2.0 - 1.0) * 2.0 - 1.0;
+    uv.x += tri * amount;
+    fragColor = texture(inputImg, clamp(uv, 0.0, 1.0));
+}
+
+    ]]></shader>
+</effect>

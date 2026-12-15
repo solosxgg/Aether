@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_QUADTONE — o QuadTone do Sapphire (Boris FX), lido do plugin
+
+  Pedido do snow (27/11/2026): os efeitos da lista dele "iguais ao After Effects" (uma sessão por efeito).
+
+  DE ONDE VEIO (tools/s-quadtone, LEIAME): a conta inteira está em texto na sapphire_ae.dll (`quad_tone_internal`):
+
+      s01 = Softness 01 · Softness   (idem 12 e 23)
+      bw  = monochrome(Fonte) = (0,3125 R + 0,5 G) + 0,1875 B
+      b0 = min(Color0 At Bright, Color1 At Bright)   b1 = Color1 At Bright
+      b2 = max(Color2 At Bright, b1)                  b3 = max(Color3 At Bright, b2)
+      rIJ = ((bw − bI) · (1 / max(bJ − bI, 0,01)) − 0,5) / sIJ + 0,5
+      cor = bw > b2 ? dissolve(Color2, Color3, r23) : bw > b1 ? dissolve(Color1, Color2, r12)
+                                                             : dissolve(Color0, Color1, r01)
+      saída = interp(cor, Fonte, Mix With Source)
+
+  Medido (r1 + r2, 40 casos, 2,6 milhões de px): o modelo em float32 sai IGUAL BYTE A BYTE ao AE de 8 bpc com
+  estes detalhes — a fonte vira float como byte · float32(1/255) e as cores (8 bits) como byte / 255 correto; o
+  dissolve devolve as pontas direto (t ≤ 0 → a, t ≥ 1 → b) e no meio faz a + (b − a)·t; o interp é a + (b − a)·m sem
+  prender; a saída, floor(v·255 + 0,5). Os sliders chegam em 16.16 arredondado; os padrões de Color1/Color2 At Bright
+  no AE já são 0,33 e 0,66 truncados a 16.16 (0,32998657 e 0,65998840). A conta é na cor RETA e o alfa sai o da fonte.
+  Este shader na GPU do PC (Radeon do Ryzen 5600G, tools/s-quadtone/gpu_vs_ae.py) também sai byte a byte igual ao AE
+  (0 px diferentes em 2,6 milhões). Para isso a conta precisa dos arredondamentos do processador: cada produto passa
+  por r32() (a GPU fundia produto + soma num fma e mudava o bw em 1 ulp, o que virava empates de meio nível) e as
+  divisões são corrigidas pelo resto (dividir()).
+
+  FORA: Mask e Mocha (a camada de máscara, Mask Use, Blur Mask, Invert Mask). Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.squadtone"
+    name="S_QuadTone"
+    name-en="S_QuadTone"
+    desc="O QuadTone do Sapphire: troca o brilho da imagem por quatro cores, cada uma num nível de brilho, com transições suaves."
+    desc-en="Sapphire's QuadTone: maps the image's brightness to four colors, each at its own brightness, with soft transitions."
+    category="color"
+    tags="s_quadtone,quadtone,quad tone,quatro cores,four tone,duotone,tritone,gradiente,gradient map,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <color id="color3" label="Color3" default="#FFFFFF" />
+        <color id="color2" label="Color2" default="#A8A8A8" />
+        <color id="color1" label="Color1" default="#545454" />
+        <color id="color0" label="Color0" default="#000000" />
+        <slider id="softness" label="Softness" default="1.0" min="0.001" max="5.0" step="0.01" snap="1.0" />
+        <slider id="softness23" label="Softness 23" default="1.0" min="0.001" max="5.0" step="0.01" snap="1.0" />
+        <slider id="softness12" label="Softness 12" default="1.0" min="0.001" max="5.0" step="0.01" snap="1.0" />
+        <slider id="softness01" label="Softness 01" default="1.0" min="0.001" max="5.0" step="0.01" snap="1.0" />
+        <slider id="color3AtBright" label="Color3 At Bright" default="1.0" min="-1.0" max="2.0" step="0.01" snap="1.0" />
+        <slider id="color2AtBright" label="Color2 At Bright" default="0.6599884" min="-1.0" max="2.0" step="0.01" snap="0.6599884" />
+        <slider id="color1AtBright" label="Color1 At Bright" default="0.32998657" min="-1.0" max="2.0" step="0.01" snap="0.32998657" />
+        <slider id="color0AtBright" label="Color0 At Bright" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="mixWithSource" label="Mix With Source" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+    </params>
+
+    <shader><![CDATA[
+/** Os sliders do Sapphire chegam em ponto fixo 16.16 (meio para cima). */
+float fixo(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+/** O erro do produto a·b (Dekker, sem fma): a·b = p + erroDoProduto(a, b, p) exatamente. */
+float erroDoProduto(float a, float b, float p) {
+    const float SPLIT = 4097.0;
+    float ca = SPLIT * a, ah = ca - (ca - a), al = a - ah;
+    float cb = SPLIT * b, bh = cb - (cb - b), bl = b - bh;
+    return ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+}
+/** x / y arredondado como no processador (a divisão da GPU pode errar 1–2 ulps): corrige pelo resto exato. */
+float dividir(float x, float y) {
+    float q = x / y;
+    float p = q * y;
+    return q + ((x - p) - erroDoProduto(q, y, p)) / y;
+}
+
+/** Um arredondamento que a GPU não funde com a conta seguinte (sem isto ela junta produto e soma num fma). */
+float r32(float x) { return max(x, -3.0e38); }
+vec3 r32(vec3 x) { return max(x, vec3(-3.0e38)); }
+
+/** A fonte de 8 bits como o plugin a vê: o byte vezes float32(1/255). */
+const float UM_255 = 1.0 / 255.0;
+vec3 de8(vec3 c) { return r32(floor(c * 255.0 + 0.5) * UM_255); }
+/** As cores do AE de 8 bpc: o byte (meio para cima) / 255, dividido de verdade. */
+vec3 cor8(vec4 c) {
+    vec3 k = floor(c.rgb * 255.0 + 0.5);
+    return vec3(dividir(k.r, 255.0), dividir(k.g, 255.0), dividir(k.b, 255.0));
+}
+
+/** rIJ = ((bw − bI) · (1 / max(bJ − bI, 0,01)) − 0,5) / sIJ + 0,5, preso em 0..1 pelo dissolve. */
+float peso(float bw, float bi, float bj, float s) {
+    float inv = dividir(1.0, max(bj - bi, 0.01));
+    return clamp(r32(dividir(r32(r32(r32(bw - bi) * inv) - 0.5), s)) + 0.5, 0.0, 1.0);
+}
+
+/** O dissolve do Sapphire: as pontas direto; no meio a + (b − a)·t. */
+vec3 dissolve(vec3 a, vec3 b, float t) { return t <= 0.0 ? a : (t >= 1.0 ? b : a + r32(r32(b - a) * t)); }
+
+void main() {
+    ivec2 T = textureSize(inputImg, 0);
+    vec4 f = texelFetch(inputImg, ivec2(min(floor(acScreenNorm * vec2(T)), vec2(T) - 1.0)), 0);
+    vec3 src = de8(f.rgb);
+
+    float s = fixo(softness);
+    float s01 = fixo(softness01) * s, s12 = fixo(softness12) * s, s23 = fixo(softness23) * s;
+    float c0b = fixo(color0AtBright), c1b = fixo(color1AtBright);
+    float c2b = fixo(color2AtBright), c3b = fixo(color3AtBright);
+    float b0 = min(c0b, c1b), b1 = c1b, b2 = max(c2b, c1b), b3 = max(c3b, b2);
+
+    float bw = r32(r32(0.3125 * src.r) + r32(0.5 * src.g)) + r32(0.1875 * src.b);
+    vec3 c;
+    if (bw > b2) c = dissolve(cor8(color2), cor8(color3), peso(bw, b2, b3, s23));
+    else if (bw > b1) c = dissolve(cor8(color1), cor8(color2), peso(bw, b1, b2, s12));
+    else c = dissolve(cor8(color0), cor8(color1), peso(bw, b0, b1, s01));
+    vec3 o = c + r32(r32(src - c) * fixo(mixWithSource));
+
+    fragColor = vec4(floor(clamp(o, 0.0, 1.0) * 255.0 + 0.5) / 255.0, f.a);
+}
+]]></shader>
+</effect>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Directional Blur (OLM) — item 69 da LISTA-100 (5 presets usam, 0 destravam sozinho).
+  APROXIMADO, NAO MEDIDO (04/12/2026). Rodar `tools/olmdirectionalblur/benchmark`.
+  OLM Digital e um estudio japones; o Directional Blur deles e famoso em anime (o motion-blur
+  dos ataques do Pokemon, por exemplo) com taps gaussianos ponderados em uma direcao.
+-->
+<effect
+    id="nova.effect.olm.directionalblur"
+    name="Directional Blur (OLM)"
+    name-en="Directional Blur (OLM)"
+    desc="O Directional Blur da OLM: desfoque gaussiano em uma unica direcao, estilo anime. APROXIMADO."
+    desc-en="OLM's Directional Blur: Gaussian blur in a single direction, anime-style. APPROXIMATE."
+    category="blur"
+    tags="olm directional blur,directional blur,anime,motion blur,olm">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="blurLength" label="Length" default="0.06" min="0.0" max="0.4" step="0.002" snap="0.0" />
+        <slider id="angle"  label="Angle"  default="0.0" min="-180.0" max="180.0" step="1.0" type="angle" snap="0.0,90.0" />
+        <slider id="taps"   label="Taps"   default="16.0" min="4.0" max="32.0" step="1.0" snap="16.0" />
+    </params>
+    <preview amostra="personagem">
+        <set param="blurLength" value="0.1" />
+    </preview>
+    <shader><![CDATA[
+void main() {
+    float rad = radians(angle);
+    vec2 dir = vec2(cos(rad), sin(rad)) * blurLength;
+    int N = int(clamp(taps, 4.0, 32.0));
+    vec4 acc = vec4(0.0);
+    float pesoTotal = 0.0;
+    for (int i = 0; i < 32; i++) {
+        if (i >= N) break;
+        float t = (float(i) / float(N - 1)) - 0.5;  // -0.5 .. 0.5
+        // Peso gaussiano simplificado: exp(-t*t / 0.08).
+        float w = exp(-t * t / 0.08);
+        acc += texture(inputImg, clamp(acScreenNorm + dir * t, 0.0, 1.0)) * w;
+        pesoTotal += w;
+    }
+    fragColor = acc / pesoTotal;
+}
+    ]]></shader>
+</effect>

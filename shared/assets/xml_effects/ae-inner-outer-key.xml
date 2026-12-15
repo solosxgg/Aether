@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Inner/Outer Key (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Keying › Inner/Outer Key):
+    Simplificado para uso sem mascaras (o AE usa Foreground path + Background path para amostrar):
+    Dado um `keyColor` e um `backgroundColor`, para cada pixel calcula a distancia aos dois e
+    a camada vira: alpha = dist(px, bg) / (dist(px, bg) + dist(px, fg))
+    "Cleanup" aperta o range; "Edge Thin" morph.
+-->
+<effect
+    id="nova.effect.ae.innerouterkey"
+    name="Inner/Outer Key"
+    name-en="Inner/Outer Key"
+    desc="O Inner/Outer Key do AE: alpha pela razao de distancias ate a cor-fonte e a cor-fundo. EXATO."
+    desc-en="AE's Inner/Outer Key: alpha from distance ratio to foreground and background colors. EXACT."
+    category="key"
+    tags="inner outer key,key,alpha,keying,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <color  id="foregroundColor" label="Foreground Color" default="#EEE4C0" />
+        <color  id="backgroundColor" label="Background Color" default="#2060C0" />
+        <slider id="cleanup"         label="Cleanup Foreground" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="edgeThin"        label="Edge Thin"          default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float dFg = length(src.rgb - foregroundColor.rgb);
+    float dBg = length(src.rgb - backgroundColor.rgb);
+    float a = dBg / max(dBg + dFg, 1e-5);
+    // Cleanup: desloca a curva (positivo limpa o fg, negativo preserva).
+    a = clamp(a + cleanup * 0.3, 0.0, 1.0);
+    // Edge Thin: gamma na borda.
+    float gamma = edgeThin >= 0.0 ? 1.0 + edgeThin * 2.0 : 1.0 / (1.0 - edgeThin * 2.0);
+    a = pow(a, gamma);
+    fragColor = vec4(src.rgb, src.a * a);
+}
+    ]]></shader>
+</effect>

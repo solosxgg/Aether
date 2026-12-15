@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  VIBRAR (Vibrate) — preset do Signal (model/Sinal.kt, 0.920.0).
+  Posição com ruído em 2D (Eixo.RUIDO2D): a camada treme ao acaso, em X e Y, com
+  o simplex do app (RuidoSimplexDoAm). A Semente dá outro tremido. Parecido com a
+  Agitação automática do AM, mas no motor do Signal. stage="transform": não desenha.
+-->
+<effect
+    id="nova.effect.sig-vibrate"
+    name="Vibrar"
+    name-en="Vibrate"
+    desc="A camada treme ao acaso em X e Y, sem quadro-chave (preset do Signal)."
+    desc-en="The layer jitters randomly in X and Y, keyframeless (Signal preset)."
+    category="distort"
+    stage="transform"
+    tags="vibrar,vibrate,tremer,tremor,shake,agitar,ruído,ruido,noise,jitter,signal,sinal,automático,movimento">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <spinner id="amp" label="Magnitude" label-en="Magnitude" default="20.0" min="0.0" max="2000.0" step="1.0" />
+        <spinner id="freq" label="Frequência" label-en="Frequency" default="8.0" min="0.0" max="30.0" step="0.01"
+            ticks="2.0,4.0,8.0,16.0" type="hz" />
+        <spinner id="seed" label="Semente" label-en="Seed" default="0.0" min="0.0" max="1000.0" step="0.01" />
+        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

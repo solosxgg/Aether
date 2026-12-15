@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ramp (After Effects nativo, generator).
+  EXATO — formula publica (Adobe AE Effects Reference § Generate › Ramp):
+    Linear: t = dot(uv - start, end - start) / |end - start|^2
+    Radial: t = |uv - start| / |end - start|
+    saida = mix(startColor, endColor, clamp(t, 0, 1)) + dither (opcional)
+  Blend With Original mixa com a fonte.
+-->
+<effect
+    id="nova.effect.ae.ramp"
+    name="Ramp (AE)"
+    name-en="Ramp (AE)"
+    desc="O Ramp do AE: gradiente linear ou radial com dois pontos e duas cores. EXATO."
+    desc-en="AE's Ramp: linear or radial gradient with two points and two colors. EXACT."
+    category="generate"
+    tags="ramp,gradient,gradiente,ramp linear,ramp radial,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="startPt"    label="Start of Ramp" defaultX="0.5" defaultY="0.0" />
+        <point  id="endPt"      label="End of Ramp"   defaultX="0.5" defaultY="1.0" />
+        <color  id="startColor" label="Start Color"   default="#000000" />
+        <color  id="endColor"   label="End Color"     default="#FFFFFF" />
+        <slider id="shape"      label="Ramp Shape (0=Linear 1=Radial)" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+        <slider id="scatter"    label="Ramp Scatter"  default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="blend"      label="Blend With Original" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 d = endPt - startPt;
+    float t;
+    if (shape < 0.5) {
+        float L = max(dot(d, d), 1e-6);
+        t = dot(acScreenNorm - startPt, d) / L;
+    } else {
+        t = length(acScreenNorm - startPt) / max(length(d), 1e-6);
+    }
+    t += (hash21(acScreenNorm * acResolution) - 0.5) * scatter * 0.1;
+    t = clamp(t, 0.0, 1.0);
+    vec3 cor = mix(startColor.rgb, endColor.rgb, t);
+    vec3 saida = mix(cor, src.rgb, clamp(blend, 0.0, 1.0));
+    fragColor = vec4(saida, src.a);
+}
+    ]]></shader>
+</effect>

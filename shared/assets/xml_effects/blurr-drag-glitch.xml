@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.drag_glitch"
+    name="Glitch Arrastado (Blurrr)"
+    name-en="Drag Glitch (Blurrr)"
+    desc="Blocos horizontais arrastados com fenda de RGB — datamosh suave."
+    desc-en="Horizontal dragged blocks with RGB slit — soft datamosh."
+    category="stylize"
+    tags="blurr,glitch,drag,datamosh,rgb">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="0.5"  min="0.0" max="1.0" step="0.01" />
+        <slider id="blockSize" label="Tamanho"     default="24.0" min="2.0" max="80.0" step="1.0" />
+        <slider id="speed"     label="Velocidade"  default="0.6"  min="0.0" max="4.0" step="0.05" />
+        <slider id="rgbSplit"  label="Fenda RGB"   default="0.01" min="0.0" max="0.08" step="0.001" />
+    </params>
+
+    <shader><![CDATA[
+float h11(float x) { return fract(sin(x * 437.113) * 23421.631); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float row = floor(uv.y * blockSize);
+    float t = floor(acTime * speed * 10.0);
+    float drag = (h11(row + t) - 0.5) * intensity * 0.3;
+    float ativo = step(0.6, h11(row * 1.3 + t * 2.1));
+    vec2 s = vec2(uv.x + drag * ativo, uv.y);
+    float r = texture(inputImg, s + vec2(rgbSplit, 0.0)).r;
+    float g = texture(inputImg, s).g;
+    float b = texture(inputImg, s - vec2(rgbSplit, 0.0)).b;
+    float a = texture(inputImg, s).a;
+    fragColor = vec4(r, g, b, a);
+}
+    ]]></shader>
+</effect>

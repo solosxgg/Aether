@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  GIRO CONTÍNUO (Spin) — preset do Signal (model/Sinal.kt, 0.920.0).
+  Giro em Z a uma velocidade constante (Envelope.GIRO_CONTINUO): a camada roda
+  sem parar, tantas voltas por segundo. stage="transform": não desenha; gira a
+  camada em torno da âncora. O shader só copia a entrada.
+-->
+<effect
+    id="nova.effect.sig-spin"
+    name="Giro contínuo"
+    name-en="Spin"
+    desc="A camada roda sem parar a uma velocidade constante, sem quadro-chave (preset do Signal)."
+    desc-en="The layer spins continuously at a constant speed, keyframeless (Signal preset)."
+    category="distort"
+    stage="transform"
+    tags="giro,girar,spin,rodar,rotação,rotacao,contínuo,continuo,volta,rpm,signal,sinal,automático">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <spinner id="speed" label="Velocidade" label-en="Speed" default="1.0" min="0.0" max="20.0" step="0.01"
+            ticks="0.25,0.5,1.0,2.0" type="hz" />
+        <selector id="dir" label="Sentido" label-en="Direction" options="Horário|Anti-horário" default="0" />
+        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

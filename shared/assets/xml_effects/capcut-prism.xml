@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Prism (CapCut) — kaleidoscópio com N segmentos, estilo prisma espelhado.
+-->
+<effect
+    id="nova.effect.capcut.prism"
+    name="Prism (CapCut)"
+    name-en="Prism (CapCut)"
+    desc="Kaleidoscópio em N segmentos."
+    desc-en="Kaleidoscope with N segments."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,prism,kaleidoscopio,espelho,simetria">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="segments" label="Segmentos" default="6.0" min="2.0" max="24.0" step="1.0" />
+        <slider id="rotation" label="Rotação" default="0.0" min="0.0" max="6.283" step="0.01" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm - 0.5;
+    uv *= vec2(acAspect, 1.0);
+    float r = length(uv);
+    float a = atan(uv.y, uv.x) + rotation;
+
+    float seg = 6.283 / segments;
+    a = mod(a, seg);
+    a = abs(a - seg * 0.5);
+
+    vec2 p = vec2(cos(a), sin(a)) * r;
+    p /= vec2(acAspect, 1.0);
+    p += 0.5;
+    p = clamp(p, 0.0, 1.0);
+
+    fragColor = texture(inputImg, p);
+}
+
+    ]]></shader>
+</effect>

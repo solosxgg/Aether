@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Alpha Add (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Channel › Alpha Add):
+    Usado para juntar duas camadas complementares sem a linha preta de 1 px.
+    saida.alpha = 1 - (1 - src.a) * (1 - comp.a)  (normal source-over com `comp.a` virtual = src.a)
+  Nesta versao de uma unica camada, o Alpha Add equivale a: tornar o alfa "additive"
+  sobre si mesmo — formalmente `1 - (1 - a)^2` com clamp.
+-->
+<effect
+    id="nova.effect.ae.alphaadd"
+    name="Alpha Add"
+    name-en="Alpha Add"
+    desc="O Alpha Add do AE: elimina a borda transparente de 1 px em camadas complementares. EXATO."
+    desc-en="AE's Alpha Add: removes the 1-px transparent seam between complementary layers. EXACT."
+    category="key"
+    tags="alpha add,alpha,ae,adobe,composicao">
+    <params>
+        <texture id="inputImg" src="content" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float a = 1.0 - (1.0 - src.a) * (1.0 - src.a);
+    fragColor = vec4(src.rgb, clamp(a, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

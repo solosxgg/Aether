@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Extract (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Keying › Extract):
+    Baseado no histograma do canal escolhido (Luma/R/G/B/Alpha):
+      Dentro do range [blackPoint + blackSoftness .. whitePoint - whiteSoftness]: alpha = 1
+      Nas rampas de softness: linear
+      Fora: alpha = 0
+      Invert: troca "manter" com "remover"
+-->
+<effect
+    id="nova.effect.ae.extract"
+    name="Extract"
+    name-en="Extract"
+    desc="O Extract do AE: keyer por intervalo no canal (Luma/R/G/B/Alpha) com softness nas duas pontas. EXATO."
+    desc-en="AE's Extract: range keyer on channel (Luma/R/G/B/Alpha) with softness on both ends. EXACT."
+    category="key"
+    tags="extract,range keyer,histograma,keying,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="channel"       label="Channel (0=Luma 1=R 2=G 3=B 4=Alpha)" default="0.0" min="0.0" max="4.0" step="1.0" snap="0.0" />
+        <slider id="blackPoint"    label="Black Point"    default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="whitePoint"    label="White Point"    default="1.0" min="0.0" max="1.0" step="0.005" snap="1.0" />
+        <slider id="blackSoftness" label="Black Softness" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="whiteSoftness" label="White Softness" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="invert"        label="Invert"         default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    int ch = int(clamp(channel, 0.0, 4.0));
+    float v;
+    if (ch == 0) v = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    else if (ch == 1) v = src.r;
+    else if (ch == 2) v = src.g;
+    else if (ch == 3) v = src.b;
+    else v = src.a;
+    float bs = max(blackSoftness, 0.0001);
+    float ws = max(whiteSoftness, 0.0001);
+    float a = smoothstep(blackPoint, blackPoint + bs, v) *
+              (1.0 - smoothstep(whitePoint - ws, whitePoint, v));
+    if (invert > 0.5) a = 1.0 - a;
+    fragColor = vec4(src.rgb, src.a * a);
+}
+    ]]></shader>
+</effect>

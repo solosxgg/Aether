@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   QUANTIZAÇÃO DE TEMPO — o Time Quantization do Alight Motion
+  ============================================================================
+
+  Pedido do snow (18/11/2026): "faz o efeito quantização de tempo 100% igual o alight motion". Mesmo parâmetro, id,
+  faixa, passo e padrão do `com.alightcreative.effects.timequant` do AM 5.0.281 (um projeto do AM importado cai direto
+  aqui; o `toji-timequant.xml` é a cópia crua do XML de lá, que não tinha conta nenhuma). O AM não tem shader nem
+  script para este efeito: ele é do MOTOR, lido do bytecode (`SceneElementRenderingKt.renderWithEffectsInternal` e
+  `RenderEnvironmentTimeQuant`) e escrito de novo em `model/QuantizacaoDeTempoDoAm.kt`.
+
+  O QUE O EFEITO DO AM FAZ (e este repete):
+
+  - O tempo da camada anda em degraus de 1 / Passos por segundo, e cada degrau mostra o MEIO dele:
+      T' = (passo · 0,5 + T) − T % passo
+    Com o padrão (5), de 0 a 0,2 s a camada inteira fica no instante 0,1 s, de 0,2 a 0,4 s no 0,3 s, e assim por diante.
+  - Vale para a camada INTEIRA: a transformação (com a mãe e a câmera), o conteúdo (o quadro do vídeo, o texto, a
+    forma) e todos os efeitos, antes OU depois dele na lista — diferente do Posterizar tempo (o do After Effects), que
+    congela só o que vem antes. Num grupo, os filhos também.
+  - Só o PRIMEIRO ligado da lista conta; o valor de Passos/seg é lido no instante de verdade (com quadro-chave, os
+    degraus mudam de tamanho na hora).
+  - O relógio é o do AM: o quadro em milissegundos inteiros e o tempo da camada em float (`model/RelogioDoAm.kt`).
+
+  `stage="transform"`: o efeito não desenha pixel; a cadeia o pula e quem troca o relógio é o compositor
+  (`SceneRenderer.quantizadoDoAm`, na entrada do desenho de cada camada). O shader abaixo só copia a entrada, para o
+  caso de algum caminho que não conhece `stage` executá-lo.
+-->
+<effect
+    id="nova.effect.am-timequant"
+    name="Quantização de tempo"
+    name-en="Time Quantization"
+    desc="Faz com que o tempo passe em etapas, mas apenas para esta camada (o Time Quantization do Alight Motion)."
+    desc-en="Causes time to pass in steps, but just for this layer (Alight Motion's Time Quantization)."
+    category="stylize"
+    stage="transform"
+    tags="quantização de tempo,quantizacao,quantizar,tempo,degraus,passos,stop motion,travado,choppy,fps,time quantization,timequant,alight motion">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <spinner id="stepsPerSecond" label="Passos/seg" default="5" min="1" max="120" step="1" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

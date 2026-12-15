@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.blurr.iris_light"
+    alcance="0"
+    name="Luz de Íris (Blurrr)"
+    name-en="Iris Light (Blurrr)"
+    desc="Círculo de luz revelando a camada."
+    desc-en="Light circle revealing the layer."
+    category="stylize"
+    tags="blurr,iris,light,circle,spotlight">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point  id="center" label="Centro"  defaultX="0.5" defaultY="0.5" min="0" max="1" step="0.001" />
+        <slider id="radius" label="Raio"    default="0.35" min="0.0" max="1.5" step="0.005" />
+        <slider id="feather" label="Suavidade" default="0.15" min="0.0" max="1.0" step="0.005" />
+        <slider id="darken" label="Escurecer" default="1.0"  min="0.0" max="1.0" step="0.01" />
+        <color  id="tint"   label="Cor"     default="#ffffffe6" />
+    </params>
+
+    <shader><![CDATA[
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    float d = length(uv - center);
+    float m = 1.0 - smoothstep(radius, radius + feather + 0.001, d);
+    vec3 glow = tint.rgb * tint.a * m * 0.25;
+    vec3 col = mix(src.rgb * (1.0 - darken), src.rgb + glow, m);
+    fragColor = vec4(col, src.a);
+}
+    ]]></shader>
+</effect>

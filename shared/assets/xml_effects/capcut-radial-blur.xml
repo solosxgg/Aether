@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Radial Blur (CapCut) — blur radial (centro intacto, bordas borradas).
+-->
+<effect
+    id="nova.effect.capcut.radial.blur"
+    name="Radial Blur (CapCut)"
+    name-en="Radial Blur (CapCut)"
+    desc="Blur radial, centro nítido."
+    desc-en="Radial blur, sharp center."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,blur,radial,focus,motion">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+        <slider id="strength" label="Força" default="0.08" min="0.0" max="0.3" step="0.005" />
+        <slider id="samples" label="Qualidade" default="16.0" min="4.0" max="40.0" step="1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec2 d = uv - center;
+    float r = length(d * vec2(acAspect, 1.0));
+    float amount = strength * smoothstep(0.1, 0.8, r);
+
+    int n = int(samples);
+    vec4 acc = vec4(0.0);
+    for (int i = 0; i < 40; i++) {
+        if (i >= n) break;
+        float t = float(i) / float(n);
+        float s = 1.0 - amount * t;
+        acc += texture(inputImg, center + d * s);
+    }
+    fragColor = acc / float(n);
+}
+
+    ]]></shader>
+</effect>

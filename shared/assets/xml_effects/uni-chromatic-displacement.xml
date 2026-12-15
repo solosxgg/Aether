@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.universe.chromaticdisplacement"
+    name="Deslocamento Cromático (Universe)"
+    name-en="Chromatic Displacement (Universe)"
+    desc="Separa R, G e B empurrando cada canal conforme a luminância da imagem."
+    desc-en="Splits R, G and B, pushing each channel by the image luminance."
+    category="stylize"
+    tags="universe,chromatic,displacement,rgb,split,lens">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount" label="Intensidade" default="0.02" min="0.0" max="0.1" step="0.001" />
+        <slider id="angle"  label="Ângulo"      default="0.0"  min="0.0" max="360.0" step="1.0" />
+        <slider id="speed"  label="Velocidade"  default="0.0"  min="0.0" max="3.0" step="0.05" />
+    </params>
+
+    <passes><pass /></passes>
+
+    <shader><![CDATA[
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float a = radians(angle) + acTime * speed;
+    vec2 dir = vec2(cos(a), sin(a)) * vec2(acResolution.y / acResolution.x, 1.0);
+    float l = dot(texture(inputImg, uv).rgb, LUMA);
+    vec2 d = dir * (l - 0.5) * amount * 2.0;
+    float r = texture(inputImg, clamp(uv + d, 0.0, 1.0)).r;
+    float g = texture(inputImg, uv).g;
+    float b = texture(inputImg, clamp(uv - d, 0.0, 1.0)).b;
+    fragColor = vec4(r, g, b, texture(inputImg, uv).a);
+}
+    ]]></shader>
+</effect>

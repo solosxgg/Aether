@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_HUESATBRIGHT — o S_HueSatBright do Sapphire, lido da sapphire_ae.dll e medido
+  ============================================================================
+  A receita do efeito está em texto na DLL (def_effect Hue_Sat_Bright):
+      d0 = sat_scale(hue_shift ou hue_shift_preserve_luma(Source, Hue Shift), Saturation)
+      resultado = d0 · SCALE_LIGHTS(Brightness · Scale Colors, Offset Darks) + Offset Darks   (alfa intacto)
+      SCALE_LIGHTS(s, o) = (s/|s|) · máx(0, |s| − o)
+  As primitivas são C++ (variantes genéricas lidas: hue_shift 0x180f18ea0, hue_shift_preserve_luma 0x180f226c0,
+  sat_scale 0x180f16c20):
+  - hue_shift: RGB → HSV (o canal máximo decide: (g−b)/Δ, +6 se negativo; 2 + (b−r)/Δ; (r−g)/Δ + 4), h·(1/6) +
+    giro em VOLTAS, a parte fracionária × 6, e de volta (V, V − f·C, V − (1−f)·C, V − C com C = S·V). O "1/6" da
+    DLL é o float 0x3E2AAAAD (dois bits acima do 1/6 do float32): decide os empates em x,5;
+  - hue_shift_preserve_luma: o mesmo giro e a cor × (luma antes / luma depois), luma = 0,3125 R + 0,5 G + 0,1875 B
+    só dos canais positivos (não muda se a luma depois é 0 ou igual);
+  - sat_scale: luma (R primeiro) · (1 − s) + cor · s.
+  Medido no AE (tools/shuesatbright/benchmark, 8 bpc):
+  - a entrada é c·(1/255) em float32 (a multiplicação, não c/255) e a saída floor(v·255 + 0,5);
+  - o avaliador do Sapphire TIRA as etapas neutras (giro 0, saturação 1): com elas os empates caem para os dois lados;
+  - os sliders chegam em ponto fixo 16.16; a cor do Scale Colors chega em 8 bits arredondados;
+  - a conta é na cor RETA: o alfa parcial não muda nada.
+  Resultado: modelo com 0 pixels diferentes do AE em 39 casos (giro, Preserve Luma, saturação de −1 a 8, brilho,
+  cores, Offset Darks, alfa, foto).
+  Contas travadas (`fixa`/`mul`: cada uma arredonda sozinha) e a divisão corrigida para o último bit (`divisao`).
+
+  O QUE NÃO ENTROU: as máscaras do Sapphire (Mask from Layer/Path, Mocha), que o app faz pela máscara da camada; o
+  caminho de 16 e 32 bpc (o app é 8 bits); valores negativos na entrada (só aparecem em 32 bpc).
+-->
+<effect
+    id="nova.effect.shuesatbright"
+    name="S_HueSatBright"
+    name-en="S_HueSatBright"
+    desc="Gira o matiz, muda a saturação e o brilho e tinge as luzes, igual ao S_HueSatBright do Sapphire."
+    desc-en="Rotates hue, changes saturation and brightness and tints the lights, just like Sapphire's S_HueSatBright."
+    category="color"
+    tags="s_huesatbright,hue sat bright,matiz,saturação,brilho,hue,saturation,brightness,sapphire,boris,cor">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="hueShift" label="Hue Shift" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <switch id="preserveLuma" label="Preserve Luma" default="false" />
+        <slider id="saturationAmount" label="Saturation" default="1.0" min="-2.0" max="8.0" step="0.01" snap="0.0,1.0" />
+        <slider id="brightnessScale" label="Brightness" default="1.0" min="0.0" max="8.0" step="0.01" snap="1.0" />
+        <color id="scaleColors" label="Scale Colors" default="#FFFFFF" />
+        <slider id="offsetDarks" label="Offset Darks" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+    </params>
+
+    <shader><![CDATA[
+// Cada conta arredonda sozinha, como na DLL. O `·um` (o truque dos outros efeitos) NÃO basta aqui: o compilador da
+// AMD reassociou (c·sl)·255 em c·(sl·255) e pulou um arredondamento (medido: 195,49998 virou 195,5). A trava passa o
+// valor pelos bits com um XOR por um zero que só se sabe na hora (`acIterationCount` − 1): não dá para desfazer.
+uint zero;
+float fixa(float x) { return uintBitsToFloat(floatBitsToUint(x) ^ zero); }
+float mul(float a, float b) { return fixa(a * b); }
+
+vec2 produtoExato(float a, float b) {
+    float p = mul(a, b);
+    float t = mul(4097.0, a);
+    float ah = t - fixa(t - a);
+    float al = a - ah;
+    t = mul(4097.0, b);
+    float bh = t - fixa(t - b);
+    float bl = b - bh;
+    float e = fixa(fixa(fixa(mul(ah, bh) - p) + mul(ah, bl)) + mul(al, bh)) + mul(al, bl);
+    return vec2(p, e);
+}
+
+float restoDaDivisao(float a, float b, float q) {
+    vec2 p = produtoExato(q, b);
+    return fixa(a - p.x) - p.y;
+}
+
+/** a / b arredondado como no IEEE (b > 0): a divisão da GPU pode errar o último bit. */
+float divisao(float a, float b) {
+    if (a == 0.0) return 0.0;
+    float s = a < 0.0 ? -1.0 : 1.0;
+    a = abs(a);
+    float q = a / b;
+    float e = restoDaDivisao(a, b, q);
+    for (int i = 0; i < 4; i++) {
+        float q2 = uintBitsToFloat(floatBitsToUint(q) + (e > 0.0 ? 1u : 0xFFFFFFFFu));
+        float e2 = restoDaDivisao(a, b, q2);
+        if (abs(e2) < abs(e)) { q = q2; e = e2; } else break;
+    }
+    return s * q;
+}
+
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para longe do zero). */
+float fixo(float v) {
+    float m = abs(v) * 65536.0;
+    float i = floor(m);
+    float r = (i + (m - i >= 0.5 ? 1.0 : 0.0)) / 65536.0;
+    return v < 0.0 ? -r : r;
+}
+
+const float K_R = 0.3125, K_G = 0.5, K_B = 0.1875;
+
+vec3 girar(vec3 c, float giro) {
+    float hi = max(max(c.r, c.g), c.b);
+    float lo = min(min(c.r, c.g), c.b);
+    float V = hi;
+    float d = fixa(hi - lo);
+    float S = hi != 0.0 ? divisao(d, hi) : 0.0;
+    if (S == 0.0) return vec3(V);
+    float h6;
+    if (c.r == hi) {
+        h6 = divisao(fixa(c.g - c.b), d);
+        if (0.0 > h6) h6 = fixa(6.0 + h6);
+    } else if (c.g == hi) {
+        h6 = fixa(2.0 + divisao(fixa(c.b - c.r), d));
+    } else {
+        h6 = fixa(divisao(fixa(c.r - c.g), d) + 4.0);
+    }
+    float hh = fixa(mul(h6, uintBitsToFloat(0x3E2AAAADu)) + giro);
+    hh = mul(fixa(hh - floor(hh)), 6.0);
+    if (hh >= 6.0) hh = 0.0;
+    int i = int(hh);
+    float f = fixa(hh - float(i));
+    float C = mul(S, V);
+    float a = fixa(V - mul(fixa(1.0 - f), C));   // V − (1 − f)·C
+    float b = fixa(V - mul(f, C));               // V − f·C
+    float z = fixa(V - C);
+    if (i == 0) return vec3(V, a, z);
+    if (i == 1) return vec3(b, V, z);
+    if (i == 2) return vec3(z, V, a);
+    if (i == 3) return vec3(z, b, V);
+    if (i == 4) return vec3(a, z, V);
+    return vec3(V, z, b);
+}
+
+float lumaPositiva(vec3 c) {
+    float r = c.r > 0.0 ? mul(K_R, c.r) : 0.0;
+    float g = c.g > 0.0 ? mul(K_G, c.g) : 0.0;
+    float b = c.b > 0.0 ? mul(K_B, c.b) : 0.0;
+    return fixa(fixa(r + g) + b);
+}
+
+vec3 girarPreservandoLuma(vec3 c, float giro) {
+    float l0 = lumaPositiva(c);
+    vec3 o = girar(c, giro);
+    float l1 = lumaPositiva(o);
+    if (l0 == l1 || !(l1 > 0.0)) return o;
+    float k = divisao(l0, l1);
+    return vec3(mul(o.r, k), mul(o.g, k), mul(o.b, k));
+}
+
+vec3 saturar(vec3 c, float s) {
+    float lum = fixa(fixa(mul(c.r, K_R) + mul(c.g, K_G)) + mul(c.b, K_B));
+    float m = mul(fixa(1.0 - s), lum);
+    return vec3(fixa(mul(c.r, s) + m), fixa(mul(c.g, s) + m), fixa(mul(c.b, s) + m));
+}
+
+void main() {
+    zero = uint(max(acIterationCount, 1) - 1);
+    vec4 fonte = texture(inputImg, acScreenNorm);
+    vec3 n = floor(clamp(fonte.rgb, 0.0, 1.0) * 255.0 + 0.5);
+    float inv = uintBitsToFloat(0x3B808081u);   // 1/255 em float32
+    vec3 c = vec3(mul(n.r, inv), mul(n.g, inv), mul(n.b, inv));
+
+    float giro = fixo(hueShift);
+    if (giro != 0.0) c = preserveLuma ? girarPreservandoLuma(c, giro) : girar(c, giro);
+    float s = fixo(saturationAmount);
+    if (s != 1.0) c = saturar(c, s);
+
+    float bri = fixo(max(brightnessScale, 0.0));
+    float off = fixo(offsetDarks);
+    vec3 cor = floor(clamp(scaleColors.rgb, 0.0, 1.0) * 255.0 + 0.5);
+    cor = vec3(mul(cor.r, inv), mul(cor.g, inv), mul(cor.b, inv));
+    vec3 sl;
+    for (int k = 0; k < 3; k++) {
+        float e = mul(bri, cor[k]);
+        sl[k] = e == 0.0 ? 0.0 : max(0.0, fixa(e - off));
+    }
+    vec3 o = vec3(fixa(mul(c.r, sl.r) + off), fixa(mul(c.g, sl.g) + off), fixa(mul(c.b, sl.b) + off));
+    vec3 q = clamp(floor(vec3(fixa(mul(o.r, 255.0) + 0.5), fixa(mul(o.g, 255.0) + 0.5), fixa(mul(o.b, 255.0) + 0.5))), 0.0, 255.0);
+    fragColor = vec4(q / 255.0, fonte.a);
+}
+    ]]></shader>
+</effect>

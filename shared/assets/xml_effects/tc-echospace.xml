@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   ECHOSPACE — INSPIRADO NO ECHOSPACE DO TRAPCODE
+  ============================================================================
+
+  Copia a camada várias vezes, cada cópia mais deslocada, girada, escalada e
+  transparente que a anterior (o eco no ESPAÇO; o `echo.xml` é o eco no tempo).
+  Não usa código do Trapcode (proprietário, só roda no After Effects).
+
+  Cada pixel pergunta "de onde na camada eu viria se fosse o eco k?" (a
+  transformação inversa) e junta os ecos de trás para a frente, num passe só.
+  No máximo 24 ecos. Posição em % da ALTURA; Y para baixo.
+-->
+<effect
+    id="nova.effect.tc-echospace"
+    name="Echospace"
+    name-en="Echospace"
+    desc="Cópias da camada com deslocamento, giro, escala e opacidade crescentes. Inspirado no Echospace do Trapcode."
+    desc-en="Copies of the layer with growing offset, rotation, scale and fade. Inspired by Trapcode Echospace."
+    category="stylize"
+    tags="echospace,trapcode,eco,echo,copias,clones,repetir,duplicar,rastro,trail">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="echoes" label="Echoes" default="8.0" min="1.0" max="24.0" step="1.0" snap="8.0" />
+        <point id="center" label="Pivot" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
+        <slider id="offX" label="Offset X (% height)" default="4.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="offY" label="Offset Y (% height)" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="scaleStep" label="Scale per Echo %" default="96.0" min="30.0" max="170.0" step="0.5" snap="100.0" />
+        <slider id="rotStep" label="Rotation per Echo" type="angle" default="0.0" min="-180.0" max="180.0" step="0.5" snap="0.0" />
+        <slider id="opacityStep" label="Opacity per Echo %" default="82.0" min="0.0" max="100.0" step="1.0" snap="100.0" />
+        <selector id="echoMode" label="Echo Mode" default="0" options="Normal|Add|Screen" />
+        <switch id="behind" label="Echoes Behind Layer" default="true" />
+    </params>
+
+    <passes><pass /></passes>
+
+    <shader><![CDATA[
+
+const int MAXE = 24;
+
+vec4 amostra(vec2 uv) {
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
+    return texture(inputImg, uv);
+}
+
+void main() {
+    vec2 asp = vec2(acAspect, 1.0);
+    vec2 c = center * asp;
+    vec2 q = acScreenNorm * asp - c;
+    int n = int(echoes + 0.5);
+    vec4 acc = vec4(0.0);   // premultiplicado
+
+    // De trás (o eco mais distante) para a frente.
+    for (int k = MAXE; k >= 1; k--) {
+        if (k > n) continue;
+        float fk = float(k);
+        float sc = max(pow(max(scaleStep, 1.0) / 100.0, fk), 0.01);
+        float ang = -radians(rotStep) * fk;
+        vec2 t = q - vec2(offX, offY) / 100.0 * fk;
+        float cs = cos(ang), sn = sin(ang);
+        t = vec2(cs * t.x - sn * t.y, sn * t.x + cs * t.y) / sc;
+        vec4 e = amostra((t + c) / asp);
+        float w = pow(opacityStep / 100.0, fk);
+        vec4 pm = vec4(e.rgb * e.a, e.a) * w;
+        if (echoMode == 1) acc += pm;                                   // Add
+        else if (echoMode == 2) acc = 1.0 - (1.0 - acc) * (1.0 - pm);   // Screen
+        else acc = pm + acc * (1.0 - pm.a);                             // Normal
+    }
+
+    vec4 o = texture(inputImg, acScreenNorm);
+    vec4 opm = vec4(o.rgb * o.a, o.a);
+    if (echoMode == 1) acc += opm;
+    else if (behind) acc = opm + acc * (1.0 - opm.a);
+    else acc = acc + opm * (1.0 - acc.a);
+
+    float a = clamp(acc.a, 0.0, 1.0);
+    fragColor = vec4(clamp(acc.rgb / max(a, 0.0001), 0.0, 1.0), a);
+}
+
+    ]]></shader>
+</effect>

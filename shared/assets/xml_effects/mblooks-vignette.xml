@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Vignette (`vign`, linear): escurece (ou tinge) as bordas com uma cor, numa elipse
+  de borda suave. Lido no `MBLooksUI_5_0.dll` (11/11/2026): o render `0x180400bf0`, o wrapper `0x1804428a0` →
+  `0x18043f7f0` e o kernel `FXKernel_Vignette` (tools/looks/benchmark/vign.py); o host é o `ContasDoLooks.vignette`.
+  d = distância ao centro / raio (o x vezes o aspecto); t = (1 − d)/Spread; a máscara m é a curva S do Spot Exposure
+  com o meio em Falloff (1 no meio, 0 fora); g = m·(1 − cor) + cor; saída = (c + (c·g − c)·Strength)·2^Exposure.
+
+  Center X/Y em % a partir do meio da camada (−50 = a borda); Radius em metades da diagonal; Aspect divide o x (0 e 1
+  não mudam nada). Padrões: os do motor (slot 9, `0x180414fb0`) — é também o que o AE põe num bloco curto.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (Vignette).
+
+  `stage="mblooks"`: este `<shader>` é só a cópia da entrada. Na cadeia, a cabeça "Magic Bullet Looks" e as
+  ferramentas logo depois dela são UMA passada do motor (`render/PasseDoLooks`), como uma instância do efeito
+  no AE: a camada em 8 bits, linear, cada ferramenta no espaço dela, Strength, 8 bits. Uma ferramenta sem
+  cabeça antes roda sozinha, com força 100.
+-->
+<effect
+    id="nova.effect.mblooks.vignette"
+    name="Looks: Vignette"
+    name-en="Looks: Vignette"
+    desc="A ferramenta Vignette do Magic Bullet Looks: escurece ou tinge as bordas da imagem com uma cor, numa elipse de borda suave."
+    desc-en="Magic Bullet Looks' Vignette tool: darkens or tints the edges of the image with a color, in a soft-edged ellipse."
+    category="looks"
+    stage="mblooks"
+    looks="vign"
+    tags="magic bullet,looks,red giant,vignette,vinheta,bordas,escurecer,elipse,cor">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="centerX" label="Center X" default="0.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="centerY" label="Center Y" default="0.0" min="-100.0" max="100.0" step="0.1" min-digitado="-500.0" max-digitado="500.0" />
+        <slider id="radius" label="Radius" default="1.0" min="0.0" max="4.0" step="0.001" />
+        <slider id="spread" label="Spread" default="1.0" min="0.0" max="1.0" step="0.001" min-digitado="0.0" max-digitado="4.0" />
+        <slider id="falloff" label="Falloff" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="strength" label="Strength" default="75.0" min="0.0" max="100.0" step="0.1" min-digitado="0.0" max-digitado="200.0" />
+        <slider id="exposure" label="Exposure Compensation" default="0.0" min="-5.0" max="5.0" step="0.01" />
+        <slider id="red" group="Color" label="Red" default="0.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="green" group="Color" label="Green" default="0.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="blue" group="Color" label="Blue" default="0.0" min="0.0" max="1.0" step="0.001" min-digitado="-2.0" max-digitado="4.0" />
+        <slider id="aspect" label="Aspect" default="1.0" min="0.1" max="5.0" step="0.001" min-digitado="0.0" max-digitado="10.0" />
+    </params>
+
+    <!-- Na vitrine: a vinheta mais fechada e mais forte que o padrão. -->
+    <preview>
+        <set param="radius" value="0.75" />
+        <set param="strength" value="90.0" />
+    </preview>
+
+    <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

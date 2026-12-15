@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   HEATWAVE — a cara do Heatwave do Red Giant Universe
+  ============================================================================
+
+  Para que serve
+  ~~~~~~~~~~~~~~
+  Ar quente subindo em frente da imagem: aquele efeito de deserto, asfalto
+  no sol, saída de fogão. 18 presets de `desktop/Presets` pedem o Heatwave
+  (fogo-no-chao, deserto-2, asfalto-verao, iluminacao-de-vela — ver
+  `relatorio.txt`). Já tinha um `capcut-heat-haze` aqui, mas aquele é uma
+  SENOIDE crua (`sin(uv.y*f) * sin(uv.x*f*0.5)`): o padrão repete e o olho
+  pega. O Universe usa RUÍDO rolando, que não repete.
+
+  Diferente do `capcut-heat-haze`
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  - Ruído de valor em 2 oitavas (não senoide): quebra o padrão.
+  - Rola DE BAIXO PARA CIMA (não lateral): calor sobe.
+  - Falloff vertical (`forcaBase`): forte no chão, fraco no céu — como
+    a física do ar quente.
+  - Desloca o U e o V, não só o U: a ondulação ganha "corpo".
+
+  Tanto o Heatwave antigo do Universe quanto o novo (2024) usam ruído
+  gradient-based proprietário; a conta aqui é o `hash21 → smoothstep`
+  que todo mundo usa em shader cheap e é visualmente igual sem precisar
+  do plugin instalado na máquina do snow. Até alguém instalar, a prova
+  é visual contra o preset do catálogo da Red Giant.
+
+  Parâmetros
+  ~~~~~~~~~~
+  Nome em PT segue o padrão da casa (linear-wipe, capcut-heat-haze):
+  rótulos no idioma do app, extraídos em build pelo /traduzir skill.
+
+  iOS (regra do CLAUDE.md)
+  ~~~~~~~~~~~~~~~~~~~~~~~~
+  Shader em GLSL ES 3.0; `fract`, `floor`, `sin`, `mix` e `smoothstep`
+  são builtins dos dois lados. Nenhum `texture(…, lod)` ou `textureGrad`
+  (que exigiria extensão no Metal via translator).
+-->
+<effect
+    id="nova.effect.universe.heatwave"
+    name="Onda de calor"
+    name-en="Heatwave"
+    desc="Ondulação de ar quente subindo em frente da imagem, com ruído rolando para cima e mais força embaixo."
+    desc-en="Hot-air shimmer rising up the image, driven by scrolling noise with falloff from the bottom."
+    category="distort"
+    blend="mode"
+    tags="universe,calor,heat,onda,deserto,ar,shimmer,subir,ruido">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <!-- Deslocamento máximo, em fração da largura. 0.01 ≈ 1% da tela. -->
+        <slider id="forca" label="Força"
+                default="0.012" min="0.0" max="0.08" step="0.001" snap="0.0" />
+
+        <!-- Quantas "lâminas" de calor cabem na vertical. Baixo = lâminas
+             gordas (asfalto no verão); alto = rendilhado (vela). -->
+        <slider id="frequencia" label="Frequência"
+                default="6.0" min="1.0" max="40.0" step="0.5" snap="6.0,12.0" />
+
+        <!-- Velocidade com que o ruído sobe, em unidades de fração da tela
+             por segundo. -->
+        <slider id="velocidade" label="Velocidade de subida"
+                default="0.35" min="0.0" max="2.0" step="0.01" snap="0.0" />
+
+        <!-- 0 = o efeito é uniforme; 1 = concentrado perto da base, desaparece
+             no topo. Falloff exponencial (`pow(v, 1+4*base)`) para a transição
+             não parecer linear. -->
+        <slider id="forcaBase" label="Peso no chão"
+                default="0.6" min="0.0" max="1.0" step="0.02" snap="0.0,0.5,1.0" />
+
+        <!-- Inverte para o calor "subir" de cima para baixo (forno de cabeça
+             para baixo, cena de perseguição filmada a 90°). -->
+        <switch id="inverter" label="Inverter direção" default="false" />
+    </params>
+
+    <preview amostra="personagem">
+        <!-- Força média, subida clara e falloff óbvio: o thumb vende o efeito. -->
+        <set param="forca" value="0.025" />
+        <set param="frequencia" value="8.0" />
+        <set param="velocidade" value="0.4" ate="0.4" />
+        <set param="forcaBase" value="0.7" />
+    </preview>
+
+    <shader><![CDATA[
+
+// Hash cheap (Inigo Quilez) — mesma conta usada em metade dos shaders do app,
+// previsível sem textura de noise. Suficiente aqui: ninguém conta grãos num
+// shimmer rodando em cima da imagem.
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    // smoothstep é o jeito "perlin-like" em shader cheap: bordas suaves sem
+    // o custo de um gradient noise de verdade.
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// 2 oitavas: a primeira segura a FORMA do calor, a segunda mete uma
+// granulação fina para o olho não pegar o padrão da primeira.
+float noise2(vec2 p) {
+    return valueNoise(p) * 0.65 + valueNoise(p * 2.37 + 17.3) * 0.35;
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+
+    // Coordenada do ruído: a X segue a tela (para a onda ter LARGURA diferente
+    // em cada ponto), a Y desce no tempo (ou sobe se inverter), para o padrão
+    // aparentar subir — "o mundo passa por baixo da gente", que o cérebro
+    // lê como "o calor sobe".
+    float dir = inverter ? -1.0 : 1.0;
+    vec2 pNoise = vec2(
+        uv.x * frequencia * acAspect,
+        uv.y * frequencia - acTime * velocidade * frequencia * dir
+    );
+
+    // Dois ruídos ligeiramente deslocados → 2 componentes de deslocamento (X e
+    // Y) sem usar ruído vetorial.
+    float nx = noise2(pNoise)              - 0.5;
+    float ny = noise2(pNoise + vec2(31.0)) - 0.5;
+
+    // Falloff vertical. Base (v=1 na convenção do motor, no chão) tem força
+    // total; topo (v=0, céu) desaparece.
+    float baseV = inverter ? uv.y : (1.0 - uv.y);
+    float mask = pow(clamp(baseV, 0.0, 1.0), 1.0 + 4.0 * forcaBase);
+
+    vec2 disp = vec2(nx, ny) * forca * mask;
+
+    fragColor = texture(inputImg, clamp(uv + disp, 0.0, 1.0));
+}
+
+    ]]></shader>
+</effect>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  X-Ray (CapCut) — negativo + tinge azul-ciano + edge glow.
+-->
+<effect
+    id="nova.effect.capcut.xray"
+    name="X-Ray (CapCut)"
+    name-en="X-Ray (CapCut)"
+    desc="Negativo azul-ciano com brilho nas bordas."
+    desc-en="Blue-cyan negative with edge glow."
+    category="capcut"
+    blend="mode"
+    tags="capcut,vfx,xray,raio x,negativo,ciano,scifi">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+    </params>
+
+    <shader><![CDATA[
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    vec4 src = texture(inputImg, uv);
+    vec2 ts = acTexelSize;
+
+    float c = luma(texture(inputImg, uv).rgb);
+    float l = luma(texture(inputImg, uv + ts * vec2(-1, 0)).rgb);
+    float r = luma(texture(inputImg, uv + ts * vec2( 1, 0)).rgb);
+    float t = luma(texture(inputImg, uv + ts * vec2(0,-1)).rgb);
+    float b = luma(texture(inputImg, uv + ts * vec2(0, 1)).rgb);
+    float edge = abs(r - l) + abs(b - t);
+
+    float neg = 1.0 - c;
+    vec3 col = vec3(neg * 0.3, neg * 0.75, neg * 1.1) + vec3(0.2, 0.9, 1.1) * edge * 2.0;
+    fragColor = vec4(mix(src.rgb, col, intensity), src.a);
+}
+
+    ]]></shader>
+</effect>

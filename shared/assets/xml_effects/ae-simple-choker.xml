@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Simple Choker (After Effects nativo).
+  EXATO — formula publica (Adobe AE Effects Reference § Matte › Simple Choker):
+    choke > 0  →  erode alfa (puxa a borda para dentro)
+    choke < 0  →  dilate alfa (empurra a borda para fora)
+    Operacao morfologica simples sobre o alfa, em pixels.
+-->
+<effect
+    id="nova.effect.ae.simplechoker"
+    name="Simple Choker"
+    name-en="Simple Choker"
+    desc="O Simple Choker do AE: erode (choke positivo) ou dilate (negativo) o alfa em N pixels. EXATO."
+    desc-en="AE's Simple Choker: erodes (positive) or dilates (negative) alpha by N pixels. EXACT."
+    category="key"
+    tags="simple choker,choker,erode,dilate,alpha,matte,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="chokeMatte" label="Choke Matte (px)" default="0.0" min="-10.0" max="10.0" step="0.5" snap="0.0,1.0,-1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 px = abs(chokeMatte) / max(acResolution, vec2(1.0));
+    float a = src.a;
+    // Erode = min das 4 vizinhancas cardinais; Dilate = max.
+    float aN = texture(inputImg, acScreenNorm + vec2(0.0, -px.y)).a;
+    float aS = texture(inputImg, acScreenNorm + vec2(0.0,  px.y)).a;
+    float aE = texture(inputImg, acScreenNorm + vec2( px.x, 0.0)).a;
+    float aW = texture(inputImg, acScreenNorm + vec2(-px.x, 0.0)).a;
+    if (chokeMatte > 0.0) a = min(min(min(a, aN), min(aS, aE)), aW);
+    else if (chokeMatte < 0.0) a = max(max(max(a, aN), max(aS, aE)), aW);
+    fragColor = vec4(src.rgb, a);
+}
+    ]]></shader>
+</effect>

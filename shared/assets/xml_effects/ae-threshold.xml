@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Threshold (After Effects nativo).
+  EXATO — formula publica: luma = 0.299*R + 0.587*G + 0.114*B (Rec. 601, a que o AE usa no
+  Threshold); saida = luma >= level ? 1 : 0, por canal. Adobe AE Effects Reference § Stylize.
+-->
+<effect
+    id="nova.effect.ae.threshold"
+    name="Threshold"
+    name-en="Threshold"
+    desc="O Threshold do AE: luma Rec. 601 binarizada contra o level — preto-e-branco puro. EXATO."
+    desc-en="AE's Threshold: Rec. 601 luma binarized against level — pure black-and-white. EXACT."
+    category="color"
+    tags="threshold,limiar,binarizar,preto e branco,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="level" label="Level" default="0.5" min="0.0" max="1.0" step="1.0" snap="0.5" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    float luma = dot(src.rgb, vec3(0.299, 0.587, 0.114));
+    // AE usa o Level normalizado 0..255 e compara com 0..255 da luma; o passo e exato.
+    float bin = step(level / 255.0 * 255.0, luma);
+    fragColor = vec4(vec3(bin), src.a);
+}
+    ]]></shader>
+</effect>

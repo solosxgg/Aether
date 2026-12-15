@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Linear Blur (VEGAS Pro).
+  Medido no próprio VEGAS 22 (tools/vegas/rodar_oraculo.py fotos, 05/12/2026): um quadrado branco de 20 px no centro,
+  Amount de 0,005 a 0,3, ângulos 0, 30, 45, 90 e 180, telas de 640×360, 360×640, 640×640 e 1280×720.
+    - Rastro GAUSSIANO, simétrico (Angle e Angle + 180 dão a mesma imagem), centrado no pixel.
+    - σ = 0,31 · Amount · max(largura, altura) em px (640×360 e 640×640 dão o mesmo; 1280×720 dá o dobro).
+      O perfil bate com a gaussiana sem corte a menos de 0,3 nível em 255.
+    - Angle em graus, anti-horário com Y para cima (30 desce para a esquerda na tela).
+    - Fora da imagem repete a borda.
+-->
+<effect
+    id="nova.effect.vegaslinearblur"
+    name="Desfoque linear (VEGAS)"
+    name-en="Linear Blur (VEGAS)"
+    desc="O Desfoque linear do VEGAS Pro: rastro gaussiano numa direção, com a mesma medida."
+    desc-en="VEGAS Pro's Linear Blur: a gaussian streak in one direction, with the same measure."
+    category="blur"
+    tags="vegas,linear,blur,desfoque,direcional,movimento">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="angle" label="Ângulo" default="0.0" min="0.0" max="360.0" step="1.0" snap="0.0,90.0,180.0,270.0" />
+        <slider id="amount" label="Quantidade" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+    </params>
+    <preview>
+        <set param="amount" value="0.05" />
+    </preview>
+    <shader><![CDATA[
+vec4 ler(vec2 uv) { return texture(inputImg, clamp(uv, 0.5 * acTexelSize, 1.0 - 0.5 * acTexelSize)); }
+
+void main() {
+    vec2 uv = acScreenNorm;
+    float sigma = 0.31 * max(amount, 0.0) * max(acResolution.x, acResolution.y);
+    if (sigma < 0.2) { fragColor = ler(uv); return; }
+    float a = radians(angle);
+    // 1 px na direção, em UV: no conteúdo de camada a linha 0 é o topo (Y desce); na cena de pé, a base (Y sobe).
+    vec2 passo = vec2(cos(a), acEntradaDePe == 1 ? sin(a) : -sin(a)) * acTexelSize;
+    // ±4σ em até 129 amostras: a ~1 px uma da outra até σ = 16 px; acima, mais espaçadas (a leitura bilinear cobre o meio).
+    int n = int(clamp(ceil(4.0 * sigma), 1.0, 64.0));
+    float d = 4.0 * sigma / float(n);
+    vec4 soma = vec4(0.0);
+    float peso = 0.0;
+    for (int i = -64; i <= 64; i++) {
+        if (i < -n || i > n) continue;
+        float x = float(i) * d;
+        float w = exp(-0.5 * x * x / (sigma * sigma));
+        soma += w * ler(uv + x * passo);
+        peso += w;
+    }
+    fragColor = soma / peso;
+}
+    ]]></shader>
+</effect>

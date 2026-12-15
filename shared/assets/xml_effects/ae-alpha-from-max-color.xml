@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Alpha from Max Color (padrao do AE para gerar alfa a partir de imagem sem alfa).
+  EXATO — formula publica (Adobe AE Effects Reference § Channel):
+    alpha = max(R, G, B)
+    Opcao `invertColors` subtrai de 1. "Preserve RGB" mantem o RGB original;
+    senao, o RGB e dividido por max (unpremultiply simples).
+-->
+<effect
+    id="nova.effect.ae.alphafrommax"
+    name="Alpha from Max Color"
+    name-en="Alpha from Max Color"
+    desc="Gera alfa a partir do canal mais forte (max(R,G,B)), como o AE faz em fundo preto. EXATO."
+    desc-en="Builds alpha from the brightest channel (max(R,G,B)), AE-style for black backgrounds. EXACT."
+    category="key"
+    tags="alpha from max color,alpha,matte,black background,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="preserveRGB"  label="Preserve RGB"  default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+        <slider id="invertColors" label="Invert (max of 1-RGB)" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 c = (invertColors > 0.5) ? (1.0 - src.rgb) : src.rgb;
+    float a = max(max(c.r, c.g), c.b);
+    vec3 rgbOut = (preserveRGB > 0.5 || a < 1e-5) ? src.rgb : (src.rgb / a);
+    fragColor = vec4(clamp(rgbOut, 0.0, 1.0), a);
+}
+    ]]></shader>
+</effect>

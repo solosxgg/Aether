@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   TREMOR DE CÂMERA
+  ============================================================================
+
+  Sacode a imagem inteira com um tremor contínuo, controlável em amplitude,
+  frequência e eixo. O efeito "câmera na mão" sem precisar reanimar a
+  transformação da camada.
+
+  ============================================================================
+   RUÍDO DE PERLIN FALSO É SUFICIENTE
+  ============================================================================
+
+  Perlin de verdade ia pedir tabelas; pra tremor de câmera serve uma soma de
+  senos em frequências irracionais. O olho não distingue — é só balanço, e
+  balanço humano também é soma de várias ressonâncias (pulso, respiração,
+  esforço do braço).
+
+  ============================================================================
+   DOIS EIXOS INDEPENDENTES + GIRO OPCIONAL
+  ============================================================================
+
+  Tremor humano tem três componentes: X, Y e GIRO. Os três com fases
+  diferentes pra não "casar" num pattern visível. O giro usa o centro da tela
+  como pivô — matriz 2D clássica em volta do meio.
+
+  A amplitude de cada componente é exposta: zerar `rotateAmount` dá o tremor
+  "só translação" (steadycam fora do eixo); zerar X e Y e deixar só giro dá o
+  "chico do zoom" do YouTube de câmera travada.
+-->
+<effect
+    id="nova.effect.camera-shake"
+    name="Tremor de câmera"
+    name-en="Camera Shake"
+    desc="Sacode a imagem inteira em X, Y e giro, com frequência própria."
+    desc-en="Shakes the whole image in X, Y and rotation at chosen frequency."
+    category="distort"
+    tags="tremor,shake,câmera,camera,mão,hand-held,steadycam,vibração">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="amountX" label="Amplitude X"
+                default="0.01" min="0.0" max="0.15" step="0.002" snap="0.0" />
+        <slider id="amountY" label="Amplitude Y"
+                default="0.01" min="0.0" max="0.15" step="0.002" snap="0.0" />
+        <slider id="rotateAmount" label="Amplitude de giro (°)"
+                default="2.0" min="0.0" max="15.0" step="0.2" snap="0.0" />
+        <slider id="frequency" label="Frequência (Hz)"
+                default="4.0" min="0.5" max="20.0" step="0.1" snap="0.0" />
+        <slider id="roughness" label="Aspereza"
+                default="0.5" min="0.0" max="1.0" step="0.02" snap="0.0" />
+        <slider id="seed" label="Semente"
+                default="0" min="0" max="99" step="1" type="integer" />
+    </params>
+
+    <preview>
+        <set param="amountX" value="0.03" />
+        <set param="amountY" value="0.03" />
+        <set param="rotateAmount" value="5.0" />
+    </preview>
+    <!-- Presets oficiais (redesign da biblioteca, 19/11/2026): cada um diz o que faz (desc) e quando usar (uso). -->
+    <presets>
+        <preset id="handheld" name="Câmera na mão" name-en="Handheld"
+                desc="Tremor leve e lento, como alguém segurando a câmera." desc-en="Light, slow wobble, like someone holding the camera."
+                uso="Dar vida a imagem parada ou a um plano estático." uso-en="Bring a still image or static shot to life.">
+            <value param="amountX" value="0.006" />
+            <value param="amountY" value="0.006" />
+            <value param="rotateAmount" value="0.5" />
+            <value param="frequency" value="2" />
+            <value param="roughness" value="0.3" />
+        </preset>
+        <preset id="dynamicShake" name="Tremor dinâmico" name-en="Dynamic Shake"
+                desc="Sacudida média e rápida, que acompanha o ritmo." desc-en="Medium, fast shake that keeps up with the rhythm."
+                uso="Trechos agitados da música e cenas de corrida." uso-en="Busy parts of the song and running shots.">
+            <value param="amountX" value="0.025" />
+            <value param="amountY" value="0.02" />
+            <value param="rotateAmount" value="2" />
+            <value param="frequency" value="8" />
+            <value param="roughness" value="0.6" />
+        </preset>
+        <preset id="impact" name="Impacto" name-en="Impact"
+                desc="Tranco forte e áspero, por poucos quadros." desc-en="Strong, rough jolt for a few frames."
+                uso="Na batida: golpes, quedas e explosões." uso-en="On the beat: hits, falls and explosions.">
+            <value param="amountX" value="0.05" />
+            <value param="amountY" value="0.05" />
+            <value param="rotateAmount" value="4" />
+            <value param="frequency" value="14" />
+            <value param="roughness" value="0.8" />
+        </preset>
+        <preset id="earthquake" name="Terremoto" name-en="Earthquake"
+                desc="Sacudida máxima, a imagem inteira perde o eixo." desc-en="Maximum shake; the whole frame loses its axis."
+                uso="Clímax e drops pesados; use pouco tempo." uso-en="Climaxes and heavy drops; keep it short.">
+            <value param="amountX" value="0.1" />
+            <value param="amountY" value="0.1" />
+            <value param="rotateAmount" value="10" />
+            <value param="frequency" value="18" />
+            <value param="roughness" value="1.0" />
+        </preset>
+    </presets>
+
+    <shader><![CDATA[
+
+/**
+ * Tremor em 1D: soma de 3 senos de frequências irracionalmente relacionadas,
+ * mais uma componente rápida pra aspereza. Média zero, amplitude ~1.
+ */
+float tremor1D(float t, float faseInicial) {
+    float s = float(seed) * 0.37 + faseInicial;
+    float a = sin(t * 1.0 + s * 1.7);
+    float b = sin(t * 1.618 + s * 3.1) * 0.6;
+    float c = sin(t * 2.414 + s * 5.9) * 0.4;
+    float aspero = sin(t * 7.0 + s * 11.3) * roughness * 0.3;
+    return (a + b + c + aspero) / 2.3;   // normaliza aproximadamente a [-1, 1]
+}
+
+void main() {
+    float t = acTime * frequency;
+
+    // Translação: X e Y com fases diferentes pra não casarem.
+    vec2 translacao = vec2(
+        tremor1D(t, 0.0) * amountX,
+        tremor1D(t, 13.7) * amountY
+    );
+
+    // Giro: ângulo tremendo em volta do centro da tela.
+    float ang = radians(tremor1D(t, 7.3) * rotateAmount);
+    float cosA = cos(ang);
+    float sinA = sin(ang);
+
+    vec2 centro = vec2(0.5, 0.5);
+    vec2 relativo = acScreenNorm - centro;
+    vec2 girado = vec2(relativo.x * cosA - relativo.y * sinA,
+                       relativo.x * sinA + relativo.y * cosA);
+    vec2 uv = girado + centro + translacao;
+
+    fragColor = texture(inputImg, uv);
+}
+
+    ]]></shader>
+</effect>

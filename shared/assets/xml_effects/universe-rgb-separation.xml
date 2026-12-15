@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   RGB SEPARATION — o RGB Separation do Red Giant Universe
+  ============================================================================
+
+  Item 41 da docs/LISTA-100-EFEITOS-AE.md (usado em 6 presets, destrava 2).
+
+  ATENCAO — ESTE EFEITO E APROXIMADO, NAO MEDIDO (04/12/2026).
+
+  Ja existe `sapphire-distort-rgb.xml` no repo (S_DistortRGB do Sapphire). O Universe RGB Separation e um
+  efeito DIFERENTE: deslocamento SIMPLES por canal (distance + angle), sem distorcao radial. Visual de
+  aberracao cromatica retro, VHS, 3D sem oculos.
+
+  Rodar `tools/universe/extrair.py RGBSeparation` para a conta do Universe.
+
+  iOS: GLSL ES 3.0 puro, 3 amostras.
+-->
+<effect
+    id="nova.effect.universe.rgbseparation"
+    name="RGB Separation"
+    name-en="RGB Separation"
+    desc="O RGB Separation do Universe: desloca os canais R, G e B por distancia e angulo — aberracao cromatica, VHS, 3D retro. APROXIMADO."
+    desc-en="Universe's RGB Separation: offset R, G and B channels by distance and angle — chromatic aberration, VHS, retro 3D. APPROXIMATE."
+    category="distort"
+    tags="rgb separation,aberracao cromatica,chromatic aberration,vhs,3d,universe,red giant">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="separation" label="Distance" default="0.01" min="0.0" max="0.1"  step="0.0005" snap="0.0" />
+        <slider id="angle"    label="Angle"    default="0.0"  min="-180.0" max="180.0" step="1.0" type="angle" />
+        <switch id="swapRB"   label="Swap R/B" default="false" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="separation" value="0.018" />
+    </preview>
+
+    <shader><![CDATA[
+
+void main() {
+    float rad = radians(angle);
+    vec2 dir = vec2(cos(rad), sin(rad)) * separation;
+
+    vec4 r = texture(inputImg, clamp(acScreenNorm - dir, 0.0, 1.0));
+    vec4 g = texture(inputImg, acScreenNorm);
+    vec4 b = texture(inputImg, clamp(acScreenNorm + dir, 0.0, 1.0));
+
+    vec3 saida = swapRB ? vec3(b.b, g.g, r.r) : vec3(r.r, g.g, b.b);
+    float a = max(max(r.a, g.a), b.a);
+    fragColor = vec4(saida, a);
+}
+
+    ]]></shader>
+</effect>

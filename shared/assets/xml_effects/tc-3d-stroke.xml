@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   3D STROKE — INSPIRADO NO 3D STROKE DO TRAPCODE
+  ============================================================================
+
+  Um traço de luz que gira no espaço 3D, em perspectiva. Não usa código do
+  Trapcode (proprietário, só roda no After Effects) e NÃO segue máscaras como
+  o original: o caminho é uma forma pronta (círculo, quadrado, estrela ou
+  hélice), girada em X/Y/Z e projetada.
+
+  Dois passes: 0. o traço (meia resolução): 120 segmentos, cada pixel guarda o
+  mais forte; 1. a composição. A espessura cresce perto da câmera e a cor vai
+  do começo ao fim do traço. Início/Fim (0..100) desenham só um pedaço — animar
+  o Fim faz o traço "se desenhar". Na prévia em movimento (`acRascunho`) usa
+  metade dos segmentos.
+-->
+<effect
+    id="nova.effect.tc-3d-stroke"
+    name="3D Stroke"
+    name-en="3D Stroke"
+    desc="Traço de luz girando em 3D, com perspectiva, brilho e começo/fim animáveis. Inspirado no 3D Stroke do Trapcode (formas prontas)."
+    desc-en="A light stroke spinning in 3D with perspective, glow and animatable start/end. Inspired by Trapcode 3D Stroke (preset shapes)."
+    category="generate"
+    blend="true"
+    tags="3d stroke,trapcode,traco,stroke,linha,line,3d,perspectiva,anel,ring,estrela,star,helice,helix,neon">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="strokeBuf" src="buffer" scale="0.5" />
+
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
+        <selector id="shapeType" group="Shape" label="Shape" default="0" options="Circle|Square|Star|Helix" />
+        <slider id="radius" group="Shape" label="Size (% height)" default="30.0" min="1.0" max="150.0" step="0.5" snap="30.0" />
+        <slider id="turns" group="Shape" label="Helix Turns" default="3.0" min="1.0" max="12.0" step="1.0" snap="3.0" showIf="shapeType=3" />
+        <slider id="startPct" group="Shape" label="Start %" default="0.0" min="0.0" max="100.0" step="0.5" snap="0.0" />
+        <slider id="endPct" group="Shape" label="End %" default="100.0" min="0.0" max="100.0" step="0.5" snap="100.0" />
+
+        <slider id="rotX" group="Rotation" label="Rotate X" type="angle" default="60.0" min="-360.0" max="360.0" step="1.0" snap="0.0" />
+        <slider id="rotY" group="Rotation" label="Rotate Y" type="angle" default="0.0" min="-360.0" max="360.0" step="1.0" snap="0.0" />
+        <slider id="rotZ" group="Rotation" label="Rotate Z" type="angle" default="0.0" min="-360.0" max="360.0" step="1.0" snap="0.0" />
+        <slider id="spinX" group="Rotation" label="Spin X (deg/sec)" default="0.0" min="-720.0" max="720.0" step="1.0" snap="0.0" />
+        <slider id="spinY" group="Rotation" label="Spin Y (deg/sec)" default="60.0" min="-720.0" max="720.0" step="1.0" snap="0.0" />
+        <slider id="spinZ" group="Rotation" label="Spin Z (deg/sec)" default="0.0" min="-720.0" max="720.0" step="1.0" snap="0.0" />
+        <slider id="camera" group="Rotation" label="Camera Distance" default="3.0" min="1.2" max="10.0" step="0.05" snap="3.0" />
+
+        <slider id="width" group="Stroke" label="Width (% height)" default="0.8" min="0.05" max="10.0" step="0.05" snap="0.8" />
+        <slider id="taper" group="Stroke" label="Taper %" default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="glow" group="Stroke" label="Glow" default="80.0" min="0.0" max="400.0" step="1.0" snap="80.0" />
+        <slider id="depthFade" group="Stroke" label="Depth Fade %" default="60.0" min="0.0" max="100.0" step="1.0" snap="60.0" />
+        <color id="colorStart" group="Stroke" label="Color at Start" default="#4DE1FF" />
+        <color id="colorEnd" group="Stroke" label="Color at End" default="#C14DFF" />
+        <slider id="intensity" group="Stroke" label="Intensity" default="100.0" min="0.0" max="500.0" step="1.0" snap="100.0" />
+        <selector id="transferMode" group="Stroke" label="Transfer Mode" default="0" options="Add|Screen|Normal|Stroke Only" />
+    </params>
+
+    <passes>
+        <pass target="strokeBuf" />
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+
+const int NSEG = 120;
+const float PI = 3.14159265;
+
+mat3 giro3(vec3 a) {
+    float cx = cos(a.x), sx = sin(a.x);
+    float cy = cos(a.y), sy = sin(a.y);
+    float cz = cos(a.z), sz = sin(a.z);
+    mat3 mx = mat3(1.0, 0.0, 0.0,  0.0, cx, sx,  0.0, -sx, cx);
+    mat3 my = mat3(cy, 0.0, -sy,  0.0, 1.0, 0.0,  sy, 0.0, cy);
+    mat3 mz = mat3(cz, sz, 0.0,  -sz, cz, 0.0,  0.0, 0.0, 1.0);
+    return mz * my * mx;
+}
+
+/** Polígono de n vértices, saltando [salto] (2 em n=5 dá a estrela). */
+vec3 poligono(float t, int n, int salto, float rot0) {
+    float ft = t * float(n);
+    int k = int(floor(ft));
+    float f = ft - float(k);
+    if (k >= n) { k = n - 1; f = 1.0; }
+    float a0 = rot0 + 2.0 * PI * float(k * salto) / float(n);
+    float a1 = rot0 + 2.0 * PI * float((k + 1) * salto) / float(n);
+    return vec3(mix(vec2(cos(a0), sin(a0)), vec2(cos(a1), sin(a1)), f), 0.0);
+}
+
+vec3 curva(float t) {
+    if (shapeType == 1) return poligono(t, 4, 1, 0.25 * PI);
+    if (shapeType == 2) return poligono(t, 5, 2, -0.5 * PI);
+    if (shapeType == 3) {
+        float a = 2.0 * PI * turns * t;
+        return vec3(cos(a), sin(a), (t - 0.5) * 1.6);
+    }
+    float a = 2.0 * PI * t;
+    return vec3(cos(a), sin(a), 0.0);
+}
+
+void main() {
+    // 0. O traço: guarda o segmento mais forte de cada pixel.
+    if (acPass == 0) {
+        vec2 asp = vec2(acAspect, 1.0);
+        vec2 p = acScreenNorm * asp;
+        vec2 c = center * asp;
+        float r = radius / 100.0;
+        mat3 R = giro3(radians(vec3(rotX + spinX * acTime, rotY + spinY * acTime, rotZ + spinZ * acTime)));
+        int passo = acRascunho == 1 ? 2 : 1;
+        float t0 = startPct / 100.0;
+        float t1 = max(endPct / 100.0, t0 + 0.0001);
+
+        float melhor = 0.0;
+        vec3 melhorCor = vec3(0.0);
+
+        vec3 a = R * curva(0.0);
+        vec2 pa = c + a.xy * r * (camera / (camera - a.z));
+
+        for (int i = passo; i <= NSEG; i += passo) {
+            float tb = float(i) / float(NSEG);
+            vec3 b = R * curva(tb);
+            vec2 pb = c + b.xy * r * (camera / (camera - b.z));
+
+            vec2 ab = pb - pa;
+            float h = clamp(dot(p - pa, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
+            float d = length(p - pa - ab * h);
+            float tt = mix(float(i - passo), float(i), h) / float(NSEG);
+
+            if (tt >= t0 && tt <= t1) {
+                float z = mix(a.z, b.z, h);
+                float prof = camera / (camera - z);
+                float pos = (tt - t0) / (t1 - t0);
+                float afina = 1.0 - taper / 100.0 * (1.0 - sin(pos * PI));
+                float w = max(width / 100.0 * prof * afina, 0.0002);
+                float nucleo = 1.0 - smoothstep(w * 0.5, w, d);
+                float halo = exp(-d / (w * 3.0)) * glow / 100.0;
+                float perto = 1.0 - depthFade / 100.0 * (1.0 - clamp(z * 0.5 + 0.5, 0.0, 1.0));
+                float v = (nucleo + halo) * perto;
+                if (v > melhor) {
+                    melhor = v;
+                    melhorCor = mix(colorStart.rgb, colorEnd.rgb, pos);
+                }
+            }
+            a = b;
+            pa = pb;
+        }
+        fragColor = vec4(melhorCor * melhor, clamp(melhor, 0.0, 1.0));
+        return;
+    }
+
+    // 1. A composição.
+    vec4 original = texture(inputImg, acScreenNorm);
+    vec4 s = texture(strokeBuf, acScreenNorm);
+    vec3 luz = s.rgb * (intensity / 100.0);
+    float cobre = clamp(s.a * (intensity / 100.0), 0.0, 1.0);
+
+    vec3 o = original.rgb;
+    vec3 resultado;
+    if (transferMode == 1) {
+        resultado = 1.0 - (1.0 - o) * (1.0 - clamp(luz, 0.0, 1.0));
+    } else if (transferMode == 2) {
+        resultado = mix(o, clamp(luz / max(s.a * (intensity / 100.0), 0.0001), 0.0, 1.0), cobre);
+    } else if (transferMode == 3) {
+        resultado = luz;
+    } else {
+        resultado = o + luz;
+    }
+    float alfa = (transferMode == 3) ? cobre : max(original.a, cobre);
+    fragColor = vec4(clamp(resultado, 0.0, 1.0), alfa);
+}
+
+    ]]></shader>
+</effect>
