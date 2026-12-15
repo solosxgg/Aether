@@ -26,20 +26,20 @@
 -->
 <effect
     id="nova.effect.cornerpin"
-    name="Fixar cantos"
+    name="Corner Pin"
     name-en="Corner Pin"
-    desc="Prega os quatro cantos da camada em pontos escolhidos."
+    desc="Drags the four corners — fits the layer onto a surface."
     desc-en="Drags the four corners — fits the layer onto a surface."
     category="distort"
     tags="cantos,corner pin,perspectiva,tela,outdoor,mockup,colar">
 
     <params>
         <texture id="inputImg" src="content" />
-        <point id="topLeft" label="Canto superior esquerdo" defaultX="0.1" defaultY="0.1" />
-        <point id="topRight" label="Canto superior direito" defaultX="0.9" defaultY="0.15" />
-        <point id="bottomRight" label="Canto inferior direito" defaultX="0.9" defaultY="0.85" />
-        <point id="bottomLeft" label="Canto inferior esquerdo" defaultX="0.1" defaultY="0.9" />
-        <switch id="showOutside" label="Mostrar fora do quadrilátero" default="false" />
+        <point id="topLeft" label="Top Left Corner" defaultX="0.1" defaultY="0.1" />
+        <point id="topRight" label="Top Right Corner" defaultX="0.9" defaultY="0.15" />
+        <point id="bottomRight" label="Bottom Right Corner" defaultX="0.9" defaultY="0.85" />
+        <point id="bottomLeft" label="Bottom Left Corner" defaultX="0.1" defaultY="0.9" />
+        <switch id="showOutside" label="Show Outside Quad" default="false" />
     </params>
 
     <shader><![CDATA[

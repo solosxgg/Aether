@@ -16,26 +16,26 @@
 -->
 <effect
     id="nova.effect.focoatencao"
-    name="Foco de Atenção"
+    name="Attention Focus"
     name-en="Attention Focus"
-    desc="Mantém nítido ao redor de um ponto e recua o resto: menos nitidez, menos luz e menos cor nas bordas."
+    desc="Keeps a point sharp and lets the rest recede with less sharpness, light and color."
     desc-en="Keeps a point sharp and lets the rest recede with less sharpness, light and color."
     category="blur"
     tags="foco,atencao,assunto,nitidez,desfoque,escurecer,dessaturar,olhar,destaque,focus">
 
     <params>
         <texture id="inputImg" src="content" />
-        <point  id="centro"     label="Centro"      label-en="Center"
+        <point  id="centro"     label="Center"      label-en="Center"
                 defaultX="0.5" defaultY="0.5" ui="quadro" />
-        <slider id="raio"       label="Raio"        label-en="Radius"
+        <slider id="raio"       label="Radius"        label-en="Radius"
                 default="0.28" min="0.05" max="0.80" step="0.01" snap="0.0" />
-        <slider id="suavidade"  label="Suavidade"   label-en="Softness"
+        <slider id="suavidade"  label="Softness"   label-en="Softness"
                 default="0.35" min="0.02" max="0.80" step="0.01" snap="0.0" />
-        <slider id="desfoque"   label="Desfoque"    label-en="Blur"
+        <slider id="desfoque"   label="Blur"    label-en="Blur"
                 default="0.6"  min="0.0"  max="1.0"  step="0.01" snap="0.0" />
-        <slider id="escurecer"  label="Escurecer"   label-en="Darken"
+        <slider id="escurecer"  label="Darken"   label-en="Darken"
                 default="0.35" min="0.0"  max="1.0"  step="0.01" snap="0.0" />
-        <slider id="dessaturar" label="Dessaturar"  label-en="Desaturate"
+        <slider id="dessaturar" label="Desaturate"  label-en="Desaturate"
                 default="0.40" min="0.0"  max="1.0"  step="0.01" snap="0.0" />
     </params>
 

@@ -21,7 +21,7 @@
     id="nova.effect.rsmbpro"
     name="RSMB Pro"
     name-en="RSMB Pro"
-    desc="O ReelSmart Motion Blur Pro do After Effects: o mesmo borrão pelo movimento do RSMB, com o quadro rastreado (anterior ou seguinte), o realce do rastreio e o Display de lá."
+    desc="After Effects&#x27; ReelSmart Motion Blur Pro: the same motion-vector blur as RSMB, with the tracked frame (previous or next), track enhance and Display from there."
     desc-en="After Effects' ReelSmart Motion Blur Pro: the same motion-vector blur as RSMB, with the tracked frame (previous or next), track enhance and Display from there."
     category="blur"
     stage="rsmb"
@@ -29,15 +29,15 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <selector id="display" label="Mostrar"
-                  options="Cor borrada|Cor sem borrão" default="0" />
-        <slider id="blurAmount" group="Main_BG" label="Quantidade do borrão"
+        <selector id="display" label="Show"
+                  options="Blurred Color|Unblurred Color" default="0" />
+        <slider id="blurAmount" group="Main_BG" label="Blur Amount"
                 default="0.5" min="0.0" max="2.0" max-digitado="10.0" step="0.01" snap="0.5,1.0" />
-        <selector id="trackFrame" group="Rastreio" label="Quadro rastreado"
-                  options="Automático|Anterior|Seguinte" default="0" />
-        <selector id="trackEnhance" group="Rastreio" label="Realce do rastreio"
-                  options="Nenhum|Delinearizar" default="0" />
-        <slider id="motionSensitivity" group="Main_BG" label="Sensibilidade do movimento"
+        <selector id="trackFrame" group="Tracking" label="Tracked Frame"
+                  options="Automatic|Previous|Next" default="0" />
+        <selector id="trackEnhance" group="Tracking" label="Tracking Highlight"
+                  options="None|Delinearize" default="0" />
+        <slider id="motionSensitivity" group="Main_BG" label="Motion Sensitivity"
                 default="70.0" min="0.0" max="100.0" step="1.0" snap="70.0" />
     </params>
 

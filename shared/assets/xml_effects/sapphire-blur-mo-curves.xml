@@ -38,7 +38,7 @@
     id="nova.effect.sblurmocurves"
     name="S_BlurMoCurves"
     name-en="S_BlurMoCurves"
-    desc="O Blur Motion Curves do Sapphire: zoom, giro e deslocamento com o borrão de movimento das próprias curvas."
+    desc="Sapphire&#x27;s Blur Motion Curves: zoom, rotation and shift with motion blur taken from the curves themselves."
     desc-en="Sapphire's Blur Motion Curves: zoom, rotation and shift with motion blur taken from the curves themselves."
     category="blur"
     tags="blurmocurves,s_blurmocurves,sapphire,motion blur,borrao,desfoque,movimento,zoom,transicao,fade,shutter,obturador,z dist,shake">

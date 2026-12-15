@@ -62,9 +62,9 @@
 -->
 <effect
     id="nova.effect.turbulentdisplace"
-    name="Deslocamento turbulento"
+    name="Turbulent Displace"
     name-en="Turbulent Displace"
-    desc="O Turbulent Displace do After Effects: distorce com ruído fractal (calor, água, tecido, derretimento)."
+    desc="After Effects&#x27; Turbulent Displace: displaces with fractal noise (heat, water, cloth, melting)."
     desc-en="After Effects' Turbulent Displace: displaces with fractal noise (heat, water, cloth, melting)."
     category="distort"
     tags="turbulent displace,turbulencia,turbulence,ruido,noise,agua,water,calor,heat,onda,derreter,melt,organico,distorcer,distort,bulge,twist">

@@ -11,8 +11,8 @@
     id="nv.effect.nodevideo-model-break-window-light"
     name="Model Break Window Light (NV)"
     name-en="Model Break Window Light (NV)"
-    desc="NodeVideo effect 'NodeVideo/Model_break_window_light', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Model_break_window_light', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Model_break_window_light&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Model_break_window_light&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

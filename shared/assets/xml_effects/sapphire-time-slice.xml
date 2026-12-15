@@ -45,7 +45,7 @@
     id="nova.effect.stimeslice"
     name="S_TimeSlice"
     name-en="S_TimeSlice"
-    desc="O Time Slice do Sapphire: a imagem em faixas, cada uma num quadro diferente da camada."
+    desc="Sapphire&#x27;s Time Slice: the image cut into slices, each showing a different frame of the layer."
     desc-en="Sapphire's Time Slice: the image cut into slices, each showing a different frame of the layer."
     category="stylize"
     stage="timeslice"
@@ -72,7 +72,7 @@
           NÃO pede — no AE ela esmaece até o vazio. Ligado: esse quadro seguinte entra de verdade e a faixa fica
           inteira. Desligado (padrão) = igual ao AE; sem Interp Frames não muda nada.
         -->
-        <switch id="completarUltima" label="Completar a última faixa" default="false" />
+        <switch id="completarUltima" label="Complete Last Strip" default="false" />
         <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
     </params>
 

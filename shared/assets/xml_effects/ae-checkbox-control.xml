@@ -7,7 +7,7 @@
     id="nova.effect.aecheckboxcontrol"
     name="Checkbox Control"
     name-en="Checkbox Control"
-    desc="O Checkbox Control do After Effects: um sim-ou-não que uma expressão da camada pode ler."
+    desc="After Effects&#x27; Checkbox Control: a boolean an expression on the layer can read. Draws nothing."
     desc-en="After Effects' Checkbox Control: a boolean an expression on the layer can read. Draws nothing."
     category="expressao"
     tags="expression,expressao,controle,checkbox,bool,after effects">

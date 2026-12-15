@@ -19,7 +19,7 @@
     id="nova.effect.aelevels"
     name="Levels (AE)"
     name-en="Levels (AE)"
-    desc="O Levels do After Effects: preto e branco de entrada, gama e preto e branco de saída, com os valores de lá."
+    desc="After Effects&#x27; Levels: input black and white, gamma and output black and white, with its own values."
     desc-en="After Effects' Levels: input black and white, gamma and output black and white, with its own values."
     category="color"
     tags="levels,níveis,niveis,gama,gamma,contraste,after effects,cc">

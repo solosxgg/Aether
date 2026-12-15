@@ -25,7 +25,7 @@
     id="nova.effect.sdigitaldamage"
     name="S_DigitalDamage"
     name-en="S_DigitalDamage"
-    desc="O Digital Damage do Sapphire: macroblocking, chroma smear e block loss — defeitos de video DIGITAL (streaming ruim). APROXIMADO."
+    desc="Sapphire&#x27;s Digital Damage: macroblocking, chroma smear and block loss — DIGITAL video artifacts (bad streaming). APPROXIMATE."
     desc-en="Sapphire's Digital Damage: macroblocking, chroma smear and block loss — DIGITAL video artifacts (bad streaming). APPROXIMATE."
     category="distort"
     blend="mode"

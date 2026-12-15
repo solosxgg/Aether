@@ -2,9 +2,9 @@
 <effect
     id="nova.effect.blurrr.dream"
     alcance="0"
-    name="Desfoque Sonho (Blurrr)"
+    name="Dream Blur (Blurrr)"
     name-en="Dream Blur (Blurrr)"
-    desc="Desfoque suave somado por cima — a imagem fica sonhadora e brilhante."
+    desc="Soft blur added back on top — the image glows and dreams."
     desc-en="Soft blur added back on top — the image glows and dreams."
     category="blur"
     tags="blurrr,sonho,dream,glow,soft,focus,desfoque,blur,bloom">
@@ -13,13 +13,13 @@
         <texture id="inputImg" src="content" />
         <texture id="hblur" src="buffer" />
 
-        <slider id="radius" label="Raio"
+        <slider id="radius" label="Radius"
                 default="14.0" min="0.0" max="64.0" passo="0.5" />
-        <slider id="threshold" label="A partir de que brilho"
+        <slider id="threshold" label="Brightness Threshold"
                 default="0.5" min="0.0" max="1.0" passo="0.01" />
-        <slider id="strength" label="Força do brilho"
+        <slider id="strength" label="Glow Strength"
                 default="0.75" min="0.0" max="2.0" passo="0.01" />
-        <slider id="softness" label="Suavidade"
+        <slider id="softness" label="Smoothness"
                 default="0.6" min="0.0" max="1.0" passo="0.01" />
     </params>
 

@@ -65,9 +65,9 @@
 -->
 <effect
     id="nova.effect.node-twirl"
-    name="Turbilhão (Node)"
+    name="Twirl (Node Video)"
     name-en="Twirl (Node Video)"
-    desc="Gira a camada em redemoinho em volta de um centro, mais forte no meio (o Twirl do Node Video)."
+    desc="Swirls the layer around a center, strongest in the middle (Node Video&#x27;s Twirl)."
     desc-en="Swirls the layer around a center, strongest in the middle (Node Video's Twirl)."
     category="distort"
     tags="turbilhão,redemoinho,torcer,torção,girar,giro,espiral,rodamoinho,distorcer,twirl,swirl,whirl,node video,nodevideo"
@@ -78,11 +78,11 @@
         <texture id="inputImg" src="content" precision="highp" />
 
         <!-- Graus, sem prender (o Cycle 360 do Node é só a volta da régua). -->
-        <spinner id="angle" label="Ângulo" default="180.0" min="-3600.0" max="3600.0" step="0.1" type="angle" />
+        <spinner id="angle" label="Angle" default="180.0" min="-3600.0" max="3600.0" step="0.1" type="angle" />
         <!-- Float do Node sem prender: a régua 0..2 dele é só a régua. Na proporção da tela (1 = a diagonal). -->
-        <spinner id="radius" label="Raio" default="0.5" min="-100.0" max="100.0" step="0.001" />
+        <spinner id="radius" label="Radius" default="0.5" min="-100.0" max="100.0" step="0.001" />
         <!-- O Vector2 do Node, o centro do redemoinho: um lugar (a alça na prévia), sem prender. -->
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
 
         <!-- Os RTs do Node (sRGB de 8 bits, pré-multiplicados em luz linear): a camada e a saída. -->
         <texture id="camadaRt" src="buffer" format="srgb" precision="highp" />

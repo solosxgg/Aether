@@ -21,7 +21,7 @@
     id="nova.effect.mblooks.gradient"
     name="Looks: Gradient"
     name-en="Looks: Gradient"
-    desc="A ferramenta Gradient do Magic Bullet Looks: um degradê de cor ao longo de uma reta, como o filtro degradê na frente da lente."
+    desc="Magic Bullet Looks&#x27; Gradient tool: a color gradient along a line, like a graduated filter in front of the lens."
     desc-en="Magic Bullet Looks' Gradient tool: a color gradient along a line, like a graduated filter in front of the lens."
     category="looks"
     stage="mblooks"

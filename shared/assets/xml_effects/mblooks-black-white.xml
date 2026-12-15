@@ -20,7 +20,7 @@
     id="nova.effect.mblooks.blackwhite"
     name="Looks: Black &amp; White"
     name-en="Looks: Black &amp; White"
-    desc="A ferramenta Black &amp; White do Magic Bullet Looks: preto e branco com o peso de cada canal, como os filtros de cor da foto em P&amp;B."
+    desc="Magic Bullet Looks&#x27; Black &amp; White tool: black and white with a weight for each channel, like color filters in B&amp;W photography."
     desc-en="Magic Bullet Looks' Black &amp; White tool: black and white with a weight for each channel, like color filters in B&amp;W photography."
     category="looks"
     stage="mblooks"

@@ -44,9 +44,9 @@
 -->
 <effect
     id="nova.effect.am-exposure"
-    name="Exposição/gama"
+    name="Exposure / Gamma"
     name-en="Exposure / Gamma"
-    desc="Ajusta a exposição, a curva de gama e o deslocamento da camada (o Exposure / Gamma do Alight Motion)."
+    desc="Adjusts the exposure, gamma curve and offset of the layer (Alight Motion&#x27;s Exposure / Gamma)."
     desc-en="Adjusts the exposure, gamma curve and offset of the layer (Alight Motion's Exposure / Gamma)."
     category="color"
     tags="exposição,exposicao,gama,gamma,deslocamento,offset,brilho,correção de cor,exposure,alight motion">
@@ -54,11 +54,11 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="exposure" label="Exposição" default="0.0" min="-2.0" max="2.0"
+        <spinner id="exposure" label="Exposure" default="0.0" min="-2.0" max="2.0"
             ticks="-2.0,-1.0,0.0,1.0,2.0" snap="0.0" />
         <spinner id="gamma" label="Gama" default="1.0" min="0.01" max="9.99" step="0.005"
             ticks="0.5,1.0,2.0" snap="1.0" />
-        <spinner id="offset" label="Deslocamento" default="0.0" min="-0.9" max="0.9" step="0.01"
+        <spinner id="offset" label="Offset" default="0.0" min="-0.9" max="0.9" step="0.01"
             ticks="0.0" snap="0.0" />
     </params>
 

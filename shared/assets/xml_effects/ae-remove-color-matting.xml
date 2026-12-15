@@ -10,7 +10,7 @@
     id="nova.effect.ae.removecolormatting"
     name="Remove Color Matting"
     name-en="Remove Color Matting"
-    desc="O Remove Color Matting do AE: tira o halo da cor de fundo em camada pre-multiplicada errada. EXATO."
+    desc="AE&#x27;s Remove Color Matting: strips the background halo from a wrongly pre-multiplied layer. EXACT."
     desc-en="AE's Remove Color Matting: strips the background halo from a wrongly pre-multiplied layer. EXACT."
     category="key"
     tags="remove color matting,color matting,halo,premultiply,matte,ae,adobe">

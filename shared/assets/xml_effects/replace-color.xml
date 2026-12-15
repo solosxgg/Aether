@@ -35,9 +35,9 @@
 -->
 <effect
     id="nova.effect.replacecolor"
-    name="Trocar uma cor"
+    name="Change Color"
     name-en="Change Color"
-    desc="Escolhe uma cor da imagem e substitui por outra, mantendo o sombreado."
+    desc="Pick one color and swap it for another, keeping the shading."
     desc-en="Pick one color and swap it for another, keeping the shading."
     category="color"
     blend="true"
@@ -46,14 +46,14 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="from" label="Cor a trocar" default="#D92626" />
-        <color id="to" label="Cor nova" default="#2673F2" />
+        <color id="from" label="Color to Replace" default="#D92626" />
+        <color id="to" label="New Color" default="#2673F2" />
 
-        <slider id="tolerance" label="Tolerância"
+        <slider id="tolerance" label="Tolerance"
                 default="0.18" min="0.0" max="1.0" step="0.01"
                 snap="0.18" type="relative-percent" />
 
-        <slider id="softness" label="Suavidade"
+        <slider id="softness" label="Smoothness"
                 default="0.15" min="0.0" max="1.0" step="0.01"
                 snap="0.15" type="relative-percent" />
 
@@ -63,11 +63,11 @@
           fica restrita aos pixels com brilho parecido — útil quando duas coisas
           na cena têm a mesma cor e só uma deve mudar.
         -->
-        <slider id="lumaWeight" label="Considerar o brilho"
+        <slider id="lumaWeight" label="Use Brightness"
                 default="0.0" min="0.0" max="1.0" step="0.01"
                 snap="0.0" type="relative-percent" />
 
-        <switch id="showMask" label="Ver a seleção" default="false" />
+        <switch id="showMask" label="Show Selection" default="false" />
     </params>
 
     <!-- Na vitrine, o vermelho da amostra de cor vira verde, com a tolerância mais larga. (vitrine, 0.664.0) -->

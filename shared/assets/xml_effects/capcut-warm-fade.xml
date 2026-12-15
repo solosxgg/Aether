@@ -6,7 +6,7 @@
     id="nova.effect.capcut.warm.fade"
     name="Warm Fade (CapCut)"
     name-en="Warm Fade (CapCut)"
-    desc="Fade quente com pretos lifted."
+    desc="Warm fade with lifted blacks."
     desc-en="Warm fade with lifted blacks."
     category="capcut"
     blend="mode"

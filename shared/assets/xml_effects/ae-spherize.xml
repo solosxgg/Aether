@@ -12,7 +12,7 @@
     id="nova.effect.ae.spherize"
     name="Spherize (AE)"
     name-en="Spherize (AE)"
-    desc="O Spherize do AE: envolve a imagem no disco em volta do centro como se fosse uma esfera. EXATO."
+    desc="AE&#x27;s Spherize: wraps the image in a disk around the center as if on a sphere. EXACT."
     desc-en="AE's Spherize: wraps the image in a disk around the center as if on a sphere. EXACT."
     category="distort"
     tags="spherize,esfera,distort,warp,ae,adobe">

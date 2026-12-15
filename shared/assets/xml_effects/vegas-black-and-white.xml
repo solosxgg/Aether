@@ -8,15 +8,15 @@
 -->
 <effect
     id="nova.effect.vegasblackandwhite"
-    name="Preto e branco (VEGAS)"
+    name="Black and White (VEGAS)"
     name-en="Black and White (VEGAS)"
-    desc="O Preto e branco do VEGAS Pro: a média dos três canais, com a mesma mistura."
+    desc="VEGAS Pro&#x27;s Black and White: the average of the three channels, with the same blend."
     desc-en="VEGAS Pro's Black and White: the average of the three channels, with the same blend."
     category="color"
     tags="vegas,preto e branco,black and white,cinza,gray,mono">
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="blend" label="Quantidade de mistura" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="blend" label="Blend Amount" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
     </params>
     <shader><![CDATA[
 void main() {

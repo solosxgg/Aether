@@ -11,9 +11,9 @@
 -->
 <effect
     id="nova.effect.linearwipe"
-    name="Cortina linear"
+    name="Linear Wipe"
     name-en="Linear Wipe"
-    desc="Revela ou esconde a camada por uma linha reta em qualquer ângulo."
+    desc="Reveals or hides along a straight edge."
     desc-en="Reveals or hides along a straight edge."
     category="matte"
     tags="transicao,cortina,wipe,revelar,varredura,alfa">
@@ -25,17 +25,17 @@
              100 = camada toda escondida. Anime 0 → 100 para a camada SAIR, ou
              100 → 0 para ela ENTRAR. Chamar isto de "revelado" seria ambíguo:
              metade das pessoas leria ao contrário. -->
-        <slider id="completion" label="Transição (%)"
+        <slider id="completion" label="Transition (%)"
                 default="0.0" min="0.0" max="100.0" step="0.5" snap="0.0,50.0,100.0" />
 
-        <slider id="angle" label="Ângulo"
+        <slider id="angle" label="Angle"
                 default="90.0" min="-180.0" max="180.0" step="1.0" type="angle"
                 snap="0.0,90.0,-90.0,180.0" />
 
-        <slider id="feather" label="Suavidade da borda"
+        <slider id="feather" label="Edge Smoothness"
                 default="0.02" min="0.0" max="0.5" step="0.005" snap="0.0" />
 
-        <switch id="invertWipe" label="Inverter" default="false" />
+        <switch id="invertWipe" label="Invert" default="false" />
     </params>
 
     <!--

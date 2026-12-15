@@ -352,9 +352,9 @@ bool EnsureCommonResources(GlRunnerState& st) {
     return true;
 }
 
-std::string BuildFragmentShader(const GlXmlEffectDef& def) {
+std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bodySrc, int fixedPassIdx) {
     std::string hdr;
-    hdr.reserve(2400 + def.shaderBody.size());
+    hdr.reserve(2600 + bodySrc.size());
     hdr += "#version 300 es\n";
     hdr += "precision highp float;\n";
     hdr += "precision highp int;\n";
@@ -367,8 +367,12 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def) {
             hdr += "layout(location = " + std::to_string(i) + ") out vec4 fragColor" + std::to_string(i) + ";\n";
         }
     }
+    if (fixedPassIdx >= 0) {
+        hdr += "const int acPass = " + std::to_string(fixedPassIdx) + ";\n";
+    } else {
+        hdr += "uniform int acPass;\n";
+    }
     hdr +=
-        "uniform int acPass;\n"
         "uniform vec2 acResolution;\n"
         "uniform vec2 acTexelSize;\n"
         "uniform float acEscalaDePixel;\n"
@@ -436,18 +440,42 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def) {
         hdr += p.id;
         hdr += ";\n";
     }
-    if (def.shaderBody.find("gl_FragColor") != std::string::npos) {
+    if (bodySrc.find("gl_FragColor") != std::string::npos) {
         hdr += "#define gl_FragColor fragColor\n";
     }
-    if (def.shaderBody.find("texture2DCv") != std::string::npos) {
+    if (bodySrc.find("texture2DProj") != std::string::npos) {
+        hdr += "#define texture2DProj textureProj\n";
+    }
+    if (bodySrc.find("texture2DLod") != std::string::npos) {
+        hdr += "#define texture2DLod textureLod\n";
+    }
+    if (bodySrc.find("texture2DCv") != std::string::npos) {
         hdr += "#define texture2DCv texture\n";
     }
-    if (def.shaderBody.find("gmLum") != std::string::npos &&
-        def.shaderBody.find("float gmLum") == std::string::npos) {
+    if (bodySrc.find("texture2D(") != std::string::npos || bodySrc.find("texture2D ") != std::string::npos) {
+        hdr += "#define texture2D texture\n";
+    }
+    if (bodySrc.find("gmLum") != std::string::npos &&
+        bodySrc.find("float gmLum") == std::string::npos) {
         hdr += "float gmLum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }\n";
     }
-    if (def.shaderBody.find(".texture") != std::string::npos) {
-        std::string body = def.shaderBody;
+    if (bodySrc.find("_Time") != std::string::npos &&
+        bodySrc.find("#define _Time") == std::string::npos &&
+        bodySrc.find("uniform vec4 _Time") == std::string::npos) {
+        hdr += "#define _Time vec4(acTime * 0.05, acTime, acTime * 2.0, acTime * 3.0)\n";
+    }
+    if (bodySrc.find("_ProjectionParams") != std::string::npos &&
+        bodySrc.find("#define _ProjectionParams") == std::string::npos &&
+        bodySrc.find("uniform vec4 _ProjectionParams") == std::string::npos) {
+        hdr += "#define _ProjectionParams vec4(1.0, 0.3, 1000.0, 0.001)\n";
+    }
+    if (bodySrc.find("_WorldSpaceCameraPos") != std::string::npos &&
+        bodySrc.find("#define _WorldSpaceCameraPos") == std::string::npos &&
+        bodySrc.find("uniform vec3 _WorldSpaceCameraPos") == std::string::npos) {
+        hdr += "#define _WorldSpaceCameraPos vec3(0.0, 0.0, -1.0)\n";
+    }
+    if (bodySrc.find(".texture") != std::string::npos) {
+        std::string body = bodySrc;
         for (const auto& t : def.textures) {
             const std::string needle = t.id + ".texture";
             size_t pos = 0;
@@ -458,22 +486,27 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def) {
         }
         hdr += body;
     } else {
-        hdr += def.shaderBody;
+        hdr += bodySrc;
     }
     return hdr;
 }
 
-CachedProgram* GetOrCompileProgram(GlRunnerState& st, const GlXmlEffectDef& def) {
-    auto it = st.programs.find(def.id);
+CachedProgram* GetOrCompileProgram(
+    GlRunnerState& st,
+    const GlXmlEffectDef& def,
+    const std::string& cacheKey,
+    const std::string& bodySrc,
+    int fixedPassIdx) {
+    auto it = st.programs.find(cacheKey);
     if (it != st.programs.end()) {
         return it->second.failed ? nullptr : &it->second;
     }
     CachedProgram cp;
-    std::string fragSrc = BuildFragmentShader(def);
-    cp.program = LinkProgram(kFullscreenVert, fragSrc.c_str(), def.id.c_str());
+    std::string fragSrc = BuildFragmentShader(def, bodySrc, fixedPassIdx);
+    cp.program = LinkProgram(kFullscreenVert, fragSrc.c_str(), cacheKey.c_str());
     if (!cp.program) {
         cp.failed = true;
-        st.programs[def.id] = cp;
+        st.programs[cacheKey] = cp;
         return nullptr;
     }
     cp.locAcPass = glGetUniformLocation(cp.program, "acPass");
@@ -518,7 +551,7 @@ CachedProgram* GetOrCompileProgram(GlRunnerState& st, const GlXmlEffectDef& def)
     for (const auto& p : def.params) {
         cp.paramLocs.push_back(glGetUniformLocation(cp.program, p.id.c_str()));
     }
-    auto [inserted, _] = st.programs.emplace(def.id, std::move(cp));
+    auto [inserted, _] = st.programs.emplace(cacheKey, std::move(cp));
     return &inserted->second;
 }
 
@@ -543,12 +576,15 @@ TexBuffer* AcquireBuffer(GlRunnerState& st, int w, int h, GLenum filter, GLenum 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(filter));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(wrap));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(wrap));
-    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internalFormat), w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    while (glGetError() != GL_NO_ERROR) {}
+    const GLenum pixType = (internalFormat == GL_RGBA16F) ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE;
+    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internalFormat), w, h, 0, GL_RGBA, pixType, nullptr);
+    const bool texAllocErr = (glGetError() != GL_NO_ERROR);
 
     glGenFramebuffers(1, &nb.fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, nb.fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, nb.tex, 0);
-    GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    GLenum status = texAllocErr ? GL_FRAMEBUFFER_UNSUPPORTED : glCheckFramebufferStatus(GL_FRAMEBUFFER);
     if (status != GL_FRAMEBUFFER_COMPLETE && internalFormat != GL_RGBA8) {
         nb.internalFormat = GL_RGBA8;
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -593,32 +629,57 @@ void DrawFullscreen(GLuint fbo, int w, int h, GLuint vao) {
 } // namespace
 
 std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::string* error) {
-    const XmlNode* shaderNode = FindChild(root, "shader");
     const XmlNode* passesNode = FindChild(root, "passes");
     const char* id = root.attr("id");
+    std::vector<const XmlNode*> shaderNodes;
+    for (const auto& c : root.children) {
+        if (c->name == "shader") shaderNodes.push_back(c.get());
+    }
     const bool isKnownXmlPrefix = id && (
         std::strncmp(id, "nova.effect.", 12) == 0 ||
         std::strncmp(id, "nv.effect.", 10) == 0 ||
         std::strncmp(id, "gm.custom.", 10) == 0);
-    if (!shaderNode && !passesNode && !isKnownXmlPrefix) {
+    if (shaderNodes.empty() && !passesNode && !isKnownXmlPrefix) {
         return nullptr;
     }
     if (!id || !*id) {
         if (error) *error = "xml effect missing id";
         return nullptr;
     }
-    if (!shaderNode) {
+    if (shaderNodes.empty()) {
         if (error) *error = "xml effect missing <shader>";
         return nullptr;
     }
-    if (shaderNode->text.find_first_not_of(" \t\r\n") == std::string::npos) {
+
+    auto hasNonSpace = [](const std::string& s) {
+        return s.find_first_not_of(" \t\r\n") != std::string::npos;
+    };
+    std::unordered_map<std::string, std::string> shadersByKey;
+    std::vector<std::string> orderedShaders;
+    for (const XmlNode* sn : shaderNodes) {
+        if (!hasNonSpace(sn->text)) continue;
+        orderedShaders.push_back(sn->text);
+        if (const char* sid = sn->attr("id"); sid && *sid) {
+            shadersByKey[sid] = sn->text;
+        }
+        if (const char* sname = sn->attr("name"); sname && *sname) {
+            shadersByKey[sname] = sn->text;
+        }
+    }
+    if (orderedShaders.empty()) {
         if (error) *error = "xml effect <shader> is empty";
         return nullptr;
     }
 
     auto def = std::make_shared<GlXmlEffectDef>();
     def->id = id;
-    def->shaderBody = shaderNode->text;
+    def->shaderBody = orderedShaders[0];
+    def->hasPerPassShaders = (orderedShaders.size() > 1);
+    if (const XmlNode* iterNode = FindChild(root, "iterations")) {
+        if (const char* p = iterNode->attr("param"); p && *p) {
+            def->iterationsParam = p;
+        }
+    }
 
     if (const XmlNode* paramsNode = FindChild(root, "params")) {
         for (const auto& c : paramsNode->children) {
@@ -640,7 +701,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 tex.height = std::max(0, ParseIntAttr(c->attr("height"), 0));
                 tex.margin = std::max(0, ParseIntAttr(c->attr("margin"), 0));
                 const char* filter = c->attr("filter");
-                tex.filter = (filter && std::strcmp(filter, "linear") == 0) ? GL_LINEAR : GL_NEAREST;
+                tex.filter = (filter && std::strcmp(filter, "nearest") == 0) ? GL_NEAREST : GL_LINEAR;
                 const char* wrap = c->attr("wrap");
                 if (wrap && std::strcmp(wrap, "repeat") == 0) {
                     tex.wrap = GL_REPEAT;
@@ -650,7 +711,10 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                     tex.wrap = GL_CLAMP_TO_EDGE;
                 }
                 const char* fmt = c->attr("format");
+                const char* prec = c->attr("precision");
                 tex.isSrgb = (fmt && std::strcmp(fmt, "srgb") == 0);
+                tex.isHalf = (prec && std::strcmp(prec, "half") == 0) ||
+                             (fmt && std::strcmp(fmt, "rgba16f") == 0);
                 def->textures.push_back(std::move(tex));
             } else if (c->name == "slider" || c->name == "spinner") {
                 const char* opts = c->attr("options");
@@ -792,16 +856,41 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
             if (const char* blend = c->attr("blend")) {
                 pass.additive = (std::strcmp(blend, "additive") == 0);
             }
+            if (const char* sh = c->attr("shader"); sh && *sh) {
+                pass.shaderId = sh;
+                def->hasPerPassShaders = true;
+                auto sit = shadersByKey.find(pass.shaderId);
+                if (sit != shadersByKey.end()) {
+                    pass.shaderBody = sit->second;
+                } else {
+                    char* end = nullptr;
+                    long idx = std::strtol(sh, &end, 10);
+                    if (end != sh && idx >= 0 && static_cast<size_t>(idx) < orderedShaders.size()) {
+                        pass.shaderBody = orderedShaders[static_cast<size_t>(idx)];
+                    }
+                }
+            } else if (orderedShaders.size() > 1) {
+                const size_t pIdx = def->passes.size();
+                if (pIdx < orderedShaders.size()) {
+                    pass.shaderBody = orderedShaders[pIdx];
+                }
+            }
             def->passes.push_back(std::move(pass));
         }
     }
 
-    if (def->shaderBody.find("fragColor3") != std::string::npos) {
-        def->maxOutputs = std::max(def->maxOutputs, 4);
-    } else if (def->shaderBody.find("fragColor2") != std::string::npos) {
-        def->maxOutputs = std::max(def->maxOutputs, 3);
-    } else if (def->shaderBody.find("fragColor1") != std::string::npos) {
-        def->maxOutputs = std::max(def->maxOutputs, 2);
+    auto scanMaxOutputs = [&](const std::string& s) {
+        if (s.find("fragColor3") != std::string::npos) {
+            def->maxOutputs = std::max(def->maxOutputs, 4);
+        } else if (s.find("fragColor2") != std::string::npos) {
+            def->maxOutputs = std::max(def->maxOutputs, 3);
+        } else if (s.find("fragColor1") != std::string::npos) {
+            def->maxOutputs = std::max(def->maxOutputs, 2);
+        }
+    };
+    scanMaxOutputs(def->shaderBody);
+    for (const auto& p : def->passes) {
+        if (!p.shaderBody.empty()) scanMaxOutputs(p.shaderBody);
     }
 
     if (def->passes.empty()) {
@@ -860,18 +949,18 @@ sk_sp<SkImage> RunGlXmlEffect(
         return nullptr;
     }
 
-    CachedProgram* prog = GetOrCompileProgram(st, def);
-    if (!prog) {
-        grContext->resetContext();
-        return nullptr;
-    }
-
     GLint maxTexUnits = 16;
     glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &maxTexUnits);
-    if (def.textures.size() > static_cast<size_t>(std::max<GLint>(0, maxTexUnits))) {
-        SetXmlFxError("XML effect texture count exceeds GL_MAX_TEXTURE_IMAGE_UNITS");
-        grContext->resetContext();
-        return nullptr;
+    const size_t maxUnitCount = static_cast<size_t>(std::max<GLint>(1, maxTexUnits));
+    const bool perPassPrograms = def.hasPerPassShaders || def.textures.size() > maxUnitCount;
+
+    CachedProgram* sharedProg = nullptr;
+    if (!perPassPrograms) {
+        sharedProg = GetOrCompileProgram(st, def, def.id, def.shaderBody, -1);
+        if (!sharedProg) {
+            grContext->resetContext();
+            return nullptr;
+        }
     }
 
     struct BufferGuard {
@@ -909,7 +998,12 @@ sk_sp<SkImage> RunGlXmlEffect(
                 th = std::max(1, static_cast<int>(std::floor(baseH * t.scale))) + 2 * t.margin;
             }
         }
-        const GLenum fmt = t.isSrgb ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+        GLenum fmt = GL_RGBA8;
+        if (t.isSrgb) {
+            fmt = GL_SRGB8_ALPHA8;
+        } else if (t.isHalf || (!t.isContent && !t.isBackdrop && def.passes.size() > 1)) {
+            fmt = GL_RGBA16F;
+        }
         TexBuffer* buf = AcquireBuffer(st, tw, th, t.filter, t.wrap, fmt);
         if (!buf) {
             grContext->resetContext();
@@ -920,7 +1014,7 @@ sk_sp<SkImage> RunGlXmlEffect(
         }
         texMap[t.id] = buf;
     }
-    TexBuffer* finalRawBuf = AcquireBuffer(st, baseW, baseH, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    TexBuffer* finalRawBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
     if (!finalRawBuf) {
         grContext->resetContext();
         return nullptr;
@@ -950,9 +1044,7 @@ sk_sp<SkImage> RunGlXmlEffect(
         }
     }
 
-    // 2) Run effect passes
-    glUseProgram(prog->program);
-
+    // 2) Evaluate animated parameters once per frame
     const float screenW = frame.sceneW > 0 ? static_cast<float>(frame.sceneW) : static_cast<float>(baseW);
     const float screenH = frame.sceneH > 0 ? static_cast<float>(frame.sceneH) : static_cast<float>(baseH);
     const float layerW = frame.areaW > 0.0f ? frame.areaW : static_cast<float>(baseW);
@@ -970,39 +1062,6 @@ sk_sp<SkImage> RunGlXmlEffect(
     const float origY = ((frame.workTop + workH) - (frame.areaTop + frame.areaH)) / workH;
     static const float kIdentMat3[9] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
 
-    if (prog->locAcEscalaDePixel >= 0) glUniform1f(prog->locAcEscalaDePixel, 1.0f);
-    if (prog->locAcTime >= 0) glUniform1f(prog->locAcTime, frame.localTimeMs / 1000.0f);
-    if (prog->locAcAspect >= 0) glUniform1f(prog->locAcAspect, static_cast<float>(baseW) / static_cast<float>(baseH));
-    if (prog->locAcScreenSize >= 0) glUniform2f(prog->locAcScreenSize, screenW, screenH);
-    if (prog->locAcTamanhoDaTela >= 0) glUniform2f(prog->locAcTamanhoDaTela, screenW, screenH);
-    if (prog->locAcTamanhoDaCamada >= 0) glUniform2f(prog->locAcTamanhoDaCamada, layerW, layerH);
-    if (prog->locAcFrameDuration >= 0) glUniform1f(prog->locAcFrameDuration, frame.fps > 0.0f ? 1.0f / frame.fps : 1.0f / 30.0f);
-    if (prog->locAcProgress >= 0) glUniform1f(prog->locAcProgress, progress);
-    if (prog->locAcDuracaoDaCamada >= 0) glUniform1f(prog->locAcDuracaoDaCamada, durMs / 1000.0f);
-    if (prog->locAcRascunho >= 0) glUniform1i(prog->locAcRascunho, 0);
-    if (prog->locAcCentroDaCamadaPx >= 0) glUniform2f(prog->locAcCentroDaCamadaPx, layerCx, layerCy);
-    if (prog->locAcCentroDaCamadaNorm >= 0) glUniform2f(prog->locAcCentroDaCamadaNorm, layerCx / screenW, (screenH - layerCy) / screenH);
-    if (prog->locAcCentroDaCamada >= 0) glUniform2f(prog->locAcCentroDaCamada, layerCx / screenW, layerCy / screenH);
-    if (prog->locAcIteration >= 0) glUniform1i(prog->locAcIteration, 0);
-    if (prog->locAcIterationCount >= 0) glUniform1i(prog->locAcIterationCount, 1);
-    if (prog->locAcProporcaoDoNode >= 0) glUniform2f(prog->locAcProporcaoDoNode, screenW / maxScreenDim, screenH / maxScreenDim);
-    if (prog->locAcEntradaDePe >= 0) glUniform1i(prog->locAcEntradaDePe, 1);
-    if (prog->locAcCamada >= 0) glUniform2f(prog->locAcCamada, camX, camY);
-    if (prog->locAcCamadaOrigem >= 0) glUniform2f(prog->locAcCamadaOrigem, origX, origY);
-    if (prog->locAcCamadaParaTela >= 0) glUniformMatrix3fv(prog->locAcCamadaParaTela, 1, GL_FALSE, kIdentMat3);
-    if (prog->locAcParaTela >= 0) glUniformMatrix3fv(prog->locAcParaTela, 1, GL_FALSE, kIdentMat3);
-    if (prog->locAcCamadaPropria >= 0) glUniform1i(prog->locAcCamadaPropria, 0);
-    if (prog->locAcFolgaDaCamada >= 0) glUniform2f(prog->locAcFolgaDaCamada, 1.0f, 1.0f);
-    if (prog->locAcAlemDaTela >= 0) glUniform2f(prog->locAcAlemDaTela, 1.0f, 1.0f);
-    if (prog->locAcEntradaAlemDaTela >= 0) glUniform2f(prog->locAcEntradaAlemDaTela, 1.0f, 1.0f);
-    if (prog->locAcVelocidadeDoAm >= 0) glUniform2f(prog->locAcVelocidadeDoAm, 0.0f, 0.0f);
-    if (prog->locAcGiroPorQuadroDoAm >= 0) glUniform1f(prog->locAcGiroPorQuadroDoAm, 0.0f);
-    if (prog->locAcEscalaPorQuadroDoAm >= 0) glUniform1f(prog->locAcEscalaPorQuadroDoAm, 0.0f);
-    if (prog->locAcPivoDoAm >= 0) glUniform2f(prog->locAcPivoDoAm, 0.0f, 0.0f);
-    if (prog->locAcStateFresh >= 0) glUniform1i(prog->locAcStateFresh, 1);
-    if (prog->locAcAmostras >= 0) glUniform1i(prog->locAcAmostras, 1);
-
-    // Bind animated parameters and collect scalar values for skipIf* checks
     auto evalParam = [&](const std::string& name, int idx, float fallback) -> float {
         if (auto d = def.defaults.find(name); d != def.defaults.end()) {
             fallback = d->second.get(idx, frame.localTimeMs, fallback);
@@ -1015,6 +1074,12 @@ sk_sp<SkImage> RunGlXmlEffect(
         return fallback;
     };
 
+    struct EvalParamVal {
+        float v[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        bool boolVal = false;
+        int intVal = 0;
+    };
+    std::vector<EvalParamVal> evalParams(def.params.size());
     std::unordered_map<std::string, float> scalarValues;
     scalarValues["acSemRascunho"] = 1.0f;
     scalarValues["acRascunho"] = 0.0f;
@@ -1024,19 +1089,17 @@ sk_sp<SkImage> RunGlXmlEffect(
 
     for (size_t i = 0; i < def.params.size(); ++i) {
         const GlXmlParam& p = def.params[i];
-        GLint loc = prog->paramLocs[i];
+        EvalParamVal& ev = evalParams[i];
         switch (p.kind) {
             case GlXmlParam::Kind::Slider: {
-                float v = evalParam(p.id, 0, p.defaultFloat);
-                scalarValues[p.id] = v;
-                if (loc >= 0) glUniform1f(loc, v);
+                ev.v[0] = evalParam(p.id, 0, p.defaultFloat);
+                scalarValues[p.id] = ev.v[0];
                 break;
             }
             case GlXmlParam::Kind::Switch: {
                 float v = evalParam(p.id, 0, p.defaultBool ? 1.0f : 0.0f);
-                bool b = v > 0.5f;
-                scalarValues[p.id] = b ? 1.0f : 0.0f;
-                if (loc >= 0) glUniform1i(loc, b ? 1 : 0);
+                ev.boolVal = v > 0.5f;
+                scalarValues[p.id] = ev.boolVal ? 1.0f : 0.0f;
                 break;
             }
             case GlXmlParam::Kind::Selector: {
@@ -1047,144 +1110,254 @@ sk_sp<SkImage> RunGlXmlEffect(
                     int clamped = std::clamp(idx, 0, static_cast<int>(p.selectorValues.size()) - 1);
                     outVal = p.selectorValues[clamped];
                 }
+                ev.intVal = outVal;
                 scalarValues[p.id] = static_cast<float>(outVal);
-                if (loc >= 0) glUniform1i(loc, outVal);
                 break;
             }
             case GlXmlParam::Kind::Color: {
-                float a = evalParam(p.id, 0, p.defaultVec[3]);
-                float r = evalParam(p.id, 1, p.defaultVec[0]);
-                float g = evalParam(p.id, 2, p.defaultVec[1]);
-                float b = evalParam(p.id, 3, p.defaultVec[2]);
-                scalarValues[p.id] = std::max({std::fabs(r), std::fabs(g), std::fabs(b), std::fabs(a)});
-                if (loc >= 0) glUniform4f(loc, r, g, b, a);
+                ev.v[3] = evalParam(p.id, 0, p.defaultVec[3]); // a
+                ev.v[0] = evalParam(p.id, 1, p.defaultVec[0]); // r
+                ev.v[1] = evalParam(p.id, 2, p.defaultVec[1]); // g
+                ev.v[2] = evalParam(p.id, 3, p.defaultVec[2]); // b
+                scalarValues[p.id] = std::max({std::fabs(ev.v[0]), std::fabs(ev.v[1]), std::fabs(ev.v[2]), std::fabs(ev.v[3])});
                 break;
             }
             case GlXmlParam::Kind::Point: {
-                float x = evalParam(p.id, 0, p.defaultVec[0]);
-                float y = evalParam(p.id, 1, p.defaultVec[1]);
-                scalarValues[p.id] = std::max(std::fabs(x), std::fabs(y));
-                if (loc >= 0) glUniform2f(loc, x, y);
+                ev.v[0] = evalParam(p.id, 0, p.defaultVec[0]);
+                ev.v[1] = evalParam(p.id, 1, p.defaultVec[1]);
+                scalarValues[p.id] = std::max(std::fabs(ev.v[0]), std::fabs(ev.v[1]));
                 break;
             }
             case GlXmlParam::Kind::Xyz: {
-                float x = evalParam(p.id, 0, p.defaultVec[0]);
-                float y = evalParam(p.id, 1, p.defaultVec[1]);
-                float z = evalParam(p.id, 2, p.defaultVec[2]);
-                scalarValues[p.id] = std::max({std::fabs(x), std::fabs(y), std::fabs(z)});
-                if (loc >= 0) glUniform3f(loc, x, y, z);
+                ev.v[0] = evalParam(p.id, 0, p.defaultVec[0]);
+                ev.v[1] = evalParam(p.id, 1, p.defaultVec[1]);
+                ev.v[2] = evalParam(p.id, 2, p.defaultVec[2]);
+                scalarValues[p.id] = std::max({std::fabs(ev.v[0]), std::fabs(ev.v[1]), std::fabs(ev.v[2])});
                 break;
             }
         }
     }
 
-    auto tokenVal = [&](const std::string& name) -> float {
-        auto it = scalarValues.find(name);
-        return it != scalarValues.end() ? it->second : 0.0f;
+    auto bindProgramUniforms = [&](const CachedProgram* prog, int iterIdx, int iterCount) {
+        if (prog->locAcEscalaDePixel >= 0) glUniform1f(prog->locAcEscalaDePixel, 1.0f);
+        if (prog->locAcTime >= 0) glUniform1f(prog->locAcTime, frame.localTimeMs / 1000.0f);
+        if (prog->locAcAspect >= 0) glUniform1f(prog->locAcAspect, static_cast<float>(baseW) / static_cast<float>(baseH));
+        if (prog->locAcScreenSize >= 0) glUniform2f(prog->locAcScreenSize, screenW, screenH);
+        if (prog->locAcTamanhoDaTela >= 0) glUniform2f(prog->locAcTamanhoDaTela, screenW, screenH);
+        if (prog->locAcTamanhoDaCamada >= 0) glUniform2f(prog->locAcTamanhoDaCamada, layerW, layerH);
+        if (prog->locAcFrameDuration >= 0) glUniform1f(prog->locAcFrameDuration, frame.fps > 0.0f ? 1.0f / frame.fps : 1.0f / 30.0f);
+        if (prog->locAcProgress >= 0) glUniform1f(prog->locAcProgress, progress);
+        if (prog->locAcDuracaoDaCamada >= 0) glUniform1f(prog->locAcDuracaoDaCamada, durMs / 1000.0f);
+        if (prog->locAcRascunho >= 0) glUniform1i(prog->locAcRascunho, 0);
+        if (prog->locAcCentroDaCamadaPx >= 0) glUniform2f(prog->locAcCentroDaCamadaPx, layerCx, layerCy);
+        if (prog->locAcCentroDaCamadaNorm >= 0) glUniform2f(prog->locAcCentroDaCamadaNorm, layerCx / screenW, (screenH - layerCy) / screenH);
+        if (prog->locAcCentroDaCamada >= 0) glUniform2f(prog->locAcCentroDaCamada, layerCx / screenW, layerCy / screenH);
+        if (prog->locAcIteration >= 0) glUniform1i(prog->locAcIteration, iterIdx);
+        if (prog->locAcIterationCount >= 0) glUniform1i(prog->locAcIterationCount, iterCount);
+        if (prog->locAcProporcaoDoNode >= 0) glUniform2f(prog->locAcProporcaoDoNode, screenW / maxScreenDim, screenH / maxScreenDim);
+        if (prog->locAcEntradaDePe >= 0) glUniform1i(prog->locAcEntradaDePe, 1);
+        if (prog->locAcCamada >= 0) glUniform2f(prog->locAcCamada, camX, camY);
+        if (prog->locAcCamadaOrigem >= 0) glUniform2f(prog->locAcCamadaOrigem, origX, origY);
+        if (prog->locAcCamadaParaTela >= 0) glUniformMatrix3fv(prog->locAcCamadaParaTela, 1, GL_FALSE, kIdentMat3);
+        if (prog->locAcParaTela >= 0) glUniformMatrix3fv(prog->locAcParaTela, 1, GL_FALSE, kIdentMat3);
+        if (prog->locAcCamadaPropria >= 0) glUniform1i(prog->locAcCamadaPropria, 0);
+        if (prog->locAcFolgaDaCamada >= 0) glUniform2f(prog->locAcFolgaDaCamada, 1.0f, 1.0f);
+        if (prog->locAcAlemDaTela >= 0) glUniform2f(prog->locAcAlemDaTela, 1.0f, 1.0f);
+        if (prog->locAcEntradaAlemDaTela >= 0) glUniform2f(prog->locAcEntradaAlemDaTela, 1.0f, 1.0f);
+        if (prog->locAcVelocidadeDoAm >= 0) glUniform2f(prog->locAcVelocidadeDoAm, 0.0f, 0.0f);
+        if (prog->locAcGiroPorQuadroDoAm >= 0) glUniform1f(prog->locAcGiroPorQuadroDoAm, 0.0f);
+        if (prog->locAcEscalaPorQuadroDoAm >= 0) glUniform1f(prog->locAcEscalaPorQuadroDoAm, 0.0f);
+        if (prog->locAcPivoDoAm >= 0) glUniform2f(prog->locAcPivoDoAm, 0.0f, 0.0f);
+        if (prog->locAcStateFresh >= 0) glUniform1i(prog->locAcStateFresh, 1);
+        if (prog->locAcAmostras >= 0) glUniform1i(prog->locAcAmostras, 1);
+
+        for (size_t i = 0; i < def.params.size(); ++i) {
+            GLint loc = prog->paramLocs[i];
+            if (loc < 0) continue;
+            const EvalParamVal& ev = evalParams[i];
+            switch (def.params[i].kind) {
+                case GlXmlParam::Kind::Slider: glUniform1f(loc, ev.v[0]); break;
+                case GlXmlParam::Kind::Switch: glUniform1i(loc, ev.boolVal ? 1 : 0); break;
+                case GlXmlParam::Kind::Selector: glUniform1i(loc, ev.intVal); break;
+                case GlXmlParam::Kind::Color: glUniform4f(loc, ev.v[0], ev.v[1], ev.v[2], ev.v[3]); break;
+                case GlXmlParam::Kind::Point: glUniform2f(loc, ev.v[0], ev.v[1]); break;
+                case GlXmlParam::Kind::Xyz: glUniform3f(loc, ev.v[0], ev.v[1], ev.v[2]); break;
+            }
+        }
     };
 
-    const size_t maxUnits = std::min<size_t>(def.textures.size(), static_cast<size_t>(std::max<GLint>(0, maxTexUnits)));
-    for (size_t passIdx = 0; passIdx < def.passes.size(); ++passIdx) {
-        const GlXmlPass& pass = def.passes[passIdx];
+    auto tokenVal = [&](const std::string& name) -> float {
+        auto it = scalarValues.find(name);
+        if (it != scalarValues.end()) return it->second;
+        char* end = nullptr;
+        float literal = std::strtof(name.c_str(), &end);
+        if (end != name.c_str() && *end == '\0' && std::isfinite(literal)) return literal;
+        return 0.0f;
+    };
 
-        if (!pass.skipIfZero.empty()) {
-            bool allZero = true;
-            for (const auto& name : pass.skipIfZero) {
-                if (std::fabs(tokenVal(name)) > 1e-6f) {
-                    allZero = false;
-                    break;
+    int iterCount = 1;
+    if (!def.iterationsParam.empty()) {
+        iterCount = std::clamp(static_cast<int>(std::lround(tokenVal(def.iterationsParam))), 1, 16);
+    }
+
+    size_t maxBoundUnit = 0;
+    const CachedProgram* activeProg = nullptr;
+    if (sharedProg) {
+        glUseProgram(sharedProg->program);
+        activeProg = sharedProg;
+        bindProgramUniforms(sharedProg, 0, iterCount);
+    }
+
+    for (int iterIdx = 0; iterIdx < iterCount; ++iterIdx) {
+        if (sharedProg && iterIdx > 0 && sharedProg->locAcIteration >= 0) {
+            glUniform1i(sharedProg->locAcIteration, iterIdx);
+        }
+
+        for (size_t passIdx = 0; passIdx < def.passes.size(); ++passIdx) {
+            const GlXmlPass& pass = def.passes[passIdx];
+
+            if (!pass.skipIfZero.empty()) {
+                bool allZero = true;
+                for (const auto& name : pass.skipIfZero) {
+                    if (std::fabs(tokenVal(name)) > 1e-6f) {
+                        allZero = false;
+                        break;
+                    }
+                }
+                if (allZero) continue;
+            }
+            if (!pass.skipIfDifferent.first.empty() && !pass.skipIfDifferent.second.empty()) {
+                if (std::fabs(tokenVal(pass.skipIfDifferent.first) - tokenVal(pass.skipIfDifferent.second)) > 1e-6f) {
+                    continue;
                 }
             }
-            if (allZero) continue;
-        }
-        if (!pass.skipIfDifferent.first.empty() && !pass.skipIfDifferent.second.empty()) {
-            if (std::fabs(tokenVal(pass.skipIfDifferent.first) - tokenVal(pass.skipIfDifferent.second)) > 1e-6f) {
-                continue;
+            if (!pass.skipIfEqual.first.empty() && !pass.skipIfEqual.second.empty()) {
+                if (std::fabs(tokenVal(pass.skipIfEqual.first) - tokenVal(pass.skipIfEqual.second)) <= 1e-6f) {
+                    continue;
+                }
             }
-        }
-        if (!pass.skipIfEqual.first.empty() && !pass.skipIfEqual.second.empty()) {
-            if (std::fabs(tokenVal(pass.skipIfEqual.first) - tokenVal(pass.skipIfEqual.second)) <= 1e-6f) {
-                continue;
+
+            CachedProgram* prog = sharedProg;
+            if (!prog) {
+                const std::string& bodySrc = pass.shaderBody.empty() ? def.shaderBody : pass.shaderBody;
+                const std::string key = def.id + "#p" + std::to_string(passIdx);
+                prog = GetOrCompileProgram(st, def, key, bodySrc, static_cast<int>(passIdx));
+                if (!prog) {
+                    grContext->resetContext();
+                    return nullptr;
+                }
             }
-        }
-
-        std::vector<TexBuffer*> targets;
-        if (pass.targets.empty()) {
-            targets.push_back(finalRawBuf);
-        } else {
-            for (const auto& tName : pass.targets) {
-                auto it = texMap.find(tName);
-                targets.push_back((it != texMap.end() && it->second) ? it->second : finalRawBuf);
+            if (prog != activeProg) {
+                glUseProgram(prog->program);
+                activeProg = prog;
+                bindProgramUniforms(prog, iterIdx, iterCount);
+            } else if (!sharedProg && prog->locAcIteration >= 0) {
+                glUniform1i(prog->locAcIteration, iterIdx);
             }
-        }
 
-        TexBuffer* primaryTarget = targets[0];
-        if (prog->locAcPass >= 0) {
-            glUniform1i(prog->locAcPass, static_cast<int>(passIdx));
-        }
-        if (prog->locAcResolution >= 0) {
-            glUniform2f(prog->locAcResolution, static_cast<float>(primaryTarget->w), static_cast<float>(primaryTarget->h));
-        }
-        if (prog->locAcTexelSize >= 0) {
-            glUniform2f(prog->locAcTexelSize, 1.0f / static_cast<float>(primaryTarget->w), 1.0f / static_cast<float>(primaryTarget->h));
-        }
-
-        // Bind declared textures, unbinding current target(s) to prevent GL feedback loops
-        for (size_t ti = 0; ti < maxUnits; ++ti) {
-            glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(ti));
-            const auto& t = def.textures[ti];
-            bool isTarget = std::find(pass.targets.begin(), pass.targets.end(), t.id) != pass.targets.end();
-            if (isTarget) {
-                glBindTexture(GL_TEXTURE_2D, 0);
+            std::vector<TexBuffer*> targets;
+            if (pass.targets.empty()) {
+                targets.push_back(finalRawBuf);
             } else {
-                auto it = texMap.find(t.id);
-                glBindTexture(GL_TEXTURE_2D, (it != texMap.end() && it->second) ? it->second->tex : 0);
+                for (const auto& tName : pass.targets) {
+                    auto it = texMap.find(tName);
+                    targets.push_back((it != texMap.end() && it->second) ? it->second : finalRawBuf);
+                }
             }
-            if (prog->texLocs[ti] >= 0) {
-                glUniform1i(prog->texLocs[ti], static_cast<int>(ti));
+
+            TexBuffer* primaryTarget = targets[0];
+            if (prog->locAcPass >= 0) {
+                glUniform1i(prog->locAcPass, static_cast<int>(passIdx));
+            }
+            if (prog->locAcResolution >= 0) {
+                glUniform2f(prog->locAcResolution, static_cast<float>(primaryTarget->w), static_cast<float>(primaryTarget->h));
+            }
+            if (prog->locAcTexelSize >= 0) {
+                glUniform2f(prog->locAcTexelSize, 1.0f / static_cast<float>(primaryTarget->w), 1.0f / static_cast<float>(primaryTarget->h));
+            }
+
+            // Bind active declared textures to sequential units, unbinding current target(s) to prevent GL feedback loops
+            size_t nextUnit = 0;
+            for (size_t ti = 0; ti < def.textures.size(); ++ti) {
+                if (prog->texLocs[ti] < 0) continue;
+                if (nextUnit >= maxUnitCount) {
+                    SetXmlFxError("XML effect active texture count exceeds GL_MAX_TEXTURE_IMAGE_UNITS (" + def.id + ")");
+                    grContext->resetContext();
+                    return nullptr;
+                }
+                glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(nextUnit));
+                const auto& t = def.textures[ti];
+                bool isTarget = std::find(pass.targets.begin(), pass.targets.end(), t.id) != pass.targets.end();
+                if (isTarget) {
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                } else {
+                    auto it = texMap.find(t.id);
+                    glBindTexture(GL_TEXTURE_2D, (it != texMap.end() && it->second) ? it->second->tex : 0);
+                }
+                glUniform1i(prog->texLocs[ti], static_cast<int>(nextUnit));
+                ++nextUnit;
+                maxBoundUnit = std::max(maxBoundUnit, nextUnit);
+            }
+
+            if (pass.additive) {
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_ONE, GL_ONE);
+            } else {
+                glDisable(GL_BLEND);
+            }
+
+            if (targets.size() <= 1) {
+                DrawFullscreen(primaryTarget->fbo, primaryTarget->w, primaryTarget->h, st.vao);
+            } else {
+                const int count = std::min<int>(4, static_cast<int>(targets.size()));
+                GLenum bufs[4] = {
+                    GL_COLOR_ATTACHMENT0,
+                    GL_COLOR_ATTACHMENT1,
+                    GL_COLOR_ATTACHMENT2,
+                    GL_COLOR_ATTACHMENT3
+                };
+                glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
+                for (int i = 0; i < count; ++i) {
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, bufs[i], GL_TEXTURE_2D, targets[i]->tex, 0);
+                }
+                for (int i = count; i < 4; ++i) {
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, bufs[i], GL_TEXTURE_2D, 0, 0);
+                }
+                glDrawBuffers(count, bufs);
+                glViewport(0, 0, primaryTarget->w, primaryTarget->h);
+                glBindVertexArray(st.vao);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                const GLenum singleBuf = GL_COLOR_ATTACHMENT0;
+                glDrawBuffers(1, &singleBuf);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            }
+
+            if (pass.additive) {
+                glDisable(GL_BLEND);
             }
         }
 
-        if (pass.additive) {
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_ONE, GL_ONE);
-        } else {
-            glDisable(GL_BLEND);
-        }
-
-        if (targets.size() <= 1) {
-            DrawFullscreen(primaryTarget->fbo, primaryTarget->w, primaryTarget->h, st.vao);
-        } else {
-            const int count = std::min<int>(4, static_cast<int>(targets.size()));
-            GLenum bufs[4] = {
-                GL_COLOR_ATTACHMENT0,
-                GL_COLOR_ATTACHMENT1,
-                GL_COLOR_ATTACHMENT2,
-                GL_COLOR_ATTACHMENT3
-            };
-            glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
-            for (int i = 0; i < count; ++i) {
-                glFramebufferTexture2D(GL_FRAMEBUFFER, bufs[i], GL_TEXTURE_2D, targets[i]->tex, 0);
+        if (iterIdx + 1 < iterCount) {
+            for (const auto& t : def.textures) {
+                if (!t.isContent) continue;
+                auto dstIt = texMap.find(t.id);
+                if (dstIt == texMap.end() || !dstIt->second) continue;
+                TexBuffer* dst = dstIt->second;
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, finalRawBuf->fbo);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst->fbo);
+                glBlitFramebuffer(0, 0, finalRawBuf->w, finalRawBuf->h, 0, 0, dst->w, dst->h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
             }
-            for (int i = count; i < 4; ++i) {
-                glFramebufferTexture2D(GL_FRAMEBUFFER, bufs[i], GL_TEXTURE_2D, 0, 0);
+            ClearBuffer(finalRawBuf);
+            if (activeProg) {
+                glUseProgram(activeProg->program);
             }
-            glDrawBuffers(count, bufs);
-            glViewport(0, 0, primaryTarget->w, primaryTarget->h);
-            glBindVertexArray(st.vao);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-            const GLenum singleBuf = GL_COLOR_ATTACHMENT0;
-            glDrawBuffers(1, &singleBuf);
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        }
-
-        if (pass.additive) {
-            glDisable(GL_BLEND);
         }
     }
 
     // Unbind texture units
-    for (size_t ti = 0; ti < maxUnits; ++ti) {
+    for (size_t ti = 0; ti < maxBoundUnit; ++ti) {
         glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(ti));
         glBindTexture(GL_TEXTURE_2D, 0);
     }

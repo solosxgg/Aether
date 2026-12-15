@@ -8,7 +8,7 @@
     id="nova.effect.bccraysripply"
     name="BCC Rays Ripply"
     name-en="BCC Rays Ripply"
-    desc="Os Rays Ripply do BCC: raios saindo de um ponto com ondulacao radial. APROXIMADO."
+    desc="BCC&#x27;s Rays Ripply: god rays from a point with radial rippling. APPROXIMATE."
     desc-en="BCC's Rays Ripply: god rays from a point with radial rippling. APPROXIMATE."
     category="light"
     blend="mode"

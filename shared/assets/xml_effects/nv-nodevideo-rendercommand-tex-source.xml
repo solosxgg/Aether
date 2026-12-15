@@ -11,8 +11,8 @@
     id="nv.effect.nodevideo-rendercommand-tex-source"
     name="Rendercommand Tex Source (NV)"
     name-en="Rendercommand Tex Source (NV)"
-    desc="NodeVideo effect 'NodeVideo/RenderCommand_tex_source', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RenderCommand_tex_source', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RenderCommand_tex_source&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RenderCommand_tex_source&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

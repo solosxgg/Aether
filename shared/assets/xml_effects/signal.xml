@@ -64,7 +64,7 @@
     id="nova.effect.signal"
     name="Signal"
     name-en="Signal"
-    desc="Transmissão analógica de TV e fita VHS de verdade: o vídeo é codificado em sinal composto e decodificado de volta, com ruídos, perda de cor, FM da luma, erros de fita e distorção de TV. O Signal do After Effects."
+    desc="A real analog TV transmission and VHS tape: the picture is encoded as a composite signal and decoded back, with noise, colour loss, luma FM, tape errors and TV distortion. After Effects&#x27; Signal."
     desc-en="A real analog TV transmission and VHS tape: the picture is encoded as a composite signal and decoded back, with noise, colour loss, luma FM, tape errors and TV distortion. After Effects' Signal."
     category="stylize"
     tags="signal,zaebects,vhs,ntsc,analog,analogico,analógico,tv,televisao,composite,composto,fita,tape,ruido,noise,chroma,croma,retro,glitch,crt">

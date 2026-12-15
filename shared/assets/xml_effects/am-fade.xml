@@ -32,9 +32,9 @@
 -->
 <effect
     id="nova.effect.am-fade"
-    name="Fade in/out"
+    name="Fade In/Out"
     name-en="Fade In/Out"
-    desc="Anima a opacidade da camada sozinha: ela aparece aos poucos no começo e some aos poucos no fim (o Fade In/Out do Alight Motion)."
+    desc="Automatically animates the layer opacity to fade the layer in at its beginning, and out again at its end (Alight Motion&#x27;s Fade In/Out)."
     desc-en="Automatically animates the layer opacity to fade the layer in at its beginning, and out again at its end (Alight Motion's Fade In/Out)."
     category="opacity"
     stage="transform"
@@ -43,8 +43,8 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="inTime" label="Entrada" default="0.5" min="0.0" max="10.0" step="0.1" type="seconds" />
-        <spinner id="outTime" label="Saída" default="0.5" min="0.0" max="10.0" step="0.1" type="seconds" />
+        <spinner id="inTime" label="Input" default="0.5" min="0.0" max="10.0" step="0.1" type="seconds" />
+        <spinner id="outTime" label="Output" default="0.5" min="0.0" max="10.0" step="0.1" type="seconds" />
     </params>
 
     <shader><![CDATA[

@@ -11,7 +11,7 @@
     id="nova.effect.ae.leavecolor"
     name="Leave Color"
     name-en="Leave Color"
-    desc="O Leave Color do AE: mantem a cor-alvo e desatura o resto por amount, com tolerancia. EXATO."
+    desc="AE&#x27;s Leave Color: keeps the target color, desaturates the rest by amount with tolerance. EXACT."
     desc-en="AE's Leave Color: keeps the target color, desaturates the rest by amount with tolerance. EXACT."
     category="color"
     tags="leave color,color pop,desaturate,isolar cor,ae,adobe">

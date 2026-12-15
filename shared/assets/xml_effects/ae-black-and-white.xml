@@ -26,9 +26,9 @@
 -->
 <effect
     id="nova.effect.aeblackandwhite"
-    name="Preto e branco (AE)"
+    name="Black &amp; White (AE)"
     name-en="Black &amp; White (AE)"
-    desc="Black and White do After Effects: 6 sliders de canal (vermelho, amarelo, verde, ciano, azul, magenta) controlando o cinza de cada cor. APROXIMADO."
+    desc="After Effects Black &amp; White: 6 channel sliders (reds, yellows, greens, cyans, blues, magentas) controlling the gray of each color. APPROXIMATE."
     desc-en="After Effects Black &amp; White: 6 channel sliders (reds, yellows, greens, cyans, blues, magentas) controlling the gray of each color. APPROXIMATE."
     category="color"
     tags="black and white,preto e branco,bw,grayscale,cinza,ae,after effects">

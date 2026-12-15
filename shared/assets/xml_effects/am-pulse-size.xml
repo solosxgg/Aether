@@ -39,9 +39,9 @@
 -->
 <effect
     id="nova.effect.am-pulse-size"
-    name="Tamanho do pulso"
+    name="Pulse Size"
     name-en="Pulse Size"
-    desc="Aumenta e diminui a camada repetidamente ao longo do tempo, com base em uma onda senoidal ou triangular (o Pulse Size do Alight Motion)."
+    desc="Automatically grows and shrinks the layer repeatedly over time, based on a sine wave or triangular wave (Alight Motion&#x27;s Pulse Size)."
     desc-en="Automatically grows and shrinks the layer repeatedly over time, based on a sine wave or triangular wave (Alight Motion's Pulse Size)."
     category="distort"
     stage="transform"
@@ -50,11 +50,11 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="freq" label="Frequência" default="2.0" min="0.0" max="16.0" step="0.1" type="hz" />
-        <spinner id="minsize" label="Encolher" default="0.9" min="0.0" max="1.0" step="0.01" />
-        <spinner id="maxsize" label="Ampliar" default="1.1" min="1.0" max="2.0" step="0.01" />
-        <spinner id="phase" label="Fase Inicial" default="0.0" min="0.0" max="2.0" step="0.01" />
-        <selector id="type" label="Onda" options="Seno|Triângulo" default="0" />
+        <spinner id="freq" label="Frequency" default="2.0" min="0.0" max="16.0" step="0.1" type="hz" />
+        <spinner id="minsize" label="Shrink" default="0.9" min="0.0" max="1.0" step="0.01" />
+        <spinner id="maxsize" label="Zoom" default="1.1" min="1.0" max="2.0" step="0.01" />
+        <spinner id="phase" label="Initial Phase" default="0.0" min="0.0" max="2.0" step="0.01" />
+        <selector id="type" label="Wave" options="Sine|Triangle" default="0" />
     </params>
 
     <shader><![CDATA[

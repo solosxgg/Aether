@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.venetian_blinds"
-    name="Persiana (Blurrr)"
+    name="Venetian Blinds (Blurrr)"
     name-en="Venetian Blinds (Blurrr)"
-    desc="Faixas tipo persiana revelando a camada."
+    desc="Blind-style bands revealing the layer."
     desc-en="Blind-style bands revealing the layer."
     category="transition"
     tags="blurr,blinds,reveal,transition,bars">
@@ -11,9 +11,9 @@
     <params>
         <texture id="inputImg" src="content" />
         <slider id="progress" label="Progresso" default="0.5" min="0.0" max="1.0" step="0.005" />
-        <slider id="count"    label="Lâminas"   default="12.0" min="2.0" max="40.0" step="1.0" />
-        <slider id="feather"  label="Suavidade" default="0.1" min="0.0" max="0.5" step="0.01" />
-        <selector id="axis" style="dropdown" default="0" label="Direção">
+        <slider id="count"    label="Blades"   default="12.0" min="2.0" max="40.0" step="1.0" />
+        <slider id="feather"  label="Smoothness" default="0.1" min="0.0" max="0.5" step="0.01" />
+        <selector id="axis" style="dropdown" default="0" label="Direction">
             <choice label="Horizontal" value="0" />
             <choice label="Vertical" value="1" />
         </selector>

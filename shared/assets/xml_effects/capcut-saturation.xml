@@ -6,7 +6,7 @@
     id="nova.effect.capcut.saturation"
     name="Saturation (CapCut)"
     name-en="Saturation (CapCut)"
-    desc="Ganho de saturação com clamp."
+    desc="Saturation gain with clamp."
     desc-en="Saturation gain with clamp."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="amount" label="Saturação" default="0.3" min="-1.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="amount" label="Saturation" default="0.3" min="-1.0" max="2.0" step="0.01" snap="0.0" />
     </params>
 
     <shader><![CDATA[

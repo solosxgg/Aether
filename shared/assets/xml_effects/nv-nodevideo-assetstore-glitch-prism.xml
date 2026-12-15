@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-assetstore-glitch-prism"
     name="Glitch Prism (NV)"
     name-en="Glitch Prism (NV)"
-    desc="NodeVideo Asset Store effect 'glitch_prism', decompiled do bundle .unity3d."
-    desc-en="NodeVideo Asset Store effect 'glitch_prism', decompiled do bundle .unity3d."
+    desc="NodeVideo Asset Store effect &#x27;glitch_prism&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo Asset Store effect &#x27;glitch_prism&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

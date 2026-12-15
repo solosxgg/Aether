@@ -55,7 +55,7 @@
     id="nova.effect.aewarp" screen-scale="safe"
     name="Warp (AE)"
     name-en="Warp (AE)"
-    desc="O Warp do After Effects: arco, arcada, bandeira, peixe, inflar, torcer e os outros estilos do AE (15 ao todo)."
+    desc="After Effects&#x27; Warp: arc, arch, flag, fish, inflate, twist and the other AE styles (15 in all)."
     desc-en="After Effects' Warp: arc, arch, flag, fish, inflate, twist and the other AE styles (15 in all)."
     category="distort"
     tags="warp,dobrar,deformar,arco,arc,arch,bulge,fish,flag,wave,squeeze,twist,fisheye,inflate,rise,shell,after effects,canned warp">

@@ -20,7 +20,7 @@
     id="nova.effect.mblooks.vignette"
     name="Looks: Vignette"
     name-en="Looks: Vignette"
-    desc="A ferramenta Vignette do Magic Bullet Looks: escurece ou tinge as bordas da imagem com uma cor, numa elipse de borda suave."
+    desc="Magic Bullet Looks&#x27; Vignette tool: darkens or tints the edges of the image with a color, in a soft-edged ellipse."
     desc-en="Magic Bullet Looks' Vignette tool: darkens or tints the edges of the image with a color, in a soft-edged ellipse."
     category="looks"
     stage="mblooks"

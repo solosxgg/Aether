@@ -37,9 +37,9 @@
 -->
 <effect
     id="nova.effect.am-color-temperature"
-    name="Temperatura de cor (AM)"
+    name="Color Temperature (AM)"
     name-en="Color Temperature (AM)"
-    desc="Corrige uma foto ou vídeo como se iluminado por uma luz de outra temperatura de cor (o Color Temperature do Alight Motion)."
+    desc="Corrects a photo or video so it appears as if illuminated by a light source with a different color temperature (Alight Motion&#x27;s Color Temperature)."
     desc-en="Corrects a photo or video so it appears as if illuminated by a light source with a different color temperature (Alight Motion's Color Temperature)."
     category="color"
     tags="temperatura,temperatura de cor,kelvin,balanço de branco,quente,frio,correção de cor,color temperature,white balance,alight motion">
@@ -48,9 +48,9 @@
         <texture id="inputImg" src="content" />
 
         <!-- `<spinner>` como no AM: o `readSpinnerParam` dele lê `ticks` (a marca clara em 6500K) e não lê `snap`. -->
-        <spinner id="temperature" label="Temperatura" default="6.5" min="1.0" max="40.0" step="0.01" type="kelvin"
+        <spinner id="temperature" label="Temperature" default="6.5" min="1.0" max="40.0" step="0.01" type="kelvin"
             ticks="6.5" />
-        <spinner id="strength" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" />
+        <spinner id="strength" label="Intensity" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" />
     </params>
 
     <!-- Na vitrine, os 6500K padrão não mudam nada: luz fria de 15000K. (vitrine, 0.664.0) -->

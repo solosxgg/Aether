@@ -33,9 +33,9 @@
 -->
 <effect
     id="nova.effect.paint-strokes"
-    name="Pinceladas"
+    name="Paint Strokes"
     name-en="Paint Strokes"
-    desc="Repinta a imagem com traços curtos que seguem as linhas da forma."
+    desc="Repaints the image with short strokes following the shape&#x27;s flow lines."
     desc-en="Repaints the image with short strokes following the shape's flow lines."
     category="stylize"
     tags="pincel,tinta,pintura,traço,arte,quadro,oleo">
@@ -43,13 +43,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="strokeLength" label="Tamanho do traço (px)"
+        <slider id="strokeLength" label="Stroke Size (px)"
                 default="10.0" min="1.0" max="40.0" step="0.5" snap="0.0" />
-        <slider id="angleJitter" label="Variação de direção (°)"
+        <slider id="angleJitter" label="Direction Variation (°)"
                 default="8.0" min="0.0" max="45.0" step="0.5" snap="0.0" />
-        <slider id="strength" label="Mistura"
+        <slider id="strength" label="Mix"
                 default="0.9" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="detail" label="Amostras por traço"
+        <slider id="detail" label="Samples per Stroke"
                 default="8" min="2" max="16" step="1" type="integer" />
     </params>
 

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.fire.overlay"
     name="Fire Overlay (CapCut)"
     name-en="Fire Overlay (CapCut)"
-    desc="Chamas subindo na parte inferior."
+    desc="Flames rising from the bottom."
     desc-en="Flames rising from the bottom."
     category="capcut"
     blend="mode"
@@ -14,8 +14,8 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="height" label="Altura" default="0.35" min="0.0" max="1.0" step="0.01" />
-        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="2.0" step="0.01" />
+        <slider id="height" label="Height" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="intensity" label="Intensity" default="1.0" min="0.0" max="2.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

@@ -11,7 +11,7 @@
     id="nova.effect.ae.innerouterkey"
     name="Inner/Outer Key"
     name-en="Inner/Outer Key"
-    desc="O Inner/Outer Key do AE: alpha pela razao de distancias ate a cor-fonte e a cor-fundo. EXATO."
+    desc="AE&#x27;s Inner/Outer Key: alpha from distance ratio to foreground and background colors. EXACT."
     desc-en="AE's Inner/Outer Key: alpha from distance ratio to foreground and background colors. EXACT."
     category="key"
     tags="inner outer key,key,alpha,keying,ae,adobe">

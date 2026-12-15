@@ -11,8 +11,8 @@
     id="nv.effect.nodevideo-rendercommand-paint"
     name="Rendercommand Paint (NV)"
     name-en="Rendercommand Paint (NV)"
-    desc="NodeVideo effect 'NodeVideo/RenderCommand_paint', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RenderCommand_paint', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RenderCommand_paint&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RenderCommand_paint&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

@@ -12,8 +12,8 @@
     id="nv.effect.nodevideo-rendercommand-pathmirror"
     name="Rendercommand Pathmirror (NV)"
     name-en="Rendercommand Pathmirror (NV)"
-    desc="NodeVideo effect 'NodeVideo/RenderCommand_pathmirror', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RenderCommand_pathmirror', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RenderCommand_pathmirror&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RenderCommand_pathmirror&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

@@ -8,7 +8,7 @@
     id="nova.effect.universe.streakblur"
     name="Streak Blur"
     name-en="Streak Blur"
-    desc="O Streak Blur do Universe: desfoque em uma unica direcao, criando um rastro. APROXIMADO."
+    desc="Universe&#x27;s Streak Blur: blur in one direction, creating a streak. APPROXIMATE."
     desc-en="Universe's Streak Blur: blur in one direction, creating a streak. APPROXIMATE."
     category="blur"
     tags="streak blur,rastro,desfoque direcional,motion,universe,red giant">

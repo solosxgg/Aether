@@ -18,7 +18,7 @@
     id="nova.effect.aeinvert"
     name="Invert (AE)"
     name-en="Invert (AE)"
-    desc="O Invert do After Effects: inverte RGB, um canal, matiz, claridade, saturação, YIQ ou o alfa."
+    desc="After Effects&#x27; Invert: inverts RGB, one channel, hue, lightness, saturation, YIQ or alpha."
     desc-en="After Effects' Invert: inverts RGB, one channel, hue, lightness, saturation, YIQ or alpha."
     category="color"
     tags="invert,inverter,negativo,hls,yiq,matiz,alfa,after effects">

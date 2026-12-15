@@ -33,9 +33,9 @@
 -->
 <effect
     id="nova.effect.am-contour-lines"
-    name="Linhas de contorno"
+    name="Contour Lines"
     name-en="Contour Lines"
-    desc="Desenha uma ou mais linhas ao redor dos contornos das partes opacas da camada (o Contour Lines do Alight Motion)."
+    desc="Draws one or more lines around the contours of the opaque parts of the layer (Alight Motion&#x27;s Contour Lines)."
     desc-en="Draws one or more lines around the contours of the opaque parts of the layer (Alight Motion's Contour Lines)."
     category="stylize"
     tags="contorno,linhas,borda,outline,contour,sticker,alight motion"
@@ -45,14 +45,14 @@
         <texture id="inputImg" src="content" />
         <texture id="distX" src="buffer" />
 
-        <color id="color" label="Cor" default="#FF2D1EF6" />
-        <slider id="offset" label="Início" default="10.0" min="0.0" max="150.0" step="0.1" snap="0.0" />
-        <slider id="width" label="Largura" default="5.0" min="0.0" max="100.0" step="0.1" />
-        <slider id="alpha" label="Alfa" default="1.0" min="0.0" max="1.0" step="0.01" type="relative-percent" snap="1.0" />
-        <slider id="fill" label="Preencher" default="1.0" min="0.0" max="1.0" step="0.01" type="relative-percent" snap="0.0,1.0" />
-        <slider id="count" label="Contagem" default="1.0" min="1.0" max="10.0" step="1.0" type="integer" />
+        <color id="color" label="Color" default="#FF2D1EF6" />
+        <slider id="offset" label="Start" default="10.0" min="0.0" max="150.0" step="0.1" snap="0.0" />
+        <slider id="width" label="Width" default="5.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="alpha" label="Alpha" default="1.0" min="0.0" max="1.0" step="0.01" type="relative-percent" snap="1.0" />
+        <slider id="fill" label="Fill" default="1.0" min="0.0" max="1.0" step="0.01" type="relative-percent" snap="0.0,1.0" />
+        <slider id="count" label="Count" default="1.0" min="1.0" max="10.0" step="1.0" type="integer" />
         <slider id="phase" label="Fase" default="0.0" min="-999.0" max="999.0" step="0.01" snap="0.0" ticks="-2.0,-1.0,0.0,1.0,2.0" />
-        <switch id="fade" label="Desaparecer" default="false" />
+        <switch id="fade" label="Fade" default="false" />
     </params>
 
     <!-- Na vitrine, a linha padrão cai fora da amostra: quatro linhas que enchem a margem dela. (vitrine, 0.664.0) -->

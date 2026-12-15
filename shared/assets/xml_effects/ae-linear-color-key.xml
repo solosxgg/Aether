@@ -12,7 +12,7 @@
     id="nova.effect.ae.linearcolorkey"
     name="Linear Color Key"
     name-en="Linear Color Key"
-    desc="O Linear Color Key do AE: distancia YCbCr ate a cor-chave com tolerancia e suavidade linear. EXATO."
+    desc="AE&#x27;s Linear Color Key: YCbCr distance to the key color with linear tolerance and softness. EXACT."
     desc-en="AE's Linear Color Key: YCbCr distance to the key color with linear tolerance and softness. EXACT."
     category="key"
     tags="linear color key,color key,chroma key,chave de cor,ae,adobe">

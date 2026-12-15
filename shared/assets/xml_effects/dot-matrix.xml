@@ -9,9 +9,9 @@
 -->
 <effect
     id="nova.effect.dotmatrix"
-    name="Painel de LED"
+    name="LED Panel"
     name-en="LED Panel"
-    desc="Redesenha a imagem como uma matriz de LEDs com subpixels."
+    desc="Turns the image into a grid of lit dots."
     desc-en="Turns the image into a grid of lit dots."
     category="stylize"
     blend="true"
@@ -19,15 +19,15 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="ledSize" label="Tamanho do LED"
+        <slider id="ledSize" label="LED Size"
                 default="14.0" min="3.0" max="80.0" step="1.0" />
-        <slider id="gap" label="Vão entre LEDs"
+        <slider id="gap" label="LED Gap"
                 default="0.25" min="0.0" max="0.8" step="0.01" />
         <switch id="rgbSubpixels" label="Subpixels RGB" default="true" />
         <switch id="roundLeds" label="LED redondo" default="true" />
-        <slider id="glowF" label="Estouro do brilho"
+        <slider id="glowF" label="Highlight Bloom"
                 default="0.3" min="0.0" max="2.0" step="0.01" snap="0.0" />
-        <color id="panelColor" label="Cor do painel apagado" default="#07080C" />
+        <color id="panelColor" label="Unlit Panel Color" default="#07080C" />
     </params>
 
     <shader><![CDATA[

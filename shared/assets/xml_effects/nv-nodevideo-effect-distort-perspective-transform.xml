@@ -19,9 +19,9 @@
 -->
 <effect
     id="nv.effect.nodevideo-effect-distort-perspective-transform"
-    name="Transformação de perspectiva (NV)"
+    name="Perspective Transform (NV)"
     name-en="Perspective Transform (NV)"
-    desc="Prende os quatro cantos da camada em quatro pontos (o Perspective Transform do Node Video)."
+    desc="Pins the four corners of the layer to four points (Node Video&#x27;s Perspective Transform)."
     desc-en="Pins the four corners of the layer to four points (Node Video's Perspective Transform)."
     category="nodevideo"
     tags="nodevideo,nv,perspectiva,cantos,corner pin,perspective,distorcer,distort"
@@ -30,10 +30,10 @@
 
     <params>
         <texture id="inputImg" src="content" precision="highp" />
-        <point id="point0" label="Ponto0" defaultX="0.0" defaultY="1.0" min="-10.0" max="10.0" />
-        <point id="point1" label="Ponto1" defaultX="0.0" defaultY="0.0" min="-10.0" max="10.0" />
-        <point id="point2" label="Ponto2" defaultX="1.0" defaultY="1.0" min="-10.0" max="10.0" />
-        <point id="point3" label="Ponto3" defaultX="1.0" defaultY="0.0" min="-10.0" max="10.0" />
+        <point id="point0" label="Point 0" defaultX="0.0" defaultY="1.0" min="-10.0" max="10.0" />
+        <point id="point1" label="Point 1" defaultX="0.0" defaultY="0.0" min="-10.0" max="10.0" />
+        <point id="point2" label="Point 2" defaultX="1.0" defaultY="1.0" min="-10.0" max="10.0" />
+        <point id="point3" label="Point 3" defaultX="1.0" defaultY="0.0" min="-10.0" max="10.0" />
     </params>
 
     <preview>

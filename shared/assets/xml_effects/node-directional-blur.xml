@@ -59,9 +59,9 @@
 -->
 <effect
     id="nova.effect.node-directional-blur"
-    name="Desfoque direcional (Node)"
+    name="Directional Blur (Node Video)"
     name-en="Directional Blur (Node Video)"
-    desc="Borra a camada numa direção, em luz linear, com dispersão de cor e turbulência que entorta o traço (o Directional Blur do Node Video)."
+    desc="Blurs the layer along one direction, in linear light, with color dispersion and turbulence that bends the streaks (Node Video&#x27;s Directional Blur)."
     desc-en="Blurs the layer along one direction, in linear light, with color dispersion and turbulence that bends the streaks (Node Video's Directional Blur)."
     category="blur"
     tags="desfoque,direcional,direção,movimento,borrar,rastro,velocidade,dispersão,turbulência,blur,directional,motion blur,node video,nodevideo"
@@ -72,20 +72,20 @@
         <texture id="inputImg" src="content" precision="highp" />
 
         <!-- Float do Node sem prender: a régua 0..1 dele é só a régua. Em UV (fração da tela). -->
-        <spinner id="radius" label="Raio" default="0.3" min="-100.0" max="100.0" step="0.001" />
+        <spinner id="radius" label="Radius" default="0.3" min="-100.0" max="100.0" step="0.001" />
         <!-- Graus, sem prender (o Cycle 360 do Node é só a volta da régua). -->
-        <spinner id="direction" label="Direção" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" />
+        <spinner id="direction" label="Direction" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" />
         <!-- O único Float preso do Node aqui (Clamp ligado, 0..1). -->
-        <slider id="dispersion" label="Dispersão" default="0.0" min="0.0" max="1.0" step="0.01" />
-        <slider id="samples" label="Amostras" default="128" min="1" max="500" step="1" type="integer" />
+        <slider id="dispersion" label="Dispersion" default="0.0" min="0.0" max="1.0" step="0.01" />
+        <slider id="samples" label="Samples" default="128" min="1" max="500" step="1" type="integer" />
 
-        <switch id="turbulence" label="Ativar" group="Turbulência" default="false" />
-        <spinner id="evolution" label="Evolução" group="Turbulência" default="0.0" min="-1000.0" max="1000.0"
+        <switch id="turbulence" label="Enable" group="Turbulence" default="false" />
+        <spinner id="evolution" label="Evolution" group="Turbulence" default="0.0" min="-1000.0" max="1000.0"
             step="0.01" enabledIf="turbulence=true" />
-        <spinner id="strength" label="Intensidade" group="Turbulência" default="1.0" min="-100.0" max="100.0"
+        <spinner id="strength" label="Intensity" group="Turbulence" default="1.0" min="-100.0" max="100.0"
             step="0.01" enabledIf="turbulence=true" />
         <!-- O Vector2 do Node: dois números crus, que vão ao uniform como estão. -->
-        <point id="turbulenceScale" label="Escala" group="Turbulência" spinner="true" vetor="true" defaultX="1.0"
+        <point id="turbulenceScale" label="Scale" group="Turbulence" spinner="true" vetor="true" defaultX="1.0"
             defaultY="1.0" min="-1000.0" max="1000.0" step="0.01" enabledIf="turbulence=true" />
 
         <!-- Os RTs do Node (sRGB de 8 bits, pré-multiplicados em luz linear): a camada e a saída. -->

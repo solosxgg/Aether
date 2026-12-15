@@ -19,7 +19,7 @@
     id="nova.effect.stint"
     name="S_Tint"
     name-en="S_Tint"
-    desc="Tinge as sombras e as luzes com duas cores, igual ao S_Tint do Sapphire."
+    desc="Tints the shadows and the lights with two colors, just like Sapphire&#x27;s S_Tint."
     desc-en="Tints the shadows and the lights with two colors, just like Sapphire's S_Tint."
     category="color"
     tags="s_tint,tint,sapphire,tingir,duas cores,colorizar,sombras,luzes,boris,after effects">

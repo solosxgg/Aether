@@ -13,9 +13,9 @@
 -->
 <effect
     id="nova.effect.gradient4color"
-    name="Gradiente de 4 cores"
+    name="4-Color Gradient"
     name-en="4-Color Gradient"
-    desc="Gera um gradiente entre quatro pontos coloridos, arrastáveis pela tela."
+    desc="Blends four colour points across the frame."
     desc-en="Blends four colour points across the frame."
     category="procedural"
     blend="mode"
@@ -25,22 +25,22 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="point1" label="Ponto 1" defaultX="0.0" defaultY="0.0" />
-        <color id="color1" label="Cor 1" default="#FF6B6B" />
+        <point id="point1" label="Point 1" defaultX="0.0" defaultY="0.0" />
+        <color id="color1" label="Color 1" default="#FF6B6B" />
 
-        <point id="point2" label="Ponto 2" defaultX="1.0" defaultY="0.0" />
-        <color id="color2" label="Cor 2" default="#4ECDC4" />
+        <point id="point2" label="Point 2" defaultX="1.0" defaultY="0.0" />
+        <color id="color2" label="Color 2" default="#4ECDC4" />
 
-        <point id="point3" label="Ponto 3" defaultX="0.0" defaultY="1.0" />
-        <color id="color3" label="Cor 3" default="#FFD93D" />
+        <point id="point3" label="Point 3" defaultX="0.0" defaultY="1.0" />
+        <color id="color3" label="Color 3" default="#FFD93D" />
 
-        <point id="point4" label="Ponto 4" defaultX="1.0" defaultY="1.0" />
-        <color id="color4" label="Cor 4" default="#6C5CE7" />
+        <point id="point4" label="Point 4" defaultX="1.0" defaultY="1.0" />
+        <color id="color4" label="Color 4" default="#6C5CE7" />
 
-        <slider id="sharpness" label="Nitidez da mistura"
+        <slider id="sharpness" label="Blend Sharpness"
                 default="0.3" min="0.0" max="1.0" step="0.01" snap="0.3" />
 
-        <slider id="scatter" label="Espalhamento"
+        <slider id="scatter" label="Spread"
                 default="0.02" min="0.0" max="0.3" step="0.005" snap="0.0" />
 
     </params>

@@ -30,9 +30,9 @@
 -->
 <effect
     id="nova.effect.cross-hatch"
-    name="Hachura"
+    name="Cross-hatch"
     name-en="Cross-hatch"
-    desc="Desenho a lápis: linhas cruzando a imagem, mais densas no escuro."
+    desc="Pencil drawing: crossing lines, denser where it&#x27;s dark."
     desc-en="Pencil drawing: crossing lines, denser where it's dark."
     category="stylize"
     tags="hachura,cross-hatch,lápis,desenho,pencil,sketch,ilustração">
@@ -40,13 +40,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="paperColor" label="Cor do papel" default="#F5F0E0FF" />
-        <color id="inkColor" label="Cor do traço" default="#1A1A1AFF" />
-        <slider id="density" label="Densidade das linhas"
+        <color id="paperColor" label="Paper Color" default="#F5F0E0FF" />
+        <color id="inkColor" label="Stroke Color" default="#1A1A1AFF" />
+        <slider id="density" label="Line Density"
                 default="50.0" min="10.0" max="200.0" step="1.0" snap="0.0" />
-        <slider id="thickness" label="Espessura"
+        <slider id="thickness" label="Thickness"
                 default="0.7" min="0.1" max="2.0" step="0.05" snap="0.0" />
-        <slider id="strength" label="Mistura"
+        <slider id="strength" label="Mix"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

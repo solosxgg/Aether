@@ -31,7 +31,7 @@
     id="nova.effect.glitchify"
     name="Glitchify"
     name-en="Glitchify"
-    desc="O Glitchify da Cinema Spice: canais deslocados e esticados, bytes em cascata, pixels ordenados e blocos fora do lugar, igual ao After Effects."
+    desc="Cinema Spice&#x27;s Glitchify: shifted and stretched channels, cascading bytes, sorted pixels and misplaced blocks, as in After Effects."
     desc-en="Cinema Spice's Glitchify: shifted and stretched channels, cascading bytes, sorted pixels and misplaced blocks, as in After Effects."
     category="distort"
     stage="glitchify"

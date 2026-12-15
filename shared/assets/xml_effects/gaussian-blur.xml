@@ -21,9 +21,9 @@
 -->
 <effect
     id="nova.effect.gaussianblur"
-    name="Desfoque gaussiano"
+    name="Gaussian Blur"
     name-en="Gaussian Blur"
-    desc="Suaviza a camada. Use iterações para um desfoque mais macio."
+    desc="The standard blur, separable in two passes."
     desc-en="The standard blur, separable in two passes."
     category="blur"
     alcance="radius*iterations*0.81"
@@ -34,10 +34,10 @@
         <!-- Buffer intermediário: onde o passe horizontal deposita o resultado. -->
         <texture id="hblur" src="buffer" />
 
-        <slider id="radius" label="Raio"
+        <slider id="radius" label="Radius"
                 default="8.0" min="0.0" max="64.0" step="0.5" ticks="0.0,16.0,32.0,64.0" />
 
-        <slider id="iterations" label="Iterações"
+        <slider id="iterations" label="Iterations"
                 default="2" min="1" max="6" step="1" type="integer" />
     </params>
 

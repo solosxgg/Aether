@@ -31,7 +31,7 @@
     id="nova.effect.ccforcemotionblur"
     name="CC Force Motion Blur"
     name-en="CC Force Motion Blur"
-    desc="Força o desfoque de movimento: mistura a camada em vários instantes dentro do obturador."
+    desc="Forces motion blur: blends the layer at several instants inside the shutter."
     desc-en="Forces motion blur: blends the layer at several instants inside the shutter."
     category="blur"
     stage="widetime"

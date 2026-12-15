@@ -7,7 +7,7 @@
     id="nova.effect.aepointcontrol"
     name="Point Control"
     name-en="Point Control"
-    desc="O Point Control do After Effects: um ponto que uma expressão da camada pode ler. Não pinta nada."
+    desc="After Effects&#x27; Point Control: a 2D point an expression on the layer can read. Draws nothing."
     desc-en="After Effects' Point Control: a 2D point an expression on the layer can read. Draws nothing."
     category="expressao"
     tags="expression,expressao,controle,ponto,point,after effects">

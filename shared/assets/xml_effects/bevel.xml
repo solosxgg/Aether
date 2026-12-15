@@ -35,9 +35,9 @@
 -->
 <effect
     id="nova.effect.bevel"
-    name="Bisel e sombra interna"
+    name="Bevel and Inner Shadow"
     name-en="Bevel and Inner Shadow"
-    desc="Chanfro iluminado na borda do alfa, com sombra e brilho por dentro."
+    desc="Raised edge on the alpha, with an inner shadow. Buttons, plates, frames."
     desc-en="Raised edge on the alpha, with an inner shadow. Buttons, plates, frames."
     category="stylize"
     tags="bisel,chanfro,relevo,sombra interna,borda,botão,acabamento">
@@ -45,27 +45,27 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="size" label="Tamanho do chanfro"
+        <slider id="size" label="Bevel Size"
                 default="0.02" min="0.002" max="0.15" step="0.001" />
-        <slider id="depth" label="Profundidade"
+        <slider id="depth" label="Depth"
                 default="1.0" min="0.0" max="3.0" step="0.05" snap="1.0" />
-        <slider id="lightAngle" label="Ângulo da luz"
+        <slider id="lightAngle" label="Light Angle"
                 default="135.0" min="0.0" max="360.0" step="1.0" type="angle" />
 
         <!-- ============================= Bisel ============================= -->
-        <selector id="shape" group="Bisel" label="Formato" default="0"
-                  options="Suave|Duro|Almofada" />
-        <color id="lightColor" group="Bisel" label="Cor da luz" default="#FFFFFFFF" />
-        <color id="darkColor" group="Bisel" label="Cor da sombra" default="#FF000000" />
+        <selector id="shape" group="Bevel" label="Format" default="0"
+                  options="Soft|Hard|Pillow" />
+        <color id="lightColor" group="Bevel" label="Light Color" default="#FFFFFFFF" />
+        <color id="darkColor" group="Bevel" label="Shadow Color" default="#FF000000" />
 
         <!-- ======================== Sombra interna ========================= -->
-        <slider id="innerShadow" group="Sombra interna" label="Força"
+        <slider id="innerShadow" group="Inner Shadow" label="Strength"
                 default="0.5" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="innerSize" group="Sombra interna" label="Distância"
+        <slider id="innerSize" group="Inner Shadow" label="Distance"
                 default="0.025" min="0.002" max="0.2" step="0.001" />
-        <slider id="innerGlow" group="Sombra interna" label="Brilho interno"
+        <slider id="innerGlow" group="Inner Shadow" label="Inner Glow"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <color id="glowColor" group="Sombra interna" label="Cor do brilho" default="#FFFFE08A" />
+        <color id="glowColor" group="Inner Shadow" label="Glow Color" default="#FFFFE08A" />
     </params>
 
     <!-- Na vitrine, o chanfro padrão é fino demais a 64 dp: largo e fundo. (vitrine, 0.664.0) -->

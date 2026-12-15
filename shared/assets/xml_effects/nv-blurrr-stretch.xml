@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.stretch"
-    name="Esticar Borda (Blurrr)"
+    name="Edge Stretch (Blurrr)"
     name-en="Edge Stretch (Blurrr)"
-    desc="Puxa a imagem pelas bordas, borrando no sentido do puxão."
+    desc="Stretches the image from the edges, blurring along the pull."
     desc-en="Stretches the image from the edges, blurring along the pull."
     category="blur"
     tags="blurrr,stretch,esticar,borda,edge,blur">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="amount"  label="Quanto estica" default="0.15" min="0.0" max="0.6" step="0.01" />
-        <slider id="samples" label="Amostras" default="16" min="4" max="32" step="1" type="integer" />
-        <slider id="power"   label="Queda" default="2.0" min="1.0" max="4.0" step="0.1" />
+        <slider id="amount"  label="Stretch Amount" default="0.15" min="0.0" max="0.6" step="0.01" />
+        <slider id="samples" label="Samples" default="16" min="4" max="32" step="1" type="integer" />
+        <slider id="power"   label="Falloff" default="2.0" min="1.0" max="4.0" step="0.1" />
     </params>
 
     <passes><pass /></passes>

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.cel.shade"
     name="Cel Shade (CapCut)"
     name-en="Cel Shade (CapCut)"
-    desc="Sombreamento cartoon em degraus."
+    desc="Cartoon cel-shading steps."
     desc-en="Cartoon cel-shading steps."
     category="capcut"
     blend="mode"

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.tilt.shift"
     name="Tilt Shift (CapCut)"
     name-en="Tilt Shift (CapCut)"
-    desc="Miniatura fake: foco em faixa, blur fora."
+    desc="Fake miniature: in-focus band, blur outside."
     desc-en="Fake miniature: in-focus band, blur outside."
     category="capcut"
     blend="mode"
@@ -14,8 +14,8 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="center" label="Faixa" default="0.5" min="0.0" max="1.0" step="0.01" />
-        <slider id="width" label="Largura" default="0.2" min="0.05" max="1.0" step="0.01" />
+        <slider id="center" label="Band" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="width" label="Width" default="0.2" min="0.05" max="1.0" step="0.01" />
         <slider id="strength" label="Blur" default="6.0" min="0.0" max="20.0" step="0.5" />
     </params>
 

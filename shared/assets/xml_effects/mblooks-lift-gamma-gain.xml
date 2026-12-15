@@ -15,7 +15,7 @@
     id="nova.effect.mblooks.liftgammagain"
     name="Looks: Lift-Gamma-Gain"
     name-en="Looks: Lift-Gamma-Gain"
-    desc="A ferramenta Lift-Gamma-Gain do Magic Bullet Looks: as três rodas de cor (sombras, meios-tons e luzes) por canal, com força e compensação de exposição."
+    desc="Magic Bullet Looks&#x27; Lift-Gamma-Gain tool: the three color wheels (shadows, midtones and highlights) per channel, with strength and exposure compensation."
     desc-en="Magic Bullet Looks' Lift-Gamma-Gain tool: the three color wheels (shadows, midtones and highlights) per channel, with strength and exposure compensation."
     category="looks"
     stage="mblooks"

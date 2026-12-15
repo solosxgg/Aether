@@ -11,8 +11,8 @@
     id="nv.effect.nodevideo-textmeshpro"
     name="Textmeshpro (NV)"
     name-en="Textmeshpro (NV)"
-    desc="NodeVideo effect 'NodeVideo/TextMeshPro', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/TextMeshPro', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/TextMeshPro&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/TextMeshPro&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

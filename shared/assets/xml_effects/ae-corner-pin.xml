@@ -13,7 +13,7 @@
     id="nova.effect.ae.cornerpin"
     name="Corner Pin"
     name-en="Corner Pin"
-    desc="O Corner Pin do AE: 4 cantos para 4 pontos arbitrarios, bilinear inverso. EXATO."
+    desc="AE&#x27;s Corner Pin: four corners to four free points via inverse bilinear. EXACT."
     desc-en="AE's Corner Pin: four corners to four free points via inverse bilinear. EXACT."
     category="distort"
     tags="corner pin,quad,warp,distort,ae,adobe">

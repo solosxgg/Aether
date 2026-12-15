@@ -33,7 +33,7 @@
     id="nova.effect.sdistortrgb"
     name="S_DistortRGB"
     name-en="S_DistortRGB"
-    desc="O Distort RGB do Sapphire: o brilho da imagem entorta cada canal de cor numa medida diferente, separando vermelho, verde e azul nas bordas, igual ao After Effects."
+    desc="Sapphire&#x27;s Distort RGB: the image&#x27;s brightness warps each color channel by a different amount, splitting red, green and blue along the edges, as in After Effects."
     desc-en="Sapphire's Distort RGB: the image's brightness warps each color channel by a different amount, splitting red, green and blue along the edges, as in After Effects."
     category="distort"
     stage="distortrgb"

@@ -12,7 +12,7 @@
     id="nova.effect.ae.radialwipe"
     name="Radial Wipe"
     name-en="Radial Wipe"
-    desc="O Radial Wipe do AE: varredura angular com centro e sentido. EXATO."
+    desc="AE&#x27;s Radial Wipe: angular sweep with center and direction. EXACT."
     desc-en="AE's Radial Wipe: angular sweep with center and direction. EXACT."
     category="transition"
     tags="radial wipe,sweep,transition,wipe,ae,adobe">

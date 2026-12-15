@@ -11,8 +11,8 @@
     id="nv.effect.nodevideo-model-blit-audio-spectrum"
     name="Model Blit Audio Spectrum (NV)"
     name-en="Model Blit Audio Spectrum (NV)"
-    desc="NodeVideo effect 'NodeVideo/Model_blit_audio_spectrum', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Model_blit_audio_spectrum', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Model_blit_audio_spectrum&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Model_blit_audio_spectrum&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

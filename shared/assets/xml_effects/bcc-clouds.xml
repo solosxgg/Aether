@@ -9,7 +9,7 @@
     id="nova.effect.bccclouds"
     name="BCC Clouds"
     name-en="BCC Clouds"
-    desc="O Clouds do BCC: gerador de nuvens com cores customizaveis, evolucao e vento. APROXIMADO."
+    desc="BCC&#x27;s Clouds: cloud generator with color stops, evolution and wind. APPROXIMATE."
     desc-en="BCC's Clouds: cloud generator with color stops, evolution and wind. APPROXIMATE."
     category="generate"
     tags="bcc clouds,clouds,nuvens,vento,gerador,boris,bcc">

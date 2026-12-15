@@ -9,7 +9,7 @@
     id="nova.effect.olm.directionalblur"
     name="Directional Blur (OLM)"
     name-en="Directional Blur (OLM)"
-    desc="O Directional Blur da OLM: desfoque gaussiano em uma unica direcao, estilo anime. APROXIMADO."
+    desc="OLM&#x27;s Directional Blur: Gaussian blur in a single direction, anime-style. APPROXIMATE."
     desc-en="OLM's Directional Blur: Gaussian blur in a single direction, anime-style. APPROXIMATE."
     category="blur"
     tags="olm directional blur,directional blur,anime,motion blur,olm">

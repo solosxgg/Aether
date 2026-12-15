@@ -151,9 +151,9 @@
 -->
 <effect
     id="nova.effect.dustdissolve"
-    name="Dissolver em poeira"
+    name="Dust Dissolve"
     name-en="Dust Dissolve"
-    desc="A camada se rasga em veios orgânicos de poeira — não um gradiente, não uma grade de blocos."
+    desc="The layer tears apart along organic dust veins — not a gradient, not a block grid."
     desc-en="The layer tears apart along organic dust veins — not a gradient, not a block grid."
     category="matte"
     tags="transicao,poeira,dissolver,desintegrar,particulas,cinzas,veios,dust,ash,organico">
@@ -161,50 +161,50 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="completion" label="Transição (%)"
+        <slider id="completion" label="Transition (%)"
                 default="0.0" min="0.0" max="100.0" step="0.5" snap="0.0,50.0,100.0" />
 
-        <slider id="angle" label="Direção da varredura"
+        <slider id="angle" label="Sweep Direction"
                 default="90.0" min="-180.0" max="180.0" step="1.0" type="angle"
                 snap="0.0,90.0,-90.0,180.0" />
 
-        <switch id="invert" label="Inverter" default="false" />
+        <switch id="invert" label="Invert" default="false" />
 
         <!-- =========================== Poeira ============================ -->
-        <slider id="dustScale" group="Poeira" label="Escala do veio"
+        <slider id="dustScale" group="Dust" label="Vein Scale"
                 default="6.0" min="1.0" max="24.0" step="0.5" snap="6.0" />
-        <slider id="turbulence" group="Poeira" label="Ramificação"
+        <slider id="turbulence" group="Dust" label="Branching"
                 default="0.65" min="0.0" max="1.0" step="0.01" snap="0.65" />
         <!-- Larga o bastante pra virar a ZONA de dither inteira (sexta
              rodada) — não é mais só uma faixa fina de motas soltas. -->
-        <slider id="grainSpread" group="Poeira" label="Largura da poeira"
+        <slider id="grainSpread" group="Dust" label="Dust Width"
                 default="0.22" min="0.0" max="0.6" step="0.005" snap="0.22" />
-        <slider id="grainDensity" group="Poeira" label="Densidade dos grãos"
+        <slider id="grainDensity" group="Dust" label="Grain Density"
                 default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
 
         <!-- =========================== Movimento ============================ -->
-        <slider id="driftAngle" group="Movimento" label="Direção do vento"
+        <slider id="driftAngle" group="Motion" label="Wind Direction"
                 default="-90.0" min="-180.0" max="180.0" step="1.0" type="angle" snap="-90.0" />
-        <slider id="driftStrength" group="Movimento" label="Força do vento"
+        <slider id="driftStrength" group="Motion" label="Wind Strength"
                 default="0.3" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="gravityStrength" group="Movimento" label="Gravidade"
+        <slider id="gravityStrength" group="Motion" label="Gravity"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="distortionSpeed" group="Movimento" label="Ondulação viva"
+        <slider id="distortionSpeed" group="Motion" label="Live Ripple"
                 default="0.15" min="0.0" max="2.0" step="0.01" snap="0.0" />
 
         <!-- =========================== Cor ============================ -->
-        <color id="glowColor" group="Cor" label="Cor na borda" default="#FF7A33" />
-        <color id="colorFar" group="Cor" label="Cor além da borda" default="#FFE9A8" />
-        <slider id="glowAmount" group="Cor" label="Intensidade"
+        <color id="glowColor" group="Color" label="Edge Color" default="#FF7A33" />
+        <color id="colorFar" group="Color" label="Out-of-Bounds Color" default="#FFE9A8" />
+        <slider id="glowAmount" group="Color" label="Intensity"
                 default="0.3" min="0.0" max="1.0" step="0.01" snap="0.3" />
 
         <!-- =========================== Brilho ============================ -->
-        <slider id="shineAmount" group="Brilho" label="Faíscas"
+        <slider id="shineAmount" group="Brightness" label="Sparks"
                 default="0.25" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="shineDensity" group="Brilho" label="Densidade das faíscas"
+        <slider id="shineDensity" group="Brightness" label="Spark Density"
                 default="0.4" min="0.0" max="1.0" step="0.01" snap="0.4" />
 
-        <switch id="showMask" label="Ver a máscara" default="false" />
+        <switch id="showMask" label="Show Mask" default="false" />
     </params>
 
     <!-- Só para a miniatura do catálogo — o padrão (completion=0) não muda a imagem. -->

@@ -21,7 +21,7 @@
     id="nova.effect.sshowbadcolors"
     name="S_ShowBadColors"
     name-en="S_ShowBadColors"
-    desc="Pinta os pixels fora dos limites de cor, brilho e saturação, igual ao S_ShowBadColors do Sapphire."
+    desc="Paints pixels outside the color, brightness and saturation limits, just like Sapphire&#x27;s S_ShowBadColors."
     desc-en="Paints pixels outside the color, brightness and saturation limits, just like Sapphire's S_ShowBadColors."
     category="utility"
     tags="s_showbadcolors,show bad colors,diagnostico,broadcast,safe,gamut,limite,sapphire,boris,after effects">

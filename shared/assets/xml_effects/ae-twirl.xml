@@ -31,7 +31,7 @@
     id="nova.effect.aetwirl"
     name="Twirl (AE)"
     name-en="Twirl (AE)"
-    desc="O Twirl do After Effects: torce a imagem em volta de um ponto, com Angle, Twirl Radius e Twirl Center."
+    desc="After Effects&#x27; Twirl: twists the image around a point, with Angle, Twirl Radius and Twirl Center."
     desc-en="After Effects' Twirl: twists the image around a point, with Angle, Twirl Radius and Twirl Center."
     category="distort"
     tags="twirl,redemoinho,torcer,espiral,giro,vortice,after effects,distort">

@@ -11,9 +11,9 @@
 -->
 <effect
     id="nova.effect.bccbrightnesscontrast"
-    name="Brilho e contraste (estilo BCC)"
+    name="Brightness-Contrast (BCC style)"
     name-en="Brightness-Contrast (BCC style)"
-    desc="Brilho, contraste com centro ajustável e gamma, nas escalas de -100 a 100."
+    desc="Brightness, contrast around an adjustable centre and gamma, on -100 to 100 scales."
     desc-en="Brightness, contrast around an adjustable centre and gamma, on -100 to 100 scales."
     category="color"
     blend="true"

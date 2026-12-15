@@ -39,7 +39,7 @@
     id="nova.effect.bccmagicsharp"
     name="BCC Magic Sharp"
     name-en="BCC Magic Sharp"
-    desc="O Magic Sharp do Boris Continuum: nitidez em até quatro tamanhos de detalhe que não acende as bordas fortes nem o ruído."
+    desc="Boris Continuum&#x27;s Magic Sharp: sharpening over up to four detail sizes that leaves strong edges and noise alone."
     desc-en="Boris Continuum's Magic Sharp: sharpening over up to four detail sizes that leaves strong edges and noise alone."
     category="stylize"
     tags="sharpen,nitidez,detalhe,bcc,boris,continuum,magic sharp,foco,textura,cc">

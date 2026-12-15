@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.sharpen"
-    name="Nitidez"
+    name="Sharpen"
     name-en="Sharpen"
-    desc="Realça bordas e detalhes. Máscara de desfoque (unsharp mask)."
+    desc="Unsharp mask with amount and radius."
     desc-en="Unsharp mask with amount and radius."
     category="stylize"
     blend="true"
@@ -12,8 +12,8 @@
     <params>
         <texture id="inputImg" src="content" />
         <!-- Até 25: é o Sharpen do After Effects com Amount 400 (Amount / 16; medido, ver o conversor). -->
-        <slider id="amount" label="Intensidade" default="0.6" min="0.0" max="25.0" step="0.05" snap="0.0" />
-        <slider id="radius" label="Raio" default="1.0" min="0.5" max="8.0" step="0.1" />
+        <slider id="amount" label="Intensity" default="0.6" min="0.0" max="25.0" step="0.05" snap="0.0" />
+        <slider id="radius" label="Radius" default="1.0" min="0.5" max="8.0" step="0.1" />
     </params>
 
     <!-- Na vitrine, a nitidez padrão não aparece a 64 dp: forte. (vitrine, 0.664.0) -->

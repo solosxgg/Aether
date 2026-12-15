@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.zoomchroma"
-    name="Desfoque Zoom Cromático (Blurrr)"
+    name="Chromatic Zoom Blur (Blurrr)"
     name-en="Chromatic Zoom Blur (Blurrr)"
-    desc="Desfoque de aproximação com os canais R/G/B escalados diferente."
+    desc="Zoom blur with R/G/B channels scaled differently — chromatic rush."
     desc-en="Zoom blur with R/G/B channels scaled differently — chromatic rush."
     category="blur"
     tags="blurrr,zoom,cromatica,chromatic,rush,desfoque,blur,aproximar">
@@ -11,13 +11,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="strength" label="Intensidade"
+        <slider id="strength" label="Intensity"
                 default="0.08" min="0.0" max="0.4" step="0.002" snap="0.0" />
-        <slider id="chroma" label="Separação cromática"
+        <slider id="chroma" label="Chromatic Separation"
                 default="0.02" min="0.0" max="0.1" step="0.001" />
-        <slider id="samples" label="Amostras"
+        <slider id="samples" label="Samples"
                 default="20" min="4" max="48" step="1" type="integer" />
-        <point  id="center" label="Centro" default-x="0.5" default-y="0.5" />
+        <point  id="center" label="Center" default-x="0.5" default-y="0.5" />
     </params>
 
     <passes>

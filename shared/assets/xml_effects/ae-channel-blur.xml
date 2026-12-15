@@ -9,7 +9,7 @@
     id="nova.effect.ae.channelblur"
     name="Channel Blur"
     name-en="Channel Blur"
-    desc="O Channel Blur do AE: desfoque Gaussiano com raio separado para R, G, B e alfa. EXATO."
+    desc="AE&#x27;s Channel Blur: Gaussian blur with independent radius per R, G, B and alpha. EXACT."
     desc-en="AE's Channel Blur: Gaussian blur with independent radius per R, G, B and alpha. EXACT."
     category="blur"
     tags="channel blur,blur,gaussian,canais,ae,adobe">

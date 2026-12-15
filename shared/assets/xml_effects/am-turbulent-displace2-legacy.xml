@@ -17,9 +17,9 @@
 -->
 <effect
     id="nova.effect.am-turbulent-displace2-legacy"
-    name="Deslocamento turbulento (AM, versão 2)"
+    name="Turbulent Displace (AM, version 2)"
     name-en="Turbulent Displace (AM, version 2)"
-    desc="O Deslocamento turbulento antigo do Alight Motion, dos projetos feitos antes da versão atual dele."
+    desc="Alight Motion&#x27;s old Turbulent Displace, from projects made before its current version."
     desc-en="Alight Motion's old Turbulent Displace, from projects made before its current version."
     category="distort"
     stage="screen"
@@ -31,20 +31,20 @@
         <texture id="inputImg" src="content" />
         <point id="parr" label="Paralaxe" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0" max="9999.0"
             step="1.0" />
-        <point id="position" label="Deslocamento" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
+        <point id="position" label="Offset" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
-        <spinner id="intensity" label="Intensidade" default="0.25" min="0.0" max="2.5" step="0.001" ticks="0.5" />
-        <spinner id="evolution" label="Evolução" default="0.0" min="-50.0" max="50.0" step="0.01" ticks="1.0" />
-        <selector id="direction" label="Direção" style="radio" options="φ|r|φr|X|Y|XY" values="5|3|4|0|1|2"
+        <spinner id="intensity" label="Intensity" default="0.25" min="0.0" max="2.5" step="0.001" ticks="0.5" />
+        <spinner id="evolution" label="Evolution" default="0.0" min="-50.0" max="50.0" step="0.01" ticks="1.0" />
+        <selector id="direction" label="Direction" style="radio" options="φ|r|φr|X|Y|XY" values="5|3|4|0|1|2"
             default="4" />
-        <spinner id="scale" label="Escala" default="1.0" min="0.01" max="50.0" step="0.01" ticks="1.0" />
-        <spinner id="stretch" label="Esticar" default="0.0" min="-50.0" max="50.0" step="0.01" ticks="0.0" />
-        <spinner id="seed" label="Semente" default="0.0" min="0.0" max="5.0" step="0.01" />
-        <switch id="singleAxis" label="Restringir o eixo da amostra" default="true" enabledIf="direction=5|3|0|1" />
-        <switch id="screenSpace" label="Espaço na tela" default="false" />
+        <spinner id="scale" label="Scale" default="1.0" min="0.01" max="50.0" step="0.01" ticks="1.0" />
+        <spinner id="stretch" label="Stretch" default="0.0" min="-50.0" max="50.0" step="0.01" ticks="0.0" />
+        <spinner id="seed" label="Seed" default="0.0" min="0.0" max="5.0" step="0.01" />
+        <switch id="singleAxis" label="Constrain Sample Axis" default="true" enabledIf="direction=5|3|0|1" />
+        <switch id="screenSpace" label="Screen Space" default="false" />
         <slider id="octaves" label="Oitavas" default="6" min="1" max="9" step="1" type="integer"
             ticks="1,2,3,4,5,6,7,8,9" />
-        <spinner id="offs" label="Deslocamento" default="0.0" min="-1.0" max="1.0" step="0.001" ticks="1.0" />
+        <spinner id="offs" label="Offset" default="0.0" min="-1.0" max="1.0" step="0.001" ticks="1.0" />
     </params>
 
     <shader><![CDATA[

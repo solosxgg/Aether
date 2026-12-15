@@ -27,7 +27,7 @@
     id="nova.effect.sedgedetect"
     name="S_EdgeDetect"
     name-en="S_EdgeDetect"
-    desc="O Edge Detect do Sapphire: acha as bordas da imagem em cor, em cinza ou só no croma, igual ao After Effects."
+    desc="Sapphire&#x27;s Edge Detect: finds the image&#x27;s edges in color, in gray or in chroma only, as in After Effects."
     desc-en="Sapphire's Edge Detect: finds the image's edges in color, in gray or in chroma only, as in After Effects."
     category="stylize"
     tags="s_edgedetect,edge detect,edges,bordas,contorno,contornos,sapphire,boris,after effects">

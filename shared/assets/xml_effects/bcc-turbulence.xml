@@ -8,7 +8,7 @@
     id="nova.effect.bccturbulence"
     name="BCC Turbulence"
     name-en="BCC Turbulence"
-    desc="O Turbulence do BCC: ruido turbulento (fBm 3 oitavas) sobre a imagem. APROXIMADO."
+    desc="BCC&#x27;s Turbulence: turbulent noise (fBm, 3 octaves) over the image. APPROXIMATE."
     desc-en="BCC's Turbulence: turbulent noise (fBm, 3 octaves) over the image. APPROXIMATE."
     category="generate"
     blend="mode"

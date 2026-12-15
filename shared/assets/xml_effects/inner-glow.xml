@@ -30,9 +30,9 @@
 <effect
     id="nova.effect.innerglow"
     alcance="0"
-    name="Brilho interno"
+    name="Inner Glow"
     name-en="Inner Glow"
-    desc="Luz que entra a partir da borda do desenho, por dentro da silhueta."
+    desc="Light that starts at the edge and falls inward, inside the shape."
     desc-en="Light that starts at the edge and falls inward, inside the shape."
     category="stylize"
     tags="estilizar,brilho,neon,borda,luz">
@@ -40,13 +40,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="glowColor" label="Cor" default="#59E6FF" />
+        <color id="glowColor" label="Color" default="#59E6FF" />
 
-        <slider id="size" label="Alcance"
+        <slider id="size" label="Range"
                 default="0.06" min="0.002" max="0.3" step="0.002"
                 snap="0.06" type="number" />
 
-        <slider id="intensity" label="Intensidade"
+        <slider id="intensity" label="Intensity"
                 default="1.0" min="0.0" max="3.0" step="0.05"
                 snap="1.0" ticks="0.0,1.0,3.0" type="relative-percent" />
 
@@ -55,14 +55,14 @@
           caso do neon, em que a borda em si fica escura e o brilho começa um
           pouco mais para dentro.
         -->
-        <slider id="inset" label="Afastar da borda"
+        <slider id="inset" label="Inset from Edge"
                 default="0.0" min="0.0" max="1.0" step="0.01"
                 snap="0.0" type="relative-percent" />
 
-        <selector id="blend" label="Como aplicar" default="0">
-            <option value="0" label="Somar (neon)" />
-            <option value="1" label="Cobrir" />
-            <option value="2" label="Multiplicar (sombra interna)" />
+        <selector id="blend" label="Apply Mode" default="0">
+            <option value="0" label="Add (Neon)" />
+            <option value="1" label="Cover" />
+            <option value="2" label="Multiply (Inner Shadow)" />
         </selector>
     </params>
 

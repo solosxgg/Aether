@@ -22,7 +22,7 @@
     id="nova.effect.scartoonpaint"
     name="S_CartoonPaint"
     name-en="S_CartoonPaint"
-    desc="O CartoonPaint do Sapphire: posteriza as cores + contorno preto + boost de saturacao, estilo animacao 2D. APROXIMADO."
+    desc="Sapphire&#x27;s CartoonPaint: posterize + black outline + saturation boost, 2D animation style. APPROXIMATE."
     desc-en="Sapphire's CartoonPaint: posterize + black outline + saturation boost, 2D animation style. APPROXIMATE."
     category="stylize"
     tags="s_cartoonpaint,cartoon,cartoon paint,posterize,outline,desenho,animacao,sapphire,boris,after effects">

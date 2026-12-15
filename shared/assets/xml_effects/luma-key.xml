@@ -37,9 +37,9 @@
 -->
 <effect
     id="nova.effect.lumakey"
-    name="Chave por luminância"
+    name="Luma Key"
     name-en="Luma Key"
-    desc="Recorta pelo brilho: tira o fundo preto de fumaça, fogo e luz."
+    desc="Keys on light or dark instead of on a colour."
     desc-en="Keys on light or dark instead of on a colour."
     category="matte"
     tags="chave,luma,recorte,fumaça,overlay,alfa">
@@ -48,14 +48,14 @@
         <texture id="inputImg" src="content" />
 
         <selector id="mode" label="O que sai" default="0"
-                  options="O escuro|O claro|O parecido|O diferente" />
+                  options="Darks|Brights|Similar|Different" />
         <slider id="cut" label="Threshold"
                 default="0.22" min="0.0" max="1.0" step="0.01" snap="0.5" />
-        <slider id="softness" label="Suavidade"
+        <slider id="softness" label="Smoothness"
                 default="0.12" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="choke" label="Apertar / afrouxar"
+        <slider id="choke" label="Tighten / Loosen"
                 default="0.0" min="-0.5" max="0.5" step="0.01" snap="0.0" />
-        <slider id="band" label="Largura da faixa"
+        <slider id="band" label="Band Width"
                 default="0.2" min="0.01" max="1.0" step="0.01" />
     </params>
 

@@ -7,7 +7,7 @@
     id="nova.effect.capcut.fog"
     name="Fog (CapCut)"
     name-en="Fog (CapCut)"
-    desc="Névoa cinzenta parada com viés vertical."
+    desc="Static grey fog overlay with vertical bias."
     desc-en="Static grey fog overlay with vertical bias."
     category="capcut"
     blend="mode"
@@ -15,10 +15,10 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="density" label="Densidade" default="0.35" min="0.0" max="1.0" step="0.01" />
-        <color  id="fogColor" label="Cor" default="#DEDEDE" />
-        <slider id="height" label="Altura" default="0.5" min="-0.5" max="1.5" step="0.01" />
-        <slider id="softness" label="Suavidade" default="0.45" min="0.05" max="1.0" step="0.01" />
+        <slider id="density" label="Density" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <color  id="fogColor" label="Color" default="#DEDEDE" />
+        <slider id="height" label="Height" default="0.5" min="-0.5" max="1.5" step="0.01" />
+        <slider id="softness" label="Smoothness" default="0.45" min="0.05" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

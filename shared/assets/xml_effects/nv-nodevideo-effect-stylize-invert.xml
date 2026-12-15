@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-effect-stylize-invert"
     name="Effect Stylize Invert (NV)"
     name-en="Effect Stylize Invert (NV)"
-    desc="NodeVideo effect 'NodeVideo/Effect_Stylize_invert', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Effect_Stylize_invert', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Effect_Stylize_invert&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Effect_Stylize_invert&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

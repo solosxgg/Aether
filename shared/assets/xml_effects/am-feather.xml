@@ -42,9 +42,9 @@
 -->
 <effect
     id="nova.effect.am-feather"
-    name="Pena"
+    name="Feather"
     name-en="Feather"
-    desc="Suaviza as bordas das partes opacas da camada, desfocando só o canal alfa (o Feather do Alight Motion)."
+    desc="Softens the edges of the opaque parts of the layer by blurring only the alpha channel (Alight Motion&#x27;s Feather)."
     desc-en="Softens the edges of the opaque parts of the layer by blurring only the alpha channel (Alight Motion's Feather)."
     category="matte"
     tags="pena,suavizar,borda,alfa,feather,soft edge,desfoque,alight motion"
@@ -56,8 +56,8 @@
         <texture id="ds2" src="buffer" scale="0.25" />
         <texture id="hblur" src="buffer" scale="0.25" />
 
-        <slider id="strength" label="Intensidade" default="0.15" min="0.0" max="2.0" step="0.005" snap="0.0" />
-        <slider id="iter" label="Iterações" default="3.0" min="1.0" max="5.0" step="1.0" type="integer" />
+        <slider id="strength" label="Intensity" default="0.15" min="0.0" max="2.0" step="0.005" snap="0.0" />
+        <slider id="iter" label="Iterations" default="3.0" min="1.0" max="5.0" step="1.0" type="integer" />
     </params>
 
     <!-- Amostra: a figura solta no xadrez — a sombra/borda precisa de espaço transparente em volta (vitrine, 0.665.0). -->

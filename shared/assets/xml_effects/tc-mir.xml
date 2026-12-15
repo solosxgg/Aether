@@ -18,7 +18,7 @@
     id="nova.effect.tc-mir"
     name="Mir"
     name-en="Mir"
-    desc="Paisagem 3D procedural (relevo) com voo de câmera, sólido, arame e névoa. Inspirado no Mir do Trapcode (relevo de ruído)."
+    desc="Procedural 3D landscape with camera fly-over, solid, wireframe and fog. Inspired by Trapcode Mir (noise terrain)."
     desc-en="Procedural 3D landscape with camera fly-over, solid, wireframe and fog. Inspired by Trapcode Mir (noise terrain)."
     category="generate"
     blend="true"

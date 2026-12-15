@@ -21,7 +21,7 @@
     id="nova.effect.mblooks.shadowshighlights"
     name="Looks: Shadows/Highlights"
     name-en="Looks: Shadows/Highlights"
-    desc="A ferramenta Shadows/Highlights do Magic Bullet Looks: clareia ou escurece as sombras e os realces em stops, sem mexer nos meios-tons."
+    desc="Magic Bullet Looks&#x27; Shadows/Highlights tool: brightens or darkens the shadows and highlights in stops, leaving the midtones alone."
     desc-en="Magic Bullet Looks' Shadows/Highlights tool: brightens or darkens the shadows and highlights in stops, leaving the midtones alone."
     category="looks"
     stage="mblooks"

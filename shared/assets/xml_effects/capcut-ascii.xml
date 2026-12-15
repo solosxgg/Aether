@@ -6,7 +6,7 @@
     id="nova.effect.capcut.ascii"
     name="ASCII (CapCut)"
     name-en="ASCII (CapCut)"
-    desc="Arte ASCII procedural."
+    desc="Procedural ASCII art."
     desc-en="Procedural ASCII art."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="size" label="Tamanho" default="80.0" min="20.0" max="200.0" step="1.0" />
+        <slider id="size" label="Size" default="80.0" min="20.0" max="200.0" step="1.0" />
     </params>
 
     <shader><![CDATA[

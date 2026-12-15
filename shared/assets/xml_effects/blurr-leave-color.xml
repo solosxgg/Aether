@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.leave_color"
-    name="Preservar Cor (Blurrr)"
+    name="Leave Color (Blurrr)"
     name-en="Leave Color (Blurrr)"
-    desc="Dessatura tudo exceto o matiz escolhido."
+    desc="Desaturates everything except the chosen hue."
     desc-en="Desaturates everything except the chosen hue."
     category="color"
     tags="blurr,leavecolor,isolate,hue,desaturate">
 
     <params>
         <texture id="inputImg" src="content" />
-        <color id="target"    label="Cor Alvo"    default="#ffff0000" />
-        <slider id="tolerance" label="Tolerância" default="0.15" min="0.0" max="0.5" step="0.005" />
-        <slider id="softness"  label="Suavidade"  default="0.1"  min="0.0" max="0.5" step="0.005" />
-        <slider id="desat"     label="Dessaturar" default="1.0"  min="0.0" max="1.0" step="0.01" />
+        <color id="target"    label="Target Color"    default="#ffff0000" />
+        <slider id="tolerance" label="Tolerance" default="0.15" min="0.0" max="0.5" step="0.005" />
+        <slider id="softness"  label="Smoothness"  default="0.1"  min="0.0" max="0.5" step="0.005" />
+        <slider id="desat"     label="Desaturate" default="1.0"  min="0.0" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

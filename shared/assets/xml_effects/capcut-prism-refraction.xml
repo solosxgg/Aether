@@ -6,7 +6,7 @@
     id="nova.effect.capcut.prism.refraction"
     name="Prism Refraction (CapCut)"
     name-en="Prism Refraction (CapCut)"
-    desc="Refração RGB pelo gradiente da imagem."
+    desc="Gradient-driven RGB refraction."
     desc-en="Gradient-driven RGB refraction."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="strength" label="Força" default="0.015" min="0.0" max="0.08" step="0.0005" />
+        <slider id="strength" label="Strength" default="0.015" min="0.0" max="0.08" step="0.0005" />
     </params>
 
     <shader><![CDATA[

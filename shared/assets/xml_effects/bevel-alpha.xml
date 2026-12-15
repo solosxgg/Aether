@@ -34,7 +34,7 @@
     id="nova.effect.aebevelalpha"
     name="Bevel Alpha (AE)"
     name-en="Bevel Alpha (AE)"
-    desc="O Bevel Alpha do After Effects: chanfro iluminado na borda do alfa da camada, com direção e intensidade ajustáveis."
+    desc="After Effects&#x27; Bevel Alpha: a lit bevel on the layer&#x27;s alpha edge, with adjustable light direction and intensity."
     desc-en="After Effects' Bevel Alpha: a lit bevel on the layer's alpha edge, with adjustable light direction and intensity."
     category="stylize"
     tags="bisel,chanfro,relevo,borda,perspectiva,bevel alpha,after effects,adbe">
@@ -42,12 +42,12 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="edgeThickness" label="Espessura da borda"
+        <slider id="edgeThickness" label="Border Thickness"
                 default="2.0" min="0.0" max="100.0" step="0.5" snap="2.0" />
-        <slider id="lightAngle" label="Ângulo da luz"
+        <slider id="lightAngle" label="Light Angle"
                 default="135.0" min="-32000.0" max="32000.0" step="1.0" type="angle" snap="135.0" />
-        <color id="lightColor" label="Cor da luz" default="#FFFFFFFF" />
-        <slider id="lightIntensity" label="Intensidade da luz"
+        <color id="lightColor" label="Light Color" default="#FFFFFFFF" />
+        <slider id="lightIntensity" label="Light Intensity"
                 default="0.5" min="0.0" max="1.0" step="0.01" type="percent" snap="0.5,1.0" />
     </params>
 

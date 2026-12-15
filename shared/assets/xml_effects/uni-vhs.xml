@@ -46,7 +46,7 @@
     id="nova.effect.univhs"
     name="uni.VHS"
     name-en="uni.VHS"
-    desc="O VHS do Red Giant Universe: canais borrados e fora do lugar, croma borrada, ruído de fita, pop lines, interlace, dobra e tremor — como no After Effects."
+    desc="Red Giant Universe&#x27;s VHS: smeared, offset channels, blurry chroma, tape noise, pop lines, interlace, wrinkle and jitter — as in After Effects."
     desc-en="Red Giant Universe's VHS: smeared, offset channels, blurry chroma, tape noise, pop lines, interlace, wrinkle and jitter — as in After Effects."
     category="stylize"
     stage="univhs"

@@ -35,9 +35,9 @@
 -->
 <effect
     id="nova.effect.ascii-art"
-    name="Arte ASCII"
+    name="ASCII Art"
     name-en="ASCII Art"
-    desc="Imagem reduzida a uma grade de marcas densas (fake ASCII em shader puro)."
+    desc="Image reduced to a grid of density marks (shader-pure fake ASCII)."
     desc-en="Image reduced to a grid of density marks (shader-pure fake ASCII)."
     category="stylize"
     tags="ascii,terminal,arte,grid,retrô,texto,densidade">
@@ -45,13 +45,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="cellSize" label="Tamanho da célula (px)"
+        <slider id="cellSize" label="Cell Size (px)"
                 default="10.0" min="4.0" max="32.0" step="1.0" snap="0.0" />
-        <slider id="levels" label="Níveis de densidade"
+        <slider id="levels" label="Density Levels"
                 default="5" min="2" max="8" step="1" type="integer" />
-        <color id="inkColor" label="Cor do traço" default="#FF00FF66" />
-        <color id="bgColor" label="Cor do fundo" default="#FF001100" />
-        <slider id="useImageColor" label="Usar cor da imagem"
+        <color id="inkColor" label="Stroke Color" default="#FF00FF66" />
+        <color id="bgColor" label="Background Color" default="#FF001100" />
+        <slider id="useImageColor" label="Use Image Color"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

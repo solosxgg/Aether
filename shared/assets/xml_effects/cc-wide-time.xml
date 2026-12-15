@@ -61,7 +61,7 @@
     id="nova.effect.ccwidetime"
     name="CC Wide Time"
     name-en="CC Wide Time"
-    desc="Mistura a camada com quadros à frente e atrás: o rastro de exposição longa."
+    desc="Blends the layer with frames ahead of and behind the current one: a long-exposure trail."
     desc-en="Blends the layer with frames ahead of and behind the current one: a long-exposure trail."
     category="stylize"
     stage="widetime"

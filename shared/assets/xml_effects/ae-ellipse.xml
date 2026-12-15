@@ -10,7 +10,7 @@
     id="nova.effect.ae.ellipse"
     name="Ellipse"
     name-en="Ellipse"
-    desc="O Ellipse do AE: elipse Rx x Ry com feather, variante do Circle. EXATO."
+    desc="AE&#x27;s Ellipse: Rx x Ry ellipse with feather, Circle&#x27;s sibling. EXACT."
     desc-en="AE's Ellipse: Rx x Ry ellipse with feather, Circle's sibling. EXACT."
     category="generate"
     tags="ellipse,oval,generate,ae,adobe">

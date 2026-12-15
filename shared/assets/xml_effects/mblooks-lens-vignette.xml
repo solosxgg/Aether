@@ -17,7 +17,7 @@
     id="nova.effect.mblooks.lensvignette"
     name="Looks: Lens Vignette"
     name-en="Looks: Lens Vignette"
-    desc="A ferramenta Lens Vignette do Magic Bullet Looks: o escurecimento das bordas de uma lente, protegendo as altas."
+    desc="Magic Bullet Looks&#x27; Lens Vignette tool: a lens&#x27;s edge darkening, protecting the highlights."
     desc-en="Magic Bullet Looks' Lens Vignette tool: a lens's edge darkening, protecting the highlights."
     category="looks"
     stage="mblooks"

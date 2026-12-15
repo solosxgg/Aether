@@ -18,9 +18,9 @@
 -->
 <effect
     id="nova.effect.gradientmap"
-    name="Mapa de gradiente"
+    name="Gradient Map"
     name-en="Gradient Map"
-    desc="Recolore a imagem por brilho. Sombras, meios-tons e luzes viram cores suas."
+    desc="Maps luminance onto a colour gradient."
     desc-en="Maps luminance onto a colour gradient."
     category="color"
     blend="mode"
@@ -28,10 +28,10 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <color id="shadows" label="Sombras" default="#1B1F3B" />
-        <color id="midtones" label="Meios-tons" default="#8C5A78" />
-        <color id="highlights" label="Luzes" default="#FFD9A0" />
-        <slider id="midPoint" label="Ponto médio" default="0.5" min="0.05" max="0.95" step="0.01" snap="0.5" />
+        <color id="shadows" label="Shadows" default="#1B1F3B" />
+        <color id="midtones" label="Midtones" default="#8C5A78" />
+        <color id="highlights" label="Highlights" default="#FFD9A0" />
+        <slider id="midPoint" label="Midpoint" default="0.5" min="0.05" max="0.95" step="0.01" snap="0.5" />
     </params>
 
     <shader><![CDATA[

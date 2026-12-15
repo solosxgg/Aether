@@ -19,7 +19,7 @@
     id="nova.effect.mblooks.spotexposure"
     name="Looks: Spot Exposure"
     name-en="Looks: Spot Exposure"
-    desc="A ferramenta Spot Exposure do Magic Bullet Looks: clareia ou escurece (em stops, com cor) só dentro de um spot elíptico de borda suave."
+    desc="Magic Bullet Looks&#x27; Spot Exposure tool: brightens or darkens (in stops, with a color) only inside a soft-edged elliptical spot."
     desc-en="Magic Bullet Looks' Spot Exposure tool: brightens or darkens (in stops, with a color) only inside a soft-edged elliptical spot."
     category="looks"
     stage="mblooks"

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.film.countdown"
     name="Film Countdown (CapCut)"
     name-en="Film Countdown (CapCut)"
-    desc="Líder de filme com cruz e anel."
+    desc="Film leader: cross and rotating ring."
     desc-en="Film leader: cross and rotating ring."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="speed" label="Velocidade" default="1.0" min="0.0" max="4.0" step="0.05" />
+        <slider id="speed" label="Speed" default="1.0" min="0.0" max="4.0" step="0.05" />
     </params>
 
     <shader><![CDATA[

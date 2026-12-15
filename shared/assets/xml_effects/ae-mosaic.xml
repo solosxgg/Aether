@@ -10,7 +10,7 @@
     id="nova.effect.ae.mosaic"
     name="Mosaic"
     name-en="Mosaic"
-    desc="O Mosaic do AE: quebra em HxV blocos, cada um com a cor do centro. EXATO."
+    desc="AE&#x27;s Mosaic: splits into HxV blocks, each taking the center sample. EXACT."
     desc-en="AE's Mosaic: splits into HxV blocks, each taking the center sample. EXACT."
     category="stylize"
     tags="mosaic,pixelate,blocos,stylize,ae,adobe">

@@ -60,9 +60,9 @@
 -->
 <effect
     id="nova.effect.node-gaussian-blur"
-    name="Desfoque gaussiano (Node)"
+    name="Gaussian Blur (Node Video)"
     name-en="Gaussian Blur (Node Video)"
-    desc="Desfoque gaussiano suave, borrado em luz linear e do tamanho da composição (o Gaussian Blur do Node Video)."
+    desc="Smooth gaussian blur, blurred in linear light and sized by the composition (Node Video&#x27;s Gaussian Blur)."
     desc-en="Smooth gaussian blur, blurred in linear light and sized by the composition (Node Video's Gaussian Blur)."
     category="blur"
     tags="desfoque,gaussiano,suavizar,borrar,blur,gaussian,node video,nodevideo,mapa"
@@ -82,7 +82,7 @@
         <!-- O RT de saída do Node (sRGB de 8 bits): o passe 5 lê os bytes dele. -->
         <texture id="saida" src="buffer" format="srgb" precision="highp" />
 
-        <slider id="amount" label="Quantidade" default="0.3" min="0.0" max="5.0" />
+        <slider id="amount" label="Amount" default="0.3" min="0.0" max="5.0" />
     </params>
 
     <passes>

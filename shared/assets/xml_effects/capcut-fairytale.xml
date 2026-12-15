@@ -7,7 +7,7 @@
     id="nova.effect.capcut.fairytale"
     name="Fairytale (CapCut)"
     name-en="Fairytale (CapCut)"
-    desc="Pastel quente e brilhante, estilo conto de fadas do CapCut."
+    desc="Warm pastel look, CapCut-style fairytale."
     desc-en="Warm pastel look, CapCut-style fairytale."
     category="capcut"
     blend="mode"
@@ -15,9 +15,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
-        <slider id="warmth" label="Calor" default="0.35" min="0.0" max="1.0" step="0.01" />
-        <slider id="bloom" label="Brilho" default="0.25" min="0.0" max="1.0" step="0.01" />
+        <slider id="intensity" label="Intensity" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="warmth" label="Heat" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="bloom" label="Brightness" default="0.25" min="0.0" max="1.0" step="0.01" />
     </params>
 
 

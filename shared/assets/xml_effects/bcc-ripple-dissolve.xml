@@ -51,7 +51,7 @@
     id="nova.effect.bccrippledissolve" screen-scale="safe"
     name="BCC Ripple Dissolve"
     name-en="BCC Ripple Dissolve"
-    desc="A transição de onda do Boris Continuum: anéis de água que distorcem e iluminam a camada enquanto ela some."
+    desc="Boris Continuum&#x27;s ripple transition: water rings that warp and light the layer while it fades away."
     desc-en="Boris Continuum's ripple transition: water rings that warp and light the layer while it fades away."
     category="distort"
     tags="bcc,boris,continuum,ripple,onda,água,agua,dissolve,transição,transicao,after effects">
@@ -59,36 +59,36 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="animation" label="Animação" default="1" options="Automática|Porcentagem" />
-        <slider id="percentDone" label="Porcentagem" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" showIf="animation=1" />
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" min="0.0" max="1.0" unit="px" />
-        <slider id="radiusPeak" label="Raio máximo" default="500.0" min="0.0" max="30000.0" step="1.0" snap="500.0" />
-        <slider id="height" label="Altura" default="30.0" min="0.0" max="300.0" step="0.1" snap="30.0" />
-        <slider id="perpHeight" label="Altura perpendicular" default="0.0" min="0.0" max="300.0" step="0.1" snap="0.0" />
-        <slider id="waveWidth" label="Largura da onda" default="50.0" min="2.0" max="10000.0" step="0.1" snap="50.0" />
-        <slider id="widthIncrease" label="Aumento da largura (%)" default="300.0" min="-400.0" max="400.0" step="1.0" snap="300.0" />
-        <slider id="speed" label="Velocidade" default="20.0" min="-200.0" max="200.0" step="0.1" snap="20.0" />
-        <slider id="speedDecel" label="Desaceleração" default="100.0" min="-100.0" max="100.0" step="0.1" snap="100.0" />
+        <selector id="animation" label="Animation" default="1" options="Automatic|Percentage" />
+        <slider id="percentDone" label="Percentage" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" showIf="animation=1" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" min="0.0" max="1.0" unit="px" />
+        <slider id="radiusPeak" label="Max Radius" default="500.0" min="0.0" max="30000.0" step="1.0" snap="500.0" />
+        <slider id="height" label="Height" default="30.0" min="0.0" max="300.0" step="0.1" snap="30.0" />
+        <slider id="perpHeight" label="Perpendicular Height" default="0.0" min="0.0" max="300.0" step="0.1" snap="0.0" />
+        <slider id="waveWidth" label="Wave Width" default="50.0" min="2.0" max="10000.0" step="0.1" snap="50.0" />
+        <slider id="widthIncrease" label="Width Increase (%)" default="300.0" min="-400.0" max="400.0" step="1.0" snap="300.0" />
+        <slider id="speed" label="Speed" default="20.0" min="-200.0" max="200.0" step="0.1" snap="20.0" />
+        <slider id="speedDecel" label="Deceleration" default="100.0" min="-100.0" max="100.0" step="0.1" snap="100.0" />
         <slider id="phase" label="Fase" default="0.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="0.0" />
-        <slider id="insideRadius" label="Raio interno" default="400.0" min="0.0" max="30000.0" step="1.0" snap="400.0" />
-        <slider id="fallOff" label="Queda" default="50.0" min="-100.0" max="100.0" step="0.1" snap="50.0" />
-        <slider id="pinWidth" label="Prender as bordas" default="8.0" min="0.0" max="100.0" step="0.1" snap="8.0" />
+        <slider id="insideRadius" label="Inner Radius" default="400.0" min="0.0" max="30000.0" step="1.0" snap="400.0" />
+        <slider id="fallOff" label="Falloff" default="50.0" min="-100.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="pinWidth" label="Repeat Edge Pixels" default="8.0" min="0.0" max="100.0" step="0.1" snap="8.0" />
 
-        <slider id="lightLevel" group="Luz" label="Nível da luz" default="75.0" min="0.0" max="400.0" step="0.1" snap="75.0" />
-        <color id="lightColor" group="Luz" label="Cor da luz" default="#FFFFFF" />
-        <slider id="lightWidth" group="Luz" label="Largura da luz" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
-        <slider id="lightFocus" group="Luz" label="Foco da luz" default="-90.0" min="-100.0" max="100.0" step="0.1" snap="-90.0" />
-        <slider id="lightAngle" group="Luz" label="Ângulo da luz" default="55.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="55.0" />
-        <slider id="lightElevation" group="Luz" label="Elevação da luz" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
-        <selector id="applyMode" group="Luz" label="Modo da luz" default="1" options="Normal|Somar" />
+        <slider id="lightLevel" group="Light" label="Light Level" default="75.0" min="0.0" max="400.0" step="0.1" snap="75.0" />
+        <color id="lightColor" group="Light" label="Light Color" default="#FFFFFF" />
+        <slider id="lightWidth" group="Light" label="Light Width" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="lightFocus" group="Light" label="Light Focus" default="-90.0" min="-100.0" max="100.0" step="0.1" snap="-90.0" />
+        <slider id="lightAngle" group="Light" label="Light Angle" default="55.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="55.0" />
+        <slider id="lightElevation" group="Light" label="Light Elevation" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
+        <selector id="applyMode" group="Light" label="Light Mode" default="1" options="Normal|Add" />
 
         <!-- Do Nova (Discord, 14/11/2026: "a tela preta no fim"): sem camada a revelar, o BCC dissolve a camada até sumir,
              e numa camada de ajuste ou sem nada embaixo isso escurece a tela. Desligado, a onda corre e a camada fica. -->
-        <switch id="dissolver" group="Transição" label="Dissolver no fim" default="true" />
-        <slider id="dissolveDuration" group="Transição" label="Duração da dissolução" default="60.0" min="0.0" max="100.0" step="0.1" snap="60.0" />
-        <slider id="heightScale" group="Transição" label="Escala da altura" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
-        <slider id="widthScale" group="Transição" label="Escala da largura" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
-        <slider id="speedScale" group="Transição" label="Escala da velocidade" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
+        <switch id="dissolver" group="Transition" label="Dissolve at End" default="true" />
+        <slider id="dissolveDuration" group="Transition" label="Dissolve Duration" default="60.0" min="0.0" max="100.0" step="0.1" snap="60.0" />
+        <slider id="heightScale" group="Transition" label="Height Scale" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="widthScale" group="Transition" label="Width Scale" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="speedScale" group="Transition" label="Speed Scale" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
     </params>
 
     <preview amostra="figura">

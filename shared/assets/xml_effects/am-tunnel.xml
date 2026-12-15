@@ -46,9 +46,9 @@
 -->
 <effect
     id="nova.effect.am-tunnel"
-    name="Túnel (AM)"
+    name="Tunnel (AM)"
     name-en="Tunnel (AM)"
-    desc="Renderiza um túnel de faux-3D redondo, usando a camada como a textura da superfície interna (o Tunnel do Alight Motion)."
+    desc="Renders a round faux-3D tunnel using the layer as the interior surface texture (Alight Motion&#x27;s Tunnel)."
     desc-en="Renders a round faux-3D tunnel using the layer as the interior surface texture (Alight Motion's Tunnel)."
     category="3d"
     tags="túnel,tunel,3d,faux 3d,profundidade,névoa,tunnel,depth,fog,alight motion"
@@ -59,16 +59,16 @@
         <texture id="inputImg" src="content" />
         <spinner id="phase" label="Fase" default="0.0" min="0.0" max="1000.0" step="0.01"
             ticks="1.0,2.0,3.0,4.0,5.0" />
-        <color id="fogColor" label="Cor do Nevoeiro" default="#FF000000" />
-        <spinner id="fog" label="Névoa" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" />
-        <spinner id="depth" label="Profundidade" default="0.3" min="0.01" max="10.0" step="0.001"
+        <color id="fogColor" label="Fog Color" default="#FF000000" />
+        <spinner id="fog" label="Fog" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" />
+        <spinner id="depth" label="Depth" default="0.3" min="0.01" max="10.0" step="0.001"
             ticks="0.3,0.5,1.0,2.0,3.0,4.0,5.0" />
-        <spinner id="twirl" label="Giro" default="0.0" min="-3600.0" max="3600.0" step="0.1" ticks="0.0"
+        <spinner id="twirl" label="Rotation" default="0.0" min="-3600.0" max="3600.0" step="0.1" ticks="0.0"
             type="angle" />
         <spinner id="wrap" label="Embrulho" default="2.0" min="1.0" max="8.0" step="0.01"
             ticks="0.5,1.0,1.5,2.0" />
-        <spinner id="crop" label="Recortar" default="0.995" min="0.01" max="2.0" step="0.001" ticks="1.0" />
-        <switch id="mirror" label="Espelhar" default="true" />
+        <spinner id="crop" label="Crop" default="0.995" min="0.01" max="2.0" step="0.001" ticks="1.0" />
+        <switch id="mirror" label="Mirror" default="true" />
     </params>
 
     <preview>

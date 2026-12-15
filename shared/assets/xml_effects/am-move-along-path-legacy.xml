@@ -9,9 +9,9 @@
 -->
 <effect
     id="nova.effect.am-move-along-path-legacy"
-    name="Mover ao longo do caminho (antigo)"
+    name="Move Along Path (legacy)"
     name-en="Move Along Path (legacy)"
-    desc="O Mover ao longo do caminho antigo do Alight Motion, dos projetos feitos antes da versão atual dele."
+    desc="Alight Motion&#x27;s old Move Along Path, from projects made before its current version."
     desc-en="Alight Motion's old Move Along Path, from projects made before its current version."
     category="distort"
     stage="transform"
@@ -23,11 +23,11 @@
 
         <spinner id="progress" label="Progresso" default="0.0" min="0.0" max="1.0" step="0.001" type="percent"
             ticks="-1.0,0.0,1.0" />
-        <spinner id="angle" label="Orientação" default="0.0" min="-1800.0" max="1800.0" step="1" type="angle"
+        <spinner id="angle" label="Orientation" default="0.0" min="-1800.0" max="1800.0" step="1" type="angle"
             ticks="-90,-45,0,45,90" />
         <switch id="tangent" label="Tangente" default="true" />
-        <spinner id="inset" label="Inserção/Desvio" default="0.0" min="-500.0" max="500.0" step="1" ticks="0.0" />
-        <point id="offset" label="Deslocamento" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
+        <spinner id="inset" label="Inset/Offset" default="0.0" min="-500.0" max="500.0" step="1" ticks="0.0" />
+        <point id="offset" label="Offset" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
     </params>
 

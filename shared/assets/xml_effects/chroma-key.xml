@@ -15,20 +15,20 @@
 -->
 <effect
     id="nova.effect.chromakey"
-    name="Chroma key"
+    name="Chroma Key"
     name-en="Chroma Key"
-    desc="Remove um fundo de cor sólida. Funciona em verde, azul ou qualquer cor."
+    desc="Cuts out a colour — the green screen, with spill control."
     desc-en="Cuts out a colour — the green screen, with spill control."
     category="matte"
     tags="recorte,fundo verde,transparência,croma">
 
     <params>
         <texture id="inputImg" src="content" />
-        <color id="keyColor" label="Cor do fundo" default="#00B140" />
-        <slider id="tolerance" label="Tolerância" default="0.30" min="0.0" max="1.0" step="0.01" />
-        <slider id="softness" label="Suavidade da borda" default="0.10" min="0.0" max="0.5" step="0.01" />
-        <slider id="spill" label="Remover vazamento" default="0.5" min="0.0" max="1.0" step="0.01" />
-        <switch id="showMatte" label="Ver o recorte" default="false" />
+        <color id="keyColor" label="Background Color" default="#00B140" />
+        <slider id="tolerance" label="Tolerance" default="0.30" min="0.0" max="1.0" step="0.01" />
+        <slider id="softness" label="Edge Smoothness" default="0.10" min="0.0" max="0.5" step="0.01" />
+        <slider id="spill" label="Remove Spill" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <switch id="showMatte" label="Show Matte" default="false" />
     </params>
 
     <preview mostrar="antes-depois">

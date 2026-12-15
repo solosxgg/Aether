@@ -31,9 +31,9 @@
 <effect
     id="nova.effect.light-leak"
     alcance="0"
-    name="Vazamento de luz"
+    name="Light Leak"
     name-en="Light Leak"
-    desc="Clarão quente de canto de câmera analógica, animado e respirando."
+    desc="Warm leak from a frame corner, animated and breathing."
     desc-en="Warm leak from a frame corner, animated and breathing."
     category="stylize"
     tags="vazamento,light leak,filme,analógico,quente,clarão,cinema">
@@ -41,17 +41,17 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="sourceAt" label="De onde vaza" defaultX="0.95" defaultY="0.05" />
-        <color id="leakColor" label="Cor" default="#FFCC66FF" />
-        <slider id="intensity" label="Intensidade"
+        <point id="sourceAt" label="Leak Origin" defaultX="0.95" defaultY="0.05" />
+        <color id="leakColor" label="Color" default="#FFCC66FF" />
+        <slider id="intensity" label="Intensity"
                 default="1.0" min="0.0" max="3.0" step="0.05" snap="0.0" />
-        <slider id="spread" label="Alcance"
+        <slider id="spread" label="Range"
                 default="0.5" min="0.05" max="2.0" step="0.01" snap="0.0" />
-        <slider id="breathe" label="Respirar"
+        <slider id="breathe" label="Breathing"
                 default="0.3" min="0.0" max="1.0" step="0.02" snap="0.0" />
-        <slider id="speed" label="Velocidade"
+        <slider id="speed" label="Speed"
                 default="0.5" min="0.0" max="4.0" step="0.05" snap="0.0" />
-        <slider id="seed" label="Semente"
+        <slider id="seed" label="Seed"
                 default="0" min="0" max="99" step="1" type="integer" />
     </params>
 

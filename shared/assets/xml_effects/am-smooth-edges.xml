@@ -38,9 +38,9 @@
 -->
 <effect
     id="nova.effect.am-smooth-edges"
-    name="Bordas lisas"
+    name="Smooth Edges"
     name-en="Smooth Edges"
-    desc="Arredonda e alisa as bordas das partes opacas da camada, sem mudar a cor de dentro (o Smooth Edges do Alight Motion)."
+    desc="Rounds and smooths the edges of the layer&#x27;s opaque parts without changing the colors inside (Alight Motion&#x27;s Smooth Edges)."
     desc-en="Rounds and smooths the edges of the layer's opaque parts without changing the colors inside (Alight Motion's Smooth Edges)."
     category="stylize"
     tags="bordas,borda,lisas,suavizar,arredondar,serrilhado,alfa,matte,smooth,edges,choke,alight motion">
@@ -58,8 +58,8 @@
         <texture id="hstreak" src="buffer" />
         <texture id="vstreak" src="buffer" />
 
-        <spinner id="strength" label="Intensidade" default="0.02" min="0.0" max="2.0" step="0.01" />
-        <switch id="maskToLayer" label="Máscara para camada" default="false" />
+        <spinner id="strength" label="Intensity" default="0.02" min="0.0" max="2.0" step="0.01" />
+        <switch id="maskToLayer" label="Mask to Layer" default="false" />
     </params>
 
 

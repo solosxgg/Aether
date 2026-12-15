@@ -6,7 +6,7 @@
     id="nova.effect.capcut.radial.blur"
     name="Radial Blur (CapCut)"
     name-en="Radial Blur (CapCut)"
-    desc="Blur radial, centro nítido."
+    desc="Radial blur, sharp center."
     desc-en="Radial blur, sharp center."
     category="capcut"
     blend="mode"
@@ -14,9 +14,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <slider id="strength" label="Força" default="0.08" min="0.0" max="0.3" step="0.005" />
-        <slider id="samples" label="Qualidade" default="16.0" min="4.0" max="40.0" step="1.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="strength" label="Strength" default="0.08" min="0.0" max="0.3" step="0.005" />
+        <slider id="samples" label="Quality" default="16.0" min="4.0" max="40.0" step="1.0" />
     </params>
 
     <shader><![CDATA[

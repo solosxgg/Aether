@@ -22,7 +22,7 @@
     id="nova.effect.mblooks.gradexposure"
     name="Looks: Grad Exposure"
     name-en="Looks: Grad Exposure"
-    desc="A ferramenta Grad Exposure do Magic Bullet Looks: a exposição em stops caindo ao longo de uma reta, como um filtro degradê na frente da lente."
+    desc="Magic Bullet Looks&#x27; Grad Exposure tool: exposure in stops falling off along a line, like a graduated filter in front of the lens."
     desc-en="Magic Bullet Looks' Grad Exposure tool: exposure in stops falling off along a line, like a graduated filter in front of the lens."
     category="looks"
     stage="mblooks"

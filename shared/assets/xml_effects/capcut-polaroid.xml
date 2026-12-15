@@ -7,7 +7,7 @@
     id="nova.effect.capcut.polaroid"
     name="Polaroid (CapCut)"
     name-en="Polaroid (CapCut)"
-    desc="Enquadramento de foto instantânea com matiz quente."
+    desc="Instant photo frame with warm tint."
     desc-en="Instant photo frame with warm tint."
     category="capcut"
     blend="mode"
@@ -15,10 +15,10 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="border" label="Borda" default="0.04" min="0.01" max="0.12" step="0.001" />
+        <slider id="border" label="Edge" default="0.04" min="0.01" max="0.12" step="0.001" />
         <slider id="base" label="Base" default="0.12" min="0.02" max="0.3" step="0.001" />
-        <color  id="frameColor" label="Cor da moldura" default="#F6F2E6" />
-        <slider id="warmth" label="Matiz quente" default="0.18" min="0.0" max="0.5" step="0.01" />
+        <color  id="frameColor" label="Frame Color" default="#F6F2E6" />
+        <slider id="warmth" label="Warm Hue" default="0.18" min="0.0" max="0.5" step="0.01" />
     </params>
 
     <shader><![CDATA[

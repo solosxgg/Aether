@@ -48,9 +48,9 @@
 -->
 <effect
     id="nova.effect.extrude3d"
-    name="Extrusão 3D"
+    name="Extrude 3D"
     name-en="Extrude 3D"
-    desc="Dá espessura de verdade ao texto e às imagens: um sólido que gira com a camada, com lados, luz e câmera."
+    desc="Turns text and images into a real solid with thickness that rotates with the layer, lit and seen by the camera."
     desc-en="Turns text and images into a real solid with thickness that rotates with the layer, lit and seen by the camera."
     category="stylize"
     stage="extrude3d"
@@ -59,29 +59,29 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="depth" label="Profundidade"
+        <slider id="depth" label="Depth"
                 default="80.0" min="0.0" max="800.0" step="1.0" snap="0.0" />
 
-        <selector id="sideMode" group="Lados" label="Cor dos lados" default="0"
-                  options="A da borda da camada|Cor sólida" />
-        <color id="sideColor" group="Lados" label="Cor sólida (e do verso)" default="#5B6CFF" />
+        <selector id="sideMode" group="Sides" label="Side Color" default="0"
+                  options="Layer Edge|Solid Color" />
+        <color id="sideColor" group="Sides" label="Solid Color (and Back)" default="#5B6CFF" />
 
-        <slider id="faceLight" group="Luz" label="Luz na frente"
+        <slider id="faceLight" group="Light" label="Front Light"
                 default="0.3" min="0.0" max="1.0" step="0.01" snap="0.0"
                 />
-        <slider id="lightAngle" group="Luz" label="De onde vem a luz"
+        <slider id="lightAngle" group="Light" label="Light Direction"
                 default="135.0" min="0.0" max="360.0" step="1.0" type="angle"
                 snap="0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0" />
-        <slider id="ambient" group="Luz" label="Luz de ambiente"
+        <slider id="ambient" group="Light" label="Ambient Light"
                 default="0.35" min="0.0" max="1.0" step="0.01" snap="0.35" />
-        <slider id="shine" group="Luz" label="Brilho do reflexo"
+        <slider id="shine" group="Light" label="Reflection Brightness"
                 default="0.3" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="rim" group="Luz" label="Contorno de luz"
+        <slider id="rim" group="Light" label="Light Outline"
                 default="0.2" min="0.0" max="1.0" step="0.01" snap="0.0" />
         <!-- O reflexo do skybox da câmera (sem skybox, nada). Metal tinge o reflexo. -->
-        <slider id="reflection" group="Luz" label="Reflexo do ambiente"
+        <slider id="reflection" group="Light" label="Environment Reflection"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="metal" group="Luz" label="Metal"
+        <slider id="metal" group="Light" label="Metal"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
 
         <!--
@@ -92,15 +92,15 @@
           inteira. O raio é medido na PROFUNDIDADE da extrusão. Lidos por nome
           pelo compositor: `SceneRenderer.ajusteDoManifesto`.
         -->
-        <switch id="ao" group="Oclusão de ambiente" label="Oclusão de ambiente" default="false" />
-        <slider id="aoIntensity" group="Oclusão de ambiente" label="Intensidade" showIf="ao=true"
+        <switch id="ao" group="Ambient Occlusion" label="Ambient Occlusion" default="false" />
+        <slider id="aoIntensity" group="Ambient Occlusion" label="Intensity" showIf="ao=true"
                 default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
-        <slider id="aoRadius" group="Oclusão de ambiente" label="Raio" showIf="ao=true"
+        <slider id="aoRadius" group="Ambient Occlusion" label="Radius" showIf="ao=true"
                 default="0.5" min="0.05" max="2.0" step="0.01" snap="0.5" />
-        <slider id="aoContact" group="Oclusão de ambiente" label="AO de contato" showIf="ao=true"
+        <slider id="aoContact" group="Ambient Occlusion" label="Contact AO" showIf="ao=true"
                 default="0.5" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <selector id="aoQuality" group="Oclusão de ambiente" label="Qualidade" showIf="ao=true" default="1"
-                  options="Rascunho|Prévia|Alta|Exportação" />
+        <selector id="aoQuality" group="Ambient Occlusion" label="Quality" showIf="ao=true" default="1"
+                  options="Draft|Preview|High|Export" />
     </params>
 
     <shader><![CDATA[

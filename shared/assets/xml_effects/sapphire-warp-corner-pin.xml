@@ -23,7 +23,7 @@
     id="nova.effect.swarpcornerpin"
     name="S_WarpCornerPin"
     name-en="S_WarpCornerPin"
-    desc="O Corner Pin do Sapphire: prende os quatro cantos da camada onde você quiser, em perspectiva, com bulge, igual ao After Effects."
+    desc="Sapphire&#x27;s Corner Pin: pins the layer&#x27;s four corners wherever you want, in perspective, with bulge, as in After Effects."
     desc-en="Sapphire's Corner Pin: pins the layer's four corners wherever you want, in perspective, with bulge, as in After Effects."
     category="distort"
     stage="warpbubble"

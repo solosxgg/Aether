@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.mirror"
-    name="Espelho e caleidoscópio"
+    name="Mirror and Kaleidoscope"
     name-en="Mirror and Kaleidoscope"
-    desc="Espelha a camada ou repete em fatias radiais."
+    desc="Mirrors the image across an axis, or into slices."
     desc-en="Mirrors the image across an axis, or into slices."
     category="distort"
     tags="espelho,caleidoscópio,simetria,repetir">
 
     <params>
         <texture id="inputImg" src="content" />
-        <selector id="mode" label="Modo" default="0"
-                  options="Espelhar horizontal|Espelhar vertical|Quadrantes|Caleidoscópio" />
+        <selector id="mode" label="Mode" default="0"
+                  options="Mirror Horizontal|Mirror Vertical|Quadrants|Kaleidoscope" />
         <slider id="slices" label="Fatias" default="6" min="2" max="24" step="1" type="integer" />
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <slider id="rotation" label="Rotação" default="0.0" min="-180.0" max="180.0" step="1.0" snap="0.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="rotation" label="Rotation" default="0.0" min="-180.0" max="180.0" step="1.0" snap="0.0" />
     </params>
 
     <shader><![CDATA[

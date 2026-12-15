@@ -66,8 +66,8 @@ object EngineDebug {
 }
 
 class EngineThread(private val background: Int, context: Context? = null, private val preferOpenGl: () -> Boolean = { false }) {
-    private val gpuCheck = context?.let { GpuCheck(it.applicationContext) }
-    internal val appContext = context?.applicationContext
+    private val gpuCheck = context?.let { GpuCheck(it.applicationContext ?: it) }
+    internal val appContext = context?.applicationContext ?: context
     private val gpuCache = context?.cacheDir
     private val thread = HandlerThread("am-engine").apply { start() }
     private val handler = Handler(thread.looper)
@@ -171,6 +171,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
             try {
                 setEngineScene(Scene.parse(xml))
                 val pixels = engine().still(100.0, 128, 128)
+                drainXmlFxErrorToast()
                 pixels != null && (3 until pixels.size step 4).any { pixels[it].toInt() != 0 }
             } finally { shown?.let { setEngineScene(it) } }
         }
@@ -248,7 +249,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 val res = runCatching { native.loadEffect(xml) }.getOrElse { e -> "shader error: ${e.message}" }
                 loadedXmlIds.add(id)
                 val firstLine = res.substringBefore('\n')
-                if (firstLine != "ok") showXmlFxDebugToast("load [$id]: $firstLine")
+                if (firstLine != "ok") Log.e("AMGlXmlFx", "load [$id]: $firstLine")
             } else if (id.startsWith("nova.effect.") || !id.startsWith("absent.")) {
                 unresolved.add(id)
             }
@@ -261,7 +262,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 loadedXmlIds.add(id)
                 unresolved.remove(id)
                 val firstLine = res.substringBefore('\n')
-                if (firstLine != "ok") showXmlFxDebugToast("load [$id]: $firstLine")
+                if (firstLine != "ok") Log.e("AMGlXmlFx", "load [$id]: $firstLine")
             }
             if (unresolved.isNotEmpty()) {
                 val addedDefs = runCatching { AddedEffectStore(ctx).definitions() }.getOrDefault(emptyList())
@@ -271,7 +272,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                     val res = runCatching { native.loadEffect(xml) }.getOrElse { e -> "shader error: ${e.message}" }
                     loadedXmlIds.add(def.id)
                     val firstLine = res.substringBefore('\n')
-                    if (firstLine != "ok") showXmlFxDebugToast("load [${def.id}]: $firstLine")
+                    if (firstLine != "ok") Log.e("AMGlXmlFx", "load [${def.id}]: $firstLine")
                 }
             }
         }
@@ -759,12 +760,15 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         handler.postDelayed({ if (watchedFrames > 0 && !watchPaused && engine?.failed != true) { watchedFrames = -1; gpuCheck?.survived() } }, SURVIVE_MS)
     }
 
+    @Volatile private var activeXmlFxToast: android.widget.Toast? = null
+
     private fun showXmlFxDebugToast(message: String) {
         if (!app.absentmotion.BuildConfig.DEBUG) return
         Log.e("AMGlXmlFx", message)
         val ctx = appContext ?: return
         Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(ctx, "XML FX: $message", android.widget.Toast.LENGTH_LONG).show()
+            activeXmlFxToast?.cancel()
+            activeXmlFxToast = android.widget.Toast.makeText(ctx, "XML FX: $message", android.widget.Toast.LENGTH_LONG).also { it.show() }
         }
     }
 
@@ -833,7 +837,10 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 try {
                     prepareTextTime(timeMs)
                     val started = System.nanoTime()
-                    engine().previewStill(timeMs.toDouble(), width, height, accurateBlur).also { lastStillMs = (System.nanoTime() - started) / 1e6 }
+                    engine().previewStill(timeMs.toDouble(), width, height, accurateBlur).also {
+                        lastStillMs = (System.nanoTime() - started) / 1e6
+                        drainXmlFxErrorToast()
+                    }
                 } finally {
                     capturing = false
                     prepareTextTime(requestedView?.timeMs ?: 0)
@@ -936,6 +943,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 val start = System.nanoTime()
                 val pixels = engine().still(timeMs.toDouble(), width, height)
                 lastStillMs = (System.nanoTime() - start) / 1e6
+                drainXmlFxErrorToast()
                 pixels != null && writePng(pixels, width, height, file)
             }
             videos?.withExact(document, timeMs) { draw() } ?: draw()
@@ -960,24 +968,24 @@ class EngineThread(private val background: Int, context: Context? = null, privat
 
     inner class ExportSession internal constructor(private val document: Scene, private val smoothing: Smoothing, private val fps: Int) {
         suspend fun still(timeMs: Int, width: Int, height: Int): ByteArray? =
-            atFrame(document, timeMs, smoothing, fps) { engine().still(timeMs.toDouble(), width, height) }
+            atFrame(document, timeMs, smoothing, fps) { engine().still(timeMs.toDouble(), width, height).also { drainXmlFxErrorToast() } }
 
         suspend fun previewStill(timeMs: Int, width: Int, height: Int, accurateBlur: Boolean): ByteArray? =
-            atFrame(document, timeMs, smoothing, fps) { engine().previewStill(timeMs.toDouble(), width, height, accurateBlur) }
+            atFrame(document, timeMs, smoothing, fps) { engine().previewStill(timeMs.toDouble(), width, height, accurateBlur).also { drainXmlFxErrorToast() } }
 
         suspend fun attach(surface: Surface): Long = withContext(dispatcher) { engine().attach(surface, forEncoder = true) }
 
         suspend fun detach(target: Long) = withContext(NonCancellable + dispatcher) { engine?.detach(target) }
 
         suspend fun render(target: Long, timeMs: Int, presentTimeNs: Long): Boolean =
-            atFrame(document, timeMs, smoothing, fps) { engine().renderFrame(target, timeMs.toDouble(), 0xFF000000.toInt(), presentTimeNs) == 0 }
+            atFrame(document, timeMs, smoothing, fps) { (engine().renderFrame(target, timeMs.toDouble(), 0xFF000000.toInt(), presentTimeNs) == 0).also { drainXmlFxErrorToast() } }
 
         suspend fun stampsPresentTime(): Boolean = withContext(dispatcher) { engine().displayTiming }
 
         suspend fun openGl(): Boolean = withContext(dispatcher) { engine().openGl }
 
         suspend fun renderInto(buffer: HardwareBuffer, timeMs: Int): Boolean =
-            atFrame(document, timeMs, smoothing, fps) { engine().renderBuffer(buffer, timeMs.toDouble(), 0xFF000000.toInt()) == 0 }
+            atFrame(document, timeMs, smoothing, fps) { (engine().renderBuffer(buffer, timeMs.toDouble(), 0xFF000000.toInt()) == 0).also { drainXmlFxErrorToast() } }
 
         suspend fun releaseBuffers() = withContext(NonCancellable + dispatcher) { engine?.releaseBuffers() }
     }

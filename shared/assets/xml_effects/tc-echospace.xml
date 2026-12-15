@@ -16,7 +16,7 @@
     id="nova.effect.tc-echospace"
     name="Echospace"
     name-en="Echospace"
-    desc="Cópias da camada com deslocamento, giro, escala e opacidade crescentes. Inspirado no Echospace do Trapcode."
+    desc="Copies of the layer with growing offset, rotation, scale and fade. Inspired by Trapcode Echospace."
     desc-en="Copies of the layer with growing offset, rotation, scale and fade. Inspired by Trapcode Echospace."
     category="stylize"
     tags="echospace,trapcode,eco,echo,copias,clones,repetir,duplicar,rastro,trail">

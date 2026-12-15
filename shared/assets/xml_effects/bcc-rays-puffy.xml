@@ -9,7 +9,7 @@
     id="nova.effect.bccrayspuffy"
     name="BCC Rays Puffy"
     name-en="BCC Rays Puffy"
-    desc="Os Rays Puffy do BCC: raios saindo do centro com volume (ruido radial). APROXIMADO."
+    desc="BCC&#x27;s Rays Puffy: rays from a center with volumetric puffiness (radial noise). APPROXIMATE."
     desc-en="BCC's Rays Puffy: rays from a center with volumetric puffiness (radial noise). APPROXIMATE."
     category="light"
     blend="mode"

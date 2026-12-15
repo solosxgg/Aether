@@ -32,7 +32,7 @@
     id="nova.effect.ccsmear"
     name="CC Smear"
     name-en="CC Smear"
-    desc="O CC Smear do After Effects: arrasta a imagem do From para o To, como tinta fresca puxada por um dedo, com a borda macia no Radius."
+    desc="After Effects&#x27; CC Smear: drags the image from From towards To, like wet paint pulled by a finger, with a soft edge set by Radius."
     desc-en="After Effects' CC Smear: drags the image from From towards To, like wet paint pulled by a finger, with a soft edge set by Radius."
     category="distort"
     pontos="camada"

@@ -31,7 +31,7 @@
     id="nova.effect.squadtone"
     name="S_QuadTone"
     name-en="S_QuadTone"
-    desc="O QuadTone do Sapphire: troca o brilho da imagem por quatro cores, cada uma num nível de brilho, com transições suaves."
+    desc="Sapphire&#x27;s QuadTone: maps the image&#x27;s brightness to four colors, each at its own brightness, with soft transitions."
     desc-en="Sapphire's QuadTone: maps the image's brightness to four colors, each at its own brightness, with soft transitions."
     category="color"
     tags="s_quadtone,quadtone,quad tone,quatro cores,four tone,duotone,tritone,gradiente,gradient map,sapphire,boris,after effects">

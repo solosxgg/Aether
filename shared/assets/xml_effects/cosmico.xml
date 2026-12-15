@@ -50,9 +50,9 @@
 -->
 <effect
     id="nova.effect.cosmico"
-    name="Cósmico"
+    name="Cosmic"
     name-en="Cosmic"
-    desc="O Cosmic (Loophouse) do After Effects: degradê de paleta com relevo, turbulência, glow, grão e difusão óptica."
+    desc="After Effects&#x27; Cosmic (Loophouse): palette gradient with depth, turbulence, glow, grain and optical diffusion."
     desc-en="After Effects' Cosmic (Loophouse): palette gradient with depth, turbulence, glow, grain and optical diffusion."
     category="generate"
     tags="cosmic,cosmico,cósmico,loophouse,gradiente,gradient,degrade,degradê,paleta,palette,relevo,depth,bulge,glow,brilho,grao,grão,grain,difusao,difusão,diffusion,iridescente,holografico,texto,text">

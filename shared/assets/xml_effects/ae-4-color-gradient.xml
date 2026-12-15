@@ -31,7 +31,7 @@
     id="nova.effect.ae4colorgradient"
     name="4-Color Gradient (AE)"
     name-en="4-Color Gradient (AE)"
-    desc="O 4-Color Gradient do After Effects: quatro pontos de cor, com Blend em px, Opacity e Blending Mode."
+    desc="After Effects&#x27; 4-Color Gradient: four colour points, with Blend in px, Opacity and Blending Mode."
     desc-en="After Effects' 4-Color Gradient: four colour points, with Blend in px, Opacity and Blending Mode."
     category="procedural"
     tags="4-color gradient,4 color gradient,gradiente,4 cores,quatro cores,degrade,after effects,cc,soft light,hue,color">

@@ -28,9 +28,9 @@
 -->
 <effect
     id="nova.effect.am-timequant"
-    name="Quantização de tempo"
+    name="Time Quantization"
     name-en="Time Quantization"
-    desc="Faz com que o tempo passe em etapas, mas apenas para esta camada (o Time Quantization do Alight Motion)."
+    desc="Causes time to pass in steps, but just for this layer (Alight Motion&#x27;s Time Quantization)."
     desc-en="Causes time to pass in steps, but just for this layer (Alight Motion's Time Quantization)."
     category="stylize"
     stage="transform"
@@ -39,7 +39,7 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="stepsPerSecond" label="Passos/seg" default="5" min="1" max="120" step="1" />
+        <spinner id="stepsPerSecond" label="Steps/sec" default="5" min="1" max="120" step="1" />
     </params>
 
     <shader><![CDATA[

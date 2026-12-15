@@ -39,9 +39,9 @@
 -->
 <effect
     id="nova.effect.am-block-dissolve"
-    name="Dissolver o bloco"
+    name="Block Dissolve"
     name-en="Block Dissolve"
-    desc="Remove aleatoriamente pedaços retangulares da camada alinhados a uma grade, deixando-os transparentes. Anime a Intensidade para sumir com mais e mais blocos ao longo do tempo (o Block Dissolve do Alight Motion)."
+    desc="Randomly removes grid-aligned rectangular pieces from the layer by making them transparent. Keyframe the Strength to remove more and more blocks over time (Alight Motion&#x27;s Block Dissolve)."
     desc-en="Randomly removes grid-aligned rectangular pieces from the layer by making them transparent. Keyframe the Strength to remove more and more blocks over time (Alight Motion's Block Dissolve)."
     category="matte"
     tags="dissolver,bloco,blocos,xadrez,transição,sumir,aleatório,block dissolve,checker dissolve,alight motion"
@@ -50,15 +50,15 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <spinner id="amount" label="Intensidade" default="0.75" min="0.0" max="1.0" step="0.005" />
-        <spinner id="size" label="Tamanho" default="10.0" min="1.0" max="500.0" step="1.0" />
+        <spinner id="amount" label="Intensity" default="0.75" min="0.0" max="1.0" step="0.005" />
+        <spinner id="size" label="Size" default="10.0" min="1.0" max="500.0" step="1.0" />
         <!-- `<point>` do AM: valor cru, X e Y. Faixa e passo os dele (`min="0.01,0.01" max="10, 10"`). -->
-        <point id="stretch" label="Esticar" spinner="true" defaultX="1.0" defaultY="1.0" min="0.01" max="10.0"
+        <point id="stretch" label="Stretch" spinner="true" defaultX="1.0" defaultY="1.0" min="0.01" max="10.0"
             step="0.01" />
-        <spinner id="seed" label="Semente" default="0.0" min="0.0" max="5.0" step="0.01" />
-        <spinner id="fade" label="Desaparecer" default="0.0" min="0.0" max="0.5" step="0.01" />
+        <spinner id="seed" label="Seed" default="0.0" min="0.0" max="5.0" step="0.01" />
+        <spinner id="fade" label="Fade" default="0.0" min="0.0" max="0.5" step="0.01" />
         <!-- Sem padrão, faixa nem passo no AM: (0, 0), ±9999 e 1 (`readPointParam`). -->
-        <point id="offset" label="Deslocamento" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
+        <point id="offset" label="Offset" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
     </params>
 

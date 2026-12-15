@@ -11,8 +11,8 @@
     id="nv.effect.nodevideo-camera-render-motion-vector"
     name="Camera Render Motion Vector (NV)"
     name-en="Camera Render Motion Vector (NV)"
-    desc="NodeVideo effect 'NodeVideo/Camera_render_motion_vector', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Camera_render_motion_vector', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Camera_render_motion_vector&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Camera_render_motion_vector&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

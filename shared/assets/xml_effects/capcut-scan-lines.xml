@@ -7,7 +7,7 @@
     id="nova.effect.capcut.scan-lines"
     name="Scan Lines (CapCut)"
     name-en="Scan Lines (CapCut)"
-    desc="Faixas escuras horizontais no estilo CRT."
+    desc="Horizontal dark CRT-style scan lines."
     desc-en="Horizontal dark CRT-style scan lines."
     category="capcut"
     blend="mode"
@@ -15,9 +15,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="density" label="Densidade" default="240.0" min="40.0" max="900.0" step="2.0" />
-        <slider id="intensity" label="Intensidade" default="0.35" min="0.0" max="1.0" step="0.01" />
-        <slider id="thickness" label="Espessura" default="0.5" min="0.05" max="0.95" step="0.01" />
+        <slider id="density" label="Density" default="240.0" min="40.0" max="900.0" step="2.0" />
+        <slider id="intensity" label="Intensity" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="thickness" label="Thickness" default="0.5" min="0.05" max="0.95" step="0.01" />
     </params>
 
     <shader><![CDATA[

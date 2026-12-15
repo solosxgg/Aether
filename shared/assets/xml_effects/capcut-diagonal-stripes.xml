@@ -6,7 +6,7 @@
     id="nova.effect.capcut.diagonal.stripes"
     name="Diagonal Stripes (CapCut)"
     name-en="Diagonal Stripes (CapCut)"
-    desc="Listras diagonais animadas."
+    desc="Animated diagonal stripes overlay."
     desc-en="Animated diagonal stripes overlay."
     category="capcut"
     blend="mode"
@@ -14,10 +14,10 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="frequency" label="Frequência" default="40.0" min="4.0" max="120.0" step="1.0" />
-        <slider id="speed" label="Velocidade" default="0.5" min="-3.0" max="3.0" step="0.05" />
-        <slider id="opacity" label="Opacidade" default="0.3" min="0.0" max="1.0" step="0.01" />
-        <color id="stripeColor" label="Cor" default="#FFFFFF" />
+        <slider id="frequency" label="Frequency" default="40.0" min="4.0" max="120.0" step="1.0" />
+        <slider id="speed" label="Speed" default="0.5" min="-3.0" max="3.0" step="0.05" />
+        <slider id="opacity" label="Opacity" default="0.3" min="0.0" max="1.0" step="0.01" />
+        <color id="stripeColor" label="Color" default="#FFFFFF" />
     </params>
 
     <shader><![CDATA[

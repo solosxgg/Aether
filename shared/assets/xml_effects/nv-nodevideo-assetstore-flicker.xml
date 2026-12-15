@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-assetstore-flicker"
     name="Flicker (NV)"
     name-en="Flicker (NV)"
-    desc="NodeVideo Asset Store effect 'flicker', decompiled do bundle .unity3d."
-    desc-en="NodeVideo Asset Store effect 'flicker', decompiled do bundle .unity3d."
+    desc="NodeVideo Asset Store effect &#x27;flicker&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo Asset Store effect &#x27;flicker&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 
@@ -30,10 +30,10 @@
         <slider id="_phase_r" label="Phase R" default="0" min="0" max="5" step="0.01" />
         <slider id="_phase_g" label="Phase G" default="0" min="0" max="5" step="0.01" />
         <slider id="_phase_b" label="Phase B" default="0" min="0" max="5" step="0.01" />
-        <slider id="_amplitude_lum" label="Amplitude Lum" default="0.5" min="0" max="2" step="0.01" />
-        <slider id="_amplitude_r" label="Amplitude R" default="1" min="0" max="2" step="0.01" />
-        <slider id="_amplitude_g" label="Amplitude G" default="1" min="0" max="2" step="0.01" />
-        <slider id="_amplitude_b" label="Amplitude B" default="1" min="0" max="2" step="0.01" />
+        <slider id="_amplitude_lum" label="Luma Amplitude" default="0.5" min="0" max="2" step="0.01" />
+        <slider id="_amplitude_r" label="R Amplitude" default="1" min="0" max="2" step="0.01" />
+        <slider id="_amplitude_g" label="G Amplitude" default="1" min="0" max="2" step="0.01" />
+        <slider id="_amplitude_b" label="B Amplitude" default="1" min="0" max="2" step="0.01" />
     </params>
 
     <shader><![CDATA[

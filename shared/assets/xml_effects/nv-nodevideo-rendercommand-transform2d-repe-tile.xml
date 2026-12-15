@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-rendercommand-transform2d-repe-tile"
     name="Rendercommand Transform2D Repe Tile (NV)"
     name-en="Rendercommand Transform2D Repe Tile (NV)"
-    desc="NodeVideo effect 'NodeVideo/RenderCommand_transform2d_repe_tile', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RenderCommand_transform2d_repe_tile', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RenderCommand_transform2d_repe_tile&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RenderCommand_transform2d_repe_tile&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

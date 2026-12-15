@@ -25,7 +25,7 @@
     id="nova.effect.shockring"
     name="YY ShockRing"
     name-en="YY ShockRing"
-    desc="Um anel de onda de choque com degradê de duas cores, suave e com dispersão: impactos, pulsos e ondas."
+    desc="A two-color shockwave ring, smooth and scattered: impacts, pulses and waves."
     desc-en="A two-color shockwave ring, smooth and scattered: impacts, pulses and waves."
     category="generate"
     tags="yy shockring,shockring,shock ring,onda de choque,shockwave,anel,ring,pulso,pulse,impacto,impact,andrew yang">

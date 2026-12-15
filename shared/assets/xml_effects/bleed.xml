@@ -45,9 +45,9 @@
 -->
 <effect
     id="nova.effect.bleed"
-    name="Sangue escorrendo"
+    name="Bleed"
     name-en="Bleed"
-    desc="O texto (ou qualquer forma) vira sangue escorrendo: gotas que descem, corpo brilhante, bisel e reflexos — o template Bleed do After Effects."
+    desc="Turns text (or any shape) into dripping blood: falling drips, glossy body, bevel and reflections — After Effects&#x27; Bleed template."
     desc-en="Turns text (or any shape) into dripping blood: falling drips, glossy body, bevel and reflections — After Effects' Bleed template."
     category="stylize"
     tags="bleed,sangue,blood,escorrendo,dripping,drip,gotas,terror,horror,halloween,texto,text,liquido,líquido,liquid,tinta,paint,derreter,melt"

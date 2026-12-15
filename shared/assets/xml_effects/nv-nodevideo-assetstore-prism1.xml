@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-assetstore-prism1"
     name="Prism1 (NV)"
     name-en="Prism1 (NV)"
-    desc="NodeVideo Asset Store effect 'prism1', decompiled do bundle .unity3d."
-    desc-en="NodeVideo Asset Store effect 'prism1', decompiled do bundle .unity3d."
+    desc="NodeVideo Asset Store effect &#x27;prism1&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo Asset Store effect &#x27;prism1&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

@@ -23,7 +23,7 @@
     id="nova.effect.swarpwaves"
     name="S_WarpWaves"
     name-en="S_WarpWaves"
-    desc="O Warp Waves do Sapphire: a camada ondula em ondas retas, com direção, deslocamento e fase animável, igual ao After Effects."
+    desc="Sapphire&#x27;s Warp Waves: the layer ripples in straight waves, with direction, displacement and an animatable phase, as in After Effects."
     desc-en="Sapphire's Warp Waves: the layer ripples in straight waves, with direction, displacement and an animatable phase, as in After Effects."
     category="distort"
     stage="warpbubble"

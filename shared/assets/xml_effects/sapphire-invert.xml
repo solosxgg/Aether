@@ -22,7 +22,7 @@
     id="nova.effect.sinvert"
     name="S_Invert"
     name-en="S_Invert"
-    desc="O Invert do Sapphire: inverte brilho e cor em separado, por canal, com saturação e tons de luz e sombra."
+    desc="Sapphire&#x27;s Invert: inverts luma and chroma separately, per channel, with saturation and light/dark tints."
     desc-en="Sapphire's Invert: inverts luma and chroma separately, per channel, with saturation and light/dark tints."
     category="color"
     tags="s_invert,sapphire,invert,inverter,negativo,luma,chroma,boris,after effects">

@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.chromab"
-    name="Aberração Cromática (Blurrr)"
+    name="Chromatic Aberration (Blurrr)"
     name-en="Chromatic Aberration (Blurrr)"
-    desc="Fringe de cor nas bordas, mais forte longe do centro."
+    desc="Color fringing at the edges, stronger away from center."
     desc-en="Color fringing at the edges, stronger away from center."
     category="blur"
     tags="blurrr,aberracao,chromatic,fringe,lente,blur">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="strength" label="Intensidade" default="0.02" min="0.0" max="0.15" step="0.001" />
-        <slider id="power"    label="Queda" default="2.0" min="1.0" max="5.0" step="0.1" />
-        <point  id="center"   label="Centro" default-x="0.5" default-y="0.5" />
+        <slider id="strength" label="Intensity" default="0.02" min="0.0" max="0.15" step="0.001" />
+        <slider id="power"    label="Falloff" default="2.0" min="1.0" max="5.0" step="0.1" />
+        <point  id="center"   label="Center" default-x="0.5" default-y="0.5" />
     </params>
 
     <passes><pass /></passes>

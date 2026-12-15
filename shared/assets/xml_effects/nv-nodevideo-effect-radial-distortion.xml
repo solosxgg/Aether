@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-effect-radial-distortion"
     name="Effect Radial Distortion (NV)"
     name-en="Effect Radial Distortion (NV)"
-    desc="NodeVideo effect 'NodeVideo/Effect_radial_distortion', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Effect_radial_distortion', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Effect_radial_distortion&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Effect_radial_distortion&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

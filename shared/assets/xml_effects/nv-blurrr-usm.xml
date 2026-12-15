@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.usm"
-    name="Máscara de Nitidez (Blurrr)"
+    name="Unsharp Mask (Blurrr)"
     name-en="Unsharp Mask (Blurrr)"
-    desc="Desfoca, subtrai do original, amplia a diferença — nitidez clássica."
+    desc="Blur, subtract from the source, amplify the difference — classic sharpening."
     desc-en="Blur, subtract from the source, amplify the difference — classic sharpening."
     category="blur"
     tags="blurrr,usm,unsharp,mask,nitidez,sharpen,blur">
@@ -11,9 +11,9 @@
     <params>
         <texture id="inputImg" src="content" />
         <texture id="hblur" src="buffer" />
-        <slider id="radius"    label="Raio"       default="2.0" min="0.5" max="20.0" passo="0.1" />
-        <slider id="amount"    label="Intensidade" default="0.8" min="0.0" max="3.0"  passo="0.05" />
-        <slider id="threshold" label="Limiar"     default="0.02" min="0.0" max="0.5" passo="0.005" />
+        <slider id="radius"    label="Radius"       default="2.0" min="0.5" max="20.0" passo="0.1" />
+        <slider id="amount"    label="Intensity" default="0.8" min="0.0" max="3.0"  passo="0.05" />
+        <slider id="threshold" label="Threshold"     default="0.02" min="0.0" max="0.5" passo="0.005" />
     </params>
 
     <passes>

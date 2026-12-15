@@ -38,7 +38,7 @@
     id="nova.effect.aedropshadow"
     name="Drop Shadow (AE)"
     name-en="Drop Shadow (AE)"
-    desc="O Drop Shadow do After Effects, igual pixel a pixel: a sombra da camada, com direção, distância e suavidade."
+    desc="After Effects&#x27; Drop Shadow, pixel for pixel: the layer&#x27;s shadow, with direction, distance and softness."
     desc-en="After Effects' Drop Shadow, pixel for pixel: the layer's shadow, with direction, distance and softness."
     category="stylize"
     tags="drop shadow,sombra,sombra projetada,shadow,profundidade,after effects,adbe"
@@ -49,12 +49,12 @@
         <texture id="dsA" src="buffer" margin="256" />
         <texture id="dsB" src="buffer" margin="256" />
 
-        <color id="shadowColor" label="Cor da sombra" default="#000000" />
-        <slider id="opacity" label="Opacidade" default="0.5" min="0.0" max="1.0" step="0.001" type="percent" snap="0.5,1.0" />
-        <slider id="direction" label="Direção" default="135.0" min="-32000.0" max="32000.0" step="1.0" type="angle" snap="135.0" />
-        <slider id="shadowDistance" label="Distância" default="5.0" min="0.0" max="4000.0" step="0.1" snap="5.0" />
-        <slider id="softness" label="Suavidade da sombra" default="0.0" min="0.0" max="30000.0" step="0.1" snap="0.0" />
-        <switch id="shadowOnly" label="Só a sombra" default="false" />
+        <color id="shadowColor" label="Shadow Color" default="#000000" />
+        <slider id="opacity" label="Opacity" default="0.5" min="0.0" max="1.0" step="0.001" type="percent" snap="0.5,1.0" />
+        <slider id="direction" label="Direction" default="135.0" min="-32000.0" max="32000.0" step="1.0" type="angle" snap="135.0" />
+        <slider id="shadowDistance" label="Distance" default="5.0" min="0.0" max="4000.0" step="0.1" snap="5.0" />
+        <slider id="softness" label="Shadow Softness" default="0.0" min="0.0" max="30000.0" step="0.1" snap="0.0" />
+        <switch id="shadowOnly" label="Shadow Only" default="false" />
     </params>
 
     <!-- Na vitrine: a sombra padrão do AE (5 px, dura) quase some na miniatura. (0.712.0) -->

@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-rendercommand-blend-trans"
     name="Rendercommand  Blend Trans (NV)"
     name-en="Rendercommand  Blend Trans (NV)"
-    desc="NodeVideo effect 'NodeVideo/RenderCommand__blend_trans', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RenderCommand__blend_trans', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RenderCommand__blend_trans&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RenderCommand__blend_trans&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

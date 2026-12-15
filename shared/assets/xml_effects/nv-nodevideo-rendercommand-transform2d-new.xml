@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-rendercommand-transform2d-new"
     name="Rendercommand Transform2D New (NV)"
     name-en="Rendercommand Transform2D New (NV)"
-    desc="NodeVideo effect 'NodeVideo/RenderCommand_transform2d_new', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RenderCommand_transform2d_new', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RenderCommand_transform2d_new&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RenderCommand_transform2d_new&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 
@@ -18,7 +18,7 @@
         <texture id="inputImg" src="content" />
         <texture id="camera_tracker_mask" src="content" empty="transparent" />
         <texture id="MainTex" src="content" empty="transparent" />
-        <slider id="_do_motion_warp" type="integer" label="Do Motion Warp" default="0" min="0" max="10" step="1" />
+        <slider id="_do_motion_warp" type="integer" label="From Motion Warp" default="0" min="0" max="10" step="1" />
         <point id="_asset_size" label="Asset Size" defaultX="0.5" defaultY="0.5" />
         <point id="_norm_size" label="Norm Size" defaultX="0.5" defaultY="0.5" />
         <slider id="_asset_rotation" type="integer" label="Asset Rotation" default="0" min="-180" max="180" step="1" />

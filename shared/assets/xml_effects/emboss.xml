@@ -12,9 +12,9 @@
 -->
 <effect
     id="nova.effect.emboss"
-    name="Relevo"
+    name="Emboss"
     name-en="Emboss"
-    desc="Ilumina o brilho da imagem de lado, como gravado em metal."
+    desc="Relief from the image gradient."
     desc-en="Relief from the image gradient."
     category="stylize"
     blend="mode"
@@ -23,17 +23,17 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="angle" label="Direção da luz"
+        <slider id="angle" label="Light Direction"
                 default="135.0" min="-180.0" max="180.0" step="1.0" type="angle"
                 snap="0.0,45.0,135.0,-135.0" />
 
-        <slider id="relief" label="Altura"
+        <slider id="relief" label="Height"
                 default="2.0" min="0.2" max="20.0" step="0.1" />
 
-        <slider id="contrast" label="Contraste"
+        <slider id="contrast" label="Contrast"
                 default="2.0" min="0.1" max="10.0" step="0.1" snap="1.0" />
 
-        <slider id="keepColor" label="Manter a cor"
+        <slider id="keepColor" label="Preserve Color"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
 
     </params>

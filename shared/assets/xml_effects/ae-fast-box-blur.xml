@@ -14,7 +14,7 @@
     id="nova.effect.ae.fastboxblur"
     name="Fast Box Blur"
     name-en="Fast Box Blur"
-    desc="O Fast Box Blur do AE: 3 iteracoes de box separavel — aproxima Gaussiana com N=3. EXATO para N=3 r=1."
+    desc="AE&#x27;s Fast Box Blur: 3 iterations of separable box — approximates Gaussian at N=3. EXACT for N=3 r=1."
     desc-en="AE's Fast Box Blur: 3 iterations of separable box — approximates Gaussian at N=3. EXACT for N=3 r=1."
     category="blur"
     tags="fast box blur,box blur,gaussian,blur,ae,adobe">

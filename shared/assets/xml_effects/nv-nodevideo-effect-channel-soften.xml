@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-effect-channel-soften"
     name="Effect Channel Soften (NV)"
     name-en="Effect Channel Soften (NV)"
-    desc="NodeVideo effect 'NodeVideo/Effect_Channel_soften', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Effect_Channel_soften', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Effect_Channel_soften&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Effect_Channel_soften&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

@@ -11,7 +11,7 @@
     id="nova.effect.ae.ramp"
     name="Ramp (AE)"
     name-en="Ramp (AE)"
-    desc="O Ramp do AE: gradiente linear ou radial com dois pontos e duas cores. EXATO."
+    desc="AE&#x27;s Ramp: linear or radial gradient with two points and two colors. EXACT."
     desc-en="AE's Ramp: linear or radial gradient with two points and two colors. EXACT."
     category="generate"
     tags="ramp,gradient,gradiente,ramp linear,ramp radial,ae,adobe">

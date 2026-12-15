@@ -30,9 +30,9 @@
 -->
 <effect
     id="nova.effect.am-gradient-map"
-    name="Mapa de gradiente (AM)"
+    name="Gradient Map (AM)"
     name-en="Gradient Map (AM)"
-    desc="Troca as cores da camada pelas de um gradiente de duas cores, pelo brilho (o Gradient Map do Alight Motion)."
+    desc="Maps colors in the layer onto a two-color gradient based on their lightness (Alight Motion&#x27;s Gradient Map)."
     desc-en="Maps colors in the layer onto a two-color gradient based on their lightness (Alight Motion's Gradient Map)."
     category="color"
     tags="mapa de gradiente,gradiente,degradê,brilho,luminância,duotone,duas cores,gradient map,gradient,alight motion">
@@ -40,8 +40,8 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="color1" label="Cor 1" default="#FFEE5533" />
-        <color id="color2" label="Cor 2" default="#FFFFEE88" />
+        <color id="color1" label="Color 1" default="#FFEE5533" />
+        <color id="color2" label="Color 2" default="#FFFFEE88" />
     </params>
 
     <shader><![CDATA[

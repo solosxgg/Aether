@@ -11,8 +11,8 @@
     id="nv.effect.nodevideo-camera-custom-particle"
     name="Camera Custom Particle (NV)"
     name-en="Camera Custom Particle (NV)"
-    desc="NodeVideo effect 'NodeVideo/Camera_custom_particle', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Camera_custom_particle', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Camera_custom_particle&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Camera_custom_particle&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

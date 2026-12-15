@@ -34,9 +34,9 @@
 -->
 <effect
     id="nova.effect.am-fractal-ridges"
-    name="Cristais fractais"
+    name="Fractal Ridges"
     name-en="Fractal Ridges"
-    desc="Desenha um padrão de cristas turbulentas geradas por procedimento nas partes opacas da camada (o Fractal Ridges do Alight Motion)."
+    desc="Renders a procedurally generated pattern of turbulent ridges in the opaque parts of the layer (Alight Motion&#x27;s Fractal Ridges)."
     desc-en="Renders a procedurally generated pattern of turbulent ridges in the opaque parts of the layer (Alight Motion's Fractal Ridges)."
     category="procedural"
     tags="cristais fractais,cristais,cristas,fractal,ruído,turbulência,mármore,rachaduras,raio,veias,textura,fractal ridges,ridges,ridged noise,alight motion"
@@ -50,18 +50,18 @@
         <!-- `<point>` do AM sem atributos: (0, 0), ±9999 e passo 1 (`readPointParam`), número cru. -->
         <point id="parr" label="Paralaxe" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0" max="9999.0"
             step="1.0" />
-        <point id="offs" label="Deslocamento" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
+        <point id="offs" label="Offset" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
         <!-- `<spinner>` como no AM: o `readSpinnerParam` dele lê `ticks` (as marcas claras) e não lê `snap`. -->
-        <spinner id="evolution" label="Evolução" default="0.0" min="-50.0" max="50.0" step="0.01" ticks="1.0" />
-        <spinner id="scale" label="Escala" default="1.0" min="0.01" max="50.0" step="0.01" ticks="1.0" />
+        <spinner id="evolution" label="Evolution" default="0.0" min="-50.0" max="50.0" step="0.01" ticks="1.0" />
+        <spinner id="scale" label="Scale" default="1.0" min="0.01" max="50.0" step="0.01" ticks="1.0" />
         <!-- `<point>` do AM com faixa e passo (`min="0.01,0.01" max="10, 10"`). -->
-        <point id="stretch" label="Esticar" spinner="true" defaultX="1.0" defaultY="1.0" min="0.01" max="10.0"
+        <point id="stretch" label="Stretch" spinner="true" defaultX="1.0" defaultY="1.0" min="0.01" max="10.0"
             step="0.01" />
-        <spinner id="intensity" label="Intensidade" default="1.0" min="0.1" max="1.5" step="0.01" ticks="0.5" />
-        <spinner id="seed" label="Semente" default="0.0" min="0.0" max="5.0" step="0.01" />
-        <color id="color1" label="Cor 1" default="#FF000000" alpha="true" />
-        <color id="color2" label="Cor 2" default="#FFFFFFFF" alpha="true" />
+        <spinner id="intensity" label="Intensity" default="1.0" min="0.1" max="1.5" step="0.01" ticks="0.5" />
+        <spinner id="seed" label="Seed" default="0.0" min="0.0" max="5.0" step="0.01" />
+        <color id="color1" label="Color 1" default="#FF000000" alpha="true" />
+        <color id="color2" label="Color 2" default="#FFFFFFFF" alpha="true" />
         <slider id="octaves" label="Oitavas" default="6" min="1" max="9" step="1" type="integer"
             ticks="1,2,3,4,5,6,7,8,9" />
     </params>

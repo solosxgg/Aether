@@ -45,7 +45,7 @@
     id="nova.effect.aelinearwipe"
     name="Linear Wipe (AE)"
     name-en="Linear Wipe (AE)"
-    desc="O Linear Wipe do After Effects, igual pixel a pixel: esconde a camada por uma linha reta, com borda suave."
+    desc="After Effects&#x27; Linear Wipe, pixel for pixel: hides the layer along a straight edge, with feather."
     desc-en="After Effects' Linear Wipe, pixel for pixel: hides the layer along a straight edge, with feather."
     category="matte"
     tags="linear wipe,cortina,transicao,wipe,revelar,varredura,alfa,after effects,adbe"
@@ -56,9 +56,9 @@
         <texture id="lwA" src="buffer" margin="256" />
         <texture id="lwB" src="buffer" margin="256" />
 
-        <slider id="completion" label="Transição (%)" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0,50.0,100.0" />
-        <slider id="wipeAngle" label="Ângulo" default="90.0" min="-32000.0" max="32000.0" step="1.0" type="angle" snap="0.0,90.0,180.0,-90.0" />
-        <slider id="feather" label="Suavidade" default="0.0" min="0.0" max="32000.0" step="0.1" snap="0.0" />
+        <slider id="completion" label="Transition (%)" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0,50.0,100.0" />
+        <slider id="wipeAngle" label="Angle" default="90.0" min="-32000.0" max="32000.0" step="1.0" type="angle" snap="0.0,90.0,180.0,-90.0" />
+        <slider id="feather" label="Smoothness" default="0.0" min="0.0" max="32000.0" step="0.1" snap="0.0" />
     </params>
 
     <!--

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.crt"
     name="CRT (CapCut)"
     name-en="CRT (CapCut)"
-    desc="Monitor CRT: scanlines e fósforo."
+    desc="CRT monitor: scanlines and phosphor."
     desc-en="CRT monitor: scanlines and phosphor."
     category="capcut"
     blend="mode"
@@ -15,8 +15,8 @@
     <params>
         <texture id="inputImg" src="content" />
         <slider id="scan" label="Scanlines" default="0.4" min="0.0" max="1.0" step="0.01" />
-        <slider id="phosphor" label="Fósforo RGB" default="0.3" min="0.0" max="1.0" step="0.01" />
-        <slider id="curve" label="Curvatura" default="0.15" min="0.0" max="0.5" step="0.01" />
+        <slider id="phosphor" label="RGB Phosphor" default="0.3" min="0.0" max="1.0" step="0.01" />
+        <slider id="curve" label="Curvature" default="0.15" min="0.0" max="0.5" step="0.01" />
     </params>
 
     <shader><![CDATA[

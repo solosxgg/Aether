@@ -48,7 +48,7 @@
     id="nova.effect.ccjaws"
     name="CC Jaws"
     name-en="CC Jaws"
-    desc="Abre a camada como uma boca dentada: dentes, mandíbula robô, blocos ou ondas, em qualquer direção."
+    desc="Opens the layer like a jaw with spikes, robot teeth, blocks or waves, in any direction."
     desc-en="Opens the layer like a jaw with spikes, robot teeth, blocks or waves, in any direction."
     category="matte"
     tags="cc jaws,jaws,mandibula,mandíbula,boca,dentes,transicao,transição,zigue-zague,zigzag,abrir"
@@ -58,27 +58,27 @@
         <texture id="inputImg" src="content" />
 
         <!-- Completion: 0 = camada inteira, 100 = sumiu. -->
-        <slider id="completion" label="Transição (%)"
+        <slider id="completion" label="Transition (%)"
                 default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0,50.0,100.0" />
 
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5"
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5"
                min="-1.0" max="2.0" unit="px" />
 
-        <slider id="direction" label="Direção"
+        <slider id="direction" label="Direction"
                 default="0.0" min="-180.0" max="180.0" step="1.0" type="angle"
                 snap="0.0,45.0,90.0,-45.0,-90.0,180.0,-180.0" />
 
         <!-- Height do AE: a altura do dente, em % da largura da camada. -->
-        <slider id="height" label="Altura (%)"
+        <slider id="height" label="Height (%)"
                 default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
 
         <!-- Width do AE: o período do dente é Width/50 da largura da camada
              (10 = cinco dentes no quadro). -->
-        <slider id="width" label="Largura"
+        <slider id="width" label="Width"
                 default="10.0" min="2.0" max="25.0" step="0.1" snap="10.0" />
 
-        <selector id="shape" label="Formato" default="0"
-                  options="Dentes|Mandíbula robô|Blocos|Ondas" />
+        <selector id="shape" label="Format" default="0"
+                  options="Teeth|Robot Jaw|Blocks|Waves" />
     </params>
 
     <preview>

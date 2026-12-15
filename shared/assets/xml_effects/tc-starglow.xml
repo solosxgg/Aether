@@ -23,7 +23,7 @@
     alcance="streakLength*max(lenUp,lenDown,lenLeft,lenRight,lenUpLeft,lenUpRight,lenDownLeft,lenDownRight)"
     name="Starglow"
     name-en="Starglow"
-    desc="Brilho em forma de estrela, com oito riscos de luz nos pontos claros. Inspirado no Starglow do Trapcode."
+    desc="Star-shaped glow with eight light streaks from the bright spots. Inspired by Trapcode Starglow."
     desc-en="Star-shaped glow with eight light streaks from the bright spots. Inspired by Trapcode Starglow."
     category="stylize"
     blend="true"

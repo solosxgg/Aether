@@ -34,9 +34,9 @@
 <effect
     id="nova.effect.lens-flare"
     alcance="0"
-    name="Reflexo de lente"
+    name="Lens Flare"
     name-en="Lens Flare"
-    desc="Fonte de luz com estrela, halo e os fantasmas alinhados no eixo óptico."
+    desc="A light source with star, halo and ghost reflections aligned along the optical axis."
     desc-en="A light source with star, halo and ghost reflections aligned along the optical axis."
     category="procedural"
     tags="lente,flare,reflexo,estrela,raios,luz,sol,fantasma">
@@ -44,27 +44,27 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="sourceAt" label="Fonte da luz" defaultX="0.2" defaultY="0.3" />
-        <slider id="brightness" label="Brilho"
+        <point id="sourceAt" label="Light Source" defaultX="0.2" defaultY="0.3" />
+        <slider id="brightness" label="Brightness"
                 default="1.0" min="0.0" max="4.0" step="0.05" snap="0.0" />
-        <color id="flareColor" group="Luz" label="Cor" default="#FFEFC2FF" />
-        <slider id="haloSize" group="Luz" label="Tamanho do halo"
+        <color id="flareColor" group="Light" label="Color" default="#FFEFC2FF" />
+        <slider id="haloSize" group="Light" label="Halo Size"
                 default="0.35" min="0.02" max="1.5" step="0.01" snap="0.0" />
 
         <!-- ============================== Estrela ========================== -->
-        <slider id="starPoints" group="Estrela" label="Pontas"
+        <slider id="starPoints" group="Star" label="Points"
                 default="6" min="2" max="12" step="1" type="integer" />
-        <slider id="starLength" group="Estrela" label="Comprimento"
+        <slider id="starLength" group="Star" label="Length"
                 default="0.8" min="0.0" max="2.0" step="0.05" snap="0.0" />
-        <slider id="starAngle" group="Estrela" label="Ângulo"
+        <slider id="starAngle" group="Star" label="Angle"
                 default="0.0" min="0.0" max="360.0" step="1.0" snap="0.0" />
 
         <!-- ============================== Fantasmas ======================== -->
-        <slider id="ghostCount" group="Fantasmas" label="Quantidade"
+        <slider id="ghostCount" group="Ghosts" label="Amount"
                 default="5" min="0" max="8" step="1" type="integer" />
-        <slider id="ghostSpread" group="Fantasmas" label="Dispersão"
+        <slider id="ghostSpread" group="Ghosts" label="Dispersion"
                 default="1.0" min="0.1" max="2.5" step="0.05" snap="0.0" />
-        <slider id="ghostSize" group="Fantasmas" label="Tamanho"
+        <slider id="ghostSize" group="Ghosts" label="Size"
                 default="0.06" min="0.005" max="0.3" step="0.005" snap="0.0" />
     </params>
 

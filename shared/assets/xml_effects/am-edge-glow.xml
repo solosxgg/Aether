@@ -46,9 +46,9 @@
 -->
 <effect
     id="nova.effect.am-edge-glow"
-    name="Brilho de Borda"
+    name="Edge Glow"
     name-en="Edge Glow"
-    desc="Detecta bordas em uma foto ou vídeo e cria um brilho ao redor delas (o Edge Glow do Alight Motion)."
+    desc="Detects edges in a photo or video and creates a glow around them (Alight Motion&#x27;s Edge Glow)."
     desc-en="Detects edges in a photo or video and creates a glow around them (Alight Motion's Edge Glow)."
     category="stylize"
     tags="brilho,borda,bordas,neon,contorno,detectar,sobel,glow,edge,desenho,alight motion"
@@ -72,20 +72,20 @@
         <!-- A saída do AM, em 8 bits como o alvo dele (pré-multiplicada, cor podendo passar do alfa). -->
         <texture id="brilho" src="buffer" />
 
-        <spinner id="smoothing" label="Suavização" default="5.0" min="1.0" max="10.0" step="0.01" />
-        <spinner id="threshold" label="Limite" default="0.7" min="0.0" max="1.0" step="0.01" />
-        <switch id="invert" label="Inverter" default="false" />
-        <spinner id="strength" label="Borrão" default="0.1" min="0.0" max="2.0" step="0.01" />
-        <spinner id="spread" label="Espalhar" default="1.5" min="0.0" max="3.0" step="0.01" />
-        <color id="fillColor" label="Cor" default="#FF0088FF" alpha="false" />
+        <spinner id="smoothing" label="Smoothing" default="5.0" min="1.0" max="10.0" step="0.01" />
+        <spinner id="threshold" label="Limit" default="0.7" min="0.0" max="1.0" step="0.01" />
+        <switch id="invert" label="Invert" default="false" />
+        <spinner id="strength" label="Blur" default="0.1" min="0.0" max="2.0" step="0.01" />
+        <spinner id="spread" label="Spread" default="1.5" min="0.0" max="3.0" step="0.01" />
+        <color id="fillColor" label="Color" default="#FF0088FF" alpha="false" />
         <!-- Slider do AM sem `step`: anda (máx − mín) ÷ 100 (`readSliderParam`). -->
-        <slider id="blend" label="Misturar" default="0.0" min="0.0" max="2.0" step="0.02" type="percent" ticks="1.0"
+        <slider id="blend" label="Blend" default="0.0" min="0.0" max="2.0" step="0.02" type="percent" ticks="1.0"
             snap="1.0" />
         <spinner id="gamma" label="Gama" default="1.0" min="0.01" max="9.99" step="0.005" ticks="0.5,1.0,2.0" />
-        <spinner id="brightness" label="Brilho" default="0.0" min="-1.0" max="1.0" step="0.01" ticks="0.0"
+        <spinner id="brightness" label="Brightness" default="0.0" min="-1.0" max="1.0" step="0.01" ticks="0.0"
             type="relative-percent" />
-        <color id="tintColor" label="Tonalidade" default="#FF000000" alpha="false" />
-        <spinner id="tint" label="Tonalidade" default="0.0" min="0.0" max="1.0" step="0.01" type="percent" />
+        <color id="tintColor" label="Tint" default="#FF000000" alpha="false" />
+        <spinner id="tint" label="Tint" default="0.0" min="0.0" max="1.0" step="0.01" type="percent" />
     </params>
 
     <passes>

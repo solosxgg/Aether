@@ -30,9 +30,9 @@
 -->
 <effect
     id="nova.effect.am-parenting-helper"
-    name="Auxiliar de camada pai"
+    name="Parenting Helper"
     name-en="Parenting Helper"
-    desc="Ajusta como a escala e a rotação da camada reagem às mudanças na escala e na rotação da camada pai (o Parenting Helper do Alight Motion)."
+    desc="Adjusts how the layer&#x27;s scale and rotation react to changes in the parent&#x27;s scale and rotation (Alight Motion&#x27;s Parenting Helper)."
     desc-en="Adjusts how the layer's scale and rotation react to changes in the parent's scale and rotation (Alight Motion's Parenting Helper)."
     category="distort"
     stage="transform"
@@ -41,19 +41,19 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <tip text="Para usar: Organize esta camada em outra usando o recurso Hierarquia de Camadas (este efeito deve ser aplicado a uma camada filho)"
+        <tip text="To use: Parent this layer to another using Layer Parenting (this effect shoud be applied to a child layer)"
             text-en="To use: Parent this layer to another using Layer Parenting (this effect shoud be applied to a child layer)" />
 
-        <selector id="scaleMode" label="Escala" style="radio" options="Normal|Locked|Weighted" default="0" />
-        <selector id="rotateMode" label="Rotação" style="radio" options="Normal|Locked|Weighted" default="0" />
+        <selector id="scaleMode" label="Scale" style="radio" options="Normal|Locked|Weighted" default="0" />
+        <selector id="rotateMode" label="Rotation" style="radio" options="Normal|Locked|Weighted" default="0" />
 
-        <spinner id="scaleWeight" label="Escala de Peso" default="1.0" min="-1000.0" max="1000.0" step="0.001"
+        <spinner id="scaleWeight" label="Weight Scale" default="1.0" min="-1000.0" max="1000.0" step="0.001"
             type="percent" ticks="0.5,1.0,1.5,2.0" enabled="false" enabledIf="scaleMode=2" />
-        <spinner id="rotateWeight" label="Peso de Rotação" default="1.0" min="-1000.0" max="1000.0" step="0.01"
+        <spinner id="rotateWeight" label="Rotation Weight" default="1.0" min="-1000.0" max="1000.0" step="0.01"
             type="percent" ticks="0.5,1.0,1.5,2.0" enabled="false" enabledIf="rotateMode=2" />
 
-        <selector id="autoRotate" label="Rotação Automática" style="radio" options="Desligado|Eixo X|Eixo Y" default="0" />
-        <spinner id="radiusAdjust" label="Ajuste de Raio" default="0.0" min="-1000.0" max="1000.0" step="0.1"
+        <selector id="autoRotate" label="Auto Rotation" style="radio" options="Off|X Axis|Y Axis" default="0" />
+        <spinner id="radiusAdjust" label="Radius Adjust" default="0.0" min="-1000.0" max="1000.0" step="0.1"
             ticks="0" enabled="false" enabledIf="autoRotate=1|2" />
     </params>
 

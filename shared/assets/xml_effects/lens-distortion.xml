@@ -8,9 +8,9 @@
 -->
 <effect
     id="nova.effect.lens-distortion"
-    name="Distorção de lente"
+    name="Lens Distortion"
     name-en="Lens Distortion"
-    desc="Curva a imagem como uma lente grande-angular."
+    desc="Barrel and pincushion, for correcting or faking a lens."
     desc-en="Barrel and pincushion, for correcting or faking a lens."
     category="distort"
     tags="lente,olho de peixe,barril,gopro,camera">
@@ -18,16 +18,16 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="strength" label="Curvatura"
+        <slider id="strength" label="Curvature"
                 default="0.35" min="-1.0" max="1.5" step="0.01" snap="0.0" />
 
-        <slider id="fine" label="Curvatura das quinas"
+        <slider id="fine" label="Corner Curvature"
                 default="0.0" min="-0.8" max="0.8" step="0.01" snap="0.0" />
 
-        <slider id="zoom" label="Aproximação"
+        <slider id="zoom" label="Approximation"
                 default="1.0" min="0.5" max="2.0" step="0.01" snap="1.0" />
 
-        <color id="edgeColor" label="Fora da imagem" default="#00000000" />
+        <color id="edgeColor" label="Outside Image" default="#00000000" />
     </params>
 
     <shader><![CDATA[

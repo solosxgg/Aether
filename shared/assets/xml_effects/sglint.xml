@@ -45,7 +45,7 @@
     alcance="size*max(sizeX,sizeY,sizeDiag1,sizeDiag2)*max(sizeRed,sizeGreen,sizeBlue)+3*thresholdBlur+3*blurGlint"
     name="S_Glint"
     name-en="S_Glint"
-    desc="O S_Glint do After Effects (Sapphire): estrelas de oito pontas saindo das áreas claras, com as cores abrindo em arco-íris ao longo do raio."
+    desc="After Effects&#x27; S_Glint (Sapphire): eight-pointed stars streaking out of the bright areas, with the colours fanning into a rainbow along each ray."
     desc-en="After Effects' S_Glint (Sapphire): eight-pointed stars streaking out of the bright areas, with the colours fanning into a rainbow along each ray."
     category="stylize"
     tags="s_glint,glint,sapphire,estrela,star,brilho,raios,rays,streak,sparkle,cintilar,glow,flare,star filter,filtro estrela">

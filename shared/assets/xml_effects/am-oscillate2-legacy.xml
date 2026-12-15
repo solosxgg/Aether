@@ -10,9 +10,9 @@
 -->
 <effect
     id="nova.effect.am-oscillate2-legacy"
-    name="Oscilar (antigo 2)"
+    name="Oscillate (legacy 2)"
     name-en="Oscillate (legacy 2)"
-    desc="O Oscilar antigo do Alight Motion (a segunda versão), dos projetos feitos antes da versão atual dele."
+    desc="Alight Motion&#x27;s old Oscillate (its second version), from projects made before its current version."
     desc-en="Alight Motion's old Oscillate (its second version), from projects made before its current version."
     category="distort"
     stage="transform"
@@ -22,10 +22,10 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="angle" label="Ângulo" default="45.0" min="-3600.0" max="3600.0" step="0.1" type="angle" />
-        <spinner id="freq" label="Frequência" default="2.0" min="0.0" max="16.0" step="0.01" type="hz" />
+        <spinner id="angle" label="Angle" default="45.0" min="-3600.0" max="3600.0" step="0.1" type="angle" />
+        <spinner id="freq" label="Frequency" default="2.0" min="0.0" max="16.0" step="0.01" type="hz" />
         <spinner id="mag" label="Magnitude" default="25.0" min="1.0" max="500.0" step="0.1" />
-        <selector id="type" label="Onda" options="Seno|Triângulo" default="0" />
+        <selector id="type" label="Wave" options="Sine|Triangle" default="0" />
         <spinner id="phase" label="Fase" default="0.0" min="0.0" max="1000.0" step="0.01" ticks="1.0,2.0,3.0,4.0,5.0" />
     </params>
 

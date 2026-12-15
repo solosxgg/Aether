@@ -33,9 +33,9 @@
 -->
 <effect
     id="nova.effect.voronoi"
-    name="Células (Voronoi)"
+    name="Voronoi Cells"
     name-en="Voronoi Cells"
-    desc="Padrão de células do ponto mais próximo num grid de pontos sorteados."
+    desc="Cell pattern from nearest-point distance over a scattered grid."
     desc-en="Cell pattern from nearest-point distance over a scattered grid."
     category="procedural"
     tags="células,voronoi,worley,padrão,vitral,réptil,bolhas,gerador">
@@ -43,23 +43,23 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="density" label="Densidade"
+        <slider id="density" label="Density"
                 default="12.0" min="2.0" max="80.0" step="0.5" snap="0.0" />
-        <slider id="jitter" label="Irregularidade"
+        <slider id="jitter" label="Roughness"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="speed" label="Velocidade"
+        <slider id="speed" label="Speed"
                 default="0.0" min="0.0" max="4.0" step="0.05" snap="0.0" />
-        <slider id="seed" label="Semente"
+        <slider id="seed" label="Seed"
                 default="0" min="0" max="99" step="1" type="integer" />
 
         <!-- ============================== Cor =============================== -->
-        <color id="cellColor" group="Cor" label="Célula" default="#FF336688" />
-        <color id="edgeColor" group="Cor" label="Borda" default="#FF000000" />
-        <slider id="edgeWidth" group="Cor" label="Espessura da borda"
+        <color id="cellColor" group="Color" label="Cell" default="#FF336688" />
+        <color id="edgeColor" group="Color" label="Edge" default="#FF000000" />
+        <slider id="edgeWidth" group="Color" label="Border Thickness"
                 default="0.08" min="0.0" max="0.5" step="0.005" snap="0.0" />
-        <slider id="colorByCell" group="Cor" label="Variar por célula"
+        <slider id="colorByCell" group="Color" label="Vary per Cell"
                 default="0.6" min="0.0" max="1.0" step="0.02" snap="0.0" />
-        <slider id="blend" group="Cor" label="Sobre a imagem"
+        <slider id="blend" group="Color" label="Over Image"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

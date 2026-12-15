@@ -31,9 +31,9 @@
 -->
 <effect
     id="nova.effect.repeat-grid"
-    name="Repetir em grade"
+    name="Repeat Grid"
     name-en="Repeat Grid"
-    desc="Duplica a camada numa grade N×M, com espaçamento e defasagem."
+    desc="Duplicates the layer across an N×M grid with spacing and phase."
     desc-en="Duplicates the layer across an N×M grid with spacing and phase."
     category="stylize"
     tags="repetir,grade,mosaico,ladrilho,cartela,N por M">
@@ -43,15 +43,15 @@
 
         <slider id="columns" label="Colunas"
                 default="3" min="1" max="12" step="1" type="integer" />
-        <slider id="rows" label="Linhas"
+        <slider id="rows" label="Lines"
                 default="3" min="1" max="12" step="1" type="integer" />
-        <slider id="cellScale" label="Tamanho dentro da célula"
+        <slider id="cellScale" label="Size Inside Cell"
                 default="0.9" min="0.1" max="1.2" step="0.01" snap="0.0" />
-        <slider id="gap" label="Espaço entre"
+        <slider id="gap" label="Gap"
                 default="0.0" min="-0.5" max="0.5" step="0.01" snap="0.0" />
-        <slider id="fade" label="Esmaecer pelo canto"
+        <slider id="fade" label="Corner Fade"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="phase" label="Defasagem no tempo (s)"
+        <slider id="phase" label="Time Offset (s)"
                 default="0.0" min="0.0" max="2.0" step="0.05" snap="0.0" />
     </params>
 

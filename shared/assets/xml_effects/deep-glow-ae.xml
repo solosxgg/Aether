@@ -54,7 +54,7 @@
     id="nova.effect.pedg"
     name="Deep Glow (AE)"
     name-en="Deep Glow (AE)"
-    desc="O Deep Glow do After Effects (plugin): halo em seis escalas, em luz linear, com Radius, Exposure, Threshold e Unmult."
+    desc="After Effects&#x27; Deep Glow (plugin): a six-scale halo in linear light, with Radius, Exposure, Threshold and Unmult."
     desc-en="After Effects' Deep Glow (plugin): a six-scale halo in linear light, with Radius, Exposure, Threshold and Unmult."
     category="stylize"
     tags="deep glow,glow,bloom,brilho,luz,halo,neon,néon,pedg,plugin everything,after effects,unmult,cc">

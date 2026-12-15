@@ -10,7 +10,7 @@
     id="nova.effect.ae.motiontile"
     name="Motion Tile"
     name-en="Motion Tile"
-    desc="O Motion Tile do AE: a camada vira grade com reflexao opcional nas bordas. EXATO."
+    desc="AE&#x27;s Motion Tile: layer tiles into a grid with optional mirrored edges. EXACT."
     desc-en="AE's Motion Tile: layer tiles into a grid with optional mirrored edges. EXACT."
     category="stylize"
     tags="motion tile,tile,grade,mirror edges,stylize,ae,adobe">

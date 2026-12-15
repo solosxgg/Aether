@@ -17,7 +17,7 @@
     id="nova.effect.mblooks.scurve"
     name="Looks: S Curve"
     name-en="Looks: S Curve"
-    desc="A ferramenta S Curve do Magic Bullet Looks: contraste em S em volta do ponto médio, com brilho e pontos de preto e branco."
+    desc="Magic Bullet Looks&#x27; S Curve tool: an S-shaped contrast around the midpoint, with brightness and black/white points."
     desc-en="Magic Bullet Looks' S Curve tool: an S-shaped contrast around the midpoint, with brightness and black/white points."
     category="looks"
     stage="mblooks"

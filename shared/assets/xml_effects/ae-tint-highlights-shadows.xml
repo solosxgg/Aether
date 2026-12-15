@@ -10,9 +10,9 @@
 -->
 <effect
     id="nova.effect.ae.tinthlsh"
-    name="Tint Highlights/Shadows"
+    name="Tint Highlights &amp; Shadows"
     name-en="Tint Highlights &amp; Shadows"
-    desc="O Tint HL/SH do AE: duotone mapeando luma para cor de sombra e luz. EXATO."
+    desc="AE&#x27;s Tint Highlights/Shadows: luma-mapped duotone between shadow and highlight. EXACT."
     desc-en="AE's Tint Highlights/Shadows: luma-mapped duotone between shadow and highlight. EXACT."
     category="color"
     tags="tint,highlights,shadows,duotone,ae,adobe">

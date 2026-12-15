@@ -32,9 +32,9 @@
 -->
 <effect
     id="nova.effect.radial-gradient"
-    name="Gradiente radial"
+    name="Radial Gradient"
     name-en="Radial Gradient"
-    desc="Gradiente de duas cores do centro para a borda."
+    desc="Two-color gradient from the center outward."
     desc-en="Two-color gradient from the center outward."
     category="procedural"
     tags="gradiente,radial,círculo,vinheta,centro,gerador">
@@ -42,18 +42,18 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="centerAt" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <color id="innerColor" label="Cor do miolo" default="#FFFFFFFF" />
-        <color id="outerColor" label="Cor da borda" default="#FF000000" />
-        <slider id="innerRadius" label="Raio interno"
+        <point id="centerAt" label="Center" defaultX="0.5" defaultY="0.5" />
+        <color id="innerColor" label="Core Color" default="#FFFFFFFF" />
+        <color id="outerColor" label="Border Color" default="#FF000000" />
+        <slider id="innerRadius" label="Inner Radius"
                 default="0.1" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="outerRadius" label="Raio externo"
+        <slider id="outerRadius" label="Outer Radius"
                 default="0.7" min="0.05" max="1.5" step="0.01" snap="0.0" />
-        <slider id="power" label="Curva"
+        <slider id="power" label="Curve"
                 default="1.0" min="0.2" max="4.0" step="0.05" snap="0.0" />
-        <slider id="aspectMix" label="Forma (0 círculo, 1 elipse da tela)"
+        <slider id="aspectMix" label="Shape (0=Circle, 1=Screen Ellipse)"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="blend" label="Sobre a imagem"
+        <slider id="blend" label="Over Image"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

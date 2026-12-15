@@ -13,7 +13,7 @@
     id="nova.effect.cc.scalewipe"
     name="CC Scale Wipe"
     name-en="CC Scale Wipe"
-    desc="O CC Scale Wipe do AE: uma linha da imagem e esticada para preencher a tela. EXATO."
+    desc="AE&#x27;s CC Scale Wipe: a single image line is stretched to fill. EXACT."
     desc-en="AE's CC Scale Wipe: a single image line is stretched to fill. EXACT."
     category="transition"
     tags="cc scale wipe,smear,transition,wipe,cycore,ae,adobe">

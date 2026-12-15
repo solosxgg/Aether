@@ -35,7 +35,7 @@
     id="nova.effect.sgradient"
     name="S_Gradient"
     name-en="S_Gradient"
-    desc="O Gradient do Sapphire: degradê linear entre dois pontos e duas cores, com curva suave, ruído e mistura com a camada."
+    desc="Sapphire&#x27;s Gradient: a linear ramp between two points and two colours, with smooth curve, noise and combine modes."
     desc-en="Sapphire's Gradient: a linear ramp between two points and two colours, with smooth curve, noise and combine modes."
     category="procedural"
     pontos="camada"

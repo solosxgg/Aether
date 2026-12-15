@@ -6,7 +6,7 @@
     id="nova.effect.capcut.hex.pixelate"
     name="Hex Pixelate (CapCut)"
     name-en="Hex Pixelate (CapCut)"
-    desc="Pixelate em hexágonos."
+    desc="Hexagonal pixelate."
     desc-en="Hexagonal pixelate."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="size" label="Tamanho" default="40.0" min="4.0" max="150.0" step="1.0" />
+        <slider id="size" label="Size" default="40.0" min="4.0" max="150.0" step="1.0" />
     </params>
 
     <shader><![CDATA[

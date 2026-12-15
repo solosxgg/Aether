@@ -42,9 +42,9 @@
 <effect
     id="nova.effect.lightrays"
     alcance="uv:1"
-    name="Raios de luz"
+    name="Light Rays"
     name-en="Light Rays"
-    desc="Raios saindo de uma fonte de luz no centro, com a cor e o desenho da própria imagem. O CC Light Rays."
+    desc="Rays streaming out of a light source at the center, colored by the image itself. Like CC Light Rays."
     desc-en="Rays streaming out of a light source at the center, colored by the image itself. Like CC Light Rays."
     category="stylize"
     blend="true"

@@ -53,9 +53,9 @@
 -->
 <effect
     id="nova.effect.am-hue-shift"
-    name="Deslocar matiz"
+    name="Hue Shift"
     name-en="Hue Shift"
-    desc="Gira os matizes das cores da camada (o Hue Shift do Alight Motion)."
+    desc="Rotates the color hues in the layer (Alight Motion&#x27;s Hue Shift)."
     desc-en="Rotates the color hues in the layer (Alight Motion's Hue Shift)."
     category="color"
     tags="deslocar matiz,mudança de matiz,mudanca de matiz,girar matiz,matiz,cor,hue shift,hue,rotate hue,alight motion">
@@ -63,7 +63,7 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="hue" label="Deslocar matiz" default="0.0" min="0.0" max="3600.0" step="0.5"
+        <spinner id="hue" label="Hue Shift" default="0.0" min="0.0" max="3600.0" step="0.5"
             ticks="0.0,60.0,120.0,180.0,240.0,300.0,360.0" type="angle" />
     </params>
 

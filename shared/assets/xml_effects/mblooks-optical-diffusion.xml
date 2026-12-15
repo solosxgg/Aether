@@ -19,7 +19,7 @@
     id="nova.effect.mblooks.opticaldiffusion"
     name="Looks: Optical Diffusion"
     name-en="Looks: Optical Diffusion"
-    desc="A ferramenta Optical Diffusion do Magic Bullet Looks: o brilho difuso das altas, como um filtro de difusão na lente."
+    desc="Magic Bullet Looks&#x27; Optical Diffusion tool: the soft glow of the highlights, like a diffusion filter on the lens."
     desc-en="Magic Bullet Looks' Optical Diffusion tool: the soft glow of the highlights, like a diffusion filter on the lens."
     category="looks"
     stage="mblooks"

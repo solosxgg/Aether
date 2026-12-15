@@ -4,16 +4,16 @@
     alcance="0"
     name="Flash (Blurrr)"
     name-en="Flash (Blurrr)"
-    desc="Explosão de luz branca sobre a camada."
+    desc="White light burst over the layer."
     desc-en="White light burst over the layer."
     category="stylize"
     tags="blurr,flash,burst,white,light">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="strength" label="Força"    default="0.8" min="0.0" max="2.0" step="0.01" />
-        <slider id="speed"    label="Velocidade" default="3.0" min="0.0" max="20.0" step="0.1" />
-        <color  id="color"    label="Cor"      default="#ffffffff" />
+        <slider id="strength" label="Strength"    default="0.8" min="0.0" max="2.0" step="0.01" />
+        <slider id="speed"    label="Speed" default="3.0" min="0.0" max="20.0" step="0.1" />
+        <color  id="color"    label="Color"      default="#ffffffff" />
     </params>
 
     <shader><![CDATA[

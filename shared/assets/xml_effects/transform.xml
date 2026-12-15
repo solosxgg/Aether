@@ -70,9 +70,9 @@
 -->
 <effect
     id="nova.effect.transform"
-    name="Transformar (Transform)"
+    name="Transform"
     name-en="Transform"
-    desc="Posição, escala, inclinação, giro e opacidade como efeito, com o mesmo conjunto de parâmetros do After Effects."
+    desc="Anchor, position, scale, skew, rotation and opacity as an effect, with its own motion blur shutter."
     desc-en="Anchor, position, scale, skew, rotation and opacity as an effect, with its own motion blur shutter."
     category="distort"
     tags="transform,transformar,posicao,position,escala,scale,skew,rotacao,rotation,opacity,anchor,shutter,motion blur,tremer,shake,zoom"

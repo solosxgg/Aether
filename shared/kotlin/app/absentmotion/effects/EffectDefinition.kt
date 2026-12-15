@@ -301,8 +301,8 @@ data class EffectDefinition(
             val id = json.optNonNullString("id") ?: return null
             val file = json.optNonNullString("file") ?: return null
             val key = file.removeSuffix(".xml")
-            val name = json.optNonNullString("name") ?: key
-            val desc = json.optNonNullString("desc").orEmpty()
+            val name = json.optNonNullString("name-en") ?: json.optNonNullString("name") ?: key
+            val desc = json.optNonNullString("desc-en") ?: json.optNonNullString("desc").orEmpty()
             val category = EffectCatalog.normalizeCategory(json.optNonNullString("category") ?: "other")
             val pack = json.optNonNullString("pack")
             val thumb = json.optNonNullString("thumb")
@@ -316,11 +316,11 @@ data class EffectDefinition(
                     val p = paramsArr.getJSONObject(i)
                     val pid = p.getString("id")
                     val kind = p.getString("kind")
-                    val optsArr = p.optJSONArray("options")
+                    val optsArr = p.optJSONArray("options-en") ?: p.optJSONArray("options")
                     val options = if (optsArr != null) List(optsArr.length()) { optsArr.optString(it) } else emptyList()
                     EffectParam(
                         id = pid,
-                        label = p.optNonNullString("label") ?: pid,
+                        label = p.optNonNullString("label-en") ?: p.optNonNullString("label") ?: pid,
                         kind = kind,
                         default = p.getString("default"),
                         min = p.optDouble("min", -Float.MAX_VALUE.toDouble()).toFloat(),
@@ -329,7 +329,7 @@ data class EffectDefinition(
                         percent = p.optBoolean("percent", false),
                         options = options,
                         unit = p.optNonNullString("unit").orEmpty(),
-                        section = p.optNonNullString("group"),
+                        section = p.optNonNullString("group-en") ?: p.optNonNullString("group"),
                         hidden = p.optBoolean("hidden", false),
                     )
                 }
@@ -381,7 +381,7 @@ data class EffectDefinition(
 
             fun attr(name: String): String? = parser.getAttributeValue(null, name)
             fun labelOf(pid: String): String = attr("label-en") ?: attr("label") ?: pid
-            fun sectionOf(): String? = attr("group")?.takeIf { it.isNotBlank() } ?: currentSection
+            fun sectionOf(): String? = (attr("group-en") ?: attr("group"))?.takeIf { it.isNotBlank() } ?: currentSection
             fun floatList(raw: String?, count: Int): List<Float> =
                 raw?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.take(count) ?: emptyList()
 
@@ -428,7 +428,7 @@ data class EffectDefinition(
                         "slider", "spinner" -> if (inParams) {
                             val pid = attr("id").orEmpty()
                             if (pid.isNotEmpty()) {
-                                val opts = attr("options")?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }
+                                val opts = (attr("options-en") ?: attr("options"))?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }
                                 if (!opts.isNullOrEmpty()) {
                                     val rawDef = attr("default")?.toIntOrNull() ?: 0
                                     val defIdx = rawDef.coerceIn(opts.indices)
@@ -492,7 +492,7 @@ data class EffectDefinition(
                         "selector" -> if (inParams) {
                             val pid = attr("id").orEmpty()
                             if (pid.isNotEmpty()) {
-                                val opts = attr("options")
+                                val opts = (attr("options-en") ?: attr("options"))
                                     ?.split('|')?.map { it.trim() }?.toMutableList() ?: mutableListOf()
                                 val vals = attr("values")
                                     ?.split('|')?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.pop"
     name="Pop (CapCut)"
     name-en="Pop (CapCut)"
-    desc="Zoom pulsante na batida."
+    desc="Zoom pulse on the beat."
     desc-en="Zoom pulse on the beat."
     category="capcut"
     blend="mode"

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.pixelate"
     name="Pixel (CapCut)"
     name-en="Pixel (CapCut)"
-    desc="Pixelate quadrado."
+    desc="Square pixelate."
     desc-en="Square pixelate."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="size" label="Tamanho" default="60.0" min="4.0" max="200.0" step="1.0" />
+        <slider id="size" label="Size" default="60.0" min="4.0" max="200.0" step="1.0" />
     </params>
 
     <shader><![CDATA[

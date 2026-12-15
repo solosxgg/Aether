@@ -8,7 +8,7 @@
     alcance="0"
     name="Lens Flare (CapCut)"
     name-en="Lens Flare (CapCut)"
-    desc="Brilho de lente estático com halo e fantasma anamórfico."
+    desc="Static procedural lens flare with halo and anamorphic streak."
     desc-en="Static procedural lens flare with halo and anamorphic streak."
     category="capcut"
     blend="mode"
@@ -16,11 +16,11 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="centerX" label="Centro X" default="0.3" min="0.0" max="1.0" step="0.01" />
-        <slider id="centerY" label="Centro Y" default="0.3" min="0.0" max="1.0" step="0.01" />
-        <slider id="intensity" label="Intensidade" default="0.8" min="0.0" max="3.0" step="0.01" />
-        <color  id="flareColor" label="Cor" default="#FFF0C8" />
-        <slider id="streak" label="Faixa anamórfica" default="0.7" min="0.0" max="2.0" step="0.01" />
+        <slider id="centerX" label="Center X" default="0.3" min="0.0" max="1.0" step="0.01" />
+        <slider id="centerY" label="Center Y" default="0.3" min="0.0" max="1.0" step="0.01" />
+        <slider id="intensity" label="Intensity" default="0.8" min="0.0" max="3.0" step="0.01" />
+        <color  id="flareColor" label="Color" default="#FFF0C8" />
+        <slider id="streak" label="Anamorphic Streak" default="0.7" min="0.0" max="2.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

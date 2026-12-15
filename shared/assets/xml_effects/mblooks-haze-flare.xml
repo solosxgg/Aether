@@ -26,7 +26,7 @@
     id="nova.effect.mblooks.hazeflare"
     name="Looks: Haze/Flare"
     name-en="Looks: Haze/Flare"
-    desc="A ferramenta Haze/Flare do Magic Bullet Looks: luz que vaza pelas laterais e se espalha em névoa colorida pelo quadro, com reflexo e matte box."
+    desc="Magic Bullet Looks&#x27; Haze/Flare tool: light leaking in from the sides and spreading as a tinted haze across the frame, with reflection and matte box."
     desc-en="Magic Bullet Looks' Haze/Flare tool: light leaking in from the sides and spreading as a tinted haze across the frame, with reflection and matte box."
     category="looks"
     stage="mblooks"

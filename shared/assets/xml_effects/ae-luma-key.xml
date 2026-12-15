@@ -14,7 +14,7 @@
     id="nova.effect.ae.lumakey"
     name="Luma Key"
     name-en="Luma Key"
-    desc="O Luma Key do AE: chave por luminancia Rec. 601 com 4 modos e tolerancia/softness. EXATO."
+    desc="AE&#x27;s Luma Key: Rec. 601 luminance key with 4 modes and tolerance/softness. EXACT."
     desc-en="AE's Luma Key: Rec. 601 luminance key with 4 modes and tolerance/softness. EXACT."
     category="key"
     tags="luma key,key,chave,luminancia,ae,adobe">

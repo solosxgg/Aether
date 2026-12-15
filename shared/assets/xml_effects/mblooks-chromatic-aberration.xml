@@ -17,7 +17,7 @@
     id="nova.effect.mblooks.chromab"
     name="Looks: Chromatic Aberration"
     name-en="Looks: Chromatic Aberration"
-    desc="A ferramenta Chromatic Aberration do Magic Bullet Looks: cada canal com o próprio zoom a partir do meio."
+    desc="Magic Bullet Looks&#x27; Chromatic Aberration tool: each channel zoomed by its own amount from the center."
     desc-en="Magic Bullet Looks' Chromatic Aberration tool: each channel zoomed by its own amount from the center."
     category="looks"
     stage="mblooks"

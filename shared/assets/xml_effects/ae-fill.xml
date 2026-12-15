@@ -15,7 +15,7 @@
     id="nova.effect.aefill"
     name="Fill (AE)"
     name-en="Fill (AE)"
-    desc="O Fill do After Effects: pinta a camada de uma cor só, mantendo o recorte dela."
+    desc="After Effects&#x27; Fill: paints the layer a single colour, keeping its shape."
     desc-en="After Effects' Fill: paints the layer a single colour, keeping its shape."
     category="color"
     tags="fill,preencher,preenchimento,cor,solido,sólido,silhueta,after effects">

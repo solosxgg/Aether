@@ -18,9 +18,9 @@
 -->
 <effect
     id="nova.effect.tilerotation"
-    name="Ladrilho com rotação"
+    name="Tile Rotation"
     name-en="Tile Rotation"
-    desc="Quebra a imagem numa grade onde cada célula gira e desloca por conta própria."
+    desc="Splits the image into a grid where each cell rotates and shifts on its own."
     desc-en="Splits the image into a grid where each cell rotates and shifts on its own."
     category="repeat"
     blend="true"
@@ -30,16 +30,16 @@
         <texture id="inputImg" src="content" />
 
         <slider id="countX" label="Colunas" default="6" min="1" max="24" step="1" type="integer" />
-        <slider id="countY" label="Linhas" default="6" min="1" max="24" step="1" type="integer" />
+        <slider id="countY" label="Lines" default="6" min="1" max="24" step="1" type="integer" />
 
-        <slider id="rotationAmount" label="Rotação aleatória"
+        <slider id="rotationAmount" label="Random Rotation"
                 default="25.0" min="0.0" max="180.0" step="1.0" type="angle" snap="0.0" />
-        <slider id="offsetAmount" label="Deslocamento aleatório"
+        <slider id="offsetAmount" label="Random Offset"
                 default="0.1" min="0.0" max="0.5" step="0.01" snap="0.0" />
-        <slider id="scaleAmount" label="Variação de escala"
+        <slider id="scaleAmount" label="Scale Variation"
                 default="0.0" min="0.0" max="0.5" step="0.01" snap="0.0" />
 
-        <slider id="seed" label="Semente" default="0" min="0" max="999" step="1" type="integer" />
+        <slider id="seed" label="Seed" default="0" min="0" max="999" step="1" type="integer" />
     </params>
 
     <shader><![CDATA[

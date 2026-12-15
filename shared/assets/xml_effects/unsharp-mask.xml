@@ -28,9 +28,9 @@
 -->
 <effect
     id="nova.effect.unsharpmask"
-    name="Máscara de nitidez"
+    name="Unsharp Mask"
     name-en="Unsharp Mask"
-    desc="Realce de nitidez e de contraste local: ganho, raio e threshold, com os números do Unsharp Mask do After Effects."
+    desc="Sharpening and local contrast: amount, radius and threshold, with the same numbers as After Effects&#x27; Unsharp Mask."
     desc-en="Sharpening and local contrast: amount, radius and threshold, with the same numbers as After Effects' Unsharp Mask."
     category="stylize"
     blend="true"
@@ -48,10 +48,10 @@
         <texture id="ch" src="buffer" scale="0.0625" />
         <texture id="cv" src="buffer" scale="0.0625" />
 
-        <slider id="amount" label="Ganho" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
-        <slider id="radius" label="Raio" default="2.0" min="0.1" max="250.0" step="0.1" ticks="0.1,5.0,20.0,50.0,150.0,250.0" />
+        <slider id="amount" label="Gain" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="radius" label="Radius" default="2.0" min="0.1" max="250.0" step="0.1" ticks="0.1,5.0,20.0,50.0,150.0,250.0" />
         <slider id="threshold" label="Threshold" default="0.0" min="0.0" max="0.25" step="0.005" snap="0.0" />
-        <selector id="kernel" label="Desfoque" default="0" options="Gaussiano|Caixa" />
+        <selector id="kernel" label="Blur" default="0" options="Gaussian|Box" />
     </params>
 
     <!-- Na vitrine, a nitidez padrão não aparece a 64 dp: forte. (vitrine, 0.664.0) -->

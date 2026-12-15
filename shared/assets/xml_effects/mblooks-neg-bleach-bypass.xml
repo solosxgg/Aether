@@ -18,7 +18,7 @@
     id="nova.effect.mblooks.negbleachbypass"
     name="Looks: Neg Bleach Bypass"
     name-en="Looks: Neg Bleach Bypass"
-    desc="A ferramenta Neg Bleach Bypass do Magic Bullet Looks: o bleach bypass do negativo — a prata que fica soma a luma à cor, com menos saturação e mais contraste."
+    desc="Magic Bullet Looks&#x27; Neg Bleach Bypass tool: the negative&#x27;s bleach bypass — the retained silver adds luma to the color, for less saturation and more contrast."
     desc-en="Magic Bullet Looks' Neg Bleach Bypass tool: the negative's bleach bypass — the retained silver adds luma to the color, for less saturation and more contrast."
     category="looks"
     stage="mblooks"

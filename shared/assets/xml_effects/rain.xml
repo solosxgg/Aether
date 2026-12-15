@@ -31,9 +31,9 @@
 -->
 <effect
     id="nova.effect.rain"
-    name="Chuva"
+    name="Rain"
     name-en="Rain"
-    desc="Traços diagonais de chuva caindo, com vento e intensidade."
+    desc="Diagonal rain streaks falling, with wind and intensity."
     desc-en="Diagonal rain streaks falling, with wind and intensity."
     category="procedural"
     tags="chuva,rain,gotas,tempestade,atmosfera,gerador,inverno">
@@ -41,20 +41,20 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="density" label="Densidade"
+        <slider id="density" label="Density"
                 default="80.0" min="10.0" max="300.0" step="2.0" snap="0.0" />
-        <slider id="speed" label="Velocidade"
+        <slider id="speed" label="Speed"
                 default="1.2" min="0.1" max="5.0" step="0.05" snap="0.0" />
-        <slider id="streakLength" label="Comprimento do traço"
+        <slider id="streakLength" label="Stroke Length"
                 default="0.08" min="0.01" max="0.4" step="0.005" snap="0.0" />
-        <slider id="wind" label="Vento (°)"
+        <slider id="wind" label="Wind (°)"
                 default="15.0" min="-45.0" max="45.0" step="1.0" snap="0.0" />
-        <slider id="thickness" label="Espessura"
+        <slider id="thickness" label="Thickness"
                 default="0.5" min="0.1" max="2.0" step="0.05" snap="0.0" />
-        <color id="rainColor" label="Cor" default="#CCDDE8FF" />
-        <slider id="intensity" label="Intensidade"
+        <color id="rainColor" label="Color" default="#CCDDE8FF" />
+        <slider id="intensity" label="Intensity"
                 default="1.0" min="0.0" max="2.0" step="0.05" snap="0.0" />
-        <slider id="seed" label="Semente"
+        <slider id="seed" label="Seed"
                 default="0" min="0" max="99" step="1" type="integer" />
     </params>
 

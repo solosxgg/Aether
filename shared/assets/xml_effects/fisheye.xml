@@ -44,9 +44,9 @@
 -->
 <effect
     id="nova.effect.fisheye"
-    name="Olho de peixe"
+    name="Fisheye"
     name-en="Fisheye"
-    desc="Lente ultragrande angular de verdade, com campo de visão em graus — e o caminho de volta."
+    desc="A real ultra-wide lens with field of view in degrees — and the way back."
     desc-en="A real ultra-wide lens with field of view in degrees — and the way back."
     category="distort"
     tags="olho de peixe,fisheye,grande angular,lente,360,gopro,distorção"
@@ -55,27 +55,27 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="mode" label="Modo" default="0"
-                  options="Aplicar|Desfazer" />
+        <selector id="mode" label="Mode" default="0"
+                  options="Apply|Undo" />
 
-        <slider id="fov" label="Campo de visão"
+        <slider id="fov" label="Field of View"
                 default="120.0" min="20.0" max="179.0" step="1.0" type="angle" />
 
-        <selector id="projection" label="Projeção" default="0"
-                  options="Equidistante|Estereográfica|Ortográfica" />
+        <selector id="projection" label="Projection" default="0"
+                  options="Equidistant|Stereographic|Orthographic" />
 
         <!-- ========================== Enquadramento ========================= -->
-        <slider id="zoom" group="Enquadramento" label="Aproximação"
+        <slider id="zoom" group="Framing" label="Approximation"
                 default="1.0" min="0.3" max="3.0" step="0.01" snap="1.0" />
-        <point id="center" group="Enquadramento" label="Centro da lente"
+        <point id="center" group="Framing" label="Lens Center"
                defaultX="0.5" defaultY="0.5" />
-        <switch id="circular" group="Enquadramento" label="Recortar em círculo" default="false" />
-        <slider id="squeeze" group="Enquadramento" label="Achatar"
+        <switch id="circular" group="Framing" label="Crop to Circle" default="false" />
+        <slider id="squeeze" group="Framing" label="Flatten"
                 default="0.0" min="-0.8" max="0.8" step="0.01" snap="0.0" />
 
         <!-- ============================== Borda ============================= -->
-        <selector id="edge" group="Borda" label="Fora da imagem" default="0"
-                  options="Transparente|Esticar|Espelhar" />
+        <selector id="edge" group="Edge" label="Outside Image" default="0"
+                  options="Transparent|Stretch|Mirror" />
     </params>
 
     <shader><![CDATA[

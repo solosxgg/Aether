@@ -26,7 +26,7 @@
     id="nova.effect.ccballaction"
     name="CC Ball Action"
     name-en="CC Ball Action"
-    desc="Transforma a camada numa grade de bolas 3D que giram, se torcem e se espalham (CycoreFX), com o mesmo resultado do After Effects."
+    desc="Turns the layer into a grid of 3D balls that rotate, twist and scatter (CycoreFX), matching After Effects."
     desc-en="Turns the layer into a grid of 3D balls that rotate, twist and scatter (CycoreFX), matching After Effects."
     category="stylize"
     stage="ballaction"

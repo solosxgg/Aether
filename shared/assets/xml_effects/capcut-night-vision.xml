@@ -6,7 +6,7 @@
     id="nova.effect.capcut.night.vision"
     name="Night Vision (CapCut)"
     name-en="Night Vision (CapCut)"
-    desc="Visão noturna verde com ruído."
+    desc="Green night-vision with noise."
     desc-en="Green night-vision with noise."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="noise" label="Ruido" default="0.15" min="0.0" max="0.5" step="0.01" />
+        <slider id="noise" label="Noise" default="0.15" min="0.0" max="0.5" step="0.01" />
     </params>
 
     <shader><![CDATA[

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.arcade"
     name="Arcade (CapCut)"
     name-en="Arcade (CapCut)"
-    desc="Pixel art 8-bit com palette crunch."
+    desc="8-bit pixel art with palette crunch."
     desc-en="8-bit pixel art with palette crunch."
     category="capcut"
     blend="mode"
@@ -15,7 +15,7 @@
     <params>
         <texture id="inputImg" src="content" />
         <slider id="pixels" label="Pixels" default="80.0" min="16.0" max="200.0" step="1.0" />
-        <slider id="colors" label="Cores" default="8.0" min="2.0" max="16.0" step="1.0" />
+        <slider id="colors" label="Colors" default="8.0" min="2.0" max="16.0" step="1.0" />
     </params>
 
     <shader><![CDATA[

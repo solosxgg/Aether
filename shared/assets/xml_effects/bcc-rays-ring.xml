@@ -24,9 +24,9 @@
 <effect
     id="nova.effect.bccraysring"
     alcance="uv:1"
-    name="Anel de raios (estilo BCC)"
+    name="Rays Ring (BCC style)"
     name-en="Rays Ring (BCC style)"
-    desc="Raios de luz saindo de um anel e das partes claras, em volta de um centro."
+    desc="Light rays streaming from a ring and from the bright parts, around a centre."
     desc-en="Light rays streaming from a ring and from the bright parts, around a centre."
     category="stylize"
     blend="mode"

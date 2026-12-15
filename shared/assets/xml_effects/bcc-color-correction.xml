@@ -13,9 +13,9 @@
 -->
 <effect
     id="nova.effect.bcccolorcorrection"
-    name="Correção de cor (estilo BCC)"
+    name="Color Correction (BCC style)"
     name-en="Color Correction (BCC style)"
-    desc="Brilho, contraste, gamma, saturação e matiz, e uma cor para sombras, meios e luzes."
+    desc="Brightness, contrast, gamma, saturation and hue, plus a pull for shadows, mids and highlights."
     desc-en="Brightness, contrast, gamma, saturation and hue, plus a pull for shadows, mids and highlights."
     category="color"
     blend="true"

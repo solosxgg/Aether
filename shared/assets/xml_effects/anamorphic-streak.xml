@@ -8,9 +8,9 @@
 -->
 <effect
     id="nova.effect.anamorphicstreak"
-    name="Risco anamórfico"
+    name="Anamorphic Streak"
     name-en="Anamorphic Streak"
-    desc="Rastro horizontal sobre as luzes, como lente de cinema."
+    desc="Horizontal lens flare streaks from the bright parts, like an anamorphic lens."
     desc-en="Horizontal lens flare streaks from the bright parts, like an anamorphic lens."
     category="stylize"
     blend="true"
@@ -18,20 +18,20 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="threshold" label="Threshold de brilho"
+        <slider id="threshold" label="Brightness Threshold"
                 default="0.75" min="0.0" max="1.0" step="0.01" />
-        <slider id="reach" label="Comprimento"
+        <slider id="reach" label="Length"
                 default="120.0" min="0.0" max="600.0" step="1.0" />
-        <slider id="angle" label="Direção"
+        <slider id="angle" label="Direction"
                 default="0.0" min="-90.0" max="90.0" step="1.0" type="angle" snap="0.0" />
         <!-- Escondida (pedido do snow, 25/09/2026): sempre no máximo agora; a
              prévia mais leve é o ajuste global de Desempenho, não um dial por
              efeito. Ver o comentário completo em bokeh.xml. -->
-        <slider id="quality" label="Amostras" hidden="true"
+        <slider id="quality" label="Samples" hidden="true"
                 default="64.0" min="4.0" max="64.0" step="1.0" type="integer" />
-        <slider id="intensity" label="Intensidade"
+        <slider id="intensity" label="Intensity"
                 default="1.0" min="0.0" max="4.0" step="0.05" snap="1.0" />
-        <color id="streakColor" label="Cor" default="#8FB8FF" />
+        <color id="streakColor" label="Color" default="#8FB8FF" />
     </params>
 
     <!-- Na vitrine, só o sol passa do limite padrão: limite baixo, risco comprido. (vitrine, 0.664.0) -->

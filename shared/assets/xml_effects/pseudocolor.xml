@@ -32,7 +32,7 @@
     id="nova.effect.pseudocolor"
     name="PseudoColor"
     name-en="PseudoColor"
-    desc="O S_PseudoColor do After Effects (Sapphire): troca o brilho da imagem por um arco-íris que dá várias voltas — visão térmica, psicodélico."
+    desc="After Effects&#x27; S_PseudoColor (Sapphire): replaces the picture&#x27;s brightness with a rainbow that wraps several times — thermal vision, psychedelic."
     desc-en="After Effects' S_PseudoColor (Sapphire): replaces the picture's brightness with a rainbow that wraps several times — thermal vision, psychedelic."
     category="color"
     tags="pseudocolor,pseudo color,sapphire,s_pseudocolor,arco-iris,arco-íris,rainbow,termico,térmico,thermal,psicodelico,psicodélico,falsa cor,false color,heatmap">

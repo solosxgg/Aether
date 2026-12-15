@@ -13,9 +13,9 @@
 -->
 <effect
     id="nova.effect.am-motion-blur-legacy"
-    name="Desfoque de movimento (AM, versão 1)"
+    name="Motion Blur (AM, version 1)"
     name-en="Motion Blur (AM, version 1)"
-    desc="Simula o desfoque de movimento, desfocando com base na posição, rotação e escala da animação do quadro-chave das configurações de mover e transformar da camada, bem como o movimento de alguns outros efeitos compatíveis com o desfoque de movimento (o Motion Blur do Alight Motion)."
+    desc="Simulates motion blur by blurring the layer based on position, rotation, and scale keyframe animation from the layer&#x27;s Move &amp; Transform settings, as well as motion from certain other effects that are compatible with motion blur (Alight Motion&#x27;s Motion Blur)."
     desc-en="Simulates motion blur by blurring the layer based on position, rotation, and scale keyframe animation from the layer's Move &amp; Transform settings, as well as motion from certain other effects that are compatible with motion blur (Alight Motion's Motion Blur)."
     category="blur"
     tags="desfoque,movimento,motion blur,alight motion"
@@ -30,12 +30,12 @@
         <texture id="giro" src="buffer" />
         <texture id="escala" src="buffer" />
 
-        <tip text="Para usar: Anime a camada usando Mover e Transformar (o desfoque será aplicado automaticamente)."
+        <tip text="To use: Animate the layer using Move &amp; Transform (blur will be applied automatically)."
             text-en="To use: Animate the layer using Move &amp; Transform (blur will be applied automatically)." />
         <slider id="tune" label="Sintonia" default="1.0" min="0.0" max="4.0" step="0.1" snap="1.0" ticks="1.0" />
-        <switch id="usePos" label="Posição" default="true" />
-        <switch id="useScale" label="Escala" default="true" />
-        <switch id="useAngle" label="Ângulo" default="true" />
+        <switch id="usePos" label="Position" default="true" />
+        <switch id="useScale" label="Scale" default="true" />
+        <switch id="useAngle" label="Angle" default="true" />
     </params>
 
     <passes>

@@ -9,7 +9,7 @@
     id="nova.effect.sgrunge"
     name="S_Grunge"
     name-en="S_Grunge"
-    desc="O Grunge do Sapphire: textura de desgaste + envelhecimento por luminancia + tinta de papel velho. APROXIMADO."
+    desc="Sapphire&#x27;s Grunge: wear texture + luminance-aged tint + paper tone. APPROXIMATE."
     desc-en="Sapphire's Grunge: wear texture + luminance-aged tint + paper tone. APPROXIMATE."
     category="stylize"
     tags="s_grunge,grunge,desgaste,papel velho,envelhecido,sapphire,boris">

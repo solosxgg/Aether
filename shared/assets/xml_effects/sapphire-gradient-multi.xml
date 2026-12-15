@@ -27,7 +27,7 @@
     id="nova.effect.sgradientmulti"
     name="S_GradientMulti"
     name-en="S_GradientMulti"
-    desc="O Gradient Multi do Sapphire: degradê entre até seis pontos coloridos, com suavidade e tamanho por ponto e mistura com a camada."
+    desc="Sapphire&#x27;s Gradient Multi: a gradient between up to six coloured points, with per-point softness and size and combine modes."
     desc-en="Sapphire's Gradient Multi: a gradient between up to six coloured points, with per-point softness and size and combine modes."
     category="procedural"
     pontos="camada"

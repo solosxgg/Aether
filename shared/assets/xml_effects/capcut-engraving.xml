@@ -6,7 +6,7 @@
     id="nova.effect.capcut.engraving"
     name="Engraving (CapCut)"
     name-en="Engraving (CapCut)"
-    desc="Hachuras cruzadas estilo gravura."
+    desc="Cross-hatched engraving."
     desc-en="Cross-hatched engraving."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="density" label="Densidade" default="140.0" min="40.0" max="400.0" step="2.0" />
+        <slider id="density" label="Density" default="140.0" min="40.0" max="400.0" step="2.0" />
     </params>
 
     <shader><![CDATA[

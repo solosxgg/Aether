@@ -7,7 +7,7 @@
     alcance="0"
     name="Rays (CapCut)"
     name-en="Rays (CapCut)"
-    desc="Raios de luz radiais sobre a imagem."
+    desc="Radial light rays over the image."
     desc-en="Radial light rays over the image."
     category="capcut"
     blend="mode"
@@ -16,9 +16,9 @@
     <params>
         <texture id="inputImg" src="content" />
         <point id="origin" label="Origem" defaultX="0.5" defaultY="0.3" />
-        <slider id="strength" label="Força" default="0.8" min="0.0" max="2.0" step="0.01" />
+        <slider id="strength" label="Strength" default="0.8" min="0.0" max="2.0" step="0.01" />
         <slider id="decay" label="Decay" default="0.95" min="0.6" max="1.0" step="0.005" />
-        <color id="rayColor" label="Cor" default="#FFEEBB" />
+        <color id="rayColor" label="Color" default="#FFEEBB" />
     </params>
 
     <shader><![CDATA[

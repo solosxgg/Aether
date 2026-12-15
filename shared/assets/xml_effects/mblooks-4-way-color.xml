@@ -23,7 +23,7 @@
     id="nova.effect.mblooks.fourway"
     name="Looks: 4-Way Color"
     name-en="Looks: 4-Way Color"
-    desc="A ferramenta 4-Way Color do Magic Bullet Looks: uma cor e uma saturação para os realces, os meios-tons e as sombras, uma Global para todos, com exposição, contraste e a divisão das faixas."
+    desc="Magic Bullet Looks&#x27; 4-Way Color tool: a color and a saturation for the highlights, midtones and shadows, a Global for all of them, with exposure, contrast and the split between the ranges."
     desc-en="Magic Bullet Looks' 4-Way Color tool: a color and a saturation for the highlights, midtones and shadows, a Global for all of them, with exposure, contrast and the split between the ranges."
     category="looks"
     stage="mblooks"

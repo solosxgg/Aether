@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.shred"
-    name="Retalhos (Blurrr)"
+    name="Shred (Blurrr)"
     name-en="Shred (Blurrr)"
-    desc="Fatias verticais deslocadas — papel picado."
+    desc="Vertical slices offset — shredded paper."
     desc-en="Vertical slices offset — shredded paper."
     category="distort"
     tags="blurr,shred,strips,paper,glitch">
@@ -11,7 +11,7 @@
     <params>
         <texture id="inputImg" src="content" />
         <slider id="strips"  label="Fatias"    default="40.0" min="4.0" max="200.0" step="1.0" />
-        <slider id="offset"  label="Deslocar"  default="0.08" min="0.0" max="0.4"   step="0.005" />
+        <slider id="offset"  label="Shift"  default="0.08" min="0.0" max="0.4"   step="0.005" />
         <slider id="gap"     label="Frestas"   default="0.1"  min="0.0" max="0.6"   step="0.01" />
     </params>
 

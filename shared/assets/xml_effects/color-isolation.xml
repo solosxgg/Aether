@@ -28,9 +28,9 @@
 -->
 <effect
     id="nova.effect.color-isolation"
-    name="Isolar uma cor"
+    name="Color Isolation"
     name-en="Color Isolation"
-    desc="Mantém o matiz escolhido vivo e dessatura o resto da imagem."
+    desc="Keeps the chosen hue vivid and desaturates the rest."
     desc-en="Keeps the chosen hue vivid and desaturates the rest."
     category="color"
     tags="isolar,cor,hue,matiz,sin city,splash,color splash">
@@ -38,14 +38,14 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="targetColor" label="Cor a manter" default="#CC2222FF" />
-        <slider id="tolerance" label="Tolerância (°)"
+        <color id="targetColor" label="Color to Keep" default="#CC2222FF" />
+        <slider id="tolerance" label="Tolerance (°)"
                 default="30.0" min="1.0" max="180.0" step="1.0" snap="0.0" />
-        <slider id="softness" label="Suavidade (°)"
+        <slider id="softness" label="Smoothness (°)"
                 default="20.0" min="0.0" max="90.0" step="1.0" snap="0.0" />
-        <slider id="minSat" label="Mínimo de saturação"
+        <slider id="minSat" label="Min Saturation"
                 default="0.15" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="strength" label="Força"
+        <slider id="strength" label="Strength"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

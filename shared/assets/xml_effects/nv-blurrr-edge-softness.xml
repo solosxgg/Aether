@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.edgesoftness"
-    name="Suavizar Bordas (Blurrr)"
+    name="Edge Softness (Blurrr)"
     name-en="Edge Softness (Blurrr)"
-    desc="Desfoque apenas no alfa — a borda derrete, o conteúdo fica nítido."
+    desc="Alpha-only blur — edges melt while the inside stays sharp."
     desc-en="Alpha-only blur — edges melt while the inside stays sharp."
     category="blur"
     tags="blurrr,edge,softness,borda,suave,alpha,desfoque">
@@ -11,8 +11,8 @@
     <params>
         <texture id="inputImg" src="content" />
         <texture id="hblur" src="buffer" />
-        <slider id="radius" label="Raio da borda" default="6.0" min="0.0" max="40.0" passo="0.5" />
-        <slider id="amount" label="Intensidade"   default="1.0" min="0.0" max="1.0"  passo="0.01" />
+        <slider id="radius" label="Edge Radius" default="6.0" min="0.0" max="40.0" passo="0.5" />
+        <slider id="amount" label="Intensity"   default="1.0" min="0.0" max="1.0"  passo="0.01" />
     </params>
 
     <passes>

@@ -24,7 +24,7 @@
     id="nova.effect.rsmb"
     name="RSMB"
     name-en="RSMB"
-    desc="O ReelSmart Motion Blur do After Effects: acha o movimento de cada pixel entre um quadro e o vizinho e borra na direção dele, com o Blur Amount e a Motion Sensitivity de lá."
+    desc="After Effects&#x27; ReelSmart Motion Blur: finds each pixel&#x27;s motion between a frame and its neighbour and blurs along it, with the same Blur Amount and Motion Sensitivity."
     desc-en="After Effects' ReelSmart Motion Blur: finds each pixel's motion between a frame and its neighbour and blurs along it, with the same Blur Amount and Motion Sensitivity."
     category="blur"
     stage="rsmb"
@@ -32,9 +32,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="blurAmount" label="Quantidade do borrão"
+        <slider id="blurAmount" label="Blur Amount"
                 default="0.5" min="0.0" max="2.0" max-digitado="10.0" step="0.01" snap="0.5,1.0" />
-        <slider id="motionSensitivity" label="Sensibilidade do movimento"
+        <slider id="motionSensitivity" label="Motion Sensitivity"
                 default="70.0" min="0.0" max="100.0" step="1.0" snap="70.0" />
     </params>
 

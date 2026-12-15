@@ -6,7 +6,7 @@
     id="nova.effect.capcut.butterfly"
     name="Butterfly (CapCut)"
     name-en="Butterfly (CapCut)"
-    desc="Espelho em cruz, quatro pétalas."
+    desc="Cross-mirror, four petals."
     desc-en="Cross-mirror, four petals."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
     </params>
 
     <shader><![CDATA[

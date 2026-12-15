@@ -10,7 +10,7 @@
     id="nova.effect.ae.unsharpmask"
     name="Unsharp Mask"
     name-en="Unsharp Mask"
-    desc="O Unsharp Mask do AE: sharp = src + amount * (src - blur(src)), com threshold. EXATO."
+    desc="AE&#x27;s Unsharp Mask: sharp = src + amount * (src - blur(src)), thresholded. EXACT."
     desc-en="AE's Unsharp Mask: sharp = src + amount * (src - blur(src)), thresholded. EXACT."
     category="blur"
     tags="unsharp mask,sharpen,high pass,ae,adobe">

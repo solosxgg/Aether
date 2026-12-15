@@ -10,7 +10,7 @@
     id="nova.effect.ae.offset"
     name="Offset (AE)"
     name-en="Offset (AE)"
-    desc="O Offset do AE: desloca a imagem com wrap (o que sai de um lado volta pelo outro). EXATO."
+    desc="AE&#x27;s Offset: translates the image with wrap (what exits one side returns on the other). EXACT."
     desc-en="AE's Offset: translates the image with wrap (what exits one side returns on the other). EXACT."
     category="distort"
     tags="offset,deslocar,wrap,tile,distort,ae,adobe">

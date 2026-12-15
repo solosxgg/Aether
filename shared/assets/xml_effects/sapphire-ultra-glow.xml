@@ -26,7 +26,7 @@
     alcance="glowWidth*max(widthRed,widthGreen,widthBlue)*max(widthX,widthY)+afterGlowWidth*0.69*(1+max(afterGlowStretchX,afterGlowStretchY))"
     name="S_UltraGlow"
     name-en="S_UltraGlow"
-    desc="O UltraGlow do Sapphire: brilho principal com queda e bias, mais os after glows e os riscos de luz."
+    desc="Sapphire&#x27;s UltraGlow: a primary glow with falloff and bias, plus after glows and light streaks."
     desc-en="Sapphire's UltraGlow: a primary glow with falloff and bias, plus after glows and light streaks."
     category="stylize"
     tags="s_ultraglow,ultraglow,ultra glow,sapphire,glow,brilho,luz,halo,bloom,streaks,riscos,boris,after effects">

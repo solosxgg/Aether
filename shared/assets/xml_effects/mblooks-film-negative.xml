@@ -23,7 +23,7 @@
     id="nova.effect.mblooks.filmnegative"
     name="Looks: Film Negative"
     name-en="Looks: Film Negative"
-    desc="A ferramenta Film Negative do Magic Bullet Looks: a cor de um negativo de cinema (22 emulsões), com temperatura, tint, exposição, contraste, saturação, Vintage/Modern e o grão da emulsão."
+    desc="Magic Bullet Looks&#x27; Film Negative tool: the color of a motion-picture negative (22 stocks), with temperature, tint, exposure, contrast, saturation, Vintage/Modern and the stock&#x27;s grain."
     desc-en="Magic Bullet Looks' Film Negative tool: the color of a motion-picture negative (22 stocks), with temperature, tint, exposure, contrast, saturation, Vintage/Modern and the stock's grain."
     category="looks"
     stage="mblooks"

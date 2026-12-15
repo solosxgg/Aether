@@ -9,7 +9,7 @@
     id="nova.effect.ae.posterize"
     name="Posterize (AE)"
     name-en="Posterize (AE)"
-    desc="O Posterize do AE: quantiza cada canal em N niveis com a conta /(levels-1). EXATO."
+    desc="AE&#x27;s Posterize: quantizes each channel into N levels with /(levels-1). EXACT."
     desc-en="AE's Posterize: quantizes each channel into N levels with /(levels-1). EXACT."
     category="color"
     tags="posterize,quantizar,niveis,ae,adobe">

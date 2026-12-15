@@ -14,7 +14,7 @@
     id="nova.effect.ae.iriswipe"
     name="Iris Wipe"
     name-en="Iris Wipe"
-    desc="O Iris Wipe do AE: iris poligonal regular com N lados, do centro para fora. EXATO."
+    desc="AE&#x27;s Iris Wipe: regular N-gon iris opening from center. EXACT."
     desc-en="AE's Iris Wipe: regular N-gon iris opening from center. EXACT."
     category="transition"
     tags="iris wipe,iris,polygon,transition,wipe,ae,adobe">

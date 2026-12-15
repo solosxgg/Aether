@@ -18,7 +18,7 @@
     id="nova.effect.mblooks.twostrip"
     name="Looks: 2-Strip Process"
     name-en="Looks: 2-Strip Process"
-    desc="A ferramenta 2-Strip Process do Magic Bullet Looks: o Technicolor de duas tiras — o vermelho fica e o verde e o azul viram uma cor só."
+    desc="Magic Bullet Looks&#x27; 2-Strip Process tool: two-strip Technicolor — red stays, while green and blue become a single color."
     desc-en="Magic Bullet Looks' 2-Strip Process tool: two-strip Technicolor — red stays, while green and blue become a single color."
     category="looks"
     stage="mblooks"

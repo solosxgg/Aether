@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-raytracing-tunnel"
     name="Raytracing Tunnel (NV)"
     name-en="Raytracing Tunnel (NV)"
-    desc="NodeVideo effect 'NodeVideo/RayTracing_tunnel', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RayTracing_tunnel', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RayTracing_tunnel&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RayTracing_tunnel&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

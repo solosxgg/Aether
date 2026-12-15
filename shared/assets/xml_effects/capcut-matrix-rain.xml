@@ -6,7 +6,7 @@
     id="nova.effect.capcut.matrix.rain"
     name="Matrix Rain (CapCut)"
     name-en="Matrix Rain (CapCut)"
-    desc="Colunas verdes caindo estilo Matrix."
+    desc="Green columns falling, Matrix style."
     desc-en="Green columns falling, Matrix style."
     category="capcut"
     blend="mode"
@@ -15,8 +15,8 @@
     <params>
         <texture id="inputImg" src="content" />
         <slider id="columns" label="Colunas" default="40.0" min="10.0" max="120.0" step="1.0" />
-        <slider id="speed" label="Velocidade" default="1.5" min="0.0" max="5.0" step="0.05" />
-        <slider id="intensity" label="Intensidade" default="0.8" min="0.0" max="2.0" step="0.01" />
+        <slider id="speed" label="Speed" default="1.5" min="0.0" max="5.0" step="0.05" />
+        <slider id="intensity" label="Intensity" default="0.8" min="0.0" max="2.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

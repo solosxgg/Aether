@@ -34,9 +34,9 @@
 -->
 <effect
     id="nova.effect.shock-wave"
-    name="Onda de choque"
+    name="Shock Wave"
     name-en="Shock Wave"
-    desc="Anel expansivo que empurra os pixels em volta: impacto, explosão."
+    desc="Expanding ring that pushes pixels around: impact, explosion."
     desc-en="Expanding ring that pushes pixels around: impact, explosion."
     category="distort"
     tags="choque,shock,wave,anel,impacto,explosão,distorção,pulso">
@@ -44,17 +44,17 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="centerAt" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <slider id="speed" label="Velocidade"
+        <point id="centerAt" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="speed" label="Speed"
                 default="0.6" min="0.05" max="3.0" step="0.05" snap="0.0" />
-        <slider id="period" label="Intervalo entre pulsos (s)"
+        <slider id="period" label="Pulse Interval (s)"
                 default="2.0" min="0.2" max="6.0" step="0.1" snap="0.0" />
-        <slider id="ringWidth" label="Largura do anel"
+        <slider id="ringWidth" label="Ring Width"
                 default="0.08" min="0.01" max="0.4" step="0.005" snap="0.0" />
-        <slider id="strength" label="Força da distorção"
+        <slider id="strength" label="Distortion Strength"
                 default="0.03" min="0.0" max="0.2" step="0.002" snap="0.0" />
-        <color id="ringColor" label="Cor do anel" default="#FFFFFFFF" />
-        <slider id="ringGlow" label="Halo do anel"
+        <color id="ringColor" label="Ring Color" default="#FFFFFFFF" />
+        <slider id="ringGlow" label="Ring Halo"
                 default="0.4" min="0.0" max="2.0" step="0.05" snap="0.0" />
     </params>
 

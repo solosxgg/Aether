@@ -11,7 +11,7 @@
     id="nova.effect.ae.median"
     name="Median"
     name-en="Median"
-    desc="O Median do AE: cada canal recebe a mediana da vizinhanca — tira sal e pimenta sem borrar bordas. EXATO."
+    desc="AE&#x27;s Median: each channel takes the neighborhood median — kills salt-and-pepper without blurring edges. EXACT."
     desc-en="AE's Median: each channel takes the neighborhood median — kills salt-and-pepper without blurring edges. EXACT."
     category="noise"
     tags="median,mediana,denoise,noise,ae,adobe">

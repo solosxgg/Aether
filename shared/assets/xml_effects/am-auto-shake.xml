@@ -40,9 +40,9 @@
 -->
 <effect
     id="nova.effect.am-auto-shake"
-    name="Agitação automática"
+    name="Auto-Shake"
     name-en="Auto-Shake"
-    desc="Move a camada aleatoriamente ao longo do tempo, dentro dos parâmetros especificados (o Auto-Shake do Alight Motion)."
+    desc="Moves the layer randomly over time within specified parameters (Alight Motion&#x27;s Auto-Shake)."
     desc-en="Moves the layer randomly over time within specified parameters (Alight Motion's Auto-Shake)."
     category="distort"
     stage="transform"
@@ -52,14 +52,14 @@
         <texture id="inputImg" src="content" />
 
         <spinner id="mag" label="Magnitude" default="50.0" min="0.0" max="2000.0" step="1.0" />
-        <spinner id="freq" label="Frequência" default="2.0" min="0.0" max="16.0" step="0.01"
+        <spinner id="freq" label="Frequency" default="2.0" min="0.0" max="16.0" step="0.01"
             ticks="0.5,1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0" type="hz" />
-        <spinner id="evolution" label="Evolução" default="0.0" min="0.0" max="2000.0" step="0.01" />
-        <spinner id="seed" label="Semente" default="0.0" min="0.0" max="5.0" step="0.01" />
-        <spinner id="angle" label="Ângulo" default="45.0" min="0.0" max="3600.0" step="0.5"
+        <spinner id="evolution" label="Evolution" default="0.0" min="0.0" max="2000.0" step="0.01" />
+        <spinner id="seed" label="Seed" default="0.0" min="0.0" max="5.0" step="0.01" />
+        <spinner id="angle" label="Angle" default="45.0" min="0.0" max="3600.0" step="0.5"
             ticks="0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0,360.0" type="angle" />
-        <spinner id="slack" label="Folga" default="0.25" min="0.0" max="1.0" step="0.01" type="relative-percent" />
-        <spinner id="zshake" label="Agitação em Z" default="0.0" min="0.0" max="2000.0" step="1.0" />
+        <spinner id="slack" label="Padding" default="0.25" min="0.0" max="1.0" step="0.01" type="relative-percent" />
+        <spinner id="zshake" label="Z Shake" default="0.0" min="0.0" max="2000.0" step="1.0" />
     </params>
 
     <shader><![CDATA[

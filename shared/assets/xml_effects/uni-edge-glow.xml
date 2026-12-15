@@ -32,7 +32,7 @@
     alcance="glowRadius"
     name="uni.Edge Glow"
     name-en="uni.Edge Glow"
-    desc="Acende as bordas da imagem ou do texto com um brilho em volta, na cor que quiser (o Edge Glow do Universe)."
+    desc="Lights the edges of the image or text with a glow around them, in any color (Universe&#x27;s Edge Glow)."
     desc-en="Lights the edges of the image or text with a glow around them, in any color (Universe's Edge Glow)."
     category="stylize"
     tags="edge glow,uni,universe,red giant,brilho,borda,bordas,neon,contorno,glow">

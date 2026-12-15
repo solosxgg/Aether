@@ -39,9 +39,9 @@
 -->
 <effect
     id="nova.effect.spillsuppress"
-    name="Limpar derrame"
+    name="Spill Suppress"
     name-en="Spill Suppress"
-    desc="Tira o verde (ou azul) que o fundo jogou na borda do assunto, depois do chroma."
+    desc="Removes the green the background threw on the subject edge."
     desc-en="Removes the green the background threw on the subject edge."
     category="matte"
     tags="chroma,derrame,spill,verde,chave,limpar">
@@ -49,10 +49,10 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="spillColor" label="Cor do fundo que vazou" default="#00C000" />
-        <slider id="amount" label="Força"
+        <color id="spillColor" label="Spill Background Color" default="#00C000" />
+        <slider id="amount" label="Strength"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
-        <slider id="tolerance" label="Tolerância"
+        <slider id="tolerance" label="Tolerance"
                 default="0.2" min="0.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

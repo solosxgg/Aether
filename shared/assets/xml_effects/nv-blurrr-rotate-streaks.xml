@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.rotatestreaks"
-    name="Rastro Giratório (Blurrr)"
+    name="Rotate Streaks (Blurrr)"
     name-en="Rotate Streaks (Blurrr)"
-    desc="Amostras ao longo de um pequeno giro — rastro em arco."
+    desc="Samples along a small rotation — streak along an arc."
     desc-en="Samples along a small rotation — streak along an arc."
     category="blur"
     tags="blurrr,rotate,streak,rastro,giratorio,blur,movimento">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="angle"   label="Ângulo" default="20.0" min="-180.0" max="180.0" passo="0.5" />
-        <slider id="samples" label="Amostras" default="20" min="4" max="48" step="1" type="integer" />
-        <point  id="center"  label="Centro"  default-x="0.5" default-y="0.5" />
+        <slider id="angle"   label="Angle" default="20.0" min="-180.0" max="180.0" passo="0.5" />
+        <slider id="samples" label="Samples" default="20" min="4" max="48" step="1" type="integer" />
+        <point  id="center"  label="Center"  default-x="0.5" default-y="0.5" />
     </params>
 
     <passes><pass /></passes>

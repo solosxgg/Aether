@@ -20,7 +20,7 @@
     id="nova.effect.mblooks.contrast"
     name="Looks: Contrast"
     name-en="Looks: Contrast"
-    desc="A ferramenta Contrast do Magic Bullet Looks: o contraste como uma gama em volta de um pivô — o cinza do pivô fica onde está, o resto se abre ou se fecha."
+    desc="Magic Bullet Looks&#x27; Contrast tool: contrast as a gamma around a pivot — the pivot grey stays put while everything else spreads out or closes in."
     desc-en="Magic Bullet Looks' Contrast tool: contrast as a gamma around a pivot — the pivot grey stays put while everything else spreads out or closes in."
     category="looks"
     stage="mblooks"

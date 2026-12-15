@@ -7,9 +7,9 @@
 -->
 <effect
     id="nova.effect.sig-spring"
-    name="Mola"
+    name="Spring"
     name-en="Spring"
-    desc="A escala da camada dá um overshoot elástico e assenta, sem quadro-chave (preset do Signal)."
+    desc="The layer&#x27;s scale overshoots elastically and settles, keyframeless (Signal preset)."
     desc-en="The layer's scale overshoots elastically and settles, keyframeless (Signal preset)."
     category="distort"
     stage="transform"
@@ -17,11 +17,11 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <spinner id="amp" label="Força" label-en="Strength" default="40.0" min="0.0" max="200.0" step="1.0" />
-        <spinner id="freq" label="Frequência" label-en="Frequency" default="2.0" min="0.0" max="16.0" step="0.01"
+        <spinner id="amp" label="Strength" label-en="Strength" default="40.0" min="0.0" max="200.0" step="1.0" />
+        <spinner id="freq" label="Frequency" label-en="Frequency" default="2.0" min="0.0" max="16.0" step="0.01"
             ticks="0.5,1.0,2.0,4.0" type="hz" />
-        <spinner id="decay" label="Decaimento" label-en="Decay" default="3.0" min="0.0" max="20.0" step="0.01" />
-        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+        <spinner id="decay" label="Decay" label-en="Decay" default="3.0" min="0.0" max="20.0" step="0.01" />
+        <spinner id="delay" label="Delay" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

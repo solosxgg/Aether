@@ -9,7 +9,7 @@
     id="nova.effect.ae.maximum"
     name="Maximum"
     name-en="Maximum"
-    desc="O Maximum do AE: dilate — pixel vira o maior valor da vizinhanca de raio N. EXATO."
+    desc="AE&#x27;s Maximum: dilate — pixel becomes the largest value in a radius-N neighborhood. EXACT."
     desc-en="AE's Maximum: dilate — pixel becomes the largest value in a radius-N neighborhood. EXACT."
     category="stylize"
     tags="maximum,dilate,morph,grow,ae,adobe">

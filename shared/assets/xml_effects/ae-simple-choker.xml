@@ -10,7 +10,7 @@
     id="nova.effect.ae.simplechoker"
     name="Simple Choker"
     name-en="Simple Choker"
-    desc="O Simple Choker do AE: erode (choke positivo) ou dilate (negativo) o alfa em N pixels. EXATO."
+    desc="AE&#x27;s Simple Choker: erodes (positive) or dilates (negative) alpha by N pixels. EXACT."
     desc-en="AE's Simple Choker: erodes (positive) or dilates (negative) alpha by N pixels. EXACT."
     category="key"
     tags="simple choker,choker,erode,dilate,alpha,matte,ae,adobe">

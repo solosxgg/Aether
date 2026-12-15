@@ -26,9 +26,9 @@
 -->
 <effect
     id="nova.effect.am-solid-color"
-    name="Cor sólida"
+    name="Solid Color"
     name-en="Solid Color"
-    desc="Preenche as partes opacas da camada com uma cor sólida (o Solid Color do Alight Motion)."
+    desc="Fills the opaque parts of the layer with a solid color (Alight Motion&#x27;s Solid Color)."
     desc-en="Fills the opaque parts of the layer with a solid color (Alight Motion's Solid Color)."
     category="color"
     tags="cor sólida,preencher,cor,fill,solid color,tint,alight motion">
@@ -36,9 +36,9 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="color" label="Cor" default="#FF2D1EF6" />
-        <slider id="alpha" label="Alfa" default="1.0" min="0.0" max="1.0" step="0.01" type="relative-percent" />
-        <selector id="blendMode" label="Modo de mesclagem" default="0" options="Normal|Multiplicar|Tela" />
+        <color id="color" label="Color" default="#FF2D1EF6" />
+        <slider id="alpha" label="Alpha" default="1.0" min="0.0" max="1.0" step="0.01" type="relative-percent" />
+        <selector id="blendMode" label="Blend Mode" default="0" options="Normal|Multiply|Screen" />
     </params>
 
     <shader><![CDATA[

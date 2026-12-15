@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.paint"
-    name="Pintura (Blurrr)"
+    name="Paint (Blurrr)"
     name-en="Paint (Blurrr)"
-    desc="Desfoque que preserva borda — visual de tinta/aquarela."
+    desc="Edge-preserving blur — paint / watercolor look."
     desc-en="Edge-preserving blur — paint / watercolor look."
     category="blur"
     tags="blurrr,paint,tinta,aquarela,desfoque,blur,kuwahara">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="radius"   label="Raio" default="4.0" min="1.0" max="12.0" step="1.0" type="integer" />
+        <slider id="radius"   label="Radius" default="4.0" min="1.0" max="12.0" step="1.0" type="integer" />
     </params>
 
     <passes><pass /></passes>

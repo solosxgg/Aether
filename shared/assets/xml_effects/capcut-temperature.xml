@@ -6,7 +6,7 @@
     id="nova.effect.capcut.temperature"
     name="Temperature (CapCut)"
     name-en="Temperature (CapCut)"
-    desc="Esquenta ou esfria o balanço de cor."
+    desc="Warms or cools the color balance."
     desc-en="Warms or cools the color balance."
     category="capcut"
     blend="mode"
@@ -14,8 +14,8 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="temp" label="Temperatura" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="tint" label="Verde/Magenta" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="temp" label="Temperature" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="tint" label="Green/Magenta" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 
     <shader><![CDATA[

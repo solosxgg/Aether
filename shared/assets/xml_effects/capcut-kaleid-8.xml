@@ -6,7 +6,7 @@
     id="nova.effect.capcut.kaleid.8"
     name="Kaleidoscope 8 (CapCut)"
     name-en="Kaleidoscope 8 (CapCut)"
-    desc="Kaleidoscópio 8 segmentos animado."
+    desc="Animated 8-segment kaleidoscope."
     desc-en="Animated 8-segment kaleidoscope."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="speed" label="Rotação" default="0.3" min="-2.0" max="2.0" step="0.05" />
+        <slider id="speed" label="Rotation" default="0.3" min="-2.0" max="2.0" step="0.05" />
     </params>
 
     <shader><![CDATA[

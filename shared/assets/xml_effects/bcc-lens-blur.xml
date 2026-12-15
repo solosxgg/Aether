@@ -38,7 +38,7 @@
     id="nova.effect.bcclensblur"
     name="BCC Lens Blur"
     name-en="BCC Lens Blur"
-    desc="O Lens Blur do Boris Continuum: desfoque com o formato da íris (círculo, hexágono, triângulo...), Bokeh e Gamma."
+    desc="Boris Continuum&#x27;s Lens Blur: a blur shaped like the iris (circle, hexagon, triangle...), with Bokeh and Gamma."
     desc-en="Boris Continuum's Lens Blur: a blur shaped like the iris (circle, hexagon, triangle...), with Bokeh and Gamma."
     category="blur"
     tags="lens blur,bcc,boris,continuum,bokeh,iris,desfoque,lente,hexagono,triangulo,foco,transicao"
@@ -63,7 +63,7 @@
         <slider id="scaleY" label="Scale Y" default="100.0" min="1.0" max="500.0" step="1.0" snap="100.0" />
         <slider id="gamma" label="Gamma" default="220.0" min="10.0" max="1000.0" step="1.0" snap="220.0,100.0" />
 
-        <selector id="irisShape" group="Iris" label="Iris Shape" default="4" options="Círculo|Triângulo|Quadrado|Pentágono|Hexágono|7 lados|8 lados|9 lados|10 lados|11 lados|12 lados|13 lados|14 lados|15 lados|16 lados" />
+        <selector id="irisShape" group="Iris" label="Iris Shape" default="4" options="Circle|Triangle|Square|Pentagon|Hexagon|7 Sides|8 Sides|9 Sides|10 Sides|11 Sides|12 Sides|13 Sides|14 Sides|15 Sides|16 Sides" />
         <slider id="irisCurvature" group="Iris" label="Iris Curvature" default="0.0" min="0.0" max="2500.0" step="1.0" snap="0.0,100.0" />
         <slider id="irisRotation" group="Iris" label="Iris Rotation" default="0.0" min="-360.0" max="360.0" step="0.1" type="angle" snap="0.0" />
         <slider id="bokeh" group="Iris" label="Bokeh" default="0.0" min="-150.0" max="200.0" step="1.0" snap="0.0" />

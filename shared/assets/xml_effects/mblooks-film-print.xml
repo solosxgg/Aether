@@ -23,7 +23,7 @@
     id="nova.effect.mblooks.filmprint"
     name="Looks: Film Print"
     name-en="Looks: Film Print"
-    desc="A ferramenta Film Print do Magic Bullet Looks: a cor de uma cópia de cinema (4 emulsões de cópia), com temperatura, tint, exposição, contraste, saturação, tom de pele, Vintage/Modern e o grão da emulsão."
+    desc="Magic Bullet Looks&#x27; Film Print tool: the color of a motion-picture print (4 print stocks), with temperature, tint, exposure, contrast, saturation, skin tone, Vintage/Modern and the stock&#x27;s grain."
     desc-en="Magic Bullet Looks' Film Print tool: the color of a motion-picture print (4 print stocks), with temperature, tint, exposure, contrast, saturation, skin tone, Vintage/Modern and the stock's grain."
     category="looks"
     stage="mblooks"

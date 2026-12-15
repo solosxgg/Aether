@@ -43,7 +43,7 @@
     id="nova.effect.bccdropshadow"
     name="BCC Drop Shadow"
     name-en="BCC Drop Shadow"
-    desc="O Drop Shadow do Boris Continuum: a sombra da camada, deslocada e suavizada, igual ao After Effects."
+    desc="Boris Continuum&#x27;s Drop Shadow: the layer&#x27;s shadow, offset and softened, as in After Effects."
     desc-en="Boris Continuum's Drop Shadow: the layer's shadow, offset and softened, as in After Effects."
     category="stylize"
     tags="bcc,boris,continuum,drop shadow,sombra,sombra projetada,shadow,profundidade,glow,after effects">
@@ -53,12 +53,12 @@
         <texture id="dsA" src="buffer" margin="256" />
         <texture id="dsB" src="buffer" margin="256" />
 
-        <slider id="sourceOpacity" label="Opacidade da camada" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" snap="1.0" />
-        <slider id="shadowDistance" label="Distância da sombra" default="20.0" min="0.0" max="1000.0" step="0.1" snap="20.0" />
-        <slider id="shadowIntensity" label="Intensidade da sombra" default="0.6" min="0.0" max="1.0" step="0.001" type="percent" snap="0.6" />
-        <slider id="shadowAngle" label="Ângulo da sombra" default="135.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="135.0" />
-        <color id="shadowColor" label="Cor da sombra" default="#000000" />
-        <slider id="shadowSoftness" label="Suavidade da sombra" default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
+        <slider id="sourceOpacity" label="Layer Opacity" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" snap="1.0" />
+        <slider id="shadowDistance" label="Shadow Distance" default="20.0" min="0.0" max="1000.0" step="0.1" snap="20.0" />
+        <slider id="shadowIntensity" label="Shadow Intensity" default="0.6" min="0.0" max="1.0" step="0.001" type="percent" snap="0.6" />
+        <slider id="shadowAngle" label="Shadow Angle" default="135.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="135.0" />
+        <color id="shadowColor" label="Shadow Color" default="#000000" />
+        <slider id="shadowSoftness" label="Shadow Softness" default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
         <slider id="gamma" label="Gama" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
     </params>
 

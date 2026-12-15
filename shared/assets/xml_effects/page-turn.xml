@@ -55,9 +55,9 @@
 -->
 <effect
     id="nova.effect.pageturn"
-    name="Virar página"
+    name="Page Turn"
     name-en="Page Turn"
-    desc="Revela ou esconde a camada como uma página virando de verdade, com o rolo de papel e o verso à mostra."
+    desc="Reveals or hides the layer like a real page turn — a rolling paper tube, with the back of the page showing through."
     desc-en="Reveals or hides the layer like a real page turn — a rolling paper tube, with the back of the page showing through."
     category="matte"
     tags="pagina,página,virar,folhear,livro,transicao,curl,dobra,rolo">
@@ -65,29 +65,29 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="completion" label="Transição (%)"
+        <slider id="completion" label="Transition (%)"
                 default="0.0" min="0.0" max="100.0" step="0.5" snap="0.0,50.0,100.0" />
 
-        <selector id="corner" label="Quina"
-                  options="Inferior direita|Inferior esquerda|Superior direita|Superior esquerda"
+        <selector id="corner" label="Corner"
+                  options="Bottom Right|Bottom Left|Top Right|Top Left"
                   default="0" />
 
         <!-- Antes era só a curvatura da borda; agora é o RAIO do rolo de
              papel — quanto maior, mais grosso e gradual; menor, mais fino e
              abrupto. Mesmo id, mesma faixa: projeto salvo continua igual. -->
-        <slider id="curlCurve" label="Raio do rolo"
+        <slider id="curlCurve" label="Curl Radius"
                 default="0.08" min="0.02" max="0.3" step="0.005" snap="0.08" />
 
-        <slider id="shadowAmount" label="Sombra à frente do rolo"
+        <slider id="shadowAmount" label="Shadow Ahead of Curl"
                 default="0.4" min="0.0" max="1.0" step="0.01" snap="0.4" />
 
-        <slider id="feather" label="Suavidade da borda"
+        <slider id="feather" label="Edge Smoothness"
                 default="0.02" min="0.0" max="0.15" step="0.005" snap="0.0" />
 
         <!-- Agora inverte a ANIMAÇÃO (a "Transição" corre de trás para
              frente), não só o alfa: com o rolo tendo forma própria, inverter
              só a máscara deixaria o verso do papel aparecendo do lado errado. -->
-        <switch id="invertWipe" label="Inverter" default="false" />
+        <switch id="invertWipe" label="Invert" default="false" />
     </params>
 
     <preview>

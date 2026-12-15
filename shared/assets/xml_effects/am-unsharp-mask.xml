@@ -47,9 +47,9 @@
 -->
 <effect
     id="nova.effect.am-unsharp-mask"
-    name="Máscara Nitidez (AM)"
+    name="Unsharp Mask (AM)"
     name-en="Unsharp Mask (AM)"
-    desc="Aprimora a nitidez perceptiva de uma foto ou vídeo, aumentando o contraste local próximo às bordas e evitando alterações nas áreas que eram originalmente suaves (o Unsharp Mask do Alight Motion)."
+    desc="Enhances the perceptual sharpness of a photo or video by increasing local contrast near edges, while avoiding changes to areas that were originally smooth (Alight Motion&#x27;s Unsharp Mask)."
     desc-en="Enhances the perceptual sharpness of a photo or video by increasing local contrast near edges, while avoiding changes to areas that were originally smooth (Alight Motion's Unsharp Mask)."
     category="blur"
     tags="máscara,nitidez,unsharp,mask,sharpen,afiar,nítido,detalhes,contraste,bordas,alight motion"
@@ -71,10 +71,10 @@
         <!-- A saída do AM, em 8 bits como o alvo dele (pré-multiplicada, cor podendo passar do alfa). -->
         <texture id="nitido" src="buffer" />
 
-        <spinner id="strength" label="Intensidade" default="0.02" min="0.0" max="2.0" step="0.01" />
+        <spinner id="strength" label="Intensity" default="0.02" min="0.0" max="2.0" step="0.01" />
         <spinner id="amount" label="Montante" default="0.5" min="0.0" max="2.0" step="0.01" type="percent" />
-        <spinner id="threshold" label="Limite" default="0.5" min="-0.5" max="1.0" step="0.001" type="percent" />
-        <switch id="showMask" label="Mostrar Máscara" default="false" />
+        <spinner id="threshold" label="Limit" default="0.5" min="-0.5" max="1.0" step="0.001" type="percent" />
+        <switch id="showMask" label="Show Mask" default="false" />
     </params>
 
     <!-- Na vitrine, a nitidez padrão não aparece a 64 dp: forte. (vitrine, 0.664.0) -->

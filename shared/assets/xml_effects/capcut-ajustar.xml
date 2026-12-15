@@ -8,9 +8,9 @@
 -->
 <effect
     id="nova.effect.capcut.ajustar"
-    name="Ajustar (CapCut)"
+    name="Adjust (CapCut)"
     name-en="Adjust (CapCut)"
-    desc="Brilho, contraste, saturação, iluminação, nitidez, claridade, destaques, sombras, brancos, temperatura, matiz, fade e vinheta, como no Ajustar do CapCut."
+    desc="Brightness, contrast, saturation, exposure, sharpen, clarity, highlights, shadows, whites, temperature, tint, fade and vignette, like CapCut&#x27;s Adjust."
     desc-en="Brightness, contrast, saturation, exposure, sharpen, clarity, highlights, shadows, whites, temperature, tint, fade and vignette, like CapCut's Adjust."
     category="capcut"
     blend="mode"
@@ -18,19 +18,19 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="brilho" label="Brilho" default="0" min="-50" max="50" step="1" snap="0" />
-        <slider id="contraste" label="Contraste" default="0" min="-50" max="50" step="1" snap="0" />
-        <slider id="saturacao" label="Saturação" default="0" min="-50" max="50" step="1" snap="0" />
-        <slider id="iluminacao" label="Iluminação" default="0" min="-50" max="50" step="1" snap="0" />
-        <slider id="nitidez" label="Aumentar a nitidez" default="0" min="0" max="100" step="1" />
-        <slider id="claridade" label="Claridade" default="0" min="0" max="100" step="1" />
-        <slider id="destaques" label="Destaques" default="0" min="-50" max="50" step="1" snap="0" />
-        <slider id="sombras" label="Sombras" default="0" min="-50" max="50" step="1" snap="0" />
+        <slider id="brilho" label="Brightness" default="0" min="-50" max="50" step="1" snap="0" />
+        <slider id="contraste" label="Contrast" default="0" min="-50" max="50" step="1" snap="0" />
+        <slider id="saturacao" label="Saturation" default="0" min="-50" max="50" step="1" snap="0" />
+        <slider id="iluminacao" label="Lighting" default="0" min="-50" max="50" step="1" snap="0" />
+        <slider id="nitidez" label="Sharpen" default="0" min="0" max="100" step="1" />
+        <slider id="claridade" label="Clarity" default="0" min="0" max="100" step="1" />
+        <slider id="destaques" label="Highlights" default="0" min="-50" max="50" step="1" snap="0" />
+        <slider id="sombras" label="Shadows" default="0" min="-50" max="50" step="1" snap="0" />
         <slider id="brancos" label="Brancos" default="0" min="-50" max="50" step="1" snap="0" />
         <slider id="temperatura" label="Temp" default="0" min="-50" max="50" step="1" snap="0" />
-        <slider id="matiz" label="Matiz" default="0" min="-50" max="50" step="1" snap="0" />
+        <slider id="matiz" label="Hue" default="0" min="-50" max="50" step="1" snap="0" />
         <slider id="fade" label="Fade" default="0" min="0" max="100" step="1" />
-        <slider id="vinheta" label="Vinheta" default="0" min="0" max="100" step="1" />
+        <slider id="vinheta" label="Vignette" default="0" min="0" max="100" step="1" />
     </params>
 
     <shader><![CDATA[

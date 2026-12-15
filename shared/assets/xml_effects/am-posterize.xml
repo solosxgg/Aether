@@ -39,9 +39,9 @@
 -->
 <effect
     id="nova.effect.am-posterize"
-    name="Posterizar (AM)"
+    name="Posterize (AM)"
     name-en="Posterize (AM)"
-    desc="Diminui o número de etapas nos canais de cores da camada (o Posterize do Alight Motion)."
+    desc="Decreases the number of steps in the layer&#x27;s color channels (Alight Motion&#x27;s Posterize)."
     desc-en="Decreases the number of steps in the layer's color channels (Alight Motion's Posterize)."
     category="color"
     tags="posterizar,posterize,passos,níveis,degraus,cor,retrô,pop,raster,alight motion">
@@ -50,8 +50,8 @@
         <texture id="inputImg" src="content" />
 
         <!-- `<spinner>` como no AM: o painel escreve as casas pelo passo, como ele (10; 0,000). -->
-        <spinner id="stepCount" label="Passos" default="10.0" min="2.0" max="255.0" step="1.0" />
-        <spinner id="offset" label="Deslocamento" default="0.0" min="-1.0" max="1.0" step="0.001" />
+        <spinner id="stepCount" label="Steps" default="10.0" min="2.0" max="255.0" step="1.0" />
+        <spinner id="offset" label="Offset" default="0.0" min="-1.0" max="1.0" step="0.001" />
     </params>
 
     <shader><![CDATA[

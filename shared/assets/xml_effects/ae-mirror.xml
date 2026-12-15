@@ -10,7 +10,7 @@
     id="nova.effect.ae.mirror"
     name="Mirror (AE)"
     name-en="Mirror (AE)"
-    desc="O Mirror do AE: reflete um lado do quadro em relacao a uma linha (centro + angulo). EXATO."
+    desc="AE&#x27;s Mirror: reflects one side of the frame across a line (center + angle). EXACT."
     desc-en="AE's Mirror: reflects one side of the frame across a line (center + angle). EXACT."
     category="distort"
     tags="mirror,espelho,reflexo,distort,ae,adobe">

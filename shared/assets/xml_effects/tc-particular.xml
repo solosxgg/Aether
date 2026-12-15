@@ -32,7 +32,7 @@
     id="nova.effect.tc-particular"
     name="Particular"
     name-en="Particular"
-    desc="Emissor de partículas com velocidade, direção, gravidade, vento e turbulência. Inspirado no Particular do Trapcode (versão 2D simplificada)."
+    desc="Particle emitter with velocity, direction, gravity, wind and turbulence. Inspired by Trapcode Particular (simplified 2D version)."
     desc-en="Particle emitter with velocity, direction, gravity, wind and turbulence. Inspired by Trapcode Particular (simplified 2D version)."
     category="generate"
     blend="true"

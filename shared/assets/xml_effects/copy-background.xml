@@ -34,10 +34,10 @@
 -->
 <effect
     id="nova.effect.copybackground"
-    name="Copiar fundo (Nova, até a 0.651)"
+    name="Copy Background (Nova, up to 0.651)"
     name-en="Copy Background (Nova, up to 0.651)"
     catalog="false"
-    desc="A camada mostra o que está atrás dela. Combine com desfoque, inversão ou distorção para agir só no fundo."
+    desc="Copies the pixels behind the layer into it, so the next effects act on the background."
     desc-en="Copies the pixels behind the layer into it, so the next effects act on the background."
     category="stylize"
     tags="copiar fundo,copy background,fundo,backdrop,vidro,fosco,janela,atras,lift">
@@ -46,7 +46,7 @@
         <texture id="inputImg" src="content" />
         <texture id="fundoImg" src="backdrop" />
 
-        <slider id="fill" label="Preenchimento"
+        <slider id="fill" label="Fill"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
     </params>
 

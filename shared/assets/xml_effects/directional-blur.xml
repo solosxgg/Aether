@@ -8,9 +8,9 @@
 -->
 <effect
     id="nova.effect.directionalblur"
-    name="Desfoque direcional"
+    name="Directional Blur"
     name-en="Directional Blur"
-    desc="Borra a imagem numa direção só, como um objeto em movimento."
+    desc="Blur along one direction — the classic motion streak."
     desc-en="Blur along one direction — the classic motion streak."
     category="blur"
     alcance="reach"
@@ -19,20 +19,20 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="angle" label="Direção"
+        <slider id="angle" label="Direction"
                 default="0.0" min="-180.0" max="180.0" step="1.0" type="angle"
                 snap="0.0,90.0,-90.0" />
 
-        <slider id="reach" label="Comprimento"
+        <slider id="reach" label="Length"
                 default="40.0" min="0.0" max="400.0" step="1.0" snap="0.0" />
 
         <!-- Escondida (pedido do snow, 25/09/2026): sempre no máximo agora; a
              prévia mais leve é o ajuste global de Desempenho, não um dial por
              efeito. Ver o comentário completo em bokeh.xml. -->
-        <slider id="quality" label="Amostras" hidden="true"
+        <slider id="quality" label="Samples" hidden="true"
                 default="48.0" min="2.0" max="48.0" step="1.0" type="integer" />
 
-        <switch id="trail" label="Rastro para um lado só" default="false" />
+        <switch id="trail" label="Single-Sided Trail" default="false" />
     </params>
     <!-- Presets oficiais (redesign da biblioteca, 19/11/2026): cada um diz o que faz (desc) e quando usar (uso). -->
     <presets>

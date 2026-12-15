@@ -29,7 +29,7 @@
     id="nova.effect.sdropshadow"
     name="S_DropShadow"
     name-en="S_DropShadow"
-    desc="Sombra projetada no estilo Sapphire: a sombra da camada, deslocada e suavizada, com cor e opacidade."
+    desc="Sapphire-style drop shadow: the layer&#x27;s shadow, offset and softened, with color and opacity."
     desc-en="Sapphire-style drop shadow: the layer's shadow, offset and softened, with color and opacity."
     category="stylize"
     tags="s_dropshadow,drop shadow,dropshadow,sombra,sombra projetada,shadow,sapphire,boris,profundidade,after effects">

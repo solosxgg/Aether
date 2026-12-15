@@ -6,7 +6,7 @@
     id="nova.effect.capcut.fisheye"
     name="Fisheye (CapCut)"
     name-en="Fisheye (CapCut)"
-    desc="Olho de peixe forte, vinheta preta."
+    desc="Strong fisheye with black vignette."
     desc-en="Strong fisheye with black vignette."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="strength" label="Força" default="0.8" min="0.0" max="1.5" step="0.01" />
+        <slider id="strength" label="Strength" default="0.8" min="0.0" max="1.5" step="0.01" />
     </params>
 
     <shader><![CDATA[

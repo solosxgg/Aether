@@ -29,7 +29,7 @@
     id="nova.effect.swarppuddle"
     name="S_WarpPuddle"
     name-en="S_WarpPuddle"
-    desc="O Warp Puddle do Sapphire: ondas circulares em volta de um centro, com raio interno e externo, igual ao After Effects."
+    desc="Sapphire&#x27;s Warp Puddle: circular ripples around a centre, with inner and outer radius, as in After Effects."
     desc-en="Sapphire's Warp Puddle: circular ripples around a centre, with inner and outer radius, as in After Effects."
     category="distort"
     stage="warpbubble"

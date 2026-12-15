@@ -22,7 +22,7 @@
     id="nova.effect.sstretchframeedges"
     name="S_StretchFrameEdges"
     name-en="S_StretchFrameEdges"
-    desc="O Stretch Frame Edges do Sapphire: aperta o miolo e estica as bordas do quadro na horizontal, igual ao After Effects."
+    desc="Sapphire&#x27;s Stretch Frame Edges: squeezes the middle and stretches the frame edges horizontally, as in After Effects."
     desc-en="Sapphire's Stretch Frame Edges: squeezes the middle and stretches the frame edges horizontally, as in After Effects."
     category="distort"
     tags="s_stretchframeedges,stretch frame edges,stretchframeedges,sapphire,esticar,estica,bordas,squeeze,apertar,impacto,transicao,boris,after effects">

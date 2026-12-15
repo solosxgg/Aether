@@ -22,7 +22,7 @@
     id="nova.effect.mblooks.lightflex"
     name="Looks: Lightflex"
     name-en="Looks: Lightflex"
-    desc="A ferramenta Lightflex do Magic Bullet Looks: o flash de luz no chassi do filme — soma uma luz fraca e colorida antes da exposição e levanta os pretos para a cor dela."
+    desc="Magic Bullet Looks&#x27; Lightflex tool: the flash of light in the film box — adds a faint colored light before the exposure and lifts the blacks toward its color."
     desc-en="Magic Bullet Looks' Lightflex tool: the flash of light in the film box — adds a faint colored light before the exposure and lifts the blacks toward its color."
     category="looks"
     stage="mblooks"

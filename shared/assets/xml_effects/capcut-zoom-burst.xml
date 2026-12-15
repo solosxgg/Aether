@@ -6,7 +6,7 @@
     id="nova.effect.capcut.zoom.burst"
     name="Zoom Burst (CapCut)"
     name-en="Zoom Burst (CapCut)"
-    desc="Blur radial tipo zoom explosivo."
+    desc="Radial zoom-burst blur."
     desc-en="Radial zoom-burst blur."
     category="capcut"
     blend="mode"
@@ -14,9 +14,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <slider id="strength" label="Força" default="0.15" min="0.0" max="0.6" step="0.005" />
-        <slider id="samples" label="Qualidade" default="20.0" min="4.0" max="48.0" step="1.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="strength" label="Strength" default="0.15" min="0.0" max="0.6" step="0.005" />
+        <slider id="samples" label="Quality" default="20.0" min="4.0" max="48.0" step="1.0" />
     </params>
 
     <shader><![CDATA[

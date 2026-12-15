@@ -36,7 +36,7 @@
     id="nova.effect.yyramp"
     name="YY_Ramp+"
     name-en="YY_Ramp+"
-    desc="O YY_Ramp+ do After Effects: rampa linear, radial, angular, refletida ou em diamante, com Midpoint, Scatter e os modos de mesclagem."
+    desc="After Effects&#x27; YY_Ramp+: linear, radial, angled, reflected or diamond ramp, with Midpoint, Scatter and blend modes."
     desc-en="After Effects' YY_Ramp+: linear, radial, angled, reflected or diamond ramp, with Midpoint, Scatter and blend modes."
     category="procedural"
     tags="yy ramp,yy_ramp,ramp,rampa,gradiente,degrade,gradient ramp,radial,diamante,angular,andrew yang,after effects">
@@ -44,22 +44,22 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="startPoint" label="Início da rampa" defaultX="0.5" defaultY="0.0" />
-        <color id="startColor" label="Cor inicial" default="#000000" />
-        <slider id="startAlpha" label="Alfa inicial" default="100.0" min="0.0" max="100.0" step="0.1" snap="0.0,100.0" />
-        <point id="endPoint" label="Fim da rampa" defaultX="0.5" defaultY="1.0" />
-        <color id="endColor" label="Cor final" default="#FFFFFF" />
-        <slider id="endAlpha" label="Alfa final" default="100.0" min="0.0" max="100.0" step="0.1" snap="0.0,100.0" />
-        <slider id="midpoint" label="Ponto médio" default="50.0" min="5.0" max="95.0" step="0.1" snap="50.0" />
-        <slider id="masterAlpha" label="Alfa geral" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
-        <switch id="invertPoints" label="Inverter pontos" default="false" />
-        <slider id="rampScatter" label="Dispersão" default="0.0" min="0.0" max="512.0" step="0.1" snap="0.0" />
-        <selector id="rampShape" label="Forma" default="0"
-                  options="Linear|Radial|Angular|Refletida|Diamante" />
-        <selector id="interpolation" label="Interpolação" default="0" options="Linear|Suave" />
-        <selector id="blendMode" label="Modo de mesclagem" default="1"
+        <point id="startPoint" label="Ramp Start" defaultX="0.5" defaultY="0.0" />
+        <color id="startColor" label="Start Color" default="#000000" />
+        <slider id="startAlpha" label="Start Alpha" default="100.0" min="0.0" max="100.0" step="0.1" snap="0.0,100.0" />
+        <point id="endPoint" label="Ramp End" defaultX="0.5" defaultY="1.0" />
+        <color id="endColor" label="End Color" default="#FFFFFF" />
+        <slider id="endAlpha" label="End Alpha" default="100.0" min="0.0" max="100.0" step="0.1" snap="0.0,100.0" />
+        <slider id="midpoint" label="Midpoint" default="50.0" min="5.0" max="95.0" step="0.1" snap="50.0" />
+        <slider id="masterAlpha" label="Overall Alpha" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <switch id="invertPoints" label="Flip Points" default="false" />
+        <slider id="rampScatter" label="Dispersion" default="0.0" min="0.0" max="512.0" step="0.1" snap="0.0" />
+        <selector id="rampShape" label="Shape" default="0"
+                  options="Linear|Radial|Angular|Reflected|Diamond" />
+        <selector id="interpolation" label="Interpolation" default="0" options="Linear|Soft" />
+        <selector id="blendMode" label="Blend Mode" default="1"
                   options="None|Normal|Multiply|Linear Dodge (Add)|Screen|Overlay|Darken|Color Burn|Linear Burn|Darker Color|Lighten|Color Dodge|Lighter Color|Soft Light|Hard Light|Linear Light|Vivid Light|Pin Light|Hard Mix|Difference|Exclusion|Subtract|Divide|Hue|Saturation|Color|Luminosity|Behind|Stencil Alpha" />
-        <switch id="clipRgb" label="Recortar pelo alfa (Clip RGB)" default="true" />
+        <switch id="clipRgb" label="Clip by Alpha (Clip RGB)" default="true" />
     </params>
 
     <!-- Só para a MINIATURA do catálogo: uma rampa radial de duas cores em Soft Light sobre a amostra. -->

@@ -53,9 +53,9 @@
 -->
 <effect
     id="nova.effect.node-bend"
-    name="Curvatura (Node)"
+    name="Bend (Node Video)"
     name-en="Bend (Node Video)"
-    desc="Dobra a camada num arco a partir de uma borda, como uma folha que se enrola, com espelho, reverso e a transformação da textura (o Bend do Node Video)."
+    desc="Bends the layer into an arc from one edge, like a curling sheet, with mirror, reverse and texture transform (Node Video&#x27;s Bend)."
     desc-en="Bends the layer into an arc from one edge, like a curling sheet, with mirror, reverse and texture transform (Node Video's Bend)."
     category="distort"
     tags="curvatura,curvar,dobrar,dobra,enrolar,arco,página,folha,distorcer,bend,curve,curl,arc,node video,nodevideo"
@@ -66,22 +66,22 @@
         <texture id="inputImg" src="content" precision="highp" />
 
         <!-- O Enum do Node (o inteiro do uniform): a borda parada. O Float guardado é 3 = Inferior. -->
-        <selector id="pivot" label="Pivô" default="3" options="Esquerda|Direita|Topo|Inferior" />
+        <selector id="pivot" label="Pivot" default="3" options="Left|Right|Top|Bottom" />
         <!-- Float PRESO do Node (Clamp ligado, −180..180): o arco da dobra, em graus. -->
-        <slider id="amount" label="Quantidade" default="45.0" min="-180.0" max="180.0" step="0.1" />
+        <slider id="amount" label="Amount" default="45.0" min="-180.0" max="180.0" step="0.1" />
         <!-- Float PRESO do Node (Clamp ligado, 0..1): onde a dobra começa, a partir da borda parada. -->
-        <slider id="offset" label="Deslocamento" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="offset" label="Offset" default="0.5" min="0.0" max="1.0" step="0.01" />
         <!-- O Enum do Node: 0 = Único, 1 = Espelho, 2 = Reverso. -->
-        <selector id="bendType" label="Tipo" default="0" options="Único|Espelho|Reverso" />
+        <selector id="bendType" label="Type" default="0" options="Single|Mirror|Reverse" />
 
         <!-- O grupo Transformação: os Vector2 do Node são dois números crus, que vão ao uniform como estão (sem
              prender: a régua 0..3 dele é só a régua). -->
-        <point id="texOffset" label="Deslocamento da textura" group="Transformação" spinner="true" vetor="true"
+        <point id="texOffset" label="Texture Offset" group="Transform" spinner="true" vetor="true"
             defaultX="0.0" defaultY="0.0" min="-1000.0" max="1000.0" step="0.01" />
-        <point id="texScale" label="Escala da textura" group="Transformação" spinner="true" vetor="true"
+        <point id="texScale" label="Texture Scale" group="Transform" spinner="true" vetor="true"
             defaultX="1.0" defaultY="1.0" min="-1000.0" max="1000.0" step="0.01" />
         <!-- Float do Node sem prender que dá a volta de 360: graus, como estão. -->
-        <spinner id="texAngle" label="Rotação da textura" group="Transformação" default="0.0" min="-3600.0"
+        <spinner id="texAngle" label="Texture Rotation" group="Transform" default="0.0" min="-3600.0"
             max="3600.0" step="0.1" type="angle" />
 
         <!-- Os RTs do Node (sRGB de 8 bits, pré-multiplicados em luz linear): a camada e a saída. -->

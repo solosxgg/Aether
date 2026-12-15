@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-encode-fix-ui"
     name="Encode Fix Ui (NV)"
     name-en="Encode Fix Ui (NV)"
-    desc="NodeVideo effect 'NodeVideo/encode_fix_ui', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/encode_fix_ui', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/encode_fix_ui&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/encode_fix_ui&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

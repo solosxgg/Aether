@@ -9,7 +9,7 @@
     id="nova.effect.bccfilmdamage"
     name="BCC Film Damage"
     name-en="BCC Film Damage"
-    desc="O Film Damage do BCC: riscos, poeira e flicker na exposicao, visual de filme velho. APROXIMADO."
+    desc="BCC&#x27;s Film Damage: scratches, dust and exposure flicker — old-film look. APPROXIMATE."
     desc-en="BCC's Film Damage: scratches, dust and exposure flicker — old-film look. APPROXIMATE."
     category="distort"
     blend="mode"

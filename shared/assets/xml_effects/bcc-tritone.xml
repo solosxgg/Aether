@@ -12,9 +12,9 @@
 -->
 <effect
     id="nova.effect.bcctritone"
-    name="Tritone (estilo BCC)"
+    name="Tritone (BCC style)"
     name-en="Tritone (BCC style)"
-    desc="Três cores para o escuro, o meio e o claro, com o ponto do meio móvel."
+    desc="Three colours for darks, mids and brights, with a movable midpoint."
     desc-en="Three colours for darks, mids and brights, with a movable midpoint."
     category="color"
     blend="true"

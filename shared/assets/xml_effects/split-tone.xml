@@ -33,9 +33,9 @@
 -->
 <effect
     id="nova.effect.split-tone"
-    name="Tingir sombras e luzes"
+    name="Split-tone"
     name-en="Split-tone"
-    desc="Tinge sombras de uma cor e luzes de outra, preservando meio-tom."
+    desc="Tints shadows with one color and highlights with another."
     desc-en="Tints shadows with one color and highlights with another."
     category="color"
     tags="tingir,split,tone,teal,orange,grading,cor,cinema">
@@ -43,13 +43,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="shadowColor" label="Cor das sombras" default="#2A5A7AFF" />
-        <color id="highlightColor" label="Cor das luzes" default="#E0A060FF" />
-        <slider id="shadowAmount" label="Força nas sombras"
+        <color id="shadowColor" label="Shadows Color" default="#2A5A7AFF" />
+        <color id="highlightColor" label="Highlights Color" default="#E0A060FF" />
+        <slider id="shadowAmount" label="Shadow Strength"
                 default="0.4" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="highlightAmount" label="Força nas luzes"
+        <slider id="highlightAmount" label="Highlight Strength"
                 default="0.4" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="balance" label="Equilíbrio"
+        <slider id="balance" label="Balance"
                 default="0.5" min="0.1" max="0.9" step="0.01" snap="0.0" />
     </params>
 

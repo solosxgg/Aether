@@ -30,7 +30,7 @@
     id="nova.effect.sparallaxstrips"
     name="S_ParallaxStrips"
     name-en="S_ParallaxStrips"
-    desc="O Parallax Strips do Sapphire: faixas da imagem que andam em velocidades diferentes, como no After Effects."
+    desc="Sapphire&#x27;s Parallax Strips: strips of the image moving at different speeds, as in After Effects."
     desc-en="Sapphire's Parallax Strips: strips of the image moving at different speeds, as in After Effects."
     category="distort"
     tags="s_parallaxstrips,parallax strips,parallax,faixas,strips,profundidade,sapphire,boris,after effects">

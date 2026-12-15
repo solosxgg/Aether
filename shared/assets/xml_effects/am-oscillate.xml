@@ -38,9 +38,9 @@
 -->
 <effect
     id="nova.effect.am-oscillate"
-    name="Oscilar"
+    name="Oscillate"
     name-en="Oscillate"
-    desc="Move a camada para frente e para trás repetidamente, numa direção, em profundidade ou em órbita (o Oscillate do Alight Motion)."
+    desc="Moves the layer back and forth repeatedly, along an angle, in depth or in orbit (Alight Motion&#x27;s Oscillate)."
     desc-en="Moves the layer back and forth repeatedly, along an angle, in depth or in orbit (Alight Motion's Oscillate)."
     category="distort"
     stage="transform"
@@ -49,14 +49,14 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="direction" label="Direção" options="Ângulo|Profundidade|Órbita" default="0" />
-        <spinner id="angle" label="Ângulo" default="45.0" min="-3600.0" max="3600.0" step="0.1"
+        <selector id="direction" label="Direction" options="Angle|Depth|Orbit" default="0" />
+        <spinner id="angle" label="Angle" default="45.0" min="-3600.0" max="3600.0" step="0.1"
             ticks="-360.0,-270.0,-180.0,-90.0,-45.0,0.0,45.0,90.0,180.0,270.0,360.0" type="angle"
             enabledIf="direction=0|2" />
-        <spinner id="freq" label="Frequência" default="2.0" min="0.0" max="16.0" step="0.01"
+        <spinner id="freq" label="Frequency" default="2.0" min="0.0" max="16.0" step="0.01"
             ticks="0.5,1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0" type="hz" />
         <spinner id="mag" label="Magnitude" default="25.0" min="0.0" max="4000.0" step="1.0" />
-        <selector id="type" label="Onda" options="Seno|Triângulo" default="0" />
+        <selector id="type" label="Wave" options="Sine|Triangle" default="0" />
         <spinner id="phase" label="Fase" default="0.0" min="0.0" max="1000.0" step="0.01" ticks="1.0,2.0,3.0,4.0,5.0" />
     </params>
 

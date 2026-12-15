@@ -17,7 +17,7 @@
     id="nova.effect.mblooks.duotone"
     name="Looks: Duotone"
     name-en="Looks: Duotone"
-    desc="A ferramenta Duotone do Magic Bullet Looks: uma cor nas altas e outra nas sombras, com a luminância do pixel."
+    desc="Magic Bullet Looks&#x27; Duotone tool: one color in the highlights and another in the shadows, keeping the pixel&#x27;s luminance."
     desc-en="Magic Bullet Looks' Duotone tool: one color in the highlights and another in the shadows, keeping the pixel's luminance."
     category="looks"
     stage="mblooks"

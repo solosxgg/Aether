@@ -11,7 +11,7 @@
     id="nova.effect.ae.roughenedges"
     name="Roughen Edges"
     name-en="Roughen Edges"
-    desc="O Roughen Edges do AE: distorce a borda do alfa com ruido fractal. EXATO."
+    desc="AE&#x27;s Roughen Edges: fractal-noise distortion of the alpha edge. EXACT."
     desc-en="AE's Roughen Edges: fractal-noise distortion of the alpha edge. EXACT."
     category="stylize"
     tags="roughen edges,fractal,edge,distort,alpha,ae,adobe">

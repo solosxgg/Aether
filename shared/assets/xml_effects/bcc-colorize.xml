@@ -9,7 +9,7 @@
     id="nova.effect.bcccolorize"
     name="BCC Colorize"
     name-en="BCC Colorize"
-    desc="O Colorize do BCC: recolore a imagem passando por tres cores (escuro, meio, claro) pela luminancia. APROXIMADO."
+    desc="BCC&#x27;s Colorize: recolors through three colors (dark, mid, light) based on luminance. APPROXIMATE."
     desc-en="BCC's Colorize: recolors through three colors (dark, mid, light) based on luminance. APPROXIMATE."
     category="color"
     tags="bcc colorize,colorize,recolorir,tres cores,gradient,boris,bcc,after effects">

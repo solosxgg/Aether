@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.radialblur"
-    name="Desfoque radial"
+    name="Radial Blur"
     name-en="Radial Blur"
-    desc="Desfoque em zoom ou em giro, saindo de um ponto. Dá sensação de velocidade."
+    desc="Zoom or spin blur around a centre."
     desc-en="Zoom or spin blur around a centre."
     category="blur"
     tags="zoom,giro,velocidade,desfoque">
 
     <params>
         <texture id="inputImg" src="content" />
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <slider id="strength" label="Intensidade" default="0.15" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <selector id="mode" label="Modo" default="0" options="Zoom|Giro" />
-        <slider id="falloff" label="Poupar o centro" default="0.0" min="0.0" max="1.0" step="0.01" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="strength" label="Intensity" default="0.15" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <selector id="mode" label="Mode" default="0" options="Zoom|Rotation" />
+        <slider id="falloff" label="Preserve Center" default="0.0" min="0.0" max="1.0" step="0.01" />
     </params>
     <!-- Presets oficiais (redesign da biblioteca, 19/11/2026): cada um diz o que faz (desc) e quando usar (uso). -->
     <presets>

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.golden.hour"
     name="Golden Hour (CapCut)"
     name-en="Golden Hour (CapCut)"
-    desc="Luz dourada do fim de tarde."
+    desc="Late-afternoon golden light."
     desc-en="Late-afternoon golden light."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="intensity" label="Intensity" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
     </params>
 
     <shader><![CDATA[

@@ -39,9 +39,9 @@
 -->
 <effect
     id="nova.effect.am-highlights-shadows"
-    name="Realces e sombras"
+    name="Highlights and Shadows"
     name-en="Highlights and Shadows"
-    desc="Ajusta a intensidade das partes mais claras e mais escuras da camada de forma independente (o Highlights and Shadows do Alight Motion)."
+    desc="Independently adjusts the intensity of the lightest and darkest parts of the layer (Alight Motion&#x27;s Highlights and Shadows)."
     desc-en="Independently adjusts the intensity of the lightest and darkest parts of the layer (Alight Motion's Highlights and Shadows)."
     category="color"
     tags="realces,sombras,luzes,claros,escuros,recuperar,levantar sombras,highlights,shadows,color grading,alight motion">
@@ -49,8 +49,8 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="highlights" label="Realces" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" type="percent" />
-        <spinner id="shadows" label="Sombras" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" type="percent" />
+        <spinner id="highlights" label="Highlights" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" type="percent" />
+        <spinner id="shadows" label="Shadows" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" type="percent" />
     </params>
 
     <!-- Na vitrine, com os padrões (100% e 100%) a camada sai como entrou: a amostra levanta as sombras e abaixa os

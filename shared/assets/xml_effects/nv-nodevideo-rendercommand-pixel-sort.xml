@@ -30,9 +30,9 @@
 -->
 <effect
     id="nv.effect.nodevideo-rendercommand-pixel-sort"
-    name="Classificação de pixels (NV)"
+    name="Pixel Sort (NV)"
     name-en="Pixel Sort (NV)"
-    desc="Ordena as faixas de pixels claros (ou de matiz, saturação…) acima do limiar, em qualquer ângulo — o Pixel Sort do Node Video."
+    desc="Sorts the runs of pixels above the threshold (by brightness, hue, saturation…) at any angle — Node Video&#x27;s Pixel Sort."
     desc-en="Sorts the runs of pixels above the threshold (by brightness, hue, saturation…) at any angle — Node Video's Pixel Sort."
     category="nodevideo"
     tags="nodevideo,nv,pixel sort,classificação de pixels,ordenar,glitch,faixas,sort"
@@ -40,11 +40,11 @@
 
     <params>
         <texture id="inputImg" src="content" precision="highp" />
-        <slider id="limiar" label="Limiar" default="0.3" min="0" max="1" step="0.01" />
-        <slider id="angulo" label="Ângulo" default="0" min="0" max="360" step="0.1" />
-        <selector id="tipo" label="Tipo" default="0" options="Brilho|Matiz|Saturação|Máx|Mín" />
-        <switch id="aleatorio" label="Aleatório" default="false" />
-        <slider id="continuo" label="Contínuo" default="1" min="0" max="1" step="0.01" />
+        <slider id="limiar" label="Threshold" default="0.3" min="0" max="1" step="0.01" />
+        <slider id="angulo" label="Angle" default="0" min="0" max="360" step="0.1" />
+        <selector id="tipo" label="Type" default="0" options="Brightness|Hue|Saturation|Max|Min" />
+        <switch id="aleatorio" label="Random" default="false" />
+        <slider id="continuo" label="Continuous" default="1" min="0" max="1" step="0.01" />
 
         <!-- O buffer girado do nativo (bytes do RT: sRGB de linear × alfa) e os dois do vaivém. -->
         <texture id="giroRt" src="buffer" margin="4" filter="nearest" precision="highp" />

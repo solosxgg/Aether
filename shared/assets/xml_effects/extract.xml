@@ -25,9 +25,9 @@
 -->
 <effect
     id="nova.effect.extract"
-    name="Extrair"
+    name="Extract"
     name-en="Extract"
-    desc="Recorta por uma faixa de brilho, com ponto de preto e de branco independentes."
+    desc="Keys on a luminance range with independent black and white points."
     desc-en="Keys on a luminance range with independent black and white points."
     category="matte"
     tags="extrair,extract,chave,luma,faixa,limiar,recorte">
@@ -35,18 +35,18 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="blackPoint" label="Ponto de preto"
+        <slider id="blackPoint" label="Black Point"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="whitePoint" label="Ponto de branco"
+        <slider id="whitePoint" label="White Point"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
 
-        <slider id="blackSoftness" label="Suavidade (sombra)"
+        <slider id="blackSoftness" label="Softness (Shadow)"
                 default="0.1" min="0.0" max="0.5" step="0.01" snap="0.1" />
-        <slider id="whiteSoftness" label="Suavidade (luz)"
+        <slider id="whiteSoftness" label="Softness (Light)"
                 default="0.1" min="0.0" max="0.5" step="0.01" snap="0.1" />
 
-        <switch id="invert" label="Inverter (tirar a faixa em vez de guardar)" default="false" />
-        <switch id="showMask" label="Ver a máscara" default="false" />
+        <switch id="invert" label="Invert (Remove Range Instead of Keep)" default="false" />
+        <switch id="showMask" label="Show Mask" default="false" />
     </params>
 
     <!-- Na vitrine, o padrão guarda a faixa inteira: o ponto de preto tira o verde da amostra. (vitrine, 0.668.0) -->

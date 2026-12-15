@@ -48,9 +48,9 @@
 -->
 <effect
     id="nova.effect.node-fill-color"
-    name="Cor de preenchimento (Node)"
+    name="Fill Color (Node Video)"
     name-en="Fill Color (Node Video)"
-    desc="Pinta a camada de uma cor, mantendo o recorte dela, ou multiplica e soma a cor (o Fill Color do Node Video)."
+    desc="Paints the layer a colour keeping its shape, or multiplies or adds the colour (Node Video&#x27;s Fill Color)."
     desc-en="Paints the layer a colour keeping its shape, or multiplies or adds the colour (Node Video's Fill Color)."
     category="color"
     tags="cor de preenchimento,preencher,preenchimento,fill,fill color,cor,solido,sólido,silhueta,node video,nodevideo,mapa">
@@ -59,8 +59,8 @@
         <!-- `highp`: os 8 bits da camada chegam exatos à conversão para luz linear (o modo Multiplicação usa a cor). -->
         <texture id="inputImg" src="content" precision="highp" />
 
-        <color id="fillColor" label="Cor de preenchimento" default="#FFFFFF" />
-        <selector id="fillBlend" label="Mesclagem" default="0" options="Alpha|Multiplicação|Adicionar" />
+        <color id="fillColor" label="Fill Color" default="#FFFFFF" />
+        <selector id="fillBlend" label="Blending" default="0" options="Alpha|Multiply|Add" />
     </params>
 
     <shader><![CDATA[

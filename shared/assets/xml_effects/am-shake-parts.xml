@@ -32,9 +32,9 @@
 -->
 <effect
     id="nova.effect.am-shake-parts"
-    name="Agitar as partes"
+    name="Shake Parts"
     name-en="Shake Parts"
-    desc="Desloca cada parte de um grupo por um ruído próprio; animar a Evolução faz as partes tremerem (o Shake Parts do Alight Motion)."
+    desc="Moves each part of a group by its own noise; animating Evolution makes the parts shake (Alight Motion&#x27;s Shake Parts)."
     desc-en="Moves each part of a group by its own noise; animating Evolution makes the parts shake (Alight Motion's Shake Parts)."
     category="distort"
     stage="transform"
@@ -44,7 +44,7 @@
         <texture id="inputImg" src="content" />
 
         <spinner id="magnitude" label="Magnitude" default="10.0" min="0.0" max="1000.0" step="0.1" ticks="-1.0,0.0,1.0" />
-        <spinner id="evolution" label="Evolução" default="0" min="0" max="2000" step="0.01" />
+        <spinner id="evolution" label="Evolution" default="0" min="0" max="2000" step="0.01" />
     </params>
 
     <shader><![CDATA[

@@ -20,7 +20,7 @@
     id="nova.effect.universe.rgbseparation"
     name="RGB Separation"
     name-en="RGB Separation"
-    desc="O RGB Separation do Universe: desloca os canais R, G e B por distancia e angulo — aberracao cromatica, VHS, 3D retro. APROXIMADO."
+    desc="Universe&#x27;s RGB Separation: offset R, G and B channels by distance and angle — chromatic aberration, VHS, retro 3D. APPROXIMATE."
     desc-en="Universe's RGB Separation: offset R, G and B channels by distance and angle — chromatic aberration, VHS, retro 3D. APPROXIMATE."
     category="distort"
     tags="rgb separation,aberracao cromatica,chromatic aberration,vhs,3d,universe,red giant">

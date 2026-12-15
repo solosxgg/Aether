@@ -21,7 +21,7 @@
     id="nova.effect.mblooks.huesaturation"
     name="Looks: Hue/Saturation"
     name-en="Looks: Hue/Saturation"
-    desc="A ferramenta Hue/Saturation do Magic Bullet Looks: gira o matiz de todas as cores e muda a saturação, com os pesos da luma ajustáveis."
+    desc="Magic Bullet Looks&#x27; Hue/Saturation tool: rotates the hue of every color and changes the saturation, with adjustable luma weights."
     desc-en="Magic Bullet Looks' Hue/Saturation tool: rotates the hue of every color and changes the saturation, with adjustable luma weights."
     category="looks"
     stage="mblooks"

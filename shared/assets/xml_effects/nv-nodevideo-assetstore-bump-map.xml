@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-assetstore-bump-map"
     name="Bump Map (NV)"
     name-en="Bump Map (NV)"
-    desc="NodeVideo Asset Store effect 'bump_map', decompiled do bundle .unity3d."
-    desc-en="NodeVideo Asset Store effect 'bump_map', decompiled do bundle .unity3d."
+    desc="NodeVideo Asset Store effect &#x27;bump_map&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo Asset Store effect &#x27;bump_map&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

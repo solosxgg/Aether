@@ -6,7 +6,7 @@
     id="nova.effect.capcut.wave"
     name="Wave (CapCut)"
     name-en="Wave (CapCut)"
-    desc="Distorção senoidal horizontal."
+    desc="Horizontal sine wave distortion."
     desc-en="Horizontal sine wave distortion."
     category="capcut"
     blend="mode"
@@ -15,8 +15,8 @@
     <params>
         <texture id="inputImg" src="content" />
         <slider id="amount" label="Amplitude" default="0.02" min="0.0" max="0.1" step="0.001" />
-        <slider id="frequency" label="Frequência" default="10.0" min="1.0" max="50.0" step="0.5" />
-        <slider id="speed" label="Velocidade" default="2.0" min="0.0" max="10.0" step="0.1" />
+        <slider id="frequency" label="Frequency" default="10.0" min="1.0" max="50.0" step="0.5" />
+        <slider id="speed" label="Speed" default="2.0" min="0.0" max="10.0" step="0.1" />
     </params>
 
     <shader><![CDATA[

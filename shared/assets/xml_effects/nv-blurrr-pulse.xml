@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.pulse"
-    name="Pulso (Blurrr)"
+    name="Pulse (Blurrr)"
     name-en="Pulse (Blurrr)"
-    desc="Zoom pulsando no tempo da camada — batida contínua."
+    desc="Zoom pulsing on the layer&#x27;s time — steady beat."
     desc-en="Zoom pulsing on the layer's time — steady beat."
     category="motion"
     tags="blurrr,pulse,pulso,beat,zoom,motion">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="amount" label="Intensidade" default="0.04" min="0.0" max="0.3" passo="0.002" />
-        <slider id="rate"   label="Velocidade"  default="2.0"  min="0.1" max="12.0" passo="0.1" />
-        <slider id="samples" label="Amostras"   default="14"   min="4"   max="32"  step="1" type="integer" />
-        <point  id="center" label="Centro"      default-x="0.5" default-y="0.5" />
+        <slider id="amount" label="Intensity" default="0.04" min="0.0" max="0.3" passo="0.002" />
+        <slider id="rate"   label="Speed"  default="2.0"  min="0.1" max="12.0" passo="0.1" />
+        <slider id="samples" label="Samples"   default="14"   min="4"   max="32"  step="1" type="integer" />
+        <point  id="center" label="Center"      default-x="0.5" default-y="0.5" />
     </params>
 
     <passes><pass /></passes>

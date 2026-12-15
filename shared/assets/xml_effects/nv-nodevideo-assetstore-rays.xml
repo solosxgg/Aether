@@ -10,8 +10,8 @@
     alcance="uv:1"
     name="Rays (NV)"
     name-en="Rays (NV)"
-    desc="NodeVideo Asset Store effect 'rays', decompiled do bundle .unity3d."
-    desc-en="NodeVideo Asset Store effect 'rays', decompiled do bundle .unity3d."
+    desc="NodeVideo Asset Store effect &#x27;rays&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo Asset Store effect &#x27;rays&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

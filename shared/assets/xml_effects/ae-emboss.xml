@@ -10,7 +10,7 @@
     id="nova.effect.ae.emboss"
     name="Emboss (AE)"
     name-en="Emboss (AE)"
-    desc="O Emboss do AE: diferenca direcional dos pixels da frente e de tras, + 0.5. EXATO."
+    desc="AE&#x27;s Emboss: directional difference front-minus-back plus 0.5. EXACT."
     desc-en="AE's Emboss: directional difference front-minus-back plus 0.5. EXACT."
     category="stylize"
     tags="emboss,relevo,stylize,ae,adobe">

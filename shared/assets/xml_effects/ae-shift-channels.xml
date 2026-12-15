@@ -8,7 +8,7 @@
     id="nova.effect.ae.shiftchannels"
     name="Shift Channels"
     name-en="Shift Channels"
-    desc="O Shift Channels do AE: cada canal de saida (R/G/B/A) vira um canal fonte escolhido. EXATO."
+    desc="AE&#x27;s Shift Channels: each output channel (R/G/B/A) becomes a chosen source channel. EXACT."
     desc-en="AE's Shift Channels: each output channel (R/G/B/A) becomes a chosen source channel. EXACT."
     category="color"
     tags="shift channels,canais,channel,permutacao,ae,adobe,after effects">

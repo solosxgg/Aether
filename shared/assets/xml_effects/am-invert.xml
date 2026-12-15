@@ -26,9 +26,9 @@
 -->
 <effect
     id="nova.effect.am-invert"
-    name="Inverter (AM)"
+    name="Invert (AM)"
     name-en="Invert (AM)"
-    desc="Inverte, cada um por si, os canais vermelho, verde e azul da camada (o Invert do Alight Motion)."
+    desc="Inverts the red, green and blue channels of the layer, each one on its own (Alight Motion&#x27;s Invert)."
     desc-en="Inverts the red, green and blue channels of the layer, each one on its own (Alight Motion's Invert)."
     category="color"
     tags="inverter,negativo,invert,canal,vermelho,verde,azul,alight motion">
@@ -36,9 +36,9 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <switch id="invertRed" label="Inverter vermelho" default="true" />
-        <switch id="invertGreen" label="Inverter verde" default="true" />
-        <switch id="invertBlue" label="Inverter azul" default="true" />
+        <switch id="invertRed" label="Invert Red" default="true" />
+        <switch id="invertGreen" label="Invert Green" default="true" />
+        <switch id="invertBlue" label="Invert Blue" default="true" />
     </params>
 
     <shader><![CDATA[

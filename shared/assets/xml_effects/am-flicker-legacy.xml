@@ -9,9 +9,9 @@
 -->
 <effect
     id="nova.effect.am-flicker-legacy"
-    name="Cintilação (antiga)"
+    name="Flicker (legacy)"
     name-en="Flicker (legacy)"
-    desc="A Cintilação antiga do Alight Motion, dos projetos feitos antes da versão atual dele."
+    desc="Alight Motion&#x27;s old Flicker, from projects made before its current version."
     desc-en="Alight Motion's old Flicker, from projects made before its current version."
     category="opacity"
     stage="transform"
@@ -21,10 +21,10 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="freq" label="Frequência" default="7.0" min="0.05" max="10.0" step="0.01" />
-        <spinner id="mag" label="Intensidade" default="0.75" min="0.0" max="1.0" step="0.01" />
-        <spinner id="seed" label="Semente" default="0.0" min="0.0" max="10.0" step="0.1" />
-        <selector id="basis" label="Base" style="radio" options="Tempo|Posição" default="0" />
+        <spinner id="freq" label="Frequency" default="7.0" min="0.05" max="10.0" step="0.01" />
+        <spinner id="mag" label="Intensity" default="0.75" min="0.0" max="1.0" step="0.01" />
+        <spinner id="seed" label="Seed" default="0.0" min="0.0" max="10.0" step="0.1" />
+        <selector id="basis" label="Base" style="radio" options="Time|Position" default="0" />
     </params>
 
     <shader><![CDATA[

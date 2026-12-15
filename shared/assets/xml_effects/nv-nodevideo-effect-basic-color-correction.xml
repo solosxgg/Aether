@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-effect-basic-color-correction"
     name="Effect Basic Color Correction (NV)"
     name-en="Effect Basic Color Correction (NV)"
-    desc="NodeVideo effect 'NodeVideo/Effect_basic_color_correction', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Effect_basic_color_correction', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Effect_basic_color_correction&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Effect_basic_color_correction&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

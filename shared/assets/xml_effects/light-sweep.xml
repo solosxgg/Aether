@@ -9,9 +9,9 @@
 <effect
     id="nova.effect.lightsweep"
     alcance="0"
-    name="Passada de luz"
+    name="CC Light Sweep"
     name-en="CC Light Sweep"
-    desc="Faixa de luz orientada que atravessa a camada e destaca suas bordas."
+    desc="An oriented light band with directional alpha-edge highlights."
     desc-en="An oriented light band with directional alpha-edge highlights."
     category="stylize"
     blend="true"
@@ -22,23 +22,23 @@
 
         <!-- Centro normalizado à camada. Os limites deliberadamente passam do
              quadro: é assim que se anima a entrada e saída natural do feixe. -->
-        <point id="center" group="Feixe" label="Centro"
+        <point id="center" group="Beam" label="Center"
                defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" />
         <!-- Até uma volta inteira para cada lado (#app-sugestions: "360 em vez de 180"): animar 0 → 360 dá a volta
              completa, o que o teto de 180 não deixava. O shader só usa o seno e o cosseno, então tanto faz. -->
-        <slider id="direction" group="Feixe" label="Direção"
+        <slider id="direction" group="Beam" label="Direction"
                 default="-30.0" min="-360.0" max="360.0" step="1.0"
                 type="angle" snap="0.0,45.0,90.0,-45.0,-90.0,180.0,-180.0,270.0,-270.0,360.0,-360.0" />
-        <selector id="shape" group="Feixe" label="Forma" default="2"
-                  options="Linear|Suave|Nítida" />
-        <slider id="width" group="Feixe" label="Largura"
+        <selector id="shape" group="Beam" label="Shape" default="2"
+                  options="Linear|Soft|Sharp" />
+        <slider id="width" group="Beam" label="Width"
                 default="0.09" min="0.001" max="1.5" step="0.005" />
-        <slider id="sweepIntensity" group="Feixe" label="Intensidade do feixe"
+        <slider id="sweepIntensity" group="Beam" label="Beam Intensity"
                 default="0.85" min="0.0" max="5.0" step="0.05" snap="0.0,1.0" />
 
-        <slider id="edgeIntensity" group="Bordas" label="Intensidade da borda"
+        <slider id="edgeIntensity" group="Edges" label="Edge Intensity"
                 default="0.45" min="0.0" max="5.0" step="0.05" snap="0.0,1.0" />
-        <slider id="edgeThickness" group="Bordas" label="Espessura da borda"
+        <slider id="edgeThickness" group="Edges" label="Border Thickness"
                 default="1.5" min="0.5" max="24.0" step="0.5" />
 
         <!--
@@ -51,10 +51,10 @@
           ou se RECORTA só a luz. Quem procura por ela não sabe que o nome dela
           é "aparência".
         -->
-        <selector id="lightReception" label="Recepção da luz"
-                  default="0" options="Adicionar|Compor|Recorte" />
+        <selector id="lightReception" label="Light Reception"
+                  default="0" options="Add|Composite|Crop" />
 
-        <color id="lightColor" group="Aparência" label="Cor da luz" default="#FFFFFF" />
+        <color id="lightColor" group="Appearance" label="Light Color" default="#FFFFFF" />
     </params>
 
     <shader><![CDATA[

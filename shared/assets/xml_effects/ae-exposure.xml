@@ -10,7 +10,7 @@
     id="nova.effect.ae.exposure"
     name="Exposure (AE)"
     name-en="Exposure (AE)"
-    desc="O Exposure do AE: exposicao em stops, offset e gamma em luz linear. EXATO."
+    desc="AE&#x27;s Exposure: exposure stops, offset and gamma in linear light. EXACT."
     desc-en="AE's Exposure: exposure stops, offset and gamma in linear light. EXACT."
     category="color"
     tags="exposure,exposicao,linear light,stops,ae,adobe">

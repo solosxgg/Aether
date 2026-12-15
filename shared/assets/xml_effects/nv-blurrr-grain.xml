@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.grain"
-    name="Grão + Desfoque (Blurrr)"
+    name="Grain + Blur (Blurrr)"
     name-en="Grain + Blur (Blurrr)"
-    desc="Blur gaussiano leve com grão de filme por cima."
+    desc="Light gaussian blur with film grain on top."
     desc-en="Light gaussian blur with film grain on top."
     category="blur"
     tags="blurrr,grain,film,grao,blur,desfoque">
@@ -11,9 +11,9 @@
     <params>
         <texture id="inputImg" src="content" />
         <texture id="hblur" src="buffer" />
-        <slider id="radius"   label="Raio" default="4.0" min="0.0" max="30.0" passo="0.5" />
-        <slider id="grain"    label="Grão" default="0.08" min="0.0" max="0.5" passo="0.005" />
-        <slider id="speed"    label="Velocidade do grão" default="1.0" min="0.0" max="5.0" passo="0.05" />
+        <slider id="radius"   label="Radius" default="4.0" min="0.0" max="30.0" passo="0.5" />
+        <slider id="grain"    label="Grain" default="0.08" min="0.0" max="0.5" passo="0.005" />
+        <slider id="speed"    label="Grain Speed" default="1.0" min="0.0" max="5.0" passo="0.05" />
     </params>
 
     <passes>

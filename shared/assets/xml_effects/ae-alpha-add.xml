@@ -11,7 +11,7 @@
     id="nova.effect.ae.alphaadd"
     name="Alpha Add"
     name-en="Alpha Add"
-    desc="O Alpha Add do AE: elimina a borda transparente de 1 px em camadas complementares. EXATO."
+    desc="AE&#x27;s Alpha Add: removes the 1-px transparent seam between complementary layers. EXACT."
     desc-en="AE's Alpha Add: removes the 1-px transparent seam between complementary layers. EXACT."
     category="key"
     tags="alpha add,alpha,ae,adobe,composicao">

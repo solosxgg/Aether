@@ -7,7 +7,7 @@
     alcance="0"
     name="Lightning (CapCut)"
     name-en="Lightning (CapCut)"
-    desc="Pulsos rápidos de raio branco."
+    desc="Rapid random lightning flashes."
     desc-en="Rapid random lightning flashes."
     category="capcut"
     blend="mode"
@@ -15,8 +15,8 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="rate" label="Frequência" default="6.0" min="1.0" max="30.0" step="0.1" />
-        <slider id="strength" label="Força" default="1.0" min="0.0" max="2.0" step="0.01" />
+        <slider id="rate" label="Frequency" default="6.0" min="1.0" max="30.0" step="0.1" />
+        <slider id="strength" label="Strength" default="1.0" min="0.0" max="2.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

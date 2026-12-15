@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.mirror"
-    name="Desfoque Espelho (Blurrr)"
+    name="Mirror Blur (Blurrr)"
     name-en="Mirror Blur (Blurrr)"
-    desc="Espelha a camada no eixo escolhido e mistura com desfoque."
+    desc="Mirrors the layer on the chosen axis and blends with a blur."
     desc-en="Mirrors the layer on the chosen axis and blends with a blur."
     category="blur"
     tags="blurrr,espelho,mirror,simetria,desfoque,blur,reflect">
@@ -12,12 +12,12 @@
         <texture id="inputImg" src="content" />
         <texture id="hblur" src="buffer" />
 
-        <slider id="axis" label="Eixo" default="0" min="0" max="3" passo="1" type="integer" />
-        <slider id="mixAmount" label="Mistura"
+        <slider id="axis" label="Axis" default="0" min="0" max="3" passo="1" type="integer" />
+        <slider id="mixAmount" label="Mix"
                 default="0.5" min="0.0" max="1.0" passo="0.01" snap="0.5" />
-        <slider id="blurRadius" label="Desfoque"
+        <slider id="blurRadius" label="Blur"
                 default="6.0" min="0.0" max="40.0" passo="0.5" />
-        <slider id="center" label="Linha do espelho"
+        <slider id="center" label="Mirror Line"
                 default="0.5" min="0.0" max="1.0" passo="0.01" snap="0.5" />
     </params>
 

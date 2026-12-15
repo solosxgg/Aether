@@ -10,7 +10,7 @@
     id="nova.effect.ae.alphafrommax"
     name="Alpha from Max Color"
     name-en="Alpha from Max Color"
-    desc="Gera alfa a partir do canal mais forte (max(R,G,B)), como o AE faz em fundo preto. EXATO."
+    desc="Builds alpha from the brightest channel (max(R,G,B)), AE-style for black backgrounds. EXACT."
     desc-en="Builds alpha from the brightest channel (max(R,G,B)), AE-style for black backgrounds. EXACT."
     category="key"
     tags="alpha from max color,alpha,matte,black background,ae,adobe">

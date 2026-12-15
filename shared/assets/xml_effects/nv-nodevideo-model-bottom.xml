@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-model-bottom"
     name="Model Bottom (NV)"
     name-en="Model Bottom (NV)"
-    desc="NodeVideo effect 'NodeVideo/Model_bottom', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Model_bottom', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Model_bottom&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Model_bottom&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

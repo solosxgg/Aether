@@ -10,8 +10,8 @@
     alcance="0"
     name="Fill Lens Flare (NV)"
     name-en="Fill Lens Flare (NV)"
-    desc="NodeVideo effect 'NodeVideo/Fill_lens_flare', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Fill_lens_flare', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Fill_lens_flare&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Fill_lens_flare&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

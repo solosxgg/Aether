@@ -8,9 +8,9 @@
 -->
 <effect
     id="nova.effect.sig-flicker"
-    name="Piscada"
+    name="Flicker"
     name-en="Flicker"
-    desc="A opacidade da camada pisca ao longo do tempo, sem quadro-chave (preset do Signal)."
+    desc="The layer&#x27;s opacity flickers over time, keyframeless (Signal preset)."
     desc-en="The layer's opacity flickers over time, keyframeless (Signal preset)."
     category="distort"
     stage="transform"
@@ -18,12 +18,12 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <spinner id="freq" label="Frequência" label-en="Frequency" default="6.0" min="0.0" max="30.0" step="0.01"
+        <spinner id="freq" label="Frequency" label-en="Frequency" default="6.0" min="0.0" max="30.0" step="0.01"
             ticks="2.0,4.0,6.0,10.0,15.0" type="hz" />
-        <spinner id="strength" label="Intensidade" label-en="Strength" default="1.0" min="0.0" max="1.0" step="0.01" />
-        <selector id="wave" label="Onda" label-en="Wave" options="Quadrada|Seno" default="0" />
-        <spinner id="phase" label="Fase" label-en="Phase" default="0.0" min="-1000.0" max="1000.0" step="0.01" />
-        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+        <spinner id="strength" label="Strength" label-en="Strength" default="1.0" min="0.0" max="1.0" step="0.01" />
+        <selector id="wave" label="Wave" label-en="Wave" options="Square|Sine" default="0" />
+        <spinner id="phase" label="Phase" label-en="Phase" default="0.0" min="-1000.0" max="1000.0" step="0.01" />
+        <spinner id="delay" label="Delay" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

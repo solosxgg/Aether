@@ -61,9 +61,9 @@
 -->
 <effect
     id="nova.effect.node-ray-blur"
-    name="Desfoque radial (Node)"
+    name="Ray Blur (Node Video)"
     name-en="Ray Blur (Node Video)"
-    desc="Borra a camada em raios na direção de um ponto, em luz linear, com brilho do rastro, dispersão de cor e turbulência (o Ray Blur do Node Video)."
+    desc="Blurs the layer in rays toward a point, in linear light, with trail brightness, color dispersion and turbulence (Node Video&#x27;s Ray Blur)."
     desc-en="Blurs the layer in rays toward a point, in linear light, with trail brightness, color dispersion and turbulence (Node Video's Ray Blur)."
     category="blur"
     tags="desfoque,radial,raio,raios,zoom,centro,rastro,velocidade,dispersão,turbulência,blur,ray blur,radial blur,zoom blur,node video,nodevideo"
@@ -74,22 +74,22 @@
         <texture id="inputImg" src="content" precision="highp" />
 
         <!-- Float PRESO do Node (Clamp ligado, 0..1). -->
-        <slider id="amount" label="Quantidade" default="1.0" min="0.0" max="1.0" step="0.01" />
+        <slider id="amount" label="Amount" default="1.0" min="0.0" max="1.0" step="0.01" />
         <!-- O Vector2 do Node, o centro dos raios: um lugar (a alça na prévia), sem prender. -->
-        <point id="startPos" label="Posição inicial" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
+        <point id="startPos" label="Start Position" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
         <!-- Float sem prender: a régua 0..1 do Node é só a régua. -->
-        <spinner id="brightness" label="Brilho" default="1.0" min="-100.0" max="100.0" step="0.01" />
-        <slider id="samples" label="Amostras" default="128" min="1" max="256" step="1" type="integer" />
-        <slider id="dispersion" label="Dispersão" default="0.0" min="0.0" max="1.0" step="0.01" />
+        <spinner id="brightness" label="Brightness" default="1.0" min="-100.0" max="100.0" step="0.01" />
+        <slider id="samples" label="Samples" default="128" min="1" max="256" step="1" type="integer" />
+        <slider id="dispersion" label="Dispersion" default="0.0" min="0.0" max="1.0" step="0.01" />
 
-        <switch id="turbulence" label="Ativar" group="Turbulência" default="false" />
-        <spinner id="evolution" label="Evolução" group="Turbulência" default="0.0" min="-1000.0" max="1000.0"
+        <switch id="turbulence" label="Enable" group="Turbulence" default="false" />
+        <spinner id="evolution" label="Evolution" group="Turbulence" default="0.0" min="-1000.0" max="1000.0"
             step="0.01" enabledIf="turbulence=true" />
         <!-- O Vector2 do Node: dois números crus, que vão ao uniform como estão. -->
-        <point id="turbulenceScale" label="Escala" group="Turbulência" spinner="true" vetor="true" defaultX="1.0"
+        <point id="turbulenceScale" label="Scale" group="Turbulence" spinner="true" vetor="true" defaultX="1.0"
             defaultY="1.0" min="-1000.0" max="1000.0" step="0.01" enabledIf="turbulence=true" />
         <!-- O `AboveZero` do Node: preso em ≥ 0, sem teto. -->
-        <spinner id="strength" label="Intensidade" group="Turbulência" default="0.4" min="0.0" max="100.0"
+        <spinner id="strength" label="Intensity" group="Turbulence" default="0.4" min="0.0" max="100.0"
             step="0.01" enabledIf="turbulence=true" />
 
         <!-- Os RTs do Node (sRGB de 8 bits, pré-multiplicados em luz linear): a camada e a saída. -->

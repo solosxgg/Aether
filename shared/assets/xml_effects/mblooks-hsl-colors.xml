@@ -23,7 +23,7 @@
     id="nova.effect.mblooks.hslcolors"
     name="Looks: HSL Colors"
     name-en="Looks: HSL Colors"
-    desc="A ferramenta HSL Colors do Magic Bullet Looks: muda o matiz, a saturação e a luminância de cada uma das 8 cores (vermelho a magenta) separadamente."
+    desc="Magic Bullet Looks&#x27; HSL Colors tool: shifts the hue, saturation and luminance of each of the 8 colors (red to magenta) separately."
     desc-en="Magic Bullet Looks' HSL Colors tool: shifts the hue, saturation and luminance of each of the 8 colors (red to magenta) separately."
     category="looks"
     stage="mblooks"

@@ -21,7 +21,7 @@
     id="nova.effect.twixtor"
     name="Twixtor"
     name-en="Twixtor"
-    desc="Câmera lenta lisa: cria os quadros do meio pelo movimento (Pixels) ou pelo Optical Flow, que junta o Pixels e uma rede neural. Velocidade %, qualidade dos vetores, warping e motion blur opcional, como o Twixtor."
+    desc="Smooth slow motion: builds in-between frames from motion (Pixels) or Optical Flow, which combines Pixels with a neural network. Speed %, vector quality, warping and optional motion blur, like Twixtor."
     desc-en="Smooth slow motion: builds in-between frames from motion (Pixels) or Optical Flow, which combines Pixels with a neural network. Speed %, vector quality, warping and optional motion blur, like Twixtor."
     category="time"
     stage="twixtor"
@@ -32,56 +32,56 @@
 
         <!-- Time Remap Mode (15/11/2026, "frame number setting in time remap option"): Speed % anda pela velocidade;
              Frame Number mostra direto o quadro da fonte do "Número do quadro" (anime para fazer a rampa, como no AE). -->
-        <selector id="timeRemapMode" label="Modo do tempo" options="Velocidade|Número do quadro" default="0" />
-        <slider id="frameNum" label="Número do quadro" default="0.0" min="0.0" max="3000.0"
+        <selector id="timeRemapMode" label="Time Mode" options="Speed|Frame Number" default="0" />
+        <slider id="frameNum" label="Frame Number" default="0.0" min="0.0" max="3000.0"
                 max-digitado="1000000.0" step="1.0" showIf="timeRemapMode=1" />
         <!-- Input: Frame Rate: a que taxa os quadros da fonte chegam (0 = a do vídeo). Acima da do vídeo segura
              quadros, abaixo pula — a conta medida no AE (`model/TaxaDeEntrada`). -->
-        <slider id="inputFrameRate" label="Taxa de entrada (fps)" default="0.0" min="0.0" max="120.0"
+        <slider id="inputFrameRate" label="Input Rate (fps)" default="0.0" min="0.0" max="120.0"
                 step="0.001" snap="0.0,23.976,24.0,25.0,29.97,30.0,50.0,59.94,60.0" />
 
         <!-- Speed %: 100 = normal, 25 = 4× mais lento. Anime para fazer rampas. Negativo anda para TRÁS e para no
              quadro 0, como no After Effects (06/11/2026; digitado vai de -10000 a 10000, como lá). -->
-        <slider id="speed" label="Velocidade %" default="100.0" min="-1000.0" max="2000.0"
+        <slider id="speed" label="Speed %" default="100.0" min="-1000.0" max="2000.0"
                 min-digitado="-10000.0" max-digitado="10000.0" step="1.0" snap="100.0,0.0,-100.0" showIf="timeRemapMode!=1" />
 
         <!-- Frame Interp: o que aparece ENTRE dois quadros do arquivo. -->
-        <selector id="frameInterp" label="Entre quadros"
-                  options="Inteiros|Mistura|Pixels|Optical Flow" default="2" />
+        <selector id="frameInterp" label="Between Frames"
+                  options="Integers|Mix|Pixels|Optical Flow" default="2" />
 
         <!-- Vector Quality: o tamanho da análise do movimento. -->
-        <selector id="vectorQuality" group="Vetores" label="Qualidade dos vetores"
-                  options="Rascunho|Média|Alta|Máxima|DNN Model 1" default="1" />
-        <slider id="sensitivity" group="Vetores" label="Sensibilidade do movimento"
+        <selector id="vectorQuality" group="Vectors" label="Vector Quality"
+                  options="Draft|Average|High|Maximum|DNN Model 1" default="1" />
+        <slider id="sensitivity" group="Vectors" label="Motion Sensitivity"
                 default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
-        <slider id="errorLimit" group="Vetores" label="Limite de erro"
+        <slider id="errorLimit" group="Vectors" label="Error Threshold"
                 default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
         <!-- Image Prep: realçar contraste e bordas antes de analisar. -->
-        <selector id="imagePrep" group="Vetores" label="Preparo da imagem"
-                  options="Nenhum|Realçar contraste e bordas" default="0" />
+        <selector id="imagePrep" group="Vectors" label="Image Prep"
+                  options="None|Enhance Contrast &amp; Edges" default="0" />
 
         <!-- Warping: Inverso (1 passe) ou Direto (malha empurrada, menos fantasma). -->
-        <selector id="warping" group="Montagem do quadro" label="Warping"
-                  options="Inverso|Direto" default="0" />
+        <selector id="warping" group="Frame Assembly" label="Warping"
+                  options="Inverse|Direct" default="0" />
         <!-- Smart Blend: o que sai do quadro vem só do outro quadro. -->
-        <switch id="smartBlend" group="Montagem do quadro" label="Borda inteligente" default="true" />
-        <switch id="weightedBlend" group="Montagem do quadro" label="Mistura ponderada" default="true" />
+        <switch id="smartBlend" group="Frame Assembly" label="Smart Edge" default="true" />
+        <switch id="weightedBlend" group="Frame Assembly" label="Weighted Blend" default="true" />
 
         <!-- Twixtor Pro: profundidade e máscara de rotoscopia como guias. -->
-        <switch id="useDepth" group="Pro" label="Usar profundidade (mais lento)" default="false" />
-        <switch id="separateByMatte" group="Pro" label="Separar pela máscara" default="false" />
+        <switch id="useDepth" group="Pro" label="Use Depth (Slower)" default="false" />
+        <switch id="separateByMatte" group="Pro" label="Separate by Mask" default="false" />
 
         <!--
           Motion Blur Compensation (o "RSMB" do Twixtor): acelerando, borra ao
           longo do movimento do próprio vídeo. 0 = DESLIGADO (o padrão) — pesado
           em celular fraco.
         -->
-        <slider id="motionBlurComp" group="Motion blur" label="Compensação de motion blur"
+        <slider id="motionBlurComp" group="Motion blur" label="Motion Blur Compensation"
                 default="0.0" min="0.0" max="2.0" step="0.05" snap="0.0,1.0" />
 
         <!-- Display: Vetores e Confiança só na prévia (a exportação sai com o resultado); Fonte mostra o vídeo
              sem o Twixtor (1×, quadros inteiros), na prévia e na exportação, como o Display: Source do AE. -->
-        <selector id="display" label="Ver" options="Resultado|Vetores|Confiança|Vídeo original" default="0" />
+        <selector id="display" label="View" options="Result|Vectors|Confidence|Original Video" default="0" />
     </params>
 
     <shader><![CDATA[

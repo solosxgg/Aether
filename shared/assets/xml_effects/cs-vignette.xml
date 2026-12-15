@@ -20,7 +20,7 @@
     id="nova.effect.cs.vignette"
     name="CC Vignette"
     name-en="CC Vignette"
-    desc="O CC Vignette do After Effects: escurece as bordas como uma lente (lei do cos⁴), com o mesmo resultado do AE."
+    desc="After Effects&#x27; CC Vignette: darkens the edges like a lens (cos⁴ law), matching AE."
     desc-en="After Effects' CC Vignette: darkens the edges like a lens (cos⁴ law), matching AE."
     category="color"
     tags="cc vignette,cs vignette,vignette,vinheta,lente,lens,cycore,after effects">

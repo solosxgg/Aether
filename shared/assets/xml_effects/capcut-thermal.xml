@@ -6,7 +6,7 @@
     id="nova.effect.capcut.thermal"
     name="Thermal (CapCut)"
     name-en="Thermal (CapCut)"
-    desc="Falsa cor termal (infravermelho)."
+    desc="Thermal false color (infrared)."
     desc-en="Thermal false color (infrared)."
     category="capcut"
     blend="mode"

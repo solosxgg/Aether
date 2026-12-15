@@ -36,7 +36,7 @@
     id="nova.effect.bccripple"
     name="BCC Ripple"
     name-en="BCC Ripple"
-    desc="A onda do Boris Continuum: anéis de água que distorcem e iluminam a camada, com formas de onda, giro e estica."
+    desc="Boris Continuum&#x27;s ripple: water rings that warp and light the layer, with wave shapes, twirl and stretch."
     desc-en="Boris Continuum's ripple: water rings that warp and light the layer, with wave shapes, twirl and stretch."
     category="distort"
     tags="bcc,boris,continuum,ripple,onda,água,agua,gota,lago,after effects">
@@ -44,49 +44,49 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="center" label="Centro" defaultX="0.6" defaultY="0.4" min="0.0" max="1.0" unit="px" />
-        <slider id="radius" label="Raio" default="200.0" min="0.0" max="30000.0" step="1.0" snap="200.0" />
-        <slider id="height" label="Altura" default="35.0" min="0.0" max="300.0" step="0.1" snap="35.0" />
-        <slider id="perpHeight" label="Altura perpendicular" default="0.0" min="0.0" max="300.0" step="0.1" snap="0.0" />
-        <slider id="waveWidth" label="Largura da onda" default="40.0" min="2.0" max="10000.0" step="0.1" snap="40.0" />
-        <slider id="speed" label="Velocidade" default="1.0" min="-100.0" max="100.0" step="0.01" snap="1.0" />
+        <point id="center" label="Center" defaultX="0.6" defaultY="0.4" min="0.0" max="1.0" unit="px" />
+        <slider id="radius" label="Radius" default="200.0" min="0.0" max="30000.0" step="1.0" snap="200.0" />
+        <slider id="height" label="Height" default="35.0" min="0.0" max="300.0" step="0.1" snap="35.0" />
+        <slider id="perpHeight" label="Perpendicular Height" default="0.0" min="0.0" max="300.0" step="0.1" snap="0.0" />
+        <slider id="waveWidth" label="Wave Width" default="40.0" min="2.0" max="10000.0" step="0.1" snap="40.0" />
+        <slider id="speed" label="Speed" default="1.0" min="-100.0" max="100.0" step="0.01" snap="1.0" />
         <slider id="phase" label="Fase" default="0.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="0.0" />
-        <slider id="insideRadius" label="Raio interno" default="0.0" min="0.0" max="30000.0" step="1.0" snap="0.0" />
-        <slider id="fallOff" label="Queda" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="insideRadius" label="Inner Radius" default="0.0" min="0.0" max="30000.0" step="1.0" snap="0.0" />
+        <slider id="fallOff" label="Falloff" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
 
-        <selector id="twirl" group="Caos" label="Giro" default="0" options="Desligado|Ligado|Super|Hiper" />
-        <selector id="waveForm" group="Caos" label="Forma da onda" default="0"
-            options="Seno|Triângulo|Quadrada|Dente de serra|Círculo|Semicírculo|Anticírculo|Meio seno|Espectro 1|Espectro 2|Espectro 3|Espectro 4|Espectro 5|Espectro 6|Espectro 7|Espectro 8|Espectro 9|Espectro 10|Espectro 11|Espectro 12|Espectro 13|Espectro 14" />
-        <selector id="chaosWave" group="Caos" label="Onda do caos" default="0"
-            options="Espectro 1|Espectro 2|Espectro 3|Espectro 4|Espectro 5|Espectro 6|Espectro 7|Espectro 8|Espectro 9|Espectro 10|Espectro 11|Espectro 12|Espectro 13|Espectro 14" />
-        <slider id="chaosBlend" group="Caos" label="Mistura do caos" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
-        <slider id="waveDistortion" group="Caos" label="Distorção da onda" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
-        <selector id="intensity" group="Caos" label="Intensidade" default="1" options="Baixa|Normal|Super" />
-        <slider id="stretch" group="Caos" label="Esticar" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
-        <slider id="stretchAngle" group="Caos" label="Ângulo do esticar" default="90.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="90.0" />
+        <selector id="twirl" group="Chaos" label="Rotation" default="0" options="Off|On|Super|Hyper" />
+        <selector id="waveForm" group="Chaos" label="Waveform" default="0"
+            options="Sine|Triangle|Square|Sawtooth|Circle|Semicircle|Anti-Circle|Half Sine|Spectrum 1|Spectrum 2|Spectrum 3|Spectrum 4|Spectrum 5|Spectrum 6|Spectrum 7|Spectrum 8|Spectrum 9|Spectrum 10|Spectrum 11|Spectrum 12|Spectrum 13|Spectrum 14" />
+        <selector id="chaosWave" group="Chaos" label="Chaos Wave" default="0"
+            options="Spectrum 1|Spectrum 2|Spectrum 3|Spectrum 4|Spectrum 5|Spectrum 6|Spectrum 7|Spectrum 8|Spectrum 9|Spectrum 10|Spectrum 11|Spectrum 12|Spectrum 13|Spectrum 14" />
+        <slider id="chaosBlend" group="Chaos" label="Chaos Mix" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="waveDistortion" group="Chaos" label="Wave Distortion" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <selector id="intensity" group="Chaos" label="Intensity" default="1" options="Low|Normal|Super" />
+        <slider id="stretch" group="Chaos" label="Stretch" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="stretchAngle" group="Chaos" label="Stretch Angle" default="90.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="90.0" />
 
-        <slider id="lightLevel" group="Luz" label="Nível da luz" default="50.0" min="0.0" max="400.0" step="0.1" snap="50.0" />
-        <color id="lightColor" group="Luz" label="Cor da luz" default="#FFFFBF" />
-        <slider id="lightWidth" group="Luz" label="Largura da luz" default="40.0" min="0.0" max="100.0" step="0.1" snap="40.0" />
-        <slider id="lightFocus" group="Luz" label="Foco da luz" default="30.0" min="-100.0" max="100.0" step="0.1" snap="30.0" />
-        <slider id="lightAngle" group="Luz" label="Ângulo da luz" default="90.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="90.0" />
-        <slider id="lightElevation" group="Luz" label="Elevação da luz" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
-        <slider id="ambientLight" group="Luz" label="Luz ambiente" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
-        <selector id="applyMode" group="Luz" label="Modo da luz" default="12"
-            options="Normal|Clarear|Escurecer|Multiplicar|Tela|Diferença|Mais claro|Mais escuro|Multiplicar em escala|Tela em escala|Diferença ×2|Diferença ×4|Somar|Subtrair|Sobrepor|Luz suave|Luz forte|Matiz|Saturação|Cor|Luminosidade|Transparência|Opacidade" />
+        <slider id="lightLevel" group="Light" label="Light Level" default="50.0" min="0.0" max="400.0" step="0.1" snap="50.0" />
+        <color id="lightColor" group="Light" label="Light Color" default="#FFFFBF" />
+        <slider id="lightWidth" group="Light" label="Light Width" default="40.0" min="0.0" max="100.0" step="0.1" snap="40.0" />
+        <slider id="lightFocus" group="Light" label="Light Focus" default="30.0" min="-100.0" max="100.0" step="0.1" snap="30.0" />
+        <slider id="lightAngle" group="Light" label="Light Angle" default="90.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="90.0" />
+        <slider id="lightElevation" group="Light" label="Light Elevation" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
+        <slider id="ambientLight" group="Light" label="Ambient Light" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <selector id="applyMode" group="Light" label="Light Mode" default="12"
+            options="Normal|Lighten|Darken|Multiply|Screen|Difference|Lighter|Darker|Scaled Multiply|Scaled Screen|Difference ×2|Difference ×4|Add|Subtract|Overlay|Soft Light|Hard Light|Hue|Saturation|Color|Brightness|Transparency|Opacity" />
 
-        <selector id="pin" group="Prender" label="Prender" default="1"
-            options="Não prender|Bordas|Centro|Esquerda|Topo|Direita|Base|Horizontal|Vertical" />
-        <slider id="pinWidth" group="Prender" label="Largura do prender" default="50.0" min="1.0" max="100.0" step="0.1" snap="50.0" />
+        <selector id="pin" group="Clamp" label="Clamp" default="1"
+            options="Don&#x27;t Clamp|Edges|Center|Left|Top|Right|Base|Horizontal|Vertical" />
+        <slider id="pinWidth" group="Clamp" label="Clamp Width" default="50.0" min="1.0" max="100.0" step="0.1" snap="50.0" />
 
-        <point id="point1" group="Pontos" label="Ponto 1" defaultX="0.25" defaultY="0.5" min="0.0" max="1.0" unit="px" />
-        <slider id="point1Strength" group="Pontos" label="Força do ponto 1" default="1.0" min="-2.0" max="2.0" step="0.01" snap="1.0" />
-        <slider id="point1Range" group="Pontos" label="Alcance do ponto 1" default="0.0" min="0.0" max="1000.0" step="1.0" snap="0.0" />
-        <slider id="point1Center" group="Pontos" label="Centro do ponto 1 (%)" default="25.0" min="0.0" max="100.0" step="0.1" snap="25.0" />
-        <point id="point2" group="Pontos" label="Ponto 2" defaultX="0.75" defaultY="0.5" min="0.0" max="1.0" unit="px" />
-        <slider id="point2Strength" group="Pontos" label="Força do ponto 2" default="1.0" min="-2.0" max="2.0" step="0.01" snap="1.0" />
-        <slider id="point2Range" group="Pontos" label="Alcance do ponto 2" default="0.0" min="0.0" max="1000.0" step="1.0" snap="0.0" />
-        <slider id="point2Center" group="Pontos" label="Centro do ponto 2 (%)" default="25.0" min="0.0" max="100.0" step="0.1" snap="25.0" />
+        <point id="point1" group="Points" label="Point 1" defaultX="0.25" defaultY="0.5" min="0.0" max="1.0" unit="px" />
+        <slider id="point1Strength" group="Points" label="Point 1 Strength" default="1.0" min="-2.0" max="2.0" step="0.01" snap="1.0" />
+        <slider id="point1Range" group="Points" label="Point 1 Range" default="0.0" min="0.0" max="1000.0" step="1.0" snap="0.0" />
+        <slider id="point1Center" group="Points" label="Point 1 Center (%)" default="25.0" min="0.0" max="100.0" step="0.1" snap="25.0" />
+        <point id="point2" group="Points" label="Point 2" defaultX="0.75" defaultY="0.5" min="0.0" max="1.0" unit="px" />
+        <slider id="point2Strength" group="Points" label="Point 2 Strength" default="1.0" min="-2.0" max="2.0" step="0.01" snap="1.0" />
+        <slider id="point2Range" group="Points" label="Point 2 Range" default="0.0" min="0.0" max="1000.0" step="1.0" snap="0.0" />
+        <slider id="point2Center" group="Points" label="Point 2 Center (%)" default="25.0" min="0.0" max="100.0" step="0.1" snap="25.0" />
     </params>
 
     <preview amostra="figura">

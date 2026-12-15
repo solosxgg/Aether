@@ -44,9 +44,9 @@
 -->
 <effect
     id="nova.effect.am-color-balance"
-    name="Equilíbrio de cor"
+    name="Color Balance (AM)"
     name-en="Color Balance (AM)"
-    desc="Ajusta vermelho, verde e azul separadamente nas sombras, nos meios-tons e nos realces (o Color Balance do Alight Motion)."
+    desc="Makes targeted adjustments to the red, green and blue channels in the shadows, midtones and highlights (Alight Motion&#x27;s Color Balance)."
     desc-en="Makes targeted adjustments to the red, green and blue channels in the shadows, midtones and highlights (Alight Motion's Color Balance)."
     category="color"
     tags="equilíbrio,equilibrio,balanço,cor,sombras,meios-tons,realces,ciano,magenta,amarelo,correção de cor,color balance,alight motion">
@@ -54,19 +54,19 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="crLow" group="Sombras" label="C/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
-        <slider id="mgLow" group="Sombras" label="M/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
-        <slider id="ybLow" group="Sombras" label="A/A" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
+        <slider id="crLow" group="Shadows" label="C/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
+        <slider id="mgLow" group="Shadows" label="M/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
+        <slider id="ybLow" group="Shadows" label="A/A" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
 
-        <slider id="crMid" group="Meios-tons" label="C/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
-        <slider id="mgMid" group="Meios-tons" label="M/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
-        <slider id="ybMid" group="Meios-tons" label="A/A" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
+        <slider id="crMid" group="Midtones" label="C/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
+        <slider id="mgMid" group="Midtones" label="M/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
+        <slider id="ybMid" group="Midtones" label="A/A" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
 
-        <slider id="crHigh" group="Realces" label="C/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
-        <slider id="mgHigh" group="Realces" label="M/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
-        <slider id="ybHigh" group="Realces" label="A/A" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
+        <slider id="crHigh" group="Highlights" label="C/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
+        <slider id="mgHigh" group="Highlights" label="M/V" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
+        <slider id="ybHigh" group="Highlights" label="A/A" default="0.0" min="-100.0" max="100.0" step="2.0" snap="0.0" />
 
-        <switch id="fixLum" group="Outros" label="Preservar Luminância" default="true" />
+        <switch id="fixLum" group="Other" label="Preserve Luminance" default="true" />
     </params>
 
     <!-- Na vitrine, o padrão (tudo em 0) não mexe na cor: meios-tons para o ciano e realces para o azul. (vitrine, 0.664.0) -->

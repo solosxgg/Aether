@@ -53,7 +53,7 @@
     id="nova.effect.unmult"
     name="Unmult"
     name-en="Unmult"
-    desc="Transforma o preto em transparência: o alfa passa a vir do brilho da imagem."
+    desc="Turns black into alpha — the classic Knoll Unmult for fire, smoke and flares."
     desc-en="Turns black into alpha — the classic Knoll Unmult for fire, smoke and flares."
     category="matte"
     tags="unmult,knoll,preto transparente,fundo preto,explosao,fumaca,fogo,flare,raio,luz,overlay,screen">
@@ -61,17 +61,17 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="alphaFrom" label="Alfa a partir de" default="0"
-                  options="Canal mais forte|Luminância|Média dos canais" />
+        <selector id="alphaFrom" label="Alpha From" default="0"
+                  options="Strongest Channel|Luminance|Channel Average" />
 
-        <slider id="gain" label="Ganho"
+        <slider id="gain" label="Gain"
                 default="1.0" min="0.0" max="4.0" step="0.05" ticks="0.0,1.0,2.0,4.0" />
 
-        <slider id="blackClip" label="Corte do preto"
+        <slider id="blackClip" label="Black Clip"
                 default="0.0" min="0.0" max="0.95" step="0.01" ticks="0.0,0.2,0.5,0.95" />
 
-        <switch id="recoverColor" label="Recuperar a cor" default="true" />
-        <switch id="keepOriginalAlpha" label="Respeitar o alfa original" default="true" />
+        <switch id="recoverColor" label="Recover Color" default="true" />
+        <switch id="keepOriginalAlpha" label="Preserve Original Alpha" default="true" />
     </params>
 
     <preview amostra="overlay" mostrar="antes-depois" />

@@ -35,7 +35,7 @@
     alcance="glowWidth*max(widthRed,widthGreen,widthBlue)*max(widthX,widthY)"
     name="S_Glow"
     name-en="S_Glow"
-    desc="O Glow do Sapphire: luz das áreas acima do limiar, com largura própria para vermelho, verde e azul."
+    desc="Sapphire&#x27;s Glow: light from the areas above the threshold, with separate red, green and blue widths."
     desc-en="Sapphire's Glow: light from the areas above the threshold, with separate red, green and blue widths."
     category="stylize"
     tags="s_glow,sapphire,glow,brilho,luz,halo,bloom,boris,after effects,cc">

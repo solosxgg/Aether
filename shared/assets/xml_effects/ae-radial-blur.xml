@@ -56,7 +56,7 @@
     id="nova.effect.aeradialblur"
     name="Radial Blur (AE)"
     name-en="Radial Blur (AE)"
-    desc="O Radial Blur do After Effects, igual pixel a pixel: giro (Spin) ou zoom em volta de um centro."
+    desc="After Effects&#x27; Radial Blur, pixel for pixel: spin or zoom around a centre."
     desc-en="After Effects' Radial Blur, pixel for pixel: spin or zoom around a centre."
     category="blur"
     tags="radial,blur,desfoque,giro,spin,zoom,after effects,adbe,velocidade,rotação"

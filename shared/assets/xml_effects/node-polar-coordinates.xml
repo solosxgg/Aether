@@ -50,9 +50,9 @@
 -->
 <effect
     id="nova.effect.node-polar-coordinates"
-    name="Coordenadas polares (Node)"
+    name="Polar Coordinates (Node Video)"
     name-en="Polar Coordinates (Node Video)"
-    desc="Enrola a camada num círculo em volta do meio da tela, ou desenrola o círculo num retângulo (o Polar Coordinates do Node Video)."
+    desc="Wraps the layer into a circle around the center of the screen, or unwraps the circle into a rectangle (Node Video&#x27;s Polar Coordinates)."
     desc-en="Wraps the layer into a circle around the center of the screen, or unwraps the circle into a rectangle (Node Video's Polar Coordinates)."
     category="distort"
     tags="coordenadas polares,polar,círculo,circulo,enrolar,desenrolar,planeta,distorcer,polar coordinates,rect to polar,polar to rect,tiny planet,node video,nodevideo"
@@ -63,10 +63,10 @@
         <texture id="inputImg" src="content" precision="highp" />
 
         <!-- O Enum do Node (o inteiro do uniform): 0 = Retangular para polar, 1 = Polar para retangular. -->
-        <selector id="conversionType" label="Tipo de conversão" default="0"
-            options="Retangular para polar|Polar para retangular" />
+        <selector id="conversionType" label="Conversion Type" default="0"
+            options="Rectangular to Polar|Polar to Rectangular" />
         <!-- Float do Node preso a 0..1 (o Clamp): o quanto da conversão entra. -->
-        <slider id="interpolation" label="Interpolação" default="1.0" min="0.0" max="1.0" step="0.01" />
+        <slider id="interpolation" label="Interpolation" default="1.0" min="0.0" max="1.0" step="0.01" />
 
         <!-- Os RTs do Node (sRGB de 8 bits, pré-multiplicados em luz linear): a camada e a saída. -->
         <texture id="camadaRt" src="buffer" format="srgb" precision="highp" />

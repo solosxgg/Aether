@@ -19,9 +19,9 @@
 -->
 <effect
     id="nova.effect.magnify"
-    name="Lupa"
+    name="Magnify"
     name-en="Magnify"
-    desc="Amplia um círculo da imagem, com borda suave e brilho de vidro."
+    desc="A circular magnifier with a soft edge and a glass rim."
     desc-en="A circular magnifier with a soft edge and a glass rim."
     category="distort"
     tags="distorção,lupa,zoom,lente,destaque">
@@ -29,21 +29,21 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="center" label="Centro" default="0.5,0.5" min="-0.5" max="1.5" />
+        <point id="center" label="Center" default="0.5,0.5" min="-0.5" max="1.5" />
 
-        <slider id="radius" label="Raio"
+        <slider id="radius" label="Radius"
                 default="0.22" min="0.02" max="0.8" step="0.005"
                 snap="0.22" type="number" />
 
-        <slider id="amount" label="Ampliação"
+        <slider id="amount" label="Magnification"
                 default="2.0" min="1.0" max="6.0" step="0.05"
                 snap="1.0,2.0" ticks="1.0,2.0,4.0,6.0" type="number" />
 
-        <slider id="feather" label="Suavidade da borda"
+        <slider id="feather" label="Edge Smoothness"
                 default="0.18" min="0.0" max="0.9" step="0.01"
                 snap="0.18" type="relative-percent" />
 
-        <slider id="rim" label="Borda de vidro"
+        <slider id="rim" label="Glass Edge"
                 default="0.35" min="0.0" max="1.0" step="0.01"
                 snap="0.0,0.35" type="relative-percent" />
     </params>

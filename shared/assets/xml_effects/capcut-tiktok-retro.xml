@@ -6,7 +6,7 @@
     id="nova.effect.capcut.tiktok.retro"
     name="TikTok Retro (CapCut)"
     name-en="TikTok Retro (CapCut)"
-    desc="Split cromático retrô estilo TikTok."
+    desc="TikTok-retro chromatic split."
     desc-en="TikTok-retro chromatic split."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="split" label="Separação" default="0.012" min="0.0" max="0.04" step="0.0005" />
+        <slider id="split" label="Separation" default="0.012" min="0.0" max="0.04" step="0.0005" />
         <slider id="vertical" label="Vertical" default="0.0" min="0.0" max="1.0" step="0.01" />
     </params>
 

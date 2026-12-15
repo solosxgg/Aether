@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.crt"
-    name="Tela antiga (CRT)"
+    name="CRT Screen"
     name-en="CRT Screen"
-    desc="Linhas de varredura, curvatura de tubo e sangramento de cor."
+    desc="Scanlines, curvature and phosphor glow of an old tube screen."
     desc-en="Scanlines, curvature and phosphor glow of an old tube screen."
     category="stylize"
     blend="true"
@@ -11,12 +11,12 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="scanlines" label="Linhas" default="240.0" min="20.0" max="900.0" step="10.0" />
-        <slider id="scanDepth" label="Força das linhas" default="0.35" min="0.0" max="1.0" step="0.01" />
-        <slider id="curvature" label="Curvatura" default="0.12" min="0.0" max="0.6" step="0.01" snap="0.0" />
-        <slider id="bleed" label="Sangramento de cor" default="1.5" min="0.0" max="10.0" step="0.1" snap="0.0" />
+        <slider id="scanlines" label="Lines" default="240.0" min="20.0" max="900.0" step="10.0" />
+        <slider id="scanDepth" label="Line Strength" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="curvature" label="Curvature" default="0.12" min="0.0" max="0.6" step="0.01" snap="0.0" />
+        <slider id="bleed" label="Color Bleed" default="1.5" min="0.0" max="10.0" step="0.1" snap="0.0" />
         <slider id="flicker" label="Tremida" default="0.04" min="0.0" max="0.3" step="0.01" snap="0.0" />
-        <slider id="vignette" label="Vinheta" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="vignette" label="Vignette" default="0.35" min="0.0" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

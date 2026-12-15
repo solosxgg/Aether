@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.color_ramp"
-    name="Rampa de Cor (Blurrr)"
+    name="Color Ramp (Blurrr)"
     name-en="Color Ramp (Blurrr)"
-    desc="Mapeia a luminância em uma rampa de duas cores."
+    desc="Maps luminance across a two-color ramp."
     desc-en="Maps luminance across a two-color ramp."
     category="color"
     tags="blurr,colorramp,gradient,duotone,map">
 
     <params>
         <texture id="inputImg" src="content" />
-        <color id="colorA" label="Cor A" default="#ff000000" />
-        <color id="colorB" label="Cor B" default="#ffffffff" />
+        <color id="colorA" label="Color A" default="#ff000000" />
+        <color id="colorB" label="Color B" default="#ffffffff" />
         <slider id="low"   label="Base"   default="0.0" min="0.0" max="1.0" step="0.005" />
-        <slider id="high"  label="Topo"   default="1.0" min="0.0" max="1.0" step="0.005" />
-        <slider id="mistura"   label="Mistura" default="1.0" min="0.0" max="1.0" step="0.01" />
+        <slider id="high"  label="Top"   default="1.0" min="0.0" max="1.0" step="0.005" />
+        <slider id="mistura"   label="Mix" default="1.0" min="0.0" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

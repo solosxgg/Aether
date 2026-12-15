@@ -17,7 +17,7 @@
     id="nova.effect.tc-lux"
     name="Lux"
     name-en="Lux"
-    desc="Feixe de luz volumétrica com névoa e fiapos animados, da fonte ao alvo. Inspirado no Lux do Trapcode (2D)."
+    desc="Volumetric light beam with animated haze from source to target. Inspired by Trapcode Lux (2D)."
     desc-en="Volumetric light beam with animated haze from source to target. Inspired by Trapcode Lux (2D)."
     category="generate"
     blend="true"

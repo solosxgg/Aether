@@ -39,9 +39,9 @@
 -->
 <effect
     id="nova.effect.exposure"
-    name="Exposição"
+    name="Exposure"
     name-en="Exposure"
-    desc="Pontos de luz, como no diafragma da câmera — multiplica na luz linear."
+    desc="Stops of light, computed in linear space like a camera meter."
     desc-en="Stops of light, computed in linear space like a camera meter."
     category="color"
     blend="true"
@@ -50,7 +50,7 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="stops" label="Exposição"
+        <slider id="stops" label="Exposure"
                 default="0.0" min="-4.0" max="4.0" step="0.05"
                 snap="0.0" ticks="-4.0,-2.0,0.0,2.0,4.0" type="number" />
 
@@ -59,7 +59,7 @@
           linear. É o controle que levanta ou afunda a sombra sem tocar no
           resto — o "lift" de quem faz correção de cor.
         -->
-        <slider id="offset" label="Preto"
+        <slider id="offset" label="Black"
                 default="0.0" min="-0.2" max="0.2" step="0.005"
                 snap="0.0" ticks="-0.2,0.0,0.2" type="number" />
 
@@ -71,7 +71,7 @@
         <switch id="rolloff" label="Segurar as altas" default="true" />
 
         <!-- Como a luz é linearizada. O padrão (sRGB) é o de sempre deste efeito; os outros dois são os do After Effects. -->
-        <selector id="espaco" label="Luz linear" default="0" options="sRGB|Gama 2,4 (After Effects)|Direto" />
+        <selector id="espaco" label="Linear Light" default="0" options="sRGB|Gamma 2.4 (After Effects)|Direct" />
 
         <!-- O Gamma Correction do After Effects: a saída elevada a 1 / gama, ainda na luz linear. -->
         <slider id="gama" label="Gama"

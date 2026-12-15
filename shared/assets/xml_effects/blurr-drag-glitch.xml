@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.drag_glitch"
-    name="Glitch Arrastado (Blurrr)"
+    name="Drag Glitch (Blurrr)"
     name-en="Drag Glitch (Blurrr)"
-    desc="Blocos horizontais arrastados com fenda de RGB — datamosh suave."
+    desc="Horizontal dragged blocks with RGB slit — soft datamosh."
     desc-en="Horizontal dragged blocks with RGB slit — soft datamosh."
     category="stylize"
     tags="blurr,glitch,drag,datamosh,rgb">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="intensity" label="Intensidade" default="0.5"  min="0.0" max="1.0" step="0.01" />
-        <slider id="blockSize" label="Tamanho"     default="24.0" min="2.0" max="80.0" step="1.0" />
-        <slider id="speed"     label="Velocidade"  default="0.6"  min="0.0" max="4.0" step="0.05" />
-        <slider id="rgbSplit"  label="Fenda RGB"   default="0.01" min="0.0" max="0.08" step="0.001" />
+        <slider id="intensity" label="Intensity" default="0.5"  min="0.0" max="1.0" step="0.01" />
+        <slider id="blockSize" label="Size"     default="24.0" min="2.0" max="80.0" step="1.0" />
+        <slider id="speed"     label="Speed"  default="0.6"  min="0.0" max="4.0" step="0.05" />
+        <slider id="rgbSplit"  label="RGB Slit"   default="0.01" min="0.0" max="0.08" step="0.001" />
     </params>
 
     <shader><![CDATA[

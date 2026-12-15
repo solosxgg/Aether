@@ -23,7 +23,7 @@
     alcance="uv:1"
     name="Shine"
     name-en="Shine"
-    desc="Raios de luz saindo dos pontos claros da imagem em direção a um ponto de origem. Inspirado no Shine do Trapcode."
+    desc="Light rays streaming from the bright parts of the image toward a source point. Inspired by Trapcode Shine."
     desc-en="Light rays streaming from the bright parts of the image toward a source point. Inspired by Trapcode Shine."
     category="stylize"
     blend="true"

@@ -30,9 +30,9 @@
 -->
 <effect
     id="nova.effect.bccchromafan"
-    name="BCC Chroma Fan e Hoop"
+    name="BCC Chroma Fan &amp; Hoop"
     name-en="BCC Chroma Fan &amp; Hoop"
-    desc="Os elementos Chroma Fan e Chroma Hoop do BCC Lens Flare 3D do After Effects: leque e anel de cores no eixo do flare."
+    desc="After Effects&#x27; BCC Lens Flare 3D Chroma Fan and Chroma Hoop elements: a chromatic fan and hoop on the flare axis."
     desc-en="After Effects' BCC Lens Flare 3D Chroma Fan and Chroma Hoop elements: a chromatic fan and hoop on the flare axis."
     category="procedural"
     tags="bcc,boris,continuum,lens flare 3d,chroma fan,chroma hoop,fan in,fan out,hoop,leque,anel,flare,reflexo,lente,cromático,arco-íris">
@@ -40,42 +40,42 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="lightPos" label="Posição da luz" defaultX="0.78125" defaultY="0.324074" />
-        <point id="pivot" label="Pivô" defaultX="0.499353" defaultY="0.500511" />
-        <slider id="globalIntensity" label="Intensidade global" default="88.29" min="0.0" max="300.0" step="0.01" snap="88.29,100.0" />
-        <slider id="globalScale" label="Escala global" default="0.65" min="0.0" max="10.0" step="0.01" snap="0.65,1.0" />
-        <color id="flareColor" label="Cor do flare (Global)" default="#DF4FB7" />
-        <slider id="mixWithOriginal" label="Misturar com o original" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <point id="lightPos" label="Light Position" defaultX="0.78125" defaultY="0.324074" />
+        <point id="pivot" label="Pivot" defaultX="0.499353" defaultY="0.500511" />
+        <slider id="globalIntensity" label="Global Intensity" default="88.29" min="0.0" max="300.0" step="0.01" snap="88.29,100.0" />
+        <slider id="globalScale" label="Global Scale" default="0.65" min="0.0" max="10.0" step="0.01" snap="0.65,1.0" />
+        <color id="flareColor" label="Flare Color (Global)" default="#DF4FB7" />
+        <slider id="mixWithOriginal" label="Blend with Original" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
 
-        <switch id="fanOn" group="Chroma Fan" label="Ligado" default="true" />
-        <selector id="fanColorChoice" group="Chroma Fan" label="Cor" default="1" options="Global|Personalizada" />
-        <color id="fanColor" group="Chroma Fan" label="Cor personalizada" default="#FFFFFF" />
-        <slider id="fanIntensity" group="Chroma Fan" label="Intensidade" default="55.0" min="0.0" max="500.0" step="0.1" snap="55.0" />
-        <slider id="fanColorOffset" group="Chroma Fan" label="Deslocamento da cor" default="25.0" min="0.1" max="50.0" step="0.1" snap="25.0" />
-        <slider id="fanScale" group="Chroma Fan" label="Escala" default="0.85" min="0.0" max="10.0" step="0.01" snap="0.85,1.0" />
-        <slider id="fanPosOffset" group="Chroma Fan" label="Deslocamento da posição (in/out)" default="0.0" min="-3.0" max="3.0" step="0.01" snap="0.0" />
-        <slider id="fanRadial" group="Chroma Fan" label="Deslocamento radial" default="185.0" min="0.0" max="2000.0" step="1.0" snap="185.0" />
-        <slider id="fanAngle" group="Chroma Fan" label="Ângulo" default="0.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="0.0" />
+        <switch id="fanOn" group="Chroma Fan" label="On" default="true" />
+        <selector id="fanColorChoice" group="Chroma Fan" label="Color" default="1" options="Global|Custom" />
+        <color id="fanColor" group="Chroma Fan" label="Custom Color" default="#FFFFFF" />
+        <slider id="fanIntensity" group="Chroma Fan" label="Intensity" default="55.0" min="0.0" max="500.0" step="0.1" snap="55.0" />
+        <slider id="fanColorOffset" group="Chroma Fan" label="Color Offset" default="25.0" min="0.1" max="50.0" step="0.1" snap="25.0" />
+        <slider id="fanScale" group="Chroma Fan" label="Scale" default="0.85" min="0.0" max="10.0" step="0.01" snap="0.85,1.0" />
+        <slider id="fanPosOffset" group="Chroma Fan" label="Position Offset (In/Out)" default="0.0" min="-3.0" max="3.0" step="0.01" snap="0.0" />
+        <slider id="fanRadial" group="Chroma Fan" label="Radial Offset" default="185.0" min="0.0" max="2000.0" step="1.0" snap="185.0" />
+        <slider id="fanAngle" group="Chroma Fan" label="Angle" default="0.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="0.0" />
         <slider id="fanCycle" group="Chroma Fan" label="Ciclos" default="3.0" min="1.0" max="100.0" step="1.0" snap="3.0" />
-        <slider id="fanSpread" group="Chroma Fan" label="Abertura" default="450.0" min="0.0" max="2000.0" step="1.0" snap="450.0" />
-        <slider id="fanDensity" group="Chroma Fan" label="Densidade" default="6.0" min="1.0" max="100.0" step="0.1" snap="6.0" />
-        <slider id="fanNoise" group="Chroma Fan" label="Ruído" default="3.0" min="0.0" max="100.0" step="0.1" snap="3.0" />
-        <switch id="fanTaper" group="Chroma Fan" label="Afinar nas pontas" default="true" />
+        <slider id="fanSpread" group="Chroma Fan" label="Aperture" default="450.0" min="0.0" max="2000.0" step="1.0" snap="450.0" />
+        <slider id="fanDensity" group="Chroma Fan" label="Density" default="6.0" min="1.0" max="100.0" step="0.1" snap="6.0" />
+        <slider id="fanNoise" group="Chroma Fan" label="Noise" default="3.0" min="0.0" max="100.0" step="0.1" snap="3.0" />
+        <switch id="fanTaper" group="Chroma Fan" label="Taper Ends" default="true" />
 
-        <switch id="hoopOn" group="Chroma Hoop" label="Ligado" default="true" />
-        <selector id="hoopColorChoice" group="Chroma Hoop" label="Cor" default="1" options="Global|Personalizada" />
-        <color id="hoopColor" group="Chroma Hoop" label="Cor personalizada" default="#FFFFFF" />
-        <slider id="hoopIntensity" group="Chroma Hoop" label="Intensidade" default="40.0" min="0.0" max="500.0" step="0.1" snap="40.0" />
-        <slider id="hoopScale" group="Chroma Hoop" label="Escala" default="0.96" min="0.0" max="10.0" step="0.01" snap="0.96,1.0" />
-        <slider id="hoopPosOffset" group="Chroma Hoop" label="Deslocamento da posição" default="0.0" min="-3.0" max="3.0" step="0.01" snap="0.0" />
-        <slider id="hoopSoftness" group="Chroma Hoop" label="Suavidade" default="12.0" min="0.1" max="50.0" step="0.1" snap="12.0" />
-        <slider id="hoopAngle" group="Chroma Hoop" label="Ângulo" default="90.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="90.0" />
-        <slider id="hoopDensity" group="Chroma Hoop" label="Densidade" default="22.0" min="1.0" max="100.0" step="0.1" snap="22.0" />
-        <slider id="hoopNoise" group="Chroma Hoop" label="Ruído" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
-        <slider id="hoopArc" group="Chroma Hoop" label="Arco completo" default="1750.0" min="0.0" max="2000.0" step="1.0" snap="1750.0" />
-        <slider id="hoopCount" group="Chroma Hoop" label="Quantidade" default="1.0" min="0.0" max="10.0" step="1.0" snap="1.0" />
+        <switch id="hoopOn" group="Chroma Hoop" label="On" default="true" />
+        <selector id="hoopColorChoice" group="Chroma Hoop" label="Color" default="1" options="Global|Custom" />
+        <color id="hoopColor" group="Chroma Hoop" label="Custom Color" default="#FFFFFF" />
+        <slider id="hoopIntensity" group="Chroma Hoop" label="Intensity" default="40.0" min="0.0" max="500.0" step="0.1" snap="40.0" />
+        <slider id="hoopScale" group="Chroma Hoop" label="Scale" default="0.96" min="0.0" max="10.0" step="0.01" snap="0.96,1.0" />
+        <slider id="hoopPosOffset" group="Chroma Hoop" label="Position Offset" default="0.0" min="-3.0" max="3.0" step="0.01" snap="0.0" />
+        <slider id="hoopSoftness" group="Chroma Hoop" label="Smoothness" default="12.0" min="0.1" max="50.0" step="0.1" snap="12.0" />
+        <slider id="hoopAngle" group="Chroma Hoop" label="Angle" default="90.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="90.0" />
+        <slider id="hoopDensity" group="Chroma Hoop" label="Density" default="22.0" min="1.0" max="100.0" step="0.1" snap="22.0" />
+        <slider id="hoopNoise" group="Chroma Hoop" label="Noise" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="hoopArc" group="Chroma Hoop" label="Full Arc" default="1750.0" min="0.0" max="2000.0" step="1.0" snap="1750.0" />
+        <slider id="hoopCount" group="Chroma Hoop" label="Amount" default="1.0" min="0.0" max="10.0" step="1.0" snap="1.0" />
         <slider id="hoopInterval" group="Chroma Hoop" label="Intervalo" default="0.5" min="0.0" max="3.0" step="0.01" snap="0.5" />
-        <slider id="hoopVariance" group="Chroma Hoop" label="Variação do intervalo" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="hoopVariance" group="Chroma Hoop" label="Interval Variation" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
     </params>
 
     <shader><![CDATA[

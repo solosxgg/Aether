@@ -7,7 +7,7 @@
     id="nova.effect.capcut.crosshatch"
     name="Crosshatch (CapCut)"
     name-en="Crosshatch (CapCut)"
-    desc="Sombreado por hachuras cruzadas em quatro ângulos."
+    desc="Four-pass crosshatch shading."
     desc-en="Four-pass crosshatch shading."
     category="capcut"
     blend="mode"
@@ -15,9 +15,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="scale" label="Escala" default="10.0" min="2.0" max="40.0" step="0.5" />
-        <color  id="inkColor" label="Cor da tinta" default="#000000" />
-        <color  id="paperColor" label="Cor do papel" default="#FFFFFF" />
+        <slider id="scale" label="Scale" default="10.0" min="2.0" max="40.0" step="0.5" />
+        <color  id="inkColor" label="Ink Color" default="#000000" />
+        <color  id="paperColor" label="Paper Color" default="#FFFFFF" />
     </params>
 
     <shader><![CDATA[

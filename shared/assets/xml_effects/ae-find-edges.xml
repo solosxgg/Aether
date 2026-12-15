@@ -10,7 +10,7 @@
     id="nova.effect.ae.findedges"
     name="Find Edges (AE)"
     name-en="Find Edges (AE)"
-    desc="O Find Edges do AE: soma das diferencas com os 4 vizinhos, por canal. EXATO."
+    desc="AE&#x27;s Find Edges: sum of differences with 4 cardinal neighbors, per channel. EXACT."
     desc-en="AE's Find Edges: sum of differences with 4 cardinal neighbors, per channel. EXACT."
     category="stylize"
     tags="find edges,encontrar bordas,contorno,stylize,ae,adobe">

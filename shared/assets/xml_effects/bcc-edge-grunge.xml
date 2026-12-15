@@ -8,7 +8,7 @@
     id="nova.effect.bccedgegrunge"
     name="BCC Edge Grunge"
     name-en="BCC Edge Grunge"
-    desc="O Edge Grunge do BCC: rasga e suja a borda do quadro com ruido. APROXIMADO."
+    desc="BCC&#x27;s Edge Grunge: rips and dirties the frame edges with noise. APPROXIMATE."
     desc-en="BCC's Edge Grunge: rips and dirties the frame edges with noise. APPROXIMATE."
     category="stylize"
     tags="bcc edge grunge,grunge,borda,sujeira,desgaste,rasgado,boris,bcc">

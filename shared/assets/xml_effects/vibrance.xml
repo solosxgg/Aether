@@ -11,9 +11,9 @@
 -->
 <effect
     id="nova.effect.vibrance"
-    name="Vibração"
+    name="Vibrance"
     name-en="Vibrance"
-    desc="Satura o que está apagado e poupa o que já tem cor forte."
+    desc="Saturates what is dull and protects skin tones."
     desc-en="Saturates what is dull and protects skin tones."
     category="color"
     blend="true"
@@ -21,11 +21,11 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="vibranceF" label="Vibração"
+        <slider id="vibranceF" label="Vibration"
                 default="0.4" min="-1.0" max="2.0" step="0.01" snap="0.0" />
-        <slider id="saturationF" label="Saturação geral"
+        <slider id="saturationF" label="Overall Saturation"
                 default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="skinProtect" label="Proteger tons de pele"
+        <slider id="skinProtect" label="Protect Skin Tones"
                 default="0.5" min="0.0" max="1.0" step="0.01" />
     </params>
 

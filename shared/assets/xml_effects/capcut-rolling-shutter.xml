@@ -7,7 +7,7 @@
     id="nova.effect.capcut.rolling.shutter"
     name="Rolling Shutter (CapCut)"
     name-en="Rolling Shutter (CapCut)"
-    desc="Inclinação rolling shutter animada."
+    desc="Animated rolling-shutter skew."
     desc-en="Animated rolling-shutter skew."
     category="capcut"
     blend="mode"
@@ -15,8 +15,8 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="skew" label="Inclinação" default="0.04" min="0.0" max="0.2" step="0.001" />
-        <slider id="speed" label="Velocidade" default="1.5" min="0.0" max="6.0" step="0.05" />
+        <slider id="skew" label="Skew" default="0.04" min="0.0" max="0.2" step="0.001" />
+        <slider id="speed" label="Speed" default="1.5" min="0.0" max="6.0" step="0.05" />
     </params>
 
     <shader><![CDATA[

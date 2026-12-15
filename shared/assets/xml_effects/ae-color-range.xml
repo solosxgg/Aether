@@ -10,7 +10,7 @@
     id="nova.effect.ae.colorrange"
     name="Color Range"
     name-en="Color Range"
-    desc="O Color Range do AE: keyer por intervalo em Lab, YUV ou RGB com fuzziness. EXATO."
+    desc="AE&#x27;s Color Range: range keyer in Lab, YUV or RGB with fuzziness. EXACT."
     desc-en="AE's Color Range: range keyer in Lab, YUV or RGB with fuzziness. EXACT."
     category="key"
     tags="color range,key,range,lab,yuv,rgb,keying,ae,adobe">

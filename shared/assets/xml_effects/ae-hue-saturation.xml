@@ -33,7 +33,7 @@
     id="nova.effect.aehuesat"
     name="Hue/Saturation (AE)"
     name-en="Hue/Saturation (AE)"
-    desc="O Hue/Saturation do After Effects: matiz, saturação e luminosidade gerais, por cor (Reds, Yellows...) e Colorize."
+    desc="After Effects&#x27; Hue/Saturation: master hue, saturation and lightness, per color (Reds, Yellows...) and Colorize."
     desc-en="After Effects' Hue/Saturation: master hue, saturation and lightness, per color (Reds, Yellows...) and Colorize."
     category="color"
     tags="hue,saturation,matiz,saturacao,saturação,luminosidade,lightness,colorize,colorir,cor,after effects,reds,yellows,greens,cyans,blues,magentas,cc">

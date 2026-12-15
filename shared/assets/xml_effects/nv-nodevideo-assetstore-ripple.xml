@@ -28,7 +28,7 @@
     id="nv.effect.nodevideo-assetstore-ripple"
     name="Ripple (NV)"
     name-en="Ripple (NV)"
-    desc="Uma gota na camada: ondas que saem de um ponto e refletem a cor escolhida (Ripple simples do Node Video)."
+    desc="A drop on the layer: waves spreading from a point, reflecting the chosen color (Node Video&#x27;s simple Ripple)."
     desc-en="A drop on the layer: waves spreading from a point, reflecting the chosen color (Node Video's simple Ripple)."
     category="nodevideo"
     stage="screen"

@@ -7,9 +7,9 @@
 -->
 <effect
     id="nova.effect.sig-vibrate"
-    name="Vibrar"
+    name="Vibrate"
     name-en="Vibrate"
-    desc="A camada treme ao acaso em X e Y, sem quadro-chave (preset do Signal)."
+    desc="The layer jitters randomly in X and Y, keyframeless (Signal preset)."
     desc-en="The layer jitters randomly in X and Y, keyframeless (Signal preset)."
     category="distort"
     stage="transform"
@@ -18,10 +18,10 @@
     <params>
         <texture id="inputImg" src="content" />
         <spinner id="amp" label="Magnitude" label-en="Magnitude" default="20.0" min="0.0" max="2000.0" step="1.0" />
-        <spinner id="freq" label="Frequência" label-en="Frequency" default="8.0" min="0.0" max="30.0" step="0.01"
+        <spinner id="freq" label="Frequency" label-en="Frequency" default="8.0" min="0.0" max="30.0" step="0.01"
             ticks="2.0,4.0,8.0,16.0" type="hz" />
-        <spinner id="seed" label="Semente" label-en="Seed" default="0.0" min="0.0" max="1000.0" step="0.01" />
-        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+        <spinner id="seed" label="Seed" label-en="Seed" default="0.0" min="0.0" max="1000.0" step="0.01" />
+        <spinner id="delay" label="Delay" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

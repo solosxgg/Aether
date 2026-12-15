@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.movement"
-    name="Movimento (Blurrr)"
+    name="Movement (Blurrr)"
     name-en="Movement (Blurrr)"
-    desc="Rastro linear em um ângulo — borra tudo na mesma direção."
+    desc="Linear trail at an angle — smears everything one way."
     desc-en="Linear trail at an angle — smears everything one way."
     category="motion"
     tags="blurrr,movement,movimento,motion,trail,blur">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="trailLen" label="Comprimento" default="0.04" min="0.0" max="0.3"  passo="0.002" />
-        <slider id="angle"   label="Ângulo"      default="0.0"  min="-180.0" max="180.0" passo="1.0" />
-        <slider id="samples" label="Amostras"    default="18"   min="4" max="48" step="1" type="integer" />
+        <slider id="trailLen" label="Length" default="0.04" min="0.0" max="0.3"  passo="0.002" />
+        <slider id="angle"   label="Angle"      default="0.0"  min="-180.0" max="180.0" passo="1.0" />
+        <slider id="samples" label="Samples"    default="18"   min="4" max="48" step="1" type="integer" />
     </params>
 
     <passes><pass /></passes>

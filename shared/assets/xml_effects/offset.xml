@@ -51,9 +51,9 @@
 -->
 <effect
     id="nova.effect.offset"
-    name="Deslocar (Offset)"
+    name="Offset"
     name-en="Offset"
-    desc="Empurra a imagem dentro da camada: o que sai por um lado entra pelo oposto."
+    desc="Pans the image inside the layer; what leaves one edge re-enters from the opposite one."
     desc-en="Pans the image inside the layer; what leaves one edge re-enters from the opposite one."
     category="distort"
     tags="offset,deslocar,deslocamento,mover,rolar,loop,repetir,wrap,pan,infinito,scroll"

@@ -32,9 +32,9 @@
 -->
 <effect
     id="nova.effect.mosaic"
-    name="Mosaico"
+    name="Mosaic"
     name-en="Mosaic"
-    desc="Retângulos de cor chapada com a média de cada região. Pixelado de tela antiga ou para esconder rosto."
+    desc="Solid-colour rectangles with each region&#x27;s average colour — low-res look or face hiding."
     desc-en="Solid-colour rectangles with each region's average colour — low-res look or face hiding."
     category="stylize"
     blend="true"
@@ -57,7 +57,7 @@
                 default="10" min="1" max="4000" step="1" snap="10" />
         <switch id="sharpColors" label="Sharp Colors" default="false" />
         <!-- Extra (o AE não tem): blocos quadrados, contando só pelas colunas. -->
-        <switch id="squareBlocks" label="Blocos quadrados" default="false" />
+        <switch id="squareBlocks" label="Square Blocks" default="false" />
     </params>
 
     <passes>

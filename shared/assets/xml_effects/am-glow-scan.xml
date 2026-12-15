@@ -46,9 +46,9 @@
 -->
 <effect
     id="nova.effect.am-glow-scan"
-    name="Varredura de Luminosidade"
+    name="Glow Scan"
     name-en="Glow Scan"
-    desc="Desfoca a camada e acende um brilho suave só na faixa de luminosidade escolhida (o Glow Scan do Alight Motion)."
+    desc="Blurs the layer and lights a smooth glow only within the chosen luminance band (Alight Motion&#x27;s Glow Scan)."
     desc-en="Blurs the layer and lights a smooth glow only within the chosen luminance band (Alight Motion's Glow Scan)."
     category="stylize"
     tags="brilho,varredura,luminosidade,luminância,faixa,neon,desfoque,glow,scan,desenho,alight motion"
@@ -68,16 +68,16 @@
         <!-- A saída do AM, em 8 bits como o alvo dele (pré-multiplicada). -->
         <texture id="varredura" src="buffer" />
 
-        <spinner id="threshold" label="Limite" default="0.5" min="0.0" max="1.0" step="0.01" />
-        <spinner id="radius" label="Raio" default="0.1" min="0.0" max="1.0" step="0.01" />
-        <spinner id="power" label="Pena" default="2.0" min="0.0" max="4.0" step="0.01" />
-        <spinner id="strength" label="Suavização" default="0.05" min="0.0" max="2.0" step="0.01" />
-        <color id="fillColor" label="Cor" default="#FF0088FF" alpha="false" />
+        <spinner id="threshold" label="Limit" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <spinner id="radius" label="Radius" default="0.1" min="0.0" max="1.0" step="0.01" />
+        <spinner id="power" label="Feather" default="2.0" min="0.0" max="4.0" step="0.01" />
+        <spinner id="strength" label="Smoothing" default="0.05" min="0.0" max="2.0" step="0.01" />
+        <color id="fillColor" label="Color" default="#FF0088FF" alpha="false" />
         <!-- Slider do AM sem `step`: anda (máx − mín) ÷ 100 (`readSliderParam`). -->
-        <slider id="blend" label="Misturar" default="0.0" min="0.0" max="1.0" step="0.01" type="percent" />
+        <slider id="blend" label="Blend" default="0.0" min="0.0" max="1.0" step="0.01" type="percent" />
         <!-- Spinner do AM sem `step`: 10^piso(log10((máx − mín) ÷ 100)) = 0,01 (`readSpinnerParam`). -->
-        <spinner id="fill" label="Preencher" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
-        <spinner id="alpha" label="alfa" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
+        <spinner id="fill" label="Fill" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
+        <spinner id="alpha" label="Alpha" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
     </params>
 
     <!-- A miniatura: a faixa varrendo a foto dos meios-tons ao claro, mais larga e puxada para a Cor (o padrão acende

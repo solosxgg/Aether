@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.radiation"
-    name="Radiação (Blurrr)"
+    name="Radiation (Blurrr)"
     name-en="Radiation (Blurrr)"
-    desc="Zoom radial com acumulação de luz — explosão de energia."
+    desc="Radial zoom light accumulation — energy burst."
     desc-en="Radial zoom light accumulation — energy burst."
     category="stylize"
     tags="blurr,radiation,zoom,glow,rays,burst">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="strength" label="Força"       default="0.6"  min="0.0" max="2.0" step="0.01" />
-        <slider id="reach"    label="Alcance"     default="0.3"  min="0.0" max="1.0" step="0.01" />
-        <slider id="threshold" label="Limiar"     default="0.55" min="0.0" max="1.0" step="0.01" />
-        <point  id="center"   label="Centro" defaultX="0.5" defaultY="0.5" min="0" max="1" step="0.001" />
-        <color  id="tint"     label="Cor"         default="#ffffe6b3" />
+        <slider id="strength" label="Strength"       default="0.6"  min="0.0" max="2.0" step="0.01" />
+        <slider id="reach"    label="Range"     default="0.3"  min="0.0" max="1.0" step="0.01" />
+        <slider id="threshold" label="Threshold"     default="0.55" min="0.0" max="1.0" step="0.01" />
+        <point  id="center"   label="Center" defaultX="0.5" defaultY="0.5" min="0" max="1" step="0.001" />
+        <color  id="tint"     label="Color"         default="#ffffe6b3" />
     </params>
     <!-- Na vitrine: na foto (o brilho nasce das partes claras), com os raios fortes. -->
     <preview amostra="foto">

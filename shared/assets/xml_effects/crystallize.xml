@@ -12,9 +12,9 @@
 -->
 <effect
     id="nova.effect.crystallize"
-    name="Cristalizar"
+    name="Crystallize"
     name-en="Crystallize"
-    desc="Quebra a imagem em células irregulares, tipo vitral ou mosaico."
+    desc="Breaks the image into cells, like stained glass."
     desc-en="Breaks the image into cells, like stained glass."
     category="stylize"
     blend="mode"
@@ -22,13 +22,13 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="cellSize" label="Tamanho da célula"
+        <slider id="cellSize" label="Cell Size"
                 default="30.0" min="4.0" max="200.0" step="1.0" />
-        <slider id="irregularity" label="Irregularidade"
+        <slider id="irregularity" label="Roughness"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
-        <slider id="edgeWidth" label="Contorno"
+        <slider id="edgeWidth" label="Outline"
                 default="0.0" min="0.0" max="0.4" step="0.005" snap="0.0" />
-        <color id="edgeColor" label="Cor do contorno" default="#000000" />
+        <color id="edgeColor" label="Outline Color" default="#000000" />
     </params>
 
     <shader><![CDATA[

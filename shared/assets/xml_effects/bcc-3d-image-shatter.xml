@@ -43,7 +43,7 @@
     id="nova.effect.bcc3dimageshatter"
     name="BCC 3D Image Shatter"
     name-en="BCC 3D Image Shatter"
-    desc="O 3D Image Shatter do Boris Continuum: a camada estilhaça em pedaços que voam, giram e caem, igual ao After Effects."
+    desc="Boris Continuum&#x27;s 3D Image Shatter: the layer breaks into pieces that fly, spin and fall, as in After Effects."
     desc-en="Boris Continuum's 3D Image Shatter: the layer breaks into pieces that fly, spin and fall, as in After Effects."
     category="stylize"
     stage="bccshatter"

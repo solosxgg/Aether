@@ -19,7 +19,7 @@
     id="nova.effect.mblooks.printbleachbypass"
     name="Looks: Print Bleach Bypass"
     name-en="Looks: Print Bleach Bypass"
-    desc="A ferramenta Print Bleach Bypass do Magic Bullet Looks: o bleach bypass da cópia — a prata que fica multiplica a luma pela cor, com menos saturação e mais contraste."
+    desc="Magic Bullet Looks&#x27; Print Bleach Bypass tool: the print&#x27;s bleach bypass — the retained silver multiplies luma into the color, for less saturation and more contrast."
     desc-en="Magic Bullet Looks' Print Bleach Bypass tool: the print's bleach bypass — the retained silver multiplies luma into the color, for less saturation and more contrast."
     category="looks"
     stage="mblooks"

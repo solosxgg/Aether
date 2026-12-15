@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.universe.lcdpixels"
-    name="Pixels LCD (Universe)"
+    name="LCD Pixels (Universe)"
     name-en="LCD Pixels (Universe)"
-    desc="Grade de subpixels vermelho, verde e azul, como uma tela de perto."
+    desc="Red, green and blue subpixel grid, like a screen up close."
     desc-en="Red, green and blue subpixel grid, like a screen up close."
     category="stylize"
     tags="universe,lcd,pixels,subpixel,screen,retro">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="size"     label="Tamanho"     default="8.0" min="3.0" max="40.0" step="0.5" />
-        <slider id="amount"   label="Intensidade" default="0.8" min="0.0" max="1.0"  step="0.01" />
-        <slider id="softness" label="Suavidade"   default="0.2" min="0.0" max="0.5"  step="0.01" />
+        <slider id="size"     label="Size"     default="8.0" min="3.0" max="40.0" step="0.5" />
+        <slider id="amount"   label="Intensity" default="0.8" min="0.0" max="1.0"  step="0.01" />
+        <slider id="softness" label="Smoothness"   default="0.2" min="0.0" max="0.5"  step="0.01" />
     </params>
 
     <passes><pass /></passes>

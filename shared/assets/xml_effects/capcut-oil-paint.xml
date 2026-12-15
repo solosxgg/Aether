@@ -6,7 +6,7 @@
     id="nova.effect.capcut.oil.paint"
     name="Oil Paint (CapCut)"
     name-en="Oil Paint (CapCut)"
-    desc="Pintura a óleo por filtro Kuwahara."
+    desc="Oil-paint look via Kuwahara filter."
     desc-en="Oil-paint look via Kuwahara filter."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="radius" label="Pincel" default="4.0" min="1.0" max="12.0" step="1.0" />
+        <slider id="radius" label="Brush" default="4.0" min="1.0" max="12.0" step="1.0" />
     </params>
 
     <shader><![CDATA[

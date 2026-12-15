@@ -5,9 +5,9 @@
 -->
 <effect
     id="nova.effect.checkerboard"
-    name="Xadrez"
+    name="Checkerboard"
     name-en="Checkerboard"
-    desc="Gera um padrão quadriculado de duas cores."
+    desc="A checker pattern, with size, colours and softness."
     desc-en="A checker pattern, with size, colours and softness."
     category="procedural"
     blend="mode"
@@ -16,14 +16,14 @@
     <params>
         <texture id="inputImg" src="content" />
         <point id="origin" label="Origem" defaultX="0.0" defaultY="0.0" />
-        <slider id="cells" label="Quadros na largura"
+        <slider id="cells" label="Frames Across Width"
                 default="12.0" min="1.0" max="80.0" step="1.0" />
-        <slider id="angle" label="Ângulo"
+        <slider id="angle" label="Angle"
                 default="0.0" min="-180.0" max="180.0" step="1.0" type="angle" snap="0.0,45.0" />
-        <slider id="softness" label="Suavidade da borda"
+        <slider id="softness" label="Edge Smoothness"
                 default="0.0" min="0.0" max="0.5" step="0.005" snap="0.0" />
-        <color id="colorA" label="Cor A" default="#FFFFFF" />
-        <color id="colorB" label="Cor B" default="#1B1D26" />
+        <color id="colorA" label="Color A" default="#FFFFFF" />
+        <color id="colorB" label="Color B" default="#1B1D26" />
     </params>
 
     <shader><![CDATA[

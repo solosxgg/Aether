@@ -8,9 +8,9 @@
 -->
 <effect
     id="nova.effect.twirl"
-    name="Redemoinho"
+    name="Twirl"
     name-en="Twirl"
-    desc="Torce a imagem em espiral a partir de um ponto."
+    desc="Swirls the image around a centre."
     desc-en="Swirls the image around a centre."
     category="distort"
     tags="torcer,espiral,giro,vortice">
@@ -18,13 +18,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
 
-        <slider id="twist" label="Torção"
+        <slider id="twist" label="Twist"
                 default="180.0" min="-720.0" max="720.0" step="1.0" type="angle"
                 snap="0.0" />
 
-        <slider id="radius" label="Alcance"
+        <slider id="radius" label="Range"
                 default="0.5" min="0.05" max="1.5" step="0.01" />
     </params>
 

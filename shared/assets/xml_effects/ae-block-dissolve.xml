@@ -12,7 +12,7 @@
     id="nova.effect.ae.blockdissolve"
     name="Block Dissolve"
     name-en="Block Dissolve"
-    desc="O Block Dissolve do AE: revelacao por blocos em ordem pseudo-aleatoria. EXATO."
+    desc="AE&#x27;s Block Dissolve: pseudo-random per-block reveal. EXACT."
     desc-en="AE's Block Dissolve: pseudo-random per-block reveal. EXACT."
     category="transition"
     tags="block dissolve,dissolve,transition,random,ae,adobe">

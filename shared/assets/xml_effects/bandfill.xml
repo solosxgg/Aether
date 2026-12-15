@@ -41,7 +41,7 @@
     id="nova.effect.bandfill"
     name="KO BandFill"
     name-en="KO BandFill"
-    desc="Faixas lineares, elípticas, retangulares, poligonais ou angulares que se preenchem: transições, máscaras e padrões."
+    desc="Linear, elliptical, rectangular, polygonal or angular bands that fill up: transitions, mattes and patterns."
     desc-en="Linear, elliptical, rectangular, polygonal or angular bands that fill up: transitions, mattes and patterns."
     category="generate"
     tags="ko bandfill,bandfill,band fill,faixas,listras,stripes,transição,transition,wipe,máscara,matte,radial,angular,polígono">

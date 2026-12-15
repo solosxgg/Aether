@@ -10,7 +10,7 @@
     id="nova.effect.bccvideoglitch"
     name="BCC Video Glitch"
     name-en="BCC Video Glitch"
-    desc="O Video Glitch do BCC: blocos corrompidos grandes + inversao de canais em bandas. APROXIMADO."
+    desc="BCC&#x27;s Video Glitch: large corrupt blocks and channel inversion in bands. APPROXIMATE."
     desc-en="BCC's Video Glitch: large corrupt blocks and channel inversion in bands. APPROXIMATE."
     category="distort"
     blend="mode"

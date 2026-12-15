@@ -30,7 +30,7 @@
     id="nova.effect.bcchalftone"
     name="BCC Halftone"
     name-en="BCC Halftone"
-    desc="Meio-tom no estilo BCC: pontos, quadrados ou linhas em P&amp;B, RGB, CMY ou CMYK, como a impressão."
+    desc="BCC-style halftone: dots, squares or lines in B&amp;W, RGB, CMY or CMYK, like print."
     desc-en="BCC-style halftone: dots, squares or lines in B&amp;W, RGB, CMY or CMYK, like print."
     category="stylize"
     tags="bcc,boris,continuum,halftone,half tone,meio-tom,meio tom,pontos,dots,cmyk,retícula,impressão,after effects">

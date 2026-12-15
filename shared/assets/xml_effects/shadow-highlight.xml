@@ -14,9 +14,9 @@
 -->
 <effect
     id="nova.effect.shadowhighlight"
-    name="Sombras e luzes"
+    name="Shadow and Highlight"
     name-en="Shadow and Highlight"
-    desc="Clareia sombras e recupera luzes estouradas, separadamente."
+    desc="Opens the shadows and recovers the highlights."
     desc-en="Opens the shadows and recovers the highlights."
     category="color"
     blend="true"
@@ -24,9 +24,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="shadows" label="Sombras"
+        <slider id="shadows" label="Shadows"
                 default="0.3" min="-1.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="highlights" label="Realces"
+        <slider id="highlights" label="Highlights"
                 default="0.3" min="-1.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

@@ -16,7 +16,7 @@
     id="nova.effect.tc-horizon"
     name="Horizon"
     name-en="Horizon"
-    desc="Transforma a camada num chão infinito em perspectiva, com céu, névoa e rolagem. Inspirado no Horizon do Trapcode."
+    desc="Turns the layer into an endless floor in perspective, with sky, fog and scrolling. Inspired by Trapcode Horizon."
     desc-en="Turns the layer into an endless floor in perspective, with sky, fog and scrolling. Inspired by Trapcode Horizon."
     category="stylize"
     tags="horizon,trapcode,horizonte,chao,floor,perspectiva,perspective,infinito,infinite,plano">

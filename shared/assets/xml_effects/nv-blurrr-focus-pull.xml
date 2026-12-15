@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.focuspull"
-    name="Puxada de Foco (Blurrr)"
+    name="Focus Pull (Blurrr)"
     name-en="Focus Pull (Blurrr)"
-    desc="Desfoque radial com centro nítido — simula tirar/por em foco."
+    desc="Radial blur with a sharp center — pull focus in/out."
     desc-en="Radial blur with a sharp center — pull focus in/out."
     category="blur"
     tags="blurrr,focus,pull,foco,radial,desfoque,blur">
@@ -11,10 +11,10 @@
     <params>
         <texture id="inputImg" src="content" />
         <texture id="hblur" src="buffer" />
-        <slider id="radius"     label="Desfoque máx" default="20.0" min="0.0" max="80.0" passo="0.5" />
-        <slider id="sharpArea"  label="Área nítida" default="0.2" min="0.0" max="0.7" passo="0.01" />
-        <slider id="falloff"    label="Queda" default="0.25" min="0.02" max="0.7" passo="0.01" />
-        <point  id="center"     label="Centro" default-x="0.5" default-y="0.5" />
+        <slider id="radius"     label="Max Blur" default="20.0" min="0.0" max="80.0" passo="0.5" />
+        <slider id="sharpArea"  label="Sharp Area" default="0.2" min="0.0" max="0.7" passo="0.01" />
+        <slider id="falloff"    label="Falloff" default="0.25" min="0.02" max="0.7" passo="0.01" />
+        <point  id="center"     label="Center" default-x="0.5" default-y="0.5" />
     </params>
 
     <passes>

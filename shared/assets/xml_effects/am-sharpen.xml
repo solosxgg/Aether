@@ -45,7 +45,7 @@
     id="nova.effect.am-sharpen"
     name="Sharpen"
     name-en="Sharpen"
-    desc="Aprimora os detalhes na camada, aumentando o contraste sempre que houver diferenças abruptas na luminância dos pixels mais próximos (o Sharpen do Alight Motion)."
+    desc="Enhances details in the layer by increasing the contrast wherever there are abrupt differences in the luminance of nearby pixels (Alight Motion&#x27;s Sharpen)."
     desc-en="Enhances details in the layer by increasing the contrast wherever there are abrupt differences in the luminance of nearby pixels (Alight Motion's Sharpen)."
     category="blur"
     tags="sharpen,nitidez,afiar,nítido,detalhes,contraste,realçar,essenciais,alight motion"
@@ -61,8 +61,8 @@
         <!-- A saída do AM, em 8 bits como o alvo dele (pré-multiplicada, cor podendo passar do alfa). -->
         <texture id="nitido" src="buffer" />
 
-        <spinner id="strength" label="Intensidade" default="1.0" min="0.0" max="20.0" step="0.01" />
-        <spinner id="radius" label="Raio" default="1.0" min="1.0" max="10.0" step="0.1" />
+        <spinner id="strength" label="Intensity" default="1.0" min="0.0" max="20.0" step="0.01" />
+        <spinner id="radius" label="Radius" default="1.0" min="1.0" max="10.0" step="0.1" />
     </params>
 
     <!-- Na vitrine, a nitidez padrão não aparece a 64 dp: forte. (vitrine, 0.664.0) -->

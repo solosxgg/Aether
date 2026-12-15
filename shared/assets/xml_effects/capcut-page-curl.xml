@@ -6,7 +6,7 @@
     id="nova.effect.capcut.page.curl"
     name="Page Curl (CapCut)"
     name-en="Page Curl (CapCut)"
-    desc="Canto da página dobrado."
+    desc="Page curling at the corner."
     desc-en="Page curling at the corner."
     category="capcut"
     blend="mode"

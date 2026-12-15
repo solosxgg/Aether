@@ -14,9 +14,9 @@
 -->
 <effect
     id="nova.effect.am-displacement-map-legacy"
-    name="Mapa de deslocamento (versão 1)"
+    name="Displacement Map (AM, version 1)"
     name-en="Displacement Map (AM, version 1)"
-    desc="O Mapa de deslocamento antigo do Alight Motion, dos projetos feitos antes da versão atual dele."
+    desc="Alight Motion&#x27;s old Displacement Map, from projects made before its current version."
     desc-en="Alight Motion's old Displacement Map, from projects made before its current version."
     category="distort"
     stage="screen"
@@ -28,12 +28,12 @@
         <texture id="inputImg" src="content" />
         <texture id="comp" src="backdrop" />
 
-        <point id="offs" label="Deslocamento" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
+        <point id="offs" label="Offset" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
-        <selector id="type" label="Canal" style="radio" options="Lum|R|G|B" default="0" />
-        <selector id="edges" label="Arestas" style="radio" options="Repetir|Espelhar|Claro|Ladrilho" default="1" />
-        <switch id="fromctr" label="A partir do centro" default="false" />
-        <switch id="invert" label="Inverter" default="false" />
+        <selector id="type" label="Channel" style="radio" options="Lum|R|G|B" default="0" />
+        <selector id="edges" label="Arestas" style="radio" options="Repeat|Mirror|Light|Tile" default="1" />
+        <switch id="fromctr" label="From Center" default="false" />
+        <switch id="invert" label="Invert" default="false" />
     </params>
 
     <shader><![CDATA[

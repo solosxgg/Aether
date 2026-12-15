@@ -7,7 +7,7 @@
     id="nova.effect.capcut.wind-blur"
     name="Wind Blur (CapCut)"
     name-en="Wind Blur (CapCut)"
-    desc="Borrão linear direcional (vento parado)."
+    desc="Directional linear blur (frozen wind trail)."
     desc-en="Directional linear blur (frozen wind trail)."
     category="capcut"
     blend="mode"
@@ -15,8 +15,8 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="angle" label="Ângulo" default="0.0" min="-180.0" max="180.0" step="1.0" />
-        <slider id="trailLength" label="Comprimento" default="0.05" min="0.0" max="0.3" step="0.001" />
+        <slider id="angle" label="Angle" default="0.0" min="-180.0" max="180.0" step="1.0" />
+        <slider id="trailLength" label="Length" default="0.05" min="0.0" max="0.3" step="0.001" />
     </params>
 
     <shader><![CDATA[

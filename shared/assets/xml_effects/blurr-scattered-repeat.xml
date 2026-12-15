@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.scattered_repeat"
-    name="Repetição Dispersa (Blurrr)"
+    name="Scattered Repeat (Blurrr)"
     name-en="Scattered Repeat (Blurrr)"
-    desc="Cópias dispersas da camada com jitter e fade."
+    desc="Scattered copies of the layer with jitter and fade."
     desc-en="Scattered copies of the layer with jitter and fade."
     category="stylize"
     tags="blurr,scatter,repeat,clone,duplicate">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="count"   label="Cópias"     default="8.0" min="1.0" max="24.0" step="1.0" />
-        <slider id="spread"  label="Dispersão"  default="0.25" min="0.0" max="1.0" step="0.01" />
+        <slider id="count"   label="Copies"     default="8.0" min="1.0" max="24.0" step="1.0" />
+        <slider id="spread"  label="Dispersion"  default="0.25" min="0.0" max="1.0" step="0.01" />
         <slider id="jitter"  label="Jitter"     default="0.5" min="0.0" max="1.0" step="0.01" />
-        <slider id="fade"    label="Esmaecer"   default="0.6" min="0.0" max="1.0" step="0.01" />
+        <slider id="fade"    label="Fade"   default="0.6" min="0.0" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

@@ -66,9 +66,9 @@
 -->
 <effect
     id="nova.effect.motiontile"
-    name="Ladrilho de movimento"
+    name="Motion Tile"
     name-en="Motion Tile"
-    desc="Repete a camada em ladrilhos que continuam para fora da borda."
+    desc="Tiles the layer, with phase and mirrored edges."
     desc-en="Tiles the layer, with phase and mirrored edges."
     category="repeat"
     stage="tile"

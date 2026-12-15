@@ -33,9 +33,9 @@
 -->
 <effect
     id="nova.effect.am-radial-rays"
-    name="Raios radiais"
+    name="Radial Rays"
     name-en="Radial Rays"
-    desc="Sobrepõe vários raios radiais de cores sólidas nas partes opacas da camada (o Radial Rays do Alight Motion)."
+    desc="Overlays multiple solid-color radial rays in the opaque parts of the layer (Alight Motion&#x27;s Radial Rays)."
     desc-en="Overlays multiple solid-color radial rays in the opaque parts of the layer (Alight Motion's Radial Rays)."
     category="procedural"
     tags="raios,raios radiais,radial,estrela,sol,explosão,pop,retrô,radial rays,rays,sunburst,starburst,alight motion"
@@ -45,33 +45,33 @@
     <params>
         <texture id="inputImg" src="content" />
         <!-- `<point>` do AM sem atributos: (0, 0), ±9999 e passo 1 (`readPointParam`), número cru. -->
-        <point id="position" label="Posição" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
+        <point id="position" label="Position" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
-        <slider id="pointCount" label="Contagem" default="5.0" min="3.0" max="32.0" step="1.0" type="integer"
+        <slider id="pointCount" label="Count" default="5.0" min="3.0" max="32.0" step="1.0" type="integer"
             ticks="3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0,14.0,15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0,27.0,28.0,29.0,30.0,31.0,32.0" />
         <!-- `<spinner>` como no AM: o `readSpinnerParam` dele lê `ticks` (as marcas claras) e não lê `snap`. -->
-        <spinner id="rayWidth" label="Largura" default="0.5" min="0.0" max="1.0" step="0.001" />
-        <spinner id="angle" label="Ângulo" default="0.0" min="0.0" max="3600.0" step="0.5" type="angle"
+        <spinner id="rayWidth" label="Width" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <spinner id="angle" label="Angle" default="0.0" min="0.0" max="3600.0" step="0.5" type="angle"
             ticks="0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0,360.0" />
 
-        <color id="color" label="Cor" default="#FF2D1EF6" alpha="false" group="Cor e Mistura" />
-        <spinner id="alpha" label="Alfa" default="1.0" min="0.0" max="1.0" step="0.01" type="percent"
-            group="Cor e Mistura" />
-        <selector id="blendMode" label="Modo de Mesclagem" options="Normal|Multiplicar|Tela" default="0"
-            group="Cor e Mistura" />
+        <color id="color" label="Color" default="#FF2D1EF6" alpha="false" group="Color &amp; Blend" />
+        <spinner id="alpha" label="Alpha" default="1.0" min="0.0" max="1.0" step="0.01" type="percent"
+            group="Color &amp; Blend" />
+        <selector id="blendMode" label="Blend Mode" options="Normal|Multiply|Screen" default="0"
+            group="Color &amp; Blend" />
 
-        <spinner id="innerRadius" label="Raio interno" default="0.0" min="0.0" max="1.0" step="0.005"
-            ticks="0.0,0.5,1.0" group="Raio" />
-        <spinner id="outerRadius" label="Raio externo" default="1.0" min="0.0" max="1.0" step="0.005"
-            ticks="0.0,0.5,1.0" group="Raio" />
+        <spinner id="innerRadius" label="Inner Radius" default="0.0" min="0.0" max="1.0" step="0.005"
+            ticks="0.0,0.5,1.0" group="Radius" />
+        <spinner id="outerRadius" label="Outer Radius" default="1.0" min="0.0" max="1.0" step="0.005"
+            ticks="0.0,0.5,1.0" group="Radius" />
 
-        <spinner id="feather" label="Angular" default="1.0" min="1.0" max="500.0" step="1.0" group="Pena" />
-        <spinner id="radialFeather" label="Radial" default="1.0" min="1.0" max="500.0" step="1.0" group="Pena" />
+        <spinner id="feather" label="Angular" default="1.0" min="1.0" max="500.0" step="1.0" group="Feather" />
+        <spinner id="radialFeather" label="Radial" default="1.0" min="1.0" max="500.0" step="1.0" group="Feather" />
 
-        <spinner id="bendStrength" label="Magnitude" default="0.0" min="0.0" max="10.0" step="0.001" group="Agitar" />
-        <spinner id="bendFrequency" label="Frequência" default="50.0" min="0.0" max="200.0" step="0.1"
-            group="Agitar" />
-        <spinner id="bendPhase" label="Fase" default="0.0" min="0.0" max="2000.0" step="0.1" group="Agitar" />
+        <spinner id="bendStrength" label="Magnitude" default="0.0" min="0.0" max="10.0" step="0.001" group="Shake" />
+        <spinner id="bendFrequency" label="Frequency" default="50.0" min="0.0" max="200.0" step="0.1"
+            group="Shake" />
+        <spinner id="bendPhase" label="Fase" default="0.0" min="0.0" max="2000.0" step="0.1" group="Shake" />
     </params>
 
     <preview>

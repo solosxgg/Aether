@@ -16,7 +16,7 @@
     id="nova.effect.mblooks.exposure"
     name="Looks: Exposure"
     name-en="Looks: Exposure"
-    desc="A ferramenta Exposure do Magic Bullet Looks: o ganho em stops, no linear."
+    desc="Magic Bullet Looks&#x27; Exposure tool: gain in stops, in linear light."
     desc-en="Magic Bullet Looks' Exposure tool: gain in stops, in linear light."
     category="looks"
     stage="mblooks"

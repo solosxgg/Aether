@@ -6,7 +6,7 @@
     id="nova.effect.capcut.retro.grid"
     name="Retro Grid (CapCut)"
     name-en="Retro Grid (CapCut)"
-    desc="Grade perspectiva synthwave."
+    desc="Synthwave perspective grid."
     desc-en="Synthwave perspective grid."
     category="capcut"
     blend="mode"
@@ -15,8 +15,8 @@
     <params>
         <texture id="inputImg" src="content" />
         <slider id="horizon" label="Horizonte" default="0.55" min="0.3" max="0.9" step="0.01" />
-        <slider id="speed" label="Velocidade" default="0.5" min="0.0" max="3.0" step="0.05" />
-        <color id="gridColor" label="Cor" default="#FF1EB2" />
+        <slider id="speed" label="Speed" default="0.5" min="0.0" max="3.0" step="0.05" />
+        <color id="gridColor" label="Color" default="#FF1EB2" />
     </params>
 
     <shader><![CDATA[

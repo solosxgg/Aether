@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-effect-vector-graphics-post"
     name="Effect Vector Graphics Post (NV)"
     name-en="Effect Vector Graphics Post (NV)"
-    desc="NodeVideo effect 'NodeVideo/Effect_vector_graphics_post', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Effect_vector_graphics_post', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Effect_vector_graphics_post&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Effect_vector_graphics_post&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

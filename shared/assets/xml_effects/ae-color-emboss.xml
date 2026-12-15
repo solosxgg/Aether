@@ -11,7 +11,7 @@
     id="nova.effect.ae.coloremboss"
     name="Color Emboss"
     name-en="Color Emboss"
-    desc="O Color Emboss do AE: emboss sobre a luma preservando a cor da fonte. EXATO."
+    desc="AE&#x27;s Color Emboss: emboss on luma while preserving source color. EXACT."
     desc-en="AE's Color Emboss: emboss on luma while preserving source color. EXACT."
     category="stylize"
     tags="color emboss,emboss colorido,relevo,ae,adobe">

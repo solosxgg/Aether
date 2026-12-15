@@ -14,7 +14,7 @@
     id="nova.effect.ae.noisehls"
     name="Noise HLS"
     name-en="Noise HLS"
-    desc="O Noise HLS do AE: ruido independente em matiz, luminancia e saturacao. EXATO."
+    desc="AE&#x27;s Noise HLS: independent noise in hue, lightness and saturation. EXACT."
     desc-en="AE's Noise HLS: independent noise in hue, lightness and saturation. EXACT."
     category="stylize"
     tags="noise hls,noise,hue,lightness,saturation,ae,adobe">

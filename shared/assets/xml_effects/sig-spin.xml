@@ -7,9 +7,9 @@
 -->
 <effect
     id="nova.effect.sig-spin"
-    name="Giro contínuo"
+    name="Spin"
     name-en="Spin"
-    desc="A camada roda sem parar a uma velocidade constante, sem quadro-chave (preset do Signal)."
+    desc="The layer spins continuously at a constant speed, keyframeless (Signal preset)."
     desc-en="The layer spins continuously at a constant speed, keyframeless (Signal preset)."
     category="distort"
     stage="transform"
@@ -17,10 +17,10 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <spinner id="speed" label="Velocidade" label-en="Speed" default="1.0" min="0.0" max="20.0" step="0.01"
+        <spinner id="speed" label="Speed" label-en="Speed" default="1.0" min="0.0" max="20.0" step="0.01"
             ticks="0.25,0.5,1.0,2.0" type="hz" />
-        <selector id="dir" label="Sentido" label-en="Direction" options="Horário|Anti-horário" default="0" />
-        <spinner id="delay" label="Atraso" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
+        <selector id="dir" label="Direction" label-en="Direction" options="Clockwise|Counter-Clockwise" default="0" />
+        <spinner id="delay" label="Delay" label-en="Delay" default="0.0" min="0.0" max="30.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

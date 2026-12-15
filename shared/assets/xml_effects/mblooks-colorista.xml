@@ -32,7 +32,7 @@
     id="nova.effect.mblooks.colorista"
     name="Looks: Colorista"
     name-en="Looks: Colorista"
-    desc="A ferramenta Colorista do Magic Bullet Looks: exposição, rodas de sombras/meios/altas, temperatura e tint, HSL das 8 cores, rotação de matiz, saturação, contraste, curvas e saturação pela luma."
+    desc="Magic Bullet Looks&#x27; Colorista tool: exposure, shadows/midtones/highlights wheels, temperature and tint, HSL for 8 colors, hue rotation, saturation, contrast, curves and saturation by luma."
     desc-en="Magic Bullet Looks' Colorista tool: exposure, shadows/midtones/highlights wheels, temperature and tint, HSL for 8 colors, hue rotation, saturation, contrast, curves and saturation by luma."
     category="looks"
     stage="mblooks"

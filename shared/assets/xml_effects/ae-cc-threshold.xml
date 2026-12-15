@@ -9,7 +9,7 @@
     id="nova.effect.ae.ccthreshold"
     name="CC Threshold"
     name-en="CC Threshold"
-    desc="O CC Threshold do AE: binariza o canal escolhido com invert e blend-with-original. EXATO."
+    desc="AE&#x27;s CC Threshold: binarizes the chosen channel with invert and blend-with-original. EXACT."
     desc-en="AE's CC Threshold: binarizes the chosen channel with invert and blend-with-original. EXACT."
     category="color"
     tags="cc threshold,threshold,canal,cycore,ae,adobe">

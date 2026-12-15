@@ -12,7 +12,7 @@
     id="nova.effect.ae.noisealpha"
     name="Noise Alpha"
     name-en="Noise Alpha"
-    desc="O Noise Alpha do AE: ruido no canal alfa, 4 modos (Uniform/Squared, Static/Animation). EXATO."
+    desc="AE&#x27;s Noise Alpha: noise in the alpha channel, 4 modes (Uniform/Squared, Static/Animation). EXACT."
     desc-en="AE's Noise Alpha: noise in the alpha channel, 4 modes (Uniform/Squared, Static/Animation). EXACT."
     category="stylize"
     tags="noise alpha,ruido alfa,grain,stylize,ae,adobe">

@@ -13,9 +13,9 @@
 -->
 <effect
     id="nova.effect.bccfilmgrain"
-    name="Grão de filme (estilo BCC)"
+    name="Film Grain (BCC style)"
     name-en="Film Grain (BCC style)"
-    desc="Grão de película com tamanho, cor e força nos meios-tons, redesenhado a cada quadro."
+    desc="Film grain with size, colour and midtone weighting, redrawn every frame."
     desc-en="Film grain with size, colour and midtone weighting, redrawn every frame."
     category="stylize"
     blend="true"

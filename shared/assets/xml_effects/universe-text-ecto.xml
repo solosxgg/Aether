@@ -9,7 +9,7 @@
     id="nova.effect.universe.textecto"
     name="Text Ecto (Universe)"
     name-en="Text Ecto (Universe)"
-    desc="O Text Ecto da Universe: glow ectoplasmatico ao redor do texto, com fluxo animado. APROXIMADO."
+    desc="Universe&#x27;s Text Ecto: ectoplasmic glow around text with animated flow. APPROXIMATE."
     desc-en="Universe's Text Ecto: ectoplasmic glow around text with animated flow. APPROXIMATE."
     category="light"
     blend="mode"

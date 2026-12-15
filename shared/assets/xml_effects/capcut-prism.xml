@@ -6,7 +6,7 @@
     id="nova.effect.capcut.prism"
     name="Prism (CapCut)"
     name-en="Prism (CapCut)"
-    desc="Kaleidoscópio em N segmentos."
+    desc="Kaleidoscope with N segments."
     desc-en="Kaleidoscope with N segments."
     category="capcut"
     blend="mode"
@@ -14,8 +14,8 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="segments" label="Segmentos" default="6.0" min="2.0" max="24.0" step="1.0" />
-        <slider id="rotation" label="Rotação" default="0.0" min="0.0" max="6.283" step="0.01" />
+        <slider id="segments" label="Segments" default="6.0" min="2.0" max="24.0" step="1.0" />
+        <slider id="rotation" label="Rotation" default="0.0" min="0.0" max="6.283" step="0.01" />
     </params>
 
     <shader><![CDATA[

@@ -22,7 +22,7 @@
     id="nova.effect.mblooks.lensdistortion"
     name="Looks: Lens Distortion"
     name-en="Looks: Lens Distortion"
-    desc="A ferramenta Lens Distortion do Magic Bullet Looks: a distorção de barril ou almofada de uma lente, a partir do centro, com o meio protegido pelo Flatten."
+    desc="Magic Bullet Looks&#x27; Lens Distortion tool: a lens&#x27;s barrel or pincushion distortion from the center, with Flatten keeping the middle undistorted."
     desc-en="Magic Bullet Looks' Lens Distortion tool: a lens's barrel or pincushion distortion from the center, with Flatten keeping the middle undistorted."
     category="looks"
     stage="mblooks"

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.glitch.slice"
     name="Glitch Slice (CapCut)"
     name-en="Glitch Slice (CapCut)"
-    desc="Fatias embaralhadas com inversão aleatória."
+    desc="Shuffled slices with random inversion."
     desc-en="Shuffled slices with random inversion."
     category="capcut"
     blend="mode"
@@ -16,8 +16,8 @@
         <texture id="inputImg" src="content" />
         <slider id="slices" label="Fatias" default="30.0" min="4.0" max="100.0" step="1.0" />
         <slider id="shuffle" label="Troca" default="0.15" min="0.0" max="0.5" step="0.005" />
-        <slider id="invertChance" label="Inversão" default="0.3" min="0.0" max="1.0" step="0.01" />
-        <slider id="rate" label="Velocidade" default="8.0" min="0.5" max="30.0" step="0.1" />
+        <slider id="invertChance" label="Inversion" default="0.3" min="0.0" max="1.0" step="0.01" />
+        <slider id="rate" label="Speed" default="8.0" min="0.5" max="30.0" step="0.1" />
     </params>
 
     <shader><![CDATA[

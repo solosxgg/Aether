@@ -55,9 +55,9 @@
 -->
 <effect
     id="nova.effect.node-pinch-bulge"
-    name="Pinçar e expandir (Node)"
+    name="Pinch &amp; Bulge (Node Video)"
     name-en="Pinch &amp; Bulge (Node Video)"
-    desc="Belisca a camada para dentro ou a estufa para fora em volta de um centro (o Pinch&amp;Bulge do Node Video)."
+    desc="Pinches the layer inward or bulges it outward around a center (Node Video&#x27;s Pinch &amp; Bulge)."
     desc-en="Pinches the layer inward or bulges it outward around a center (Node Video's Pinch &amp; Bulge)."
     category="distort"
     tags="pinçar,beliscar,expandir,estufar,inflar,bolha,lente,distorcer,pinch,bulge,bloat,node video,nodevideo"
@@ -68,13 +68,13 @@
         <texture id="inputImg" src="content" precision="highp" />
 
         <!-- O Vector2 do Node, o centro: um lugar (a alça na prévia), sem prender. -->
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
         <!-- Float do Node sem prender: a régua −1..1 dele é só a régua. Positivo belisca, negativo estufa. -->
-        <spinner id="strength" label="Intensidade" default="0.4" min="-100.0" max="100.0" step="0.01" />
+        <spinner id="strength" label="Intensity" default="0.4" min="-100.0" max="100.0" step="0.01" />
         <!-- O `AboveZero` do Node: preso em ≥ 0, sem teto (a régua 0..1 é só a régua). Na proporção da tela. -->
-        <spinner id="radius" label="Raio" default="0.3" min="0.0" max="100.0" step="0.001" />
+        <spinner id="radius" label="Radius" default="0.3" min="0.0" max="100.0" step="0.001" />
         <!-- Float com Clamp no Node: preso a 0..1. A borda suave em volta da tela. -->
-        <slider id="feather" label="Desvanecimento" default="0.0" min="0.0" max="1.0" step="0.01" />
+        <slider id="feather" label="Fade" default="0.0" min="0.0" max="1.0" step="0.01" />
 
         <!-- Os RTs do Node (sRGB de 8 bits, pré-multiplicados em luz linear): a camada e a saída. -->
         <texture id="camadaRt" src="buffer" format="srgb" precision="highp" />

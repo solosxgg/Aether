@@ -8,9 +8,9 @@
 -->
 <effect
     id="nova.effect.huesat"
-    name="Matiz e saturação"
+    name="Hue and Saturation"
     name-en="Hue and Saturation"
-    desc="Gira o matiz e controla saturação e vibração."
+    desc="Hue, saturation, vibrance and lightness."
     desc-en="Hue, saturation, vibrance and lightness."
     category="color"
     blend="true"
@@ -19,18 +19,18 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="hue" label="Matiz"
+        <slider id="hue" label="Hue"
                 default="0.0" min="-180.0" max="180.0" step="1.0"
                 ticks="-180.0,-90.0,0.0,90.0,180.0" snap="0.0" />
 
-        <slider id="saturation" label="Saturação"
+        <slider id="saturation" label="Saturation"
                 default="0.0" min="-1.0" max="2.0" step="0.01"
                 snap="0.0" type="relative-percent" />
 
-        <slider id="vibrance" label="Vibração"
+        <slider id="vibrance" label="Vibration"
                 default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
 
-        <slider id="lightness" label="Luminosidade"
+        <slider id="lightness" label="Brightness"
                 default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

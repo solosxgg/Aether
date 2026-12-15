@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.highpass"
-    name="Passa-Alta (Blurrr)"
+    name="High Pass (Blurrr)"
     name-en="High Pass (Blurrr)"
-    desc="Imagem menos o próprio desfoque — só o detalhe fica."
+    desc="Image minus its own blur — only detail remains."
     desc-en="Image minus its own blur — only detail remains."
     category="blur"
     tags="blurrr,highpass,passa-alta,detalhe,sharpen,desfoque">
@@ -11,9 +11,9 @@
     <params>
         <texture id="inputImg" src="content" />
         <texture id="hblur" src="buffer" />
-        <slider id="radius" label="Raio"    default="6.0" min="1.0" max="30.0" passo="0.5" />
-        <slider id="amount" label="Intensidade" default="1.0" min="0.0" max="2.0" passo="0.02" />
-        <switch id="gray"   label="Cinza"      default="false" />
+        <slider id="radius" label="Radius"    default="6.0" min="1.0" max="30.0" passo="0.5" />
+        <slider id="amount" label="Intensity" default="1.0" min="0.0" max="2.0" passo="0.02" />
+        <switch id="gray"   label="Gray"      default="false" />
     </params>
 
     <passes>

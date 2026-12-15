@@ -25,7 +25,7 @@
     id="nova.effect.stexturemoire"
     name="S_TextureMoire"
     name-en="S_TextureMoire"
-    desc="O Texture Moire do Sapphire: dois conjuntos de anéis que se cruzam e formam o moiré colorido, igual ao After Effects."
+    desc="Sapphire&#x27;s Texture Moire: two sets of rings crossing into a colored moire, as in After Effects."
     desc-en="Sapphire's Texture Moire: two sets of rings crossing into a colored moire, as in After Effects."
     category="generate"
     tags="s_texturemoire,texture moire,moire,moiré,aneis,anéis,interferencia,textura,sapphire,boris,after effects">

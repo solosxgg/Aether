@@ -9,7 +9,7 @@
     id="nova.effect.aeanglecontrol"
     name="Angle Control"
     name-en="Angle Control"
-    desc="O Angle Control do After Effects: um ângulo que uma expressão da camada pode ler. Não pinta nada."
+    desc="After Effects&#x27; Angle Control: an angle an expression on the layer can read. Draws nothing."
     desc-en="After Effects' Angle Control: an angle an expression on the layer can read. Draws nothing."
     category="expressao"
     tags="expression,expressao,controle,angulo,angle,after effects">

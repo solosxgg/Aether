@@ -46,7 +46,7 @@
     id="nova.effect.aeupscale"
     name="Detail-preserving Upscale (AE)"
     name-en="Detail-preserving Upscale (AE)"
-    desc="O Detail-preserving Upscale do After Effects a 100%: o redutor de ruído que fecha os CCs, igual ao do AE."
+    desc="After Effects&#x27; Detail-preserving Upscale at 100%: the noise reducer at the end of CC presets, matching AE."
     desc-en="After Effects' Detail-preserving Upscale at 100%: the noise reducer at the end of CC presets, matching AE."
     category="blur"
     tags="upscale,detail preserving,reduce noise,reduzir ruído,denoise,ruído,nitidez,after effects,adbe">

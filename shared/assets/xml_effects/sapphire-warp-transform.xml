@@ -24,7 +24,7 @@
     id="nova.effect.swarptransform"
     name="S_WarpTransform"
     name-en="S_WarpTransform"
-    desc="O Warp Transform do Sapphire: escala, deslocamento, giro, inclinação com perspectiva e cisalhamento, igual ao After Effects."
+    desc="Sapphire&#x27;s Warp Transform: scale, shift, rotation, perspective tilt and shear, as in After Effects."
     desc-en="Sapphire's Warp Transform: scale, shift, rotation, perspective tilt and shear, as in After Effects."
     category="distort"
     stage="warpbubble"

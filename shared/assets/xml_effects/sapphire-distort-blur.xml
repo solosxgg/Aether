@@ -26,7 +26,7 @@
     id="nova.effect.sdistortblur"
     name="S_DistortBlur"
     name-en="S_DistortBlur"
-    desc="O Distort Blur do Sapphire: borra a imagem ao longo do relevo do próprio brilho, igual ao After Effects."
+    desc="Sapphire&#x27;s Distort Blur: blurs the image along the relief of its own brightness, as in After Effects."
     desc-en="Sapphire's Distort Blur: blurs the image along the relief of its own brightness, as in After Effects."
     category="blur"
     stage="distortrgb"

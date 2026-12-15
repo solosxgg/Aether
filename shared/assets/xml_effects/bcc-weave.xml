@@ -9,7 +9,7 @@
     id="nova.effect.bccweave"
     name="BCC Weave"
     name-en="BCC Weave"
-    desc="O Weave do BCC: a imagem vira um tecido xadrez de fios verticais e horizontais alternados. APROXIMADO."
+    desc="BCC&#x27;s Weave: image turns into a woven texture of alternating vertical and horizontal threads. APPROXIMATE."
     desc-en="BCC's Weave: image turns into a woven texture of alternating vertical and horizontal threads. APPROXIMATE."
     category="stylize"
     tags="bcc weave,weave,tecido,xadrez,trama,fio,boris,bcc">

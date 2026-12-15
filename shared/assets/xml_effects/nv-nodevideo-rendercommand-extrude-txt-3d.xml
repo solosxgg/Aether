@@ -11,8 +11,8 @@
     id="nv.effect.nodevideo-rendercommand-extrude-txt-3d"
     name="Rendercommand Extrude Txt 3D (NV)"
     name-en="Rendercommand Extrude Txt 3D (NV)"
-    desc="NodeVideo effect 'NodeVideo/RenderCommand_extrude_txt_3d', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RenderCommand_extrude_txt_3d', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RenderCommand_extrude_txt_3d&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RenderCommand_extrude_txt_3d&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

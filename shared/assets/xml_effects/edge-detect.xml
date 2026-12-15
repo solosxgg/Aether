@@ -9,9 +9,9 @@
 -->
 <effect
     id="nova.effect.edge-detect"
-    name="Detectar bordas"
+    name="Find Edges"
     name-en="Find Edges"
-    desc="Transforma a imagem em contornos."
+    desc="Keeps only the edges, like a line drawing."
     desc-en="Keeps only the edges, like a line drawing."
     category="stylize"
     blend="mode"
@@ -20,14 +20,14 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="thickness" label="Espessura"
+        <slider id="thickness" label="Thickness"
                 default="1.5" min="0.5" max="6.0" step="0.1" />
 
-        <slider id="gain" label="Sensibilidade"
+        <slider id="gain" label="Sensitivity"
                 default="2.0" min="0.2" max="8.0" step="0.1" />
 
-        <color id="lineColor" label="Cor da linha" default="#FFFFFF" />
-        <color id="fillColor" label="Cor do fundo" default="#000000" />
+        <color id="lineColor" label="Line Color" default="#FFFFFF" />
+        <color id="fillColor" label="Background Color" default="#000000" />
 
     </params>
 

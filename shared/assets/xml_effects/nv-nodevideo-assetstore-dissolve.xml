@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-assetstore-dissolve"
     name="Dissolve (NV)"
     name-en="Dissolve (NV)"
-    desc="NodeVideo Asset Store effect 'dissolve', decompiled do bundle .unity3d."
-    desc-en="NodeVideo Asset Store effect 'dissolve', decompiled do bundle .unity3d."
+    desc="NodeVideo Asset Store effect &#x27;dissolve&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo Asset Store effect &#x27;dissolve&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

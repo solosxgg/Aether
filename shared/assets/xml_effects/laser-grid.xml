@@ -32,9 +32,9 @@
 -->
 <effect
     id="nova.effect.laser-grid"
-    name="Grade laser"
+    name="Laser Grid"
     name-en="Laser Grid"
-    desc="Grade neon em perspectiva correndo em direção ao horizonte."
+    desc="Neon perspective grid running toward the horizon."
     desc-en="Neon perspective grid running toward the horizon."
     category="procedural"
     tags="laser,grade,synthwave,outrun,tron,80s,retro,gerador">
@@ -42,15 +42,15 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="lineColor" label="Cor da linha" default="#FF00FFFF" />
-        <color id="skyColor" label="Cor do céu" default="#110022FF" />
-        <slider id="horizon" label="Altura do horizonte"
+        <color id="lineColor" label="Line Color" default="#FF00FFFF" />
+        <color id="skyColor" label="Sky Color" default="#110022FF" />
+        <slider id="horizon" label="Horizon Height"
                 default="0.5" min="0.1" max="0.9" step="0.01" snap="0.0" />
-        <slider id="cameraHeight" label="Altura da câmera"
+        <slider id="cameraHeight" label="Camera Height"
                 default="0.4" min="0.05" max="2.0" step="0.01" snap="0.0" />
-        <slider id="speed" label="Velocidade"
+        <slider id="speed" label="Speed"
                 default="1.0" min="0.0" max="8.0" step="0.05" snap="0.0" />
-        <slider id="lineWidth" label="Espessura da linha"
+        <slider id="lineWidth" label="Line Thickness"
                 default="0.06" min="0.005" max="0.3" step="0.005" snap="0.0" />
         <slider id="glow" label="Halo"
                 default="1.5" min="0.0" max="4.0" step="0.05" snap="0.0" />

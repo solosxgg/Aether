@@ -11,24 +11,24 @@
 -->
 <effect
     id="nova.effect.edgefade"
-    name="Desvanecer bordas"
+    name="Edge Fade"
     name-en="Edge Fade"
-    desc="Suaviza as quatro bordas da camada até a transparência, lado por lado."
+    desc="Fades the image out towards the borders."
     desc-en="Fades the image out towards the borders."
     category="matte"
     tags="borda,desvanecer,fade,emendar,alfa,suave,juntar">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="fadeLeft" label="Esquerda"
+        <slider id="fadeLeft" label="Left"
                 default="0.15" min="0.0" max="0.5" step="0.005" snap="0.0" />
-        <slider id="fadeRight" label="Direita"
+        <slider id="fadeRight" label="Right"
                 default="0.15" min="0.0" max="0.5" step="0.005" snap="0.0" />
-        <slider id="fadeTop" label="Topo"
+        <slider id="fadeTop" label="Top"
                 default="0.0" min="0.0" max="0.5" step="0.005" snap="0.0" />
         <slider id="fadeBottom" label="Base"
                 default="0.0" min="0.0" max="0.5" step="0.005" snap="0.0" />
-        <slider id="curveF" label="Curva"
+        <slider id="curveF" label="Curve"
                 default="1.0" min="0.2" max="4.0" step="0.01" snap="1.0" />
     </params>
 

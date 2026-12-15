@@ -11,7 +11,7 @@
     id="nova.effect.ae.colorbalancehls"
     name="Color Balance (HLS)"
     name-en="Color Balance (HLS)"
-    desc="O Color Balance HLS do AE: ajuste de Matiz/Luminosidade/Saturacao em HLS. EXATO."
+    desc="AE&#x27;s Color Balance (HLS): Hue/Lightness/Saturation adjustment in HLS. EXACT."
     desc-en="AE's Color Balance (HLS): Hue/Lightness/Saturation adjustment in HLS. EXACT."
     category="color"
     tags="color balance,hls,matiz,luminosidade,saturacao,ae,adobe">

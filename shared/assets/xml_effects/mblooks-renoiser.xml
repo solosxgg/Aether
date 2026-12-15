@@ -9,7 +9,7 @@
     id="nova.effect.mblooks.renoiser"
     name="Renoiser (Magic Bullet)"
     name-en="Renoiser (Magic Bullet)"
-    desc="O Renoiser da Magic Bullet: readiciona grain cinematografico com amount por faixa de luz. APROXIMADO."
+    desc="Magic Bullet&#x27;s Renoiser: re-adds cinematic grain with per-luminance-band amount. APPROXIMATE."
     desc-en="Magic Bullet's Renoiser: re-adds cinematic grain with per-luminance-band amount. APPROXIMATE."
     category="stylize"
     tags="renoiser,magic bullet,grain,ruido,cinema,red giant">

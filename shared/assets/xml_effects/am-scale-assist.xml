@@ -28,9 +28,9 @@
 -->
 <effect
     id="nova.effect.am-scale-assist"
-    name="Assistência de escala"
+    name="Scale Assist"
     name-en="Scale Assist"
-    desc="Aplica uma escala a mais na camada, por cima da escala definida em Mover e transformar (o Scale Assist do Alight Motion)."
+    desc="Applies additional layer scale on top of the scale set in Move &amp; Transform (Alight Motion&#x27;s Scale Assist)."
     desc-en="Applies additional layer scale on top of the scale set in Move &amp; Transform (Alight Motion's Scale Assist)."
     category="distort"
     stage="transform"
@@ -39,10 +39,10 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="axis" label="Eixo" style="radio" options="X|Y|X,Y|X,-Y" default="3" />
-        <spinner id="scale" label="Escala" default="1.0" min="0.0" max="1000.0" step="0.001" type="percent"
+        <selector id="axis" label="Axis" style="radio" options="X|Y|X,Y|X,-Y" default="3" />
+        <spinner id="scale" label="Scale" default="1.0" min="0.0" max="1000.0" step="0.001" type="percent"
             ticks="0.5,1.0,1.5,2.0" />
-        <spinner id="damp" label="Abafamento" default="1.0" min="0.0" max="1000.0" step="0.01" type="percent"
+        <spinner id="damp" label="Damping" default="1.0" min="0.0" max="1000.0" step="0.01" type="percent"
             ticks="0.5,1.0,1.5,2.0" enabledIf="axis=2|3" />
     </params>
 

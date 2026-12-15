@@ -12,7 +12,7 @@
     id="nova.effect.ae.alphalevels"
     name="Alpha Levels"
     name-en="Alpha Levels"
-    desc="O Levels so no alfa: input/output black e white com gamma. EXATO."
+    desc="Levels on the alpha channel only: input/output black and white with gamma. EXACT."
     desc-en="Levels on the alpha channel only: input/output black and white with gamma. EXACT."
     category="key"
     tags="alpha levels,levels,alpha,matte,ae,adobe">

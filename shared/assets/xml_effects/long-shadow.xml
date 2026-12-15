@@ -12,9 +12,9 @@
 -->
 <effect
     id="nova.effect.longshadow"
-    name="Sombra longa"
+    name="Long Shadow"
     name-en="Long Shadow"
-    desc="Faixa de sombra chapada saindo do objeto, estilo capa e ícone."
+    desc="The long flat shadow of flat design."
     desc-en="The long flat shadow of flat design."
     category="stylize"
     tags="sombra,longa,long shadow,chapada,flat,capa,titulo,icone">
@@ -22,26 +22,26 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="angle" label="Direção"
+        <slider id="angle" label="Direction"
                 default="45.0" min="-180.0" max="180.0" step="1.0" type="angle"
                 snap="0.0,45.0,90.0,135.0,180.0" />
 
-        <slider id="reach" label="Comprimento"
+        <slider id="reach" label="Length"
                 default="200.0" min="0.0" max="1200.0" step="1.0" snap="0.0" />
 
         <!-- Escondida (pedido do snow, 25/09/2026): sempre no máximo agora; a
              prévia mais leve é o ajuste global de Desempenho, não um dial por
              efeito. Ver o comentário completo em bokeh.xml. -->
-        <slider id="quality" label="Amostras" hidden="true"
+        <slider id="quality" label="Samples" hidden="true"
                 default="96.0" min="4.0" max="96.0" step="1.0" type="integer" />
 
-        <slider id="fade" label="Desvanecer"
+        <slider id="fade" label="Fade Out"
                 default="0.6" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
 
-        <slider id="opacityF" label="Opacidade"
+        <slider id="opacityF" label="Opacity"
                 default="0.35" min="0.0" max="1.0" step="0.01" />
 
-        <color id="shadowColor" label="Cor" default="#000000" />
+        <color id="shadowColor" label="Color" default="#000000" />
     </params>
 
     <!-- Na vitrine, a sombra padrão é clara e curta: comprida e escura. (vitrine, 0.664.0) -->

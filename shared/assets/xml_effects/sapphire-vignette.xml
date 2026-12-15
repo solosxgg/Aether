@@ -26,7 +26,7 @@
     id="nova.effect.svignette"
     name="S_Vignette"
     name-en="S_Vignette"
-    desc="O Vignette do Sapphire: escurece (ou colore) as bordas com uma elipse ou retângulo arredondado, igual ao After Effects."
+    desc="Sapphire&#x27;s Vignette: darkens (or tints) the edges with an ellipse or rounded rectangle, as in After Effects."
     desc-en="Sapphire's Vignette: darkens (or tints) the edges with an ellipse or rounded rectangle, as in After Effects."
     category="color"
     tags="s_vignette,vignette,vinheta,bordas,escurecer,elipse,sapphire,boris,after effects">

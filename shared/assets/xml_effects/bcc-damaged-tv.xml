@@ -58,9 +58,9 @@
 -->
 <effect
     id="nova.effect.bccdamagedtv"
-    name="TV danificada (estilo BCC)"
+    name="Damaged TV (BCC style)"
     name-en="Damaged TV (BCC style)"
-    desc="TV de tubo com antena ruim: sinal que oscila e quebra, borda distorcida, cor gasta, canhões desalinhados, fantasmas, chuvisco e imagem rolando."
+    desc="CRT set with a bad antenna: a signal that drifts and breaks up, distorted edges, worn colour, misaligned guns, ghosts, static and rolling picture."
     desc-en="CRT set with a bad antenna: a signal that drifts and breaks up, distorted edges, worn colour, misaligned guns, ghosts, static and rolling picture."
     category="stylize"
     blend="true"

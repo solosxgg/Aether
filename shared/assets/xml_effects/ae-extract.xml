@@ -12,7 +12,7 @@
     id="nova.effect.ae.extract"
     name="Extract"
     name-en="Extract"
-    desc="O Extract do AE: keyer por intervalo no canal (Luma/R/G/B/Alpha) com softness nas duas pontas. EXATO."
+    desc="AE&#x27;s Extract: range keyer on channel (Luma/R/G/B/Alpha) with softness on both ends. EXACT."
     desc-en="AE's Extract: range keyer on channel (Luma/R/G/B/Alpha) with softness on both ends. EXACT."
     category="key"
     tags="extract,range keyer,histograma,keying,ae,adobe">

@@ -9,7 +9,7 @@
     id="nova.effect.bccfastlensblur"
     name="BCC Fast Lens Blur"
     name-en="BCC Fast Lens Blur"
-    desc="O Fast Lens Blur do BCC: desfoque de lente rapido, octogono 6 taps com boost de highlights. APROXIMADO."
+    desc="BCC&#x27;s Fast Lens Blur: fast lens blur, 6-tap octagon with highlight boost. APPROXIMATE."
     desc-en="BCC's Fast Lens Blur: fast lens blur, 6-tap octagon with highlight boost. APPROXIMATE."
     category="blur"
     tags="bcc fast lens blur,lens blur,fast,octogono,bokeh,boris,bcc">

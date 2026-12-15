@@ -50,7 +50,7 @@
     id="nova.effect.ccplastic"
     name="CC Plastic"
     name-en="CC Plastic"
-    desc="O CC Plastic do After Effects, conta por conta: a camada vira relevo de plástico ou metal iluminado, com luz distante ou de ponto."
+    desc="After Effects&#x27; CC Plastic, step by step: the layer becomes lit plastic or metal relief, with a distant or point light."
     desc-en="After Effects' CC Plastic, step by step: the layer becomes lit plastic or metal relief, with a distant or point light."
     category="stylize"
     pontos="camada"

@@ -10,7 +10,7 @@
     id="nova.effect.ae.spillsuppressor"
     name="Spill Suppressor"
     name-en="Spill Suppressor"
-    desc="O Spill Suppressor do AE: remove o verde/azul derramado da pessoa apos chroma key. EXATO."
+    desc="AE&#x27;s Spill Suppressor: removes green/blue spill from the keyed subject. EXACT."
     desc-en="AE's Spill Suppressor: removes green/blue spill from the keyed subject. EXACT."
     category="key"
     tags="spill suppressor,despill,green screen,blue screen,keying,ae,adobe">

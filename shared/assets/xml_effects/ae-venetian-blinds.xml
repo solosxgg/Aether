@@ -12,7 +12,7 @@
     id="nova.effect.ae.venetianblinds"
     name="Venetian Blinds"
     name-en="Venetian Blinds"
-    desc="O Venetian Blinds do AE: transicao em persianas no angulo e largura escolhidos. EXATO."
+    desc="AE&#x27;s Venetian Blinds: blind-style transition with set angle and width. EXACT."
     desc-en="AE's Venetian Blinds: blind-style transition with set angle and width. EXACT."
     category="transition"
     tags="venetian blinds,persianas,transition,wipe,ae,adobe">

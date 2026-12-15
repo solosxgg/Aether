@@ -7,7 +7,7 @@
     id="nova.effect.capcut.cyberpunk"
     name="Cyberpunk (CapCut)"
     name-en="Cyberpunk (CapCut)"
-    desc="Teal/laranja de cinema no estilo CapCut."
+    desc="CapCut-style teal and orange cinematic grade."
     desc-en="CapCut-style teal and orange cinematic grade."
     category="capcut"
     blend="mode"
@@ -15,10 +15,10 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
-        <slider id="tealShift" label="Azul nos escuros" default="0.35" min="0.0" max="1.0" step="0.01" />
-        <slider id="orangeShift" label="Laranja na pele" default="0.4" min="0.0" max="1.0" step="0.01" />
-        <slider id="contrast" label="Contraste" default="0.25" min="0.0" max="1.0" step="0.01" />
+        <slider id="intensity" label="Intensity" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="tealShift" label="Blue in Shadows" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="orangeShift" label="Skin Warmth" default="0.4" min="0.0" max="1.0" step="0.01" />
+        <slider id="contrast" label="Contrast" default="0.25" min="0.0" max="1.0" step="0.01" />
     </params>
 
 

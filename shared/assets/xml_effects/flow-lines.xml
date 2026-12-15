@@ -25,9 +25,9 @@
 -->
 <effect
     id="nova.effect.flowlines"
-    name="Linhas fluidas"
+    name="Flow Lines"
     name-en="Flow Lines"
-    desc="Feixes de linhas ondulantes com ruído, gradiente, afinamento nas pontas e brilho."
+    desc="Flowing noisy strokes with gradient, tapered ends and glow."
     desc-en="Flowing noisy strokes with gradient, tapered ends and glow."
     category="generate"
     tags="linhas,traço,fluxo,onda,gradiente,brilho,lines,stroke,flow,volna,strokes,wave">
@@ -35,47 +35,47 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="lines" label="Quantidade de linhas"
+        <slider id="lines" label="Line Count"
                 default="14.0" min="1.0" max="80.0" step="1.0" type="integer" snap="14.0" />
 
-        <slider id="thick" label="Espessura"
+        <slider id="thick" label="Thickness"
                 default="0.16" min="0.01" max="1.0" step="0.01" snap="0.16" />
 
-        <slider id="amp" label="Ondulação"
+        <slider id="amp" label="Ripple"
                 default="0.22" min="0.0" max="1.0" step="0.01" snap="0.0,0.22" />
 
-        <slider id="freq" label="Escala do ruído"
+        <slider id="freq" label="Noise Scale"
                 default="1.6" min="0.2" max="8.0" step="0.1" snap="1.6" />
 
-        <slider id="spd" label="Velocidade"
+        <slider id="spd" label="Speed"
                 default="0.35" min="-4.0" max="4.0" step="0.05" snap="0.0,0.35" />
 
-        <color id="colA" label="Cor inicial" default="#FF3D7BFF" />
-        <color id="colB" label="Cor final" default="#FFFF4FD8" />
+        <color id="colA" label="Start Color" default="#FF3D7BFF" />
+        <color id="colB" label="End Color" default="#FFFF4FD8" />
 
-        <slider id="glowAmt" label="Brilho"
+        <slider id="glowAmt" label="Brightness"
                 default="0.6" min="0.0" max="3.0" step="0.05" snap="0.0,0.6" />
 
-        <slider id="bgOpacity" label="Opacidade do fundo"
+        <slider id="bgOpacity" label="Background Opacity"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
 
-        <slider id="rot" group="Avançado" label="Rotação"
+        <slider id="rot" group="Advanced" label="Rotation"
                 default="0.0" min="-180.0" max="180.0" step="1.0" type="angle" snap="0.0" />
 
-        <slider id="taper" group="Avançado" label="Afinar nas pontas"
+        <slider id="taper" group="Advanced" label="Taper Ends"
                 default="0.6" min="0.0" max="1.0" step="0.01" snap="0.0,0.6" />
 
-        <slider id="soft" group="Avançado" label="Suavidade da borda"
+        <slider id="soft" group="Advanced" label="Edge Smoothness"
                 default="0.08" min="0.005" max="0.5" step="0.005" snap="0.08" />
 
-        <slider id="varia" group="Avançado" label="Variação entre linhas"
+        <slider id="varia" group="Advanced" label="Line-to-Line Variation"
                 default="0.5" min="0.0" max="1.0" step="0.01" snap="0.0,0.5" />
 
-        <slider id="seed" group="Avançado" label="Semente"
+        <slider id="seed" group="Advanced" label="Seed"
                 default="0.0" min="0.0" max="100.0" step="1.0" type="integer" snap="0.0" />
 
-        <selector id="gradDir" group="Avançado" label="Direção do gradiente" default="0"
-                  options="Entre as linhas|Ao longo das linhas|Ambos" />
+        <selector id="gradDir" group="Advanced" label="Gradient Direction" default="0"
+                  options="Between Lines|Along Lines|Both" />
     </params>
 
     <presets>

@@ -13,9 +13,9 @@
 -->
 <effect
     id="nova.effect.gradientramp"
-    name="Rampa de gradiente"
+    name="Gradient Ramp"
     name-en="Gradient Ramp"
-    desc="Gera um gradiente linear ou radial entre duas cores."
+    desc="A linear or radial gradient generated in the layer."
     desc-en="A linear or radial gradient generated in the layer."
     category="procedural"
     blend="mode"
@@ -25,18 +25,18 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="shape" label="Formato" options="Linear|Radial|Ângulo" default="0" />
+        <selector id="shape" label="Format" options="Linear|Radial|Angle" default="0" />
 
-        <point id="startPoint" label="Início" defaultX="0.5" defaultY="0.0" />
+        <point id="startPoint" label="Start" defaultX="0.5" defaultY="0.0" />
         <point id="endPoint" label="Fim" defaultX="0.5" defaultY="1.0" />
 
-        <color id="startColor" label="Cor inicial" default="#FFFFFF" />
-        <color id="endColor" label="Cor final" default="#000000" />
+        <color id="startColor" label="Start Color" default="#FFFFFF" />
+        <color id="endColor" label="End Color" default="#000000" />
 
-        <slider id="rampCurve" label="Curva"
+        <slider id="rampCurve" label="Curve"
                 default="1.0" min="0.1" max="5.0" step="0.01" snap="1.0" />
 
-        <slider id="scatter" label="Espalhamento"
+        <slider id="scatter" label="Spread"
                 default="0.02" min="0.0" max="0.3" step="0.005" snap="0.0" />
 
     </params>

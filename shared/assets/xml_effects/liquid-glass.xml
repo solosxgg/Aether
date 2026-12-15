@@ -76,9 +76,9 @@
 -->
 <effect
     id="nova.effect.liquidglass"
-    name="Vidro líquido"
+    name="Liquid Glass"
     name-en="Liquid Glass"
-    desc="Vidro com espessura de verdade: refração por Snell, Fresnel, reflexo e absorção."
+    desc="Real glass with thickness — Snell refraction, Fresnel, Beer absorption."
     desc-en="Real glass with thickness — Snell refraction, Fresnel, Beer absorption."
     category="stylize"
     tags="vidro,glass,refração,snell,fresnel,interface,apple,fosco"
@@ -131,9 +131,9 @@
           é menor, e em placa grande ela dá a beirada larga que faz o olho ler
           "isto tem espessura".
         -->
-        <slider id="depth" label="Profundidade do vidro"
+        <slider id="depth" label="Glass Depth"
                 default="0.12" min="0.005" max="0.5" step="0.005" snap="0.12" />
-        <slider id="thickness" label="Largura do chanfro"
+        <slider id="thickness" label="Bevel Width"
                 default="0.12" min="0.005" max="0.4" step="0.005" snap="0.12" />
 
         <!--
@@ -154,23 +154,23 @@
           Para uma camada que preenche o quadro inteiro (vídeo, foto), a
           silhueta passa a ser a moldura dela — ver `alfaEm`.
         -->
-        <selector id="shape" group="Forma" label="Silhueta" default="1"
-                  options="Retângulo arredondado|Alfa da camada" />
-        <selector id="profile" group="Forma" label="Superfície" default="0"
-                  options="Chanfro (placa)|Domo (gota)|Plano (só a parede)" />
-        <point id="center" group="Forma" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <point id="size" showIf="shape=0" group="Forma" label="Tamanho" vetor="true" defaultX="0.5" defaultY="0.34" />
-        <slider id="radius" showIf="shape=0" group="Forma" label="Raio dos cantos"
+        <selector id="shape" group="Shape" label="Silhouette" default="1"
+                  options="Rounded Rectangle|Layer Alpha" />
+        <selector id="profile" group="Shape" label="Surface" default="0"
+                  options="Bevel (Plate)|Dome (Drop)|Flat (Wall Only)" />
+        <point id="center" group="Shape" label="Center" defaultX="0.5" defaultY="0.5" />
+        <point id="size" showIf="shape=0" group="Shape" label="Size" vetor="true" defaultX="0.5" defaultY="0.34" />
+        <slider id="radius" showIf="shape=0" group="Shape" label="Corner Radius"
                 default="0.09" min="0.0" max="0.5" step="0.005" snap="0.0" />
-        <slider id="rotation" showIf="shape=0" group="Forma" label="Rotação"
+        <slider id="rotation" showIf="shape=0" group="Shape" label="Rotation"
                 default="0.0" min="-180.0" max="180.0" step="1.0" type="angle" snap="0.0" />
-        <switch id="keepLayer" showIf="shape=0" group="Forma" label="Manter a camada em volta" default="false" />
-        <point id="size2" showIf="shape=0" group="Forma" label="Segunda gota: tamanho" vetor="true" defaultX="0.0" defaultY="0.0" />
-        <point id="center2" showIf="shape=0" group="Forma" label="Segunda gota: centro" defaultX="0.75" defaultY="0.5" />
-        <slider id="merge" showIf="shape=0" group="Forma" label="Fusão das gotas"
+        <switch id="keepLayer" showIf="shape=0" group="Shape" label="Keep Surrounding Layer" default="false" />
+        <point id="size2" showIf="shape=0" group="Shape" label="Second Drop: Size" vetor="true" defaultX="0.0" defaultY="0.0" />
+        <point id="center2" showIf="shape=0" group="Shape" label="Second Drop: Center" defaultX="0.75" defaultY="0.5" />
+        <slider id="merge" showIf="shape=0" group="Shape" label="Droplet Merging"
                 default="0.09" min="0.0" max="0.4" step="0.005" snap="0.0" />
-        <selector id="refractFrom" group="Óptica" label="Refratar" default="1"
-                  options="A própria camada|O que está atrás" />
+        <selector id="refractFrom" group="Optics" label="Refract" default="1"
+                  options="Own Layer|Background" />
 
         <!--
           ====================================================================
@@ -191,9 +191,9 @@
           para zero na beirada, que é justamente o perfil de uma lente. Some com
           a refração de Snell da borda em vez de brigar com ela.
         -->
-        <slider id="magnify" group="Óptica" label="Ampliação da lente"
+        <slider id="magnify" group="Optics" label="Lens Magnification"
                 default="0.14" min="0.0" max="0.6" step="0.01" snap="0.0" />
-        <slider id="spectral" group="Óptica" label="Dispersão das cores"
+        <slider id="spectral" group="Optics" label="Color Dispersion"
                 default="0.3" min="0.0" max="1.0" step="0.01" snap="0.0" />
 
         <!--
@@ -207,11 +207,11 @@
           que faltava alguma coisa — e era esse o relato. Um quinto de fosco
           mostra o material sem esconder o que a refração faz.
         -->
-        <slider id="blurAmount" group="Óptica" label="Fosco"
+        <slider id="blurAmount" group="Optics" label="Matte"
                 default="0.22" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="lightAngle" group="Reflexo e brilho" label="Ângulo da luz"
+        <slider id="lightAngle" group="Reflection &amp; Glow" label="Light Angle"
                 default="135.0" min="0.0" max="360.0" step="1.0" type="angle" />
-        <slider id="specular" group="Reflexo e brilho" label="Brilho"
+        <slider id="specular" group="Reflection &amp; Glow" label="Brightness"
                 default="1.8" min="0.0" max="4.0" step="0.05" snap="0.0,1.0" />
 
         <!--
@@ -234,39 +234,39 @@
           peça. Foi a diferença entre a terceira e a quarta variante quando
           simulei — e é o que faltava para o efeito ficar bom.
         -->
-        <slider id="rimLight" group="Reflexo e brilho" label="Beirada acesa"
+        <slider id="rimLight" group="Reflection &amp; Glow" label="Lit Edge"
                 default="1.0" min="0.0" max="3.0" step="0.05" snap="0.0,1.0" />
-        <color id="tintColor" group="Cor e sombra" label="Cor do vidro" default="#FFE8F4FF" />
+        <color id="tintColor" group="Color &amp; Shadow" label="Glass Color" default="#FFE8F4FF" />
 
         <!--
           Baixou de 0,35 para 0,2: com o chanfro largo do padrão novo, o caminho
           dentro do vidro ficou bem mais longo na beirada, e a absorção antiga
           deixava a borda quase preta. Vidro limpo escurece pouco.
         -->
-        <slider id="absorb" group="Cor e sombra" label="Quanto da cor"
+        <slider id="absorb" group="Color &amp; Shadow" label="Color Amount"
                 default="0.2" min="0.0" max="3.0" step="0.05" snap="0.0" />
-        <color id="shadowColor" group="Cor e sombra" label="Sombra" default="#66000000" />
-        <slider id="shadowDist" group="Cor e sombra" label="Distância da sombra"
+        <color id="shadowColor" group="Color &amp; Shadow" label="Shadow" default="#66000000" />
+        <slider id="shadowDist" group="Color &amp; Shadow" label="Shadow Distance"
                 default="0.02" min="0.0" max="0.2" step="0.002" snap="0.0" />
 
         <!-- ===== ESCONDIDOS (hidden): nos padrões; o painel não mostra ===== -->
-        <slider id="ior" hidden="true" label="Índice de refração"
+        <slider id="ior" hidden="true" label="Refractive Index"
                 default="1.5" min="1.0" max="2.6" step="0.01" snap="1.0,1.5" />
 
-        <slider id="edgeBlur" hidden="true" group="Óptica" label="Fosco só na borda"
+        <slider id="edgeBlur" hidden="true" group="Optics" label="Edge Matte Only"
                 default="0.2" min="0.0" max="1.0" step="0.01" snap="0.0" />
 
-        <slider id="fresnel" hidden="true" group="Reflexo e brilho" label="Reflexo (Fresnel)"
+        <slider id="fresnel" hidden="true" group="Reflection &amp; Glow" label="Reflection (Fresnel)"
                 default="1.3" min="0.0" max="2.0" step="0.01" snap="0.0,1.0" />
-        <slider id="specularSharp" hidden="true" group="Reflexo e brilho" label="Nitidez do brilho"
+        <slider id="specularSharp" hidden="true" group="Reflection &amp; Glow" label="Glow Sharpness"
                 default="18.0" min="2.0" max="64.0" step="1.0" />
-        <slider id="oppositeLobe" hidden="true" group="Reflexo e brilho" label="Brilho do lado oposto"
+        <slider id="oppositeLobe" hidden="true" group="Reflection &amp; Glow" label="Opposite Side Brightness"
                 default="0.35" min="0.0" max="1.0" step="0.01" snap="0.0" />
 
-        <slider id="innerShadow" hidden="true" group="Reflexo e brilho" label="Sombra interna"
+        <slider id="innerShadow" hidden="true" group="Reflection &amp; Glow" label="Inner Shadow"
                 default="0.12" min="0.0" max="1.0" step="0.01" snap="0.0" />
 
-        <slider id="shadowSoft" hidden="true" group="Cor e sombra" label="Maciez da sombra"
+        <slider id="shadowSoft" hidden="true" group="Color &amp; Shadow" label="Shadow Softness"
                 default="0.04" min="0.002" max="0.25" step="0.002" />
     </params>
 

@@ -32,9 +32,9 @@
 -->
 <effect
     id="nova.effect.film-burn"
-    name="Queimadura de filme"
+    name="Film Burn"
     name-en="Film Burn"
-    desc="Mancha de queimadura com anel escuro e miolo em brasa."
+    desc="Burn mark with a dark charred ring and a glowing core."
     desc-en="Burn mark with a dark charred ring and a glowing core."
     category="stylize"
     tags="queimadura,burn,filme,película,vintage,retrô,quente,fogo">
@@ -42,17 +42,17 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="burnCore" label="Cor do miolo" default="#FFCC33FF" />
-        <color id="burnRing" label="Cor do anel" default="#2A1800FF" />
-        <slider id="size" label="Tamanho"
+        <color id="burnCore" label="Core Color" default="#FFCC33FF" />
+        <color id="burnRing" label="Ring Color" default="#2A1800FF" />
+        <slider id="size" label="Size"
                 default="0.25" min="0.05" max="0.8" step="0.01" snap="0.0" />
-        <slider id="intensity" label="Intensidade"
+        <slider id="intensity" label="Intensity"
                 default="1.0" min="0.0" max="3.0" step="0.05" snap="0.0" />
-        <slider id="speed" label="Velocidade"
+        <slider id="speed" label="Speed"
                 default="0.3" min="0.0" max="2.0" step="0.05" snap="0.0" />
-        <slider id="raggedness" label="Irregularidade da borda"
+        <slider id="raggedness" label="Edge Roughness"
                 default="0.4" min="0.0" max="1.0" step="0.02" snap="0.0" />
-        <slider id="seed" label="Semente"
+        <slider id="seed" label="Seed"
                 default="0" min="0" max="99" step="1" type="integer" />
     </params>
 

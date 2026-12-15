@@ -17,7 +17,7 @@
     id="nova.effect.aeslidercontrol"
     name="Slider Control"
     name-en="Slider Control"
-    desc="O Slider Control do After Effects: um número que uma expressão da camada pode ler. Não pinta nada."
+    desc="After Effects&#x27; Slider Control: a number that an expression on the layer can read. Draws nothing."
     desc-en="After Effects' Slider Control: a number that an expression on the layer can read. Draws nothing."
     category="expressao"
     tags="expression,expressao,controle,slider,after effects">

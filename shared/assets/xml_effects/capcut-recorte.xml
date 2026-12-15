@@ -7,9 +7,9 @@
 -->
 <effect
     id="nova.effect.capcut.recorte"
-    name="Recortar (CapCut)"
+    name="Crop (CapCut)"
     name-en="Crop (CapCut)"
-    desc="Corta a camada num retângulo e gira a imagem dentro dele, como o Recortar do CapCut."
+    desc="Crops the layer to a rectangle and rotates the image inside it, like CapCut&#x27;s Crop."
     desc-en="Crops the layer to a rectangle and rotates the image inside it, like CapCut's Crop."
     category="capcut"
     blend="mode"
@@ -17,13 +17,13 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="x0" label="Esquerda" default="0" min="0" max="1" step="0.001" />
-        <slider id="y0" label="Topo" default="0" min="0" max="1" step="0.001" />
-        <slider id="x1" label="Direita" default="1" min="0" max="1" step="0.001" />
+        <slider id="x0" label="Left" default="0" min="0" max="1" step="0.001" />
+        <slider id="y0" label="Top" default="0" min="0" max="1" step="0.001" />
+        <slider id="x1" label="Right" default="1" min="0" max="1" step="0.001" />
         <slider id="y1" label="Base" default="1" min="0" max="1" step="0.001" />
-        <slider id="caixaX" label="Meia largura da mídia" default="0.5" min="0.001" max="4" step="0.001" />
-        <slider id="caixaY" label="Meia altura da mídia" default="0.5" min="0.001" max="4" step="0.001" />
-        <slider id="giro" label="Girar" default="0" min="-45" max="45" step="1" snap="0" />
+        <slider id="caixaX" label="Media Half Width" default="0.5" min="0.001" max="4" step="0.001" />
+        <slider id="caixaY" label="Media Half Height" default="0.5" min="0.001" max="4" step="0.001" />
+        <slider id="giro" label="Rotate" default="0" min="-45" max="45" step="1" snap="0" />
     </params>
 
     <shader><![CDATA[

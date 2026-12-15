@@ -45,9 +45,9 @@
 -->
 <effect
     id="nova.effect.motionblur"
-    name="Desfoque de movimento"
+    name="Motion Blur"
     name-en="Motion Blur"
-    desc="Borra a camada na direção e na medida em que ela se move, gira ou cresce. Parada, não borra."
+    desc="Blurs the layer along its own animation — position, scale and rotation."
     desc-en="Blurs the layer along its own animation — position, scale and rotation."
     category="blur"
     stage="transform"
@@ -61,7 +61,7 @@
           o olho aceita como natural. 4 = dois quadros inteiros, que já parece
           velocidade exagerada de propósito.
         -->
-        <slider id="intensity" label="Intensidade"
+        <slider id="intensity" label="Intensity"
                 default="1.0" min="-1.0" max="4.0" step="0.05" snap="0.0,1.0" />
 
         <!--
@@ -72,23 +72,23 @@
           imagem; Híbrido = os dois. Em camada que não é vídeo, só existe a
           animação. Intensidade negativa tira borrão (experimental, só vídeo).
         -->
-        <selector id="source" label="Fonte do movimento"
-                  options="Animação|Conteúdo do vídeo|Híbrido" default="2" />
-        <selector id="vectorQuality" group="Vídeo" label="Qualidade"
-                  options="Rascunho|Média|Alta" default="1" />
-        <slider id="sensitivity" group="Vídeo" label="Sensibilidade"
+        <selector id="source" label="Motion Source"
+                  options="Animation|Video Content|Hybrid" default="2" />
+        <selector id="vectorQuality" group="Video" label="Quality"
+                  options="Draft|Average|High" default="1" />
+        <slider id="sensitivity" group="Video" label="Sensitivity"
                 default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
-        <selector id="blurTarget" group="Vídeo" label="Borrar"
-                  options="Tudo|Personagem|Fundo" default="0" />
-        <selector id="view" group="Vídeo" label="Ver"
-                  options="Resultado|Original|Vetores" default="0" />
+        <selector id="blurTarget" group="Video" label="Blur"
+                  options="All|Character|Background" default="0" />
+        <selector id="view" group="Video" label="View"
+                  options="Result|Original|Vectors" default="0" />
         <!--
           Profundidade (0.358.0): o mapa de profundidade de cada quadro decide
           quem fica na frente quando dois movimentos se cruzam. Melhor quando
           objetos se cruzam; a análise demora mais (o modelo roda por quadro).
         -->
-        <selector id="useDepth" group="Vídeo" label="Profundidade"
-                  options="Sem|Com (mais lento)" default="0" />
+        <selector id="useDepth" group="Video" label="Depth"
+                  options="None|Enabled (Slower)" default="0" />
 
     </params>
     <!-- Presets oficiais (redesign da biblioteca, 19/11/2026): cada um diz o que faz (desc) e quando usar (uso). -->

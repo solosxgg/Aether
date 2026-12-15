@@ -6,7 +6,7 @@
     id="nova.effect.capcut.shake.3d"
     name="3D Shake (CapCut)"
     name-en="3D Shake (CapCut)"
-    desc="Oscilação contínua com separação RGB tridimensional."
+    desc="Continuous wobble with 3D-style RGB separation."
     desc-en="Continuous wobble with 3D-style RGB separation."
     category="capcut"
     blend="mode"
@@ -14,9 +14,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="amplitude" label="Força" default="0.006" min="0.0" max="0.05" step="0.001" />
-        <slider id="split" label="Separação" default="0.004" min="0.0" max="0.02" step="0.0005" />
-        <slider id="speed" label="Velocidade" default="8.0" min="0.5" max="30.0" step="0.1" />
+        <slider id="amplitude" label="Strength" default="0.006" min="0.0" max="0.05" step="0.001" />
+        <slider id="split" label="Separation" default="0.004" min="0.0" max="0.02" step="0.0005" />
+        <slider id="speed" label="Speed" default="8.0" min="0.5" max="30.0" step="0.1" />
     </params>
 
     <shader><![CDATA[

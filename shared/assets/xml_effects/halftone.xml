@@ -44,9 +44,9 @@
 -->
 <effect
     id="nova.effect.halftone"
-    name="Meio-tom"
+    name="Halftone"
     name-en="Halftone"
-    desc="Retícula de impressão: pontos, linhas, quadrados ou losangos, em duas cores, nas cores da imagem ou em CMYK."
+    desc="Print screen: dots, lines, squares or diamonds — two-tone, image colors or CMYK."
     desc-en="Print screen: dots, lines, squares or diamonds — two-tone, image colors or CMYK."
     category="stylize"
     blend="true"
@@ -55,30 +55,30 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="shape" label="Forma" default="0"
-                  options="Pontos|Linhas|Quadrados|Losangos" />
+        <selector id="shape" label="Shape" default="0"
+                  options="Points|Lines|Squares|Diamonds" />
 
-        <selector id="colorMode" label="Cor" default="0"
-                  options="Duas cores|Cores da imagem|CMYK" />
+        <selector id="colorMode" label="Color" default="0"
+                  options="Two Colors|Image Colors|CMYK" />
 
-        <slider id="dotSize" label="Tamanho da célula"
+        <slider id="dotSize" label="Cell Size"
                 default="7.0" min="2.0" max="60.0" step="0.5" />
 
-        <slider id="gridAngle" label="Ângulo da grade"
+        <slider id="gridAngle" label="Grid Angle"
                 default="45.0" min="0.0" max="90.0" step="1.0" type="angle"
                 snap="0.0,15.0,45.0,75.0,90.0" />
 
         <!-- Animar a fase faz a retícula deslizar por cima da imagem. -->
-        <slider id="phase" label="Deslocar a grade"
+        <slider id="phase" label="Offset Grid"
                 default="0.0" min="-4.0" max="4.0" step="0.01" snap="0.0" />
 
-        <slider id="softness" label="Borda macia"
+        <slider id="softness" label="Soft Edge"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
 
         <!-- ============================= Tinta ============================= -->
-        <color id="inkColor" group="Tinta e papel" label="Tinta" default="#101014" />
-        <color id="paperColor" group="Tinta e papel" label="Papel" default="#FFFFFF" />
-        <switch id="transparentPaper" group="Tinta e papel" label="Papel transparente" default="false" />
+        <color id="inkColor" group="Ink &amp; Paper" label="Ink" default="#101014" />
+        <color id="paperColor" group="Ink &amp; Paper" label="Paper" default="#FFFFFF" />
+        <switch id="transparentPaper" group="Ink &amp; Paper" label="Transparent Paper" default="false" />
 
     </params>
 

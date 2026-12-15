@@ -10,7 +10,7 @@
     id="nova.effect.bccpinart3d"
     name="BCC Pin Art 3D"
     name-en="BCC Pin Art 3D"
-    desc="O Pin Art 3D do BCC: a imagem vira uma grade de pinos com altura proporcional a luma. APROXIMADO."
+    desc="BCC&#x27;s Pin Art 3D: image becomes a grid of pins whose height follows luminance. APPROXIMATE."
     desc-en="BCC's Pin Art 3D: image becomes a grid of pins whose height follows luminance. APPROXIMATE."
     category="stylize"
     tags="bcc pin art,pinart,pin art 3d,pinos,relevo,boris,bcc">

@@ -29,7 +29,7 @@
     id="nova.effect.ccparticlesystemsii"
     name="CC Particle Systems II"
     name-en="CC Particle Systems II"
-    desc="Sistema de partículas em 2D do After Effects (CycoreFX): chafariz, explosão, fogo, redemoinho, 21 tipos de partícula, com o mesmo resultado do AE."
+    desc="After Effects&#x27; 2D particle system (CycoreFX): fountain, explosion, fire, vortex, 21 particle types, matching After Effects."
     desc-en="After Effects' 2D particle system (CycoreFX): fountain, explosion, fire, vortex, 21 particle types, matching After Effects."
     category="generate"
     stage="particlesystemsii"

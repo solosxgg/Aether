@@ -37,9 +37,9 @@
 -->
 <effect
     id="nova.effect.textbox2"
-    name="Caixa de texto"
+    name="TextBox"
     name-en="TextBox"
-    desc="Uma forma que acompanha o texto sozinha: retângulo, quadrado, círculo, elipse ou polígono, com expansão, cantos arredondados, borda e degradê."
+    desc="A shape that follows your text automatically: rectangle, square, circle, ellipse or polygon, with expansion, rounded corners, border and gradient."
     desc-en="A shape that follows your text automatically: rectangle, square, circle, ellipse or polygon, with expansion, rounded corners, border and gradient."
     category="text"
     layer="text"
@@ -51,49 +51,49 @@
         <texture id="minimos" src="buffer" scale="0.00390625" />
         <texture id="maximos" src="buffer" scale="0.00390625" />
 
-        <selector id="shapeKind" label="Forma" default="0"
-            options="Automática|Retângulo|Quadrado|Círculo|Elipse|Polígono" />
-        <slider id="expand" label="Expansão" default="24.0" min="-200.0" max="500.0" step="0.5" snap="0.0" />
-        <slider id="roundness" label="Arredondamento" default="0.25" min="0.0" max="1.0" step="0.005"
+        <selector id="shapeKind" label="Shape" default="0"
+            options="Automatic|Rectangle|Square|Circle|Ellipse|Polygon" />
+        <slider id="expand" label="Expansion" default="24.0" min="-200.0" max="500.0" step="0.5" snap="0.0" />
+        <slider id="roundness" label="Roundness" default="0.25" min="0.0" max="1.0" step="0.005"
                 type="relative-percent" snap="0.0" />
-        <color id="fillColor" label="Cor" default="#1A1A1AFF" />
-        <slider id="boxOpacity" label="Opacidade" default="1.0" min="0.0" max="1.0" step="0.005"
+        <color id="fillColor" label="Color" default="#1A1A1AFF" />
+        <slider id="boxOpacity" label="Opacity" default="1.0" min="0.0" max="1.0" step="0.005"
                 type="relative-percent" snap="1.0" />
-        <selector id="drawOrder" label="Ordem" default="0"
-            options="Atrás do texto|Na frente do texto|Só a caixa" />
+        <selector id="drawOrder" label="Order" default="0"
+            options="Behind Text|In Front of Text|Box Only" />
 
         <!-- ============================== Tamanho ========================== -->
-        <slider id="expX" group="Tamanho" label="Expansão horizontal" default="0.0" min="-200.0" max="500.0" step="0.5" snap="0.0" />
-        <slider id="expY" group="Tamanho" label="Expansão vertical" default="0.0" min="-200.0" max="500.0" step="0.5" snap="0.0" />
-        <slider id="polySides" group="Tamanho" label="Lados do polígono" default="6.0" min="3.0" max="16.0" step="1.0"
+        <slider id="expX" group="Size" label="Horizontal Expansion" default="0.0" min="-200.0" max="500.0" step="0.5" snap="0.0" />
+        <slider id="expY" group="Size" label="Vertical Expansion" default="0.0" min="-200.0" max="500.0" step="0.5" snap="0.0" />
+        <slider id="polySides" group="Size" label="Polygon Sides" default="6.0" min="3.0" max="16.0" step="1.0"
                 type="integer" showIf="shapeKind=5" />
-        <switch id="fixedSize" group="Tamanho" label="Tamanho fixo" default="false" />
-        <slider id="fixW" group="Tamanho" label="Largura fixa" default="400.0" min="1.0" max="4000.0" step="1.0"
+        <switch id="fixedSize" group="Size" label="Fixed Size" default="false" />
+        <slider id="fixW" group="Size" label="Fixed Width" default="400.0" min="1.0" max="4000.0" step="1.0"
                 showIf="fixedSize=true" />
-        <slider id="fixH" group="Tamanho" label="Altura fixa" default="120.0" min="1.0" max="4000.0" step="1.0"
+        <slider id="fixH" group="Size" label="Fixed Height" default="120.0" min="1.0" max="4000.0" step="1.0"
                 showIf="fixedSize=true" />
 
         <!-- ============================== Posição ========================== -->
-        <slider id="offX" group="Posição" label="Deslocamento X" default="0.0" min="-1000.0" max="1000.0" step="0.5" snap="0.0" />
-        <slider id="offY" group="Posição" label="Deslocamento Y" default="0.0" min="-1000.0" max="1000.0" step="0.5" snap="0.0" />
-        <spinner id="boxRot" group="Posição" label="Rotação" default="0.0" min="-3600.0" max="3600.0" step="0.1"
+        <slider id="offX" group="Position" label="Offset X" default="0.0" min="-1000.0" max="1000.0" step="0.5" snap="0.0" />
+        <slider id="offY" group="Position" label="Offset Y" default="0.0" min="-1000.0" max="1000.0" step="0.5" snap="0.0" />
+        <spinner id="boxRot" group="Position" label="Rotation" default="0.0" min="-3600.0" max="3600.0" step="0.1"
                  ticks="0.0" type="angle" />
 
         <!-- ============================== Borda ============================ -->
-        <slider id="borderW" group="Borda" label="Espessura da borda" default="0.0" min="0.0" max="100.0" step="0.5" snap="0.0" />
-        <color id="borderColor" group="Borda" label="Cor da borda" default="#FFFFFFFF" />
-        <selector id="borderPos" group="Borda" label="Posição da borda" default="0"
-            options="Dentro|Centro|Fora" />
+        <slider id="borderW" group="Edge" label="Border Thickness" default="0.0" min="0.0" max="100.0" step="0.5" snap="0.0" />
+        <color id="borderColor" group="Edge" label="Border Color" default="#FFFFFFFF" />
+        <selector id="borderPos" group="Edge" label="Edge Position" default="0"
+            options="Inside|Center|Outside" />
 
         <!-- ============================== Degradê ========================== -->
-        <switch id="useGradient" group="Degradê" label="Degradê" default="false" />
-        <color id="fillColor2" group="Degradê" label="Segunda cor" default="#FF2D55FF" showIf="useGradient=true" />
-        <spinner id="gradAngle" group="Degradê" label="Ângulo do degradê" default="90.0" min="-3600.0" max="3600.0" step="0.1"
+        <switch id="useGradient" group="Gradient" label="Gradient" default="false" />
+        <color id="fillColor2" group="Gradient" label="Second Color" default="#FF2D55FF" showIf="useGradient=true" />
+        <spinner id="gradAngle" group="Gradient" label="Gradient Angle" default="90.0" min="-3600.0" max="3600.0" step="0.1"
                  ticks="0.0,90.0,180.0,270.0" type="angle" showIf="useGradient=true" />
 
         <!-- ============================== Avançado ========================= -->
-        <slider id="softness" group="Avançado" label="Suavidade da borda" default="0.5" min="0.0" max="40.0" step="0.1" snap="0.5" />
-        <slider id="alphaCut" group="Avançado" label="Limiar do alfa" default="0.05" min="0.0" max="1.0" step="0.005" snap="0.05" />
+        <slider id="softness" group="Advanced" label="Edge Smoothness" default="0.5" min="0.0" max="40.0" step="0.1" snap="0.5" />
+        <slider id="alphaCut" group="Advanced" label="Alpha Threshold" default="0.05" min="0.0" max="1.0" step="0.005" snap="0.05" />
     </params>
 
     <presets>

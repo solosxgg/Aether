@@ -12,7 +12,7 @@
     id="nova.effect.ae.fractal"
     name="Fractal"
     name-en="Fractal"
-    desc="O Fractal do AE: Mandelbrot e Julia classicos com zoom e centro. EXATO."
+    desc="AE&#x27;s Fractal: classic Mandelbrot and Julia with zoom and center. EXACT."
     desc-en="AE's Fractal: classic Mandelbrot and Julia with zoom and center. EXACT."
     category="generate"
     tags="fractal,mandelbrot,julia,generate,ae,adobe">

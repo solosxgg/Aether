@@ -6,7 +6,7 @@
     id="nova.effect.capcut.barcode"
     name="Barcode (CapCut)"
     name-en="Barcode (CapCut)"
-    desc="Faixas horizontais tipo barcode."
+    desc="Horizontal barcode-like stripes."
     desc-en="Horizontal barcode-like stripes."
     category="capcut"
     blend="mode"
@@ -14,9 +14,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="rows" label="Linhas" default="100.0" min="20.0" max="300.0" step="1.0" />
-        <slider id="rate" label="Velocidade" default="6.0" min="0.0" max="30.0" step="0.1" />
-        <slider id="strength" label="Intensidade" default="0.5" min="0.0" max="1.5" step="0.01" />
+        <slider id="rows" label="Lines" default="100.0" min="20.0" max="300.0" step="1.0" />
+        <slider id="rate" label="Speed" default="6.0" min="0.0" max="30.0" step="0.1" />
+        <slider id="strength" label="Intensity" default="0.5" min="0.0" max="1.5" step="0.01" />
     </params>
 
     <shader><![CDATA[

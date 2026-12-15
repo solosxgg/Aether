@@ -30,9 +30,9 @@
 -->
 <effect
     id="nova.effect.sphere"
-    name="Esfera"
+    name="Sphere"
     name-en="Sphere"
-    desc="Enrola a camada numa esfera que gira — ou desenrola uma foto 360°."
+    desc="Wraps the layer on a spinning sphere — or unwraps a 360 photo."
     desc-en="Wraps the layer on a spinning sphere — or unwraps a 360 photo."
     category="distort"
     tags="esfera,3d,globo,360,vr,planeta,bola"
@@ -41,30 +41,30 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="mode" label="Modo" default="0"
-                  options="Enrolar na esfera|Ver de dentro (360°)" />
-        <slider id="radius" label="Tamanho"
+        <selector id="mode" label="Mode" default="0"
+                  options="Wrap on Sphere|Inside View (360°)" />
+        <slider id="radius" label="Size"
                 default="0.35" min="0.05" max="1.0" step="0.005" />
-        <slider id="spin" label="Girar"
+        <slider id="spin" label="Rotate"
                 default="0.0" min="-720.0" max="720.0" step="1.0" type="angle" snap="0.0" />
-        <slider id="tilt" label="Inclinar"
+        <slider id="tilt" label="Tilt"
                 default="0.0" min="-90.0" max="90.0" step="1.0" type="angle" snap="0.0" />
 
         <!-- ============================ Posição ============================ -->
-        <point id="center" group="Posição" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <slider id="autoSpin" group="Posição" label="Girar sozinha (voltas/s)"
+        <point id="center" group="Position" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="autoSpin" group="Position" label="Auto Spin (rev/s)"
                 default="0.0" min="-2.0" max="2.0" step="0.01" snap="0.0" />
-        <slider id="fov" group="Posição" label="Campo de visão (360°)"
+        <slider id="fov" group="Position" label="Field of View (360°)"
                 default="90.0" min="20.0" max="170.0" step="1.0" type="angle" />
 
         <!-- ================================ Luz ============================ -->
-        <slider id="shading" group="Luz" label="Sombreamento"
+        <slider id="shading" group="Light" label="Shading"
                 default="0.7" min="0.0" max="1.5" step="0.01" snap="0.0" />
-        <slider id="lightAngle" group="Luz" label="Ângulo da luz"
+        <slider id="lightAngle" group="Light" label="Light Angle"
                 default="135.0" min="0.0" max="360.0" step="1.0" type="angle" />
-        <slider id="rim" group="Luz" label="Luz de contorno"
+        <slider id="rim" group="Light" label="Rim Light"
                 default="0.3" min="0.0" max="2.0" step="0.01" snap="0.0" />
-        <switch id="keepLayer" group="Luz" label="Manter a camada em volta" default="false" />
+        <switch id="keepLayer" group="Light" label="Keep Surrounding Layer" default="false" />
     </params>
 
     <!-- Na vitrine, a miniatura ANDA (fase 5, 0.669.0): o padrão é parado; com isto o laço de 1,3 s mostra o movimento. -->

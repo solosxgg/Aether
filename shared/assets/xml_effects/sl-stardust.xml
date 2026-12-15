@@ -40,7 +40,7 @@
     id="nova.effect.sl-stardust"
     name="Stardust"
     name-en="Stardust"
-    desc="Partículas em 3D com câmera, rastros, turbulência, vórtice e emissão pela própria camada. Inspirado no Stardust da Superluminal."
+    desc="3D particles with a camera, trails, turbulence, vortex and emission from the layer itself. Inspired by Superluminal Stardust."
     desc-en="3D particles with a camera, trails, turbulence, vortex and emission from the layer itself. Inspired by Superluminal Stardust."
     category="generate"
     blend="true"

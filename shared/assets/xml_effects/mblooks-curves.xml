@@ -23,7 +23,7 @@
     id="nova.effect.mblooks.curves"
     name="Looks: Curves"
     name-en="Looks: Curves"
-    desc="A ferramenta Curves do Magic Bullet Looks: curva mestre e por canal (vermelho, verde, azul) com contraste, sombras, meios-tons, realces e cinco pontos."
+    desc="Magic Bullet Looks&#x27; Curves tool: master and per-channel curves (red, green, blue) with contrast, shadows, midtones, highlights and five points."
     desc-en="Magic Bullet Looks' Curves tool: master and per-channel curves (red, green, blue) with contrast, shadows, midtones, highlights and five points."
     category="looks"
     stage="mblooks"

@@ -13,9 +13,9 @@
 -->
 <effect
     id="nova.effect.choker"
-    name="Aparar recorte"
+    name="Matte Choker"
     name-en="Matte Choker"
-    desc="Come ou espalha a borda do alfa. Conserta recorte e franja."
+    desc="Shrinks or spreads the alpha edge to clean up a key."
     desc-en="Shrinks or spreads the alpha edge to clean up a key."
     category="matte"
     tags="alfa,recorte,matte,choker,erodir,dilatar,franja,borda,chroma">
@@ -23,16 +23,16 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="amount" label="Aparar / espalhar"
+        <slider id="amount" label="Trim / Spread"
                 default="-2.0" min="-40.0" max="40.0" step="0.5" snap="0.0" />
 
         <!-- Escondida (pedido do snow, 25/09/2026): sempre no máximo agora; a
              prévia mais leve é o ajuste global de Desempenho, não um dial por
              efeito. Ver o comentário completo em bokeh.xml. -->
-        <slider id="quality" label="Amostras" hidden="true"
+        <slider id="quality" label="Samples" hidden="true"
                 default="32.0" min="4.0" max="32.0" step="1.0" type="integer" />
 
-        <slider id="softness" label="Suavidade"
+        <slider id="softness" label="Smoothness"
                 default="0.06" min="0.0" max="0.5" step="0.005" snap="0.0" />
     </params>
 

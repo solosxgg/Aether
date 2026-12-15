@@ -6,7 +6,7 @@
     id="nova.effect.capcut.rotate.spin"
     name="Rotate Spin (CapCut)"
     name-en="Rotate Spin (CapCut)"
-    desc="Blur radial angular ao redor de um ponto."
+    desc="Angular spin blur around a point."
     desc-en="Angular spin blur around a point."
     category="capcut"
     blend="mode"
@@ -14,9 +14,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <slider id="amount" label="Intensidade" default="0.2" min="0.0" max="1.5" step="0.01" />
-        <slider id="samples" label="Qualidade" default="16.0" min="4.0" max="48.0" step="1.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="amount" label="Intensity" default="0.2" min="0.0" max="1.5" step="0.01" />
+        <slider id="samples" label="Quality" default="16.0" min="4.0" max="48.0" step="1.0" />
     </params>
 
     <shader><![CDATA[

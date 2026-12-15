@@ -7,7 +7,7 @@
     alcance="0"
     name="Bloom (CapCut)"
     name-en="Bloom (CapCut)"
-    desc="Bloom clássico nos highlights."
+    desc="Classic highlight bloom."
     desc-en="Classic highlight bloom."
     category="capcut"
     blend="mode"
@@ -15,9 +15,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="threshold" label="Limiar" default="0.65" min="0.0" max="1.0" step="0.01" />
-        <slider id="intensity" label="Intensidade" default="1.2" min="0.0" max="3.0" step="0.01" />
-        <slider id="radius" label="Alcance" default="0.5" min="0.0" max="2.0" step="0.01" />
+        <slider id="threshold" label="Threshold" default="0.65" min="0.0" max="1.0" step="0.01" />
+        <slider id="intensity" label="Intensity" default="1.2" min="0.0" max="3.0" step="0.01" />
+        <slider id="radius" label="Range" default="0.5" min="0.0" max="2.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

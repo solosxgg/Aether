@@ -31,9 +31,9 @@
 -->
 <effect
     id="nova.effect.vhs-tracking"
-    name="Tracking VHS"
+    name="VHS Tracking"
     name-en="VHS Tracking"
-    desc="Faixa horizontal desalinhada subindo pela tela, típica de fita VHS."
+    desc="Horizontal misaligned band rolling across the screen, classic VHS."
     desc-en="Horizontal misaligned band rolling across the screen, classic VHS."
     category="stylize"
     tags="vhs,tracking,fita,retrô,tv,analógico,glitch,distorção">
@@ -41,17 +41,17 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="bandHeight" label="Altura da faixa"
+        <slider id="bandHeight" label="Strip Height"
                 default="0.08" min="0.01" max="0.4" step="0.005" snap="0.0" />
-        <slider id="speed" label="Velocidade"
+        <slider id="speed" label="Speed"
                 default="0.1" min="-1.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="displaceAmount" label="Deslocamento horizontal"
+        <slider id="displaceAmount" label="Horizontal Shift"
                 default="0.04" min="0.0" max="0.3" step="0.005" snap="0.0" />
-        <slider id="noiseAmount" label="Chuveiro na faixa"
+        <slider id="noiseAmount" label="Streak Shower"
                 default="0.3" min="0.0" max="1.0" step="0.02" snap="0.0" />
-        <slider id="softEdges" label="Suavidade das bordas"
+        <slider id="softEdges" label="Edge Softness"
                 default="0.4" min="0.0" max="1.0" step="0.02" snap="0.0" />
-        <slider id="seed" label="Semente"
+        <slider id="seed" label="Seed"
                 default="0" min="0" max="99" step="1" type="integer" />
     </params>
 

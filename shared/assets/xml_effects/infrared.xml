@@ -34,9 +34,9 @@
 -->
 <effect
     id="nova.effect.infrared"
-    name="Infravermelho"
+    name="Infrared"
     name-en="Infrared"
-    desc="Falsa-cor térmica: azul no frio, amarelo no quente, branco no estouro."
+    desc="Thermal false-color: blue cold, yellow hot, white at saturation."
     desc-en="Thermal false-color: blue cold, yellow hot, white at saturation."
     category="color"
     tags="infravermelho,infrared,térmica,thermal,predador,predator,falsa-cor,visão">
@@ -44,13 +44,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="contrast" label="Contraste"
+        <slider id="contrast" label="Contrast"
                 default="1.0" min="0.3" max="3.0" step="0.05" snap="0.0" />
-        <slider id="bias" label="Viés"
+        <slider id="bias" label="Bias"
                 default="0.0" min="-0.5" max="0.5" step="0.01" snap="0.0" />
-        <slider id="strength" label="Mistura"
+        <slider id="strength" label="Mix"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="saturation" label="Saturação da rampa"
+        <slider id="saturation" label="Ramp Saturation"
                 default="1.0" min="0.0" max="1.5" step="0.02" snap="0.0" />
     </params>
 

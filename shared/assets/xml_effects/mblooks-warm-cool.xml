@@ -20,7 +20,7 @@
     id="nova.effect.mblooks.warmcool"
     name="Looks: Warm/Cool"
     name-en="Looks: Warm/Cool"
-    desc="A ferramenta Warm/Cool do Magic Bullet Looks: esquenta ou esfria a imagem e corrige o tint, no linear."
+    desc="Magic Bullet Looks&#x27; Warm/Cool tool: warms or cools the image and corrects the tint, in linear light."
     desc-en="Magic Bullet Looks' Warm/Cool tool: warms or cools the image and corrects the tint, in linear light."
     category="looks"
     stage="mblooks"

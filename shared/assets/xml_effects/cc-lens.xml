@@ -36,7 +36,7 @@
     id="nova.effect.cclens"
     name="CC Lens"
     name-en="CC Lens"
-    desc="O CC Lens do After Effects: uma lente redonda que aumenta (ou diminui) a imagem no centro e corta o que fica fora do círculo."
+    desc="After Effects&#x27; CC Lens: a round lens that magnifies (or shrinks) the image at its centre and cuts away everything outside the circle."
     desc-en="After Effects' CC Lens: a round lens that magnifies (or shrinks) the image at its centre and cuts away everything outside the circle."
     category="distort"
     pontos="camada"

@@ -19,7 +19,7 @@
     id="nova.effect.ominodiffusion"
     name="omino diffusion"
     name-en="omino diffusion"
-    desc="O omino diffusion: a imagem vira poucas cores com o erro andando de pixel em pixel pela linha, em faixas e listras, igual ao After Effects."
+    desc="omino diffusion: the image turns into a few colors with the error carried pixel to pixel along each line, in bands and streaks, as in After Effects."
     desc-en="omino diffusion: the image turns into a few colors with the error carried pixel to pixel along each line, in bands and streaks, as in After Effects."
     category="stylize"
     stage="ominodiffusion"

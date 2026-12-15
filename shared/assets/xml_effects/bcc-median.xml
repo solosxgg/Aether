@@ -9,7 +9,7 @@
     id="nova.effect.bccmedian"
     name="BCC Median"
     name-en="BCC Median"
-    desc="O Median do BCC: filtro mediana 3x3 — remove sal-e-pimenta e suaviza sem perder bordas. APROXIMADO."
+    desc="BCC&#x27;s Median: 3x3 median filter — removes salt-and-pepper noise and smooths while keeping edges. APPROXIMATE."
     desc-en="BCC's Median: 3x3 median filter — removes salt-and-pepper noise and smooths while keeping edges. APPROXIMATE."
     category="blur"
     tags="bcc median,median,mediana,denoise,suavizar,boris,bcc">

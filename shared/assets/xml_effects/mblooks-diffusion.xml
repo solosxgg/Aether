@@ -28,7 +28,7 @@
     id="nova.effect.mblooks.diffusion"
     name="Looks: Diffusion"
     name-en="Looks: Diffusion"
-    desc="A ferramenta Diffusion do Magic Bullet Looks: o brilho suave de um filtro de difusão na lente, que espalha as altas luzes e amacia a imagem."
+    desc="Magic Bullet Looks&#x27; Diffusion tool: the soft glow of a diffusion filter on the lens, spreading the highlights and softening the image."
     desc-en="Magic Bullet Looks' Diffusion tool: the soft glow of a diffusion filter on the lens, spreading the highlights and softening the image."
     category="looks"
     stage="mblooks"

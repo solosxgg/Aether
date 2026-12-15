@@ -29,9 +29,9 @@
 -->
 <effect
     id="nova.effect.hologram"
-    name="Holograma"
+    name="Hologram"
     name-en="Hologram"
-    desc="Projeção holográfica com scanlines, flicker, interferência e borda viva."
+    desc="Holographic projection with scanlines, flicker, interference and edge glow."
     desc-en="Holographic projection with scanlines, flicker, interference and edge glow."
     category="stylize"
     tags="holograma,hologram,star wars,blade runner,ficção,scanlines,ciano,projeção">
@@ -39,20 +39,20 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="hologramColor" label="Cor do holograma" default="#66DDFFFF" />
-        <slider id="scanlineDensity" label="Densidade das scanlines"
+        <color id="hologramColor" label="Hologram Color" default="#66DDFFFF" />
+        <slider id="scanlineDensity" label="Scanline Density"
                 default="200.0" min="20.0" max="800.0" step="5.0" snap="0.0" />
-        <slider id="scanlineStrength" label="Intensidade das scanlines"
+        <slider id="scanlineStrength" label="Scanline Intensity"
                 default="0.6" min="0.0" max="1.0" step="0.02" snap="0.0" />
         <slider id="flickerStrength" label="Flicker"
                 default="0.15" min="0.0" max="0.6" step="0.01" snap="0.0" />
-        <slider id="interferenceSpeed" label="Velocidade da interferência"
+        <slider id="interferenceSpeed" label="Interference Speed"
                 default="0.4" min="0.0" max="3.0" step="0.05" snap="0.0" />
-        <slider id="edgeStrength" label="Força da borda"
+        <slider id="edgeStrength" label="Edge Strength"
                 default="2.0" min="0.0" max="6.0" step="0.1" snap="0.0" />
-        <slider id="darken" label="Escurecer o original"
+        <slider id="darken" label="Darken Original"
                 default="0.7" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="seed" label="Semente"
+        <slider id="seed" label="Seed"
                 default="0" min="0" max="99" step="1" type="integer" />
     </params>
 

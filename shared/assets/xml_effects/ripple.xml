@@ -8,9 +8,9 @@
 -->
 <effect
     id="nova.effect.ripple"
-    name="Ondulação"
+    name="Ripple"
     name-en="Ripple"
-    desc="Ondas concêntricas que se propagam sozinhas."
+    desc="Concentric waves spreading from a centre."
     desc-en="Concentric waves spreading from a centre."
     category="distort"
     tags="agua,onda,liquido,anel,pulso">
@@ -18,18 +18,18 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
 
-        <slider id="amplitude" label="Altura da onda"
+        <slider id="amplitude" label="Wave Height"
                 default="1.0" min="0.0" max="8.0" step="0.05" />
 
-        <slider id="frequency" label="Quantidade de anéis"
+        <slider id="frequency" label="Ring Count"
                 default="40.0" min="2.0" max="160.0" step="1.0" />
 
-        <slider id="speed" label="Velocidade"
+        <slider id="speed" label="Speed"
                 default="1.0" min="-6.0" max="6.0" step="0.05" snap="0.0" />
 
-        <slider id="radius" label="Alcance"
+        <slider id="radius" label="Range"
                 default="1.0" min="0.05" max="2.0" step="0.01" />
     </params>
 

@@ -18,9 +18,9 @@
 -->
 <effect
     id="nova.effect.grid"
-    name="Grade"
+    name="Grid"
     name-en="Grid"
-    desc="Gera linhas de grade com espessura e cor ajustáveis."
+    desc="A generated grid, with spacing and line width."
     desc-en="A generated grid, with spacing and line width."
     category="procedural"
     blend="mode"
@@ -28,17 +28,17 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <switch id="gridOnly" label="Só a grade (esconde a camada)" default="true" />
+        <switch id="gridOnly" label="Grid Only (Hide Layer)" default="true" />
         <point id="origin" label="Origem" defaultX="0.5" defaultY="0.5" />
-        <slider id="cells" label="Divisões na largura"
+        <slider id="cells" label="Width Divisions"
                 default="10.0" min="1.0" max="60.0" step="1.0" />
-        <slider id="thickness" label="Espessura"
+        <slider id="thickness" label="Thickness"
                 default="2.0" min="0.5" max="20.0" step="0.5" />
-        <slider id="subdivisions" label="Subdivisões"
+        <slider id="subdivisions" label="Subdivisions"
                 default="0.0" min="0.0" max="8.0" step="1.0" type="integer" />
-        <slider id="subOpacity" label="Opacidade das subdivisões"
+        <slider id="subOpacity" label="Subdivision Opacity"
                 default="0.35" min="0.0" max="1.0" step="0.01" />
-        <color id="lineColor" label="Cor da linha" default="#7AA2F7" />
+        <color id="lineColor" label="Line Color" default="#7AA2F7" />
     </params>
 
     <shader><![CDATA[

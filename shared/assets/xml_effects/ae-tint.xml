@@ -21,7 +21,7 @@
     id="nova.effect.aetint"
     name="Tint (AE)"
     name-en="Tint (AE)"
-    desc="O Tint do After Effects: pinta as sombras e as luzes com duas cores, na medida do Amount."
+    desc="After Effects&#x27; Tint: maps blacks and whites to two colors, by the Amount."
     desc-en="After Effects' Tint: maps blacks and whites to two colors, by the Amount."
     category="color"
     tags="tint,tingir,matiz,cor,duotone,duas cores,preto e branco,pb,after effects,map black,map white,cc">

@@ -31,7 +31,7 @@
     id="nova.effect.shuesatbright"
     name="S_HueSatBright"
     name-en="S_HueSatBright"
-    desc="Gira o matiz, muda a saturação e o brilho e tinge as luzes, igual ao S_HueSatBright do Sapphire."
+    desc="Rotates hue, changes saturation and brightness and tints the lights, just like Sapphire&#x27;s S_HueSatBright."
     desc-en="Rotates hue, changes saturation and brightness and tints the lights, just like Sapphire's S_HueSatBright."
     category="color"
     tags="s_huesatbright,hue sat bright,matiz,saturação,brilho,hue,saturation,brightness,sapphire,boris,cor">

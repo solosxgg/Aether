@@ -46,9 +46,9 @@
 -->
 <effect
     id="nova.effect.am-flip-layer"
-    name="Virar Camada"
+    name="Flip Layer"
     name-en="Flip Layer"
-    desc="Inverte a camada em 3D ao longo de um eixo especificado (o Flip Layer do Alight Motion)."
+    desc="Flips the layer in 3D along a specified axis (Alight Motion&#x27;s Flip Layer)."
     desc-en="Flips the layer in 3D along a specified axis (Alight Motion's Flip Layer)."
     category="3d"
     tags="virar,girar,flip,3d,placa,cartão,página,eixo,luz,iluminação,sólido,espessura,alight motion"
@@ -59,31 +59,31 @@
         <texture id="inputImg" src="content" />
         <texture id="comp" src="backdrop" />
 
-        <spinner id="angle" label="Ângulo" default="0.0" min="-3600.0" max="3600.0" step="0.1" ticks="0.0" type="angle" />
-        <spinner id="axis" label="Eixo" default="0.0" min="0.0" max="3600.0" step="1.0" ticks="0,45,90,180,270,360" type="angle" />
+        <spinner id="angle" label="Angle" default="0.0" min="-3600.0" max="3600.0" step="0.1" ticks="0.0" type="angle" />
+        <spinner id="axis" label="Axis" default="0.0" min="0.0" max="3600.0" step="1.0" ticks="0,45,90,180,270,360" type="angle" />
         <!-- `<point>` do AM com faixa e sem passo: (0, 0), ±100 e 1 (`readPointParam`), número cru. -->
-        <point id="pivot" label="Ponto de origem" spinner="true" defaultX="0.0" defaultY="0.0" min="-100.0" max="100.0"
+        <point id="pivot" label="Origin Point" spinner="true" defaultX="0.0" defaultY="0.0" min="-100.0" max="100.0"
             step="1.0" />
-        <spinner id="crop" label="Recortar" default="1.0" min="0.01" max="2.0" step="0.001" ticks="1.0" />
-        <spinner id="zdist" label="Distância" default="0.0" min="0.0" max="10.0" step="0.001" ticks="1.0" />
+        <spinner id="crop" label="Crop" default="1.0" min="0.01" max="2.0" step="0.001" ticks="1.0" />
+        <spinner id="zdist" label="Distance" default="0.0" min="0.0" max="10.0" step="0.001" ticks="1.0" />
 
-        <switch id="solid" label="Sólido" default="false" group="Sólido" />
-        <color id="solidColor" label="Cor" default="#FFDD4455" alpha="false" group="Sólido" enabledIf="solid=true" />
-        <spinner id="thickness" label="Espessura" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" group="Sólido"
+        <switch id="solid" label="Solid" default="false" group="Solid" />
+        <color id="solidColor" label="Color" default="#FFDD4455" alpha="false" group="Solid" enabledIf="solid=true" />
+        <spinner id="thickness" label="Thickness" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" group="Solid"
             enabledIf="solid=true" />
 
-        <switch id="enableLight" label="Ativar iluminação" default="false" group="Fonte de luz" />
-        <spinner id="lightIntensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.001" type="percent"
-            group="Fonte de luz" enabledIf="enableLight=true" />
-        <color id="lightColor" label="Cor" default="#FFFFFFFF" alpha="false" group="Fonte de luz" enabledIf="enableLight=true" />
-        <spinner id="shine" label="Brilho" default="0.8" min="0.0" max="1.0" step="0.01" ticks="0.5" group="Fonte de luz" />
-        <spinner id="spec" label="Especularidade" default="30.0" min="1.0" max="150.0" step="0.5" ticks="30.0" group="Fonte de luz" />
-        <spinner id="ambient" label="Ambiente" default="0.1" min="0.0" max="1.0" step="0.01" group="Fonte de luz" />
+        <switch id="enableLight" label="Enable Lighting" default="false" group="Light Source" />
+        <spinner id="lightIntensity" label="Intensity" default="1.0" min="0.0" max="1.0" step="0.001" type="percent"
+            group="Light Source" enabledIf="enableLight=true" />
+        <color id="lightColor" label="Color" default="#FFFFFFFF" alpha="false" group="Light Source" enabledIf="enableLight=true" />
+        <spinner id="shine" label="Brightness" default="0.8" min="0.0" max="1.0" step="0.01" ticks="0.5" group="Light Source" />
+        <spinner id="spec" label="Specularity" default="30.0" min="1.0" max="150.0" step="0.5" ticks="30.0" group="Light Source" />
+        <spinner id="ambient" label="Ambiente" default="0.1" min="0.0" max="1.0" step="0.01" group="Light Source" />
         <!-- `<point>` do AM só com o padrão: ±9999 e passo 1 (`readPointParam`). -->
-        <point id="lightDir" label="Direção" spinner="true" defaultX="75.0" defaultY="-75.0" min="-9999.0" max="9999.0"
-            step="1.0" group="Fonte de luz" />
-        <spinner id="lightDepth" label="Elevação" default="-100.0" min="-100.0" max="800.0" step="0.5" ticks="1.0,100.0"
-            group="Fonte de luz" />
+        <point id="lightDir" label="Direction" spinner="true" defaultX="75.0" defaultY="-75.0" min="-9999.0" max="9999.0"
+            step="1.0" group="Light Source" />
+        <spinner id="lightDepth" label="Elevation" default="-100.0" min="-100.0" max="800.0" step="0.5" ticks="1.0,100.0"
+            group="Light Source" />
     </params>
 
     <!-- Na vitrine: com o Ângulo do padrão (0) a camada sai intacta; a amostra mostra 50° no eixo de 135°, o do

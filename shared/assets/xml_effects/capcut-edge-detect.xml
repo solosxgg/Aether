@@ -8,7 +8,7 @@
     id="nova.effect.capcut.edge-detect"
     name="Edge Detect (CapCut)"
     name-en="Edge Detect (CapCut)"
-    desc="Detecção de bordas Sobel 3x3 em escala de cinza."
+    desc="Sobel 3x3 edge detection in grayscale."
     desc-en="Sobel 3x3 edge detection in grayscale."
     category="capcut"
     blend="mode"
@@ -16,9 +16,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="strength" label="Força" default="1.0" min="0.0" max="4.0" step="0.05" />
-        <slider id="threshold" label="Limiar" default="0.05" min="0.0" max="0.5" step="0.005" />
-        <switch id="invert" label="Inverter" default="false" />
+        <slider id="strength" label="Strength" default="1.0" min="0.0" max="4.0" step="0.05" />
+        <slider id="threshold" label="Threshold" default="0.05" min="0.0" max="0.5" step="0.005" />
+        <switch id="invert" label="Invert" default="false" />
     </params>
 
     <shader><![CDATA[

@@ -8,7 +8,7 @@
     alcance="0"
     name="Neon Sign (CapCut)"
     name-en="Neon Sign (CapCut)"
-    desc="Contorno estilo letreiro neon com brilho colorido."
+    desc="Neon-sign outline with colored glow."
     desc-en="Neon-sign outline with colored glow."
     category="capcut"
     blend="mode"
@@ -16,9 +16,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <color  id="neonColor" label="Cor" default="#FF4CFF" />
-        <slider id="glow" label="Brilho" default="1.4" min="0.0" max="3.0" step="0.01" />
-        <slider id="thickness" label="Espessura" default="1.2" min="0.3" max="3.0" step="0.05" />
+        <color  id="neonColor" label="Color" default="#FF4CFF" />
+        <slider id="glow" label="Brightness" default="1.4" min="0.0" max="3.0" step="0.01" />
+        <slider id="thickness" label="Thickness" default="1.2" min="0.3" max="3.0" step="0.05" />
     </params>
 
     <shader><![CDATA[

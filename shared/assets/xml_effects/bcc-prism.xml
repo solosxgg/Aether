@@ -41,7 +41,7 @@
     id="nova.effect.bccprism" screen-scale="safe"
     name="BCC Prism"
     name-en="BCC Prism"
-    desc="O Prism do Boris Continuum: a imagem repetida em várias cópias que se afastam, giram e mudam de tamanho, cada uma com uma cor do espectro, igual ao After Effects."
+    desc="Boris Continuum&#x27;s Prism: the image repeated in many copies that drift, turn and change size, each with a color of the spectrum, as in After Effects."
     desc-en="Boris Continuum's Prism: the image repeated in many copies that drift, turn and change size, each with a color of the spectrum, as in After Effects."
     category="stylize"
     tags="bcc prism,prism,prisma,espectro,spectrum,aberração cromática,chromatic aberration,rgb split,boris,continuum,bcc,after effects">
@@ -49,22 +49,22 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="sampleCount" label="Amostras" default="100.0" min="3.0" max="200.0" step="1.0" snap="100.0" />
-        <point id="startPoint" label="Ponto inicial" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
-        <point id="endPoint" label="Ponto final" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
-        <slider id="startDepth" label="Profundidade inicial" default="1.02" min="0.001" max="10.0" step="0.001" snap="1.02" />
-        <slider id="endDepth" label="Profundidade final" default="0.98" min="0.001" max="10.0" step="0.001" snap="0.98" />
-        <point id="rotationCenter" label="Centro da rotação" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
-        <slider id="startAngle" label="Ângulo inicial" default="90.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="90.0" />
-        <slider id="endAngle" label="Ângulo final" default="90.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="90.0" />
+        <slider id="sampleCount" label="Samples" default="100.0" min="3.0" max="200.0" step="1.0" snap="100.0" />
+        <point id="startPoint" label="Start Point" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
+        <point id="endPoint" label="End Point" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
+        <slider id="startDepth" label="Start Depth" default="1.02" min="0.001" max="10.0" step="0.001" snap="1.02" />
+        <slider id="endDepth" label="End Depth" default="0.98" min="0.001" max="10.0" step="0.001" snap="0.98" />
+        <point id="rotationCenter" label="Rotation Center" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
+        <slider id="startAngle" label="Start Angle" default="90.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="90.0" />
+        <slider id="endAngle" label="End Angle" default="90.0" min="-35999.0" max="35999.0" step="1.0" type="angle" snap="90.0" />
 
-        <slider id="prismAmount" group="Cores do prisma" label="Intensidade do prisma" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
-        <color id="shortColor" group="Cores do prisma" label="Cor curta" default="#0000FF" />
-        <color id="midColor" group="Cores do prisma" label="Cor do meio" default="#00FF00" />
-        <color id="longColor" group="Cores do prisma" label="Cor longa" default="#FF0000" />
+        <slider id="prismAmount" group="Prism Colors" label="Prism Intensity" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <color id="shortColor" group="Prism Colors" label="Short Color" default="#0000FF" />
+        <color id="midColor" group="Prism Colors" label="Midtone Color" default="#00FF00" />
+        <color id="longColor" group="Prism Colors" label="Long Color" default="#FF0000" />
 
-        <selector id="outsidePattern" label="Fora da imagem" default="2" options="Nenhum|Ladrilho|Espelhar" />
-        <slider id="mixWithOriginal" label="Misturar com o original" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <selector id="outsidePattern" label="Outside Image" default="2" options="None|Tile|Mirror" />
+        <slider id="mixWithOriginal" label="Blend with Original" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
     </params>
 
     <shader><![CDATA[

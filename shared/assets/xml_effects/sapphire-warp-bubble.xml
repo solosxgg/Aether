@@ -31,7 +31,7 @@
     id="nova.effect.swarpbubble"
     name="S_WarpBubble"
     name-en="S_WarpBubble"
-    desc="O Warp Bubble do Sapphire: a camada ondula por um ruído fractal que anda com o tempo, como bolhas sob a imagem, igual ao After Effects."
+    desc="Sapphire&#x27;s Warp Bubble: the layer ripples through a moving fractal noise, like bubbles under the image, as in After Effects."
     desc-en="Sapphire's Warp Bubble: the layer ripples through a moving fractal noise, like bubbles under the image, as in After Effects."
     category="distort"
     stage="warpbubble"

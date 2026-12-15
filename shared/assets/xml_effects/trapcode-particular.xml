@@ -26,7 +26,7 @@
     id="nova.effect.trapcodeparticular"
     name="Particular"
     name-en="Particular"
-    desc="Sistema de partículas 3D da Trapcode (Red Giant): emissor, física do ar, vento, gravidade, esfera e Glow Sphere com as mesclagens, igual ao After Effects."
+    desc="Trapcode&#x27;s 3D particle system (Red Giant): emitter, air physics, wind, gravity, sphere and Glow Sphere with blend modes, matching After Effects."
     desc-en="Trapcode's 3D particle system (Red Giant): emitter, air physics, wind, gravity, sphere and Glow Sphere with blend modes, matching After Effects."
     category="generate"
     stage="particular"

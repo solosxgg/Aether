@@ -37,7 +37,7 @@
     id="nova.effect.trapcode.shine"
     name="Shine (Trapcode)"
     name-en="Shine (Trapcode)"
-    desc="O Shine do Trapcode (Red Giant): raios de luz saindo dos pontos claros em direção ao Source Point, com as cores, as paletas e os modos de mesclagem do plugin, com o mesmo resultado do After Effects."
+    desc="Trapcode Shine (Red Giant): light rays streaming from the bright areas toward the Source Point, with the plugin&#x27;s colors, palettes and transfer modes, matching After Effects."
     desc-en="Trapcode Shine (Red Giant): light rays streaming from the bright areas toward the Source Point, with the plugin's colors, palettes and transfer modes, matching After Effects."
     category="light"
     stage="trapcodeshine"

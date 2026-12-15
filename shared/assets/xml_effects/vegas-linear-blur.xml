@@ -11,16 +11,16 @@
 -->
 <effect
     id="nova.effect.vegaslinearblur"
-    name="Desfoque linear (VEGAS)"
+    name="Linear Blur (VEGAS)"
     name-en="Linear Blur (VEGAS)"
-    desc="O Desfoque linear do VEGAS Pro: rastro gaussiano numa direção, com a mesma medida."
+    desc="VEGAS Pro&#x27;s Linear Blur: a gaussian streak in one direction, with the same measure."
     desc-en="VEGAS Pro's Linear Blur: a gaussian streak in one direction, with the same measure."
     category="blur"
     tags="vegas,linear,blur,desfoque,direcional,movimento">
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="angle" label="Ângulo" default="0.0" min="0.0" max="360.0" step="1.0" snap="0.0,90.0,180.0,270.0" />
-        <slider id="amount" label="Quantidade" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
+        <slider id="angle" label="Angle" default="0.0" min="0.0" max="360.0" step="1.0" snap="0.0,90.0,180.0,270.0" />
+        <slider id="amount" label="Amount" default="0.0" min="0.0" max="1.0" step="0.005" snap="0.0" />
     </params>
     <preview>
         <set param="amount" value="0.05" />

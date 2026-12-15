@@ -7,7 +7,7 @@
     alcance="0"
     name="Neon Outline (CapCut)"
     name-en="Neon Outline (CapCut)"
-    desc="Apenas o contorno em cor neon sobre preto."
+    desc="Edge-only neon outline over black."
     desc-en="Edge-only neon outline over black."
     category="capcut"
     blend="mode"
@@ -15,9 +15,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <color id="neonColor" label="Cor" default="#30FFF5" />
-        <slider id="strength" label="Força" default="2.0" min="0.0" max="4.0" step="0.05" />
-        <slider id="bg" label="Fundo" default="0.05" min="0.0" max="1.0" step="0.01" />
+        <color id="neonColor" label="Color" default="#30FFF5" />
+        <slider id="strength" label="Strength" default="2.0" min="0.0" max="4.0" step="0.05" />
+        <slider id="bg" label="Background" default="0.05" min="0.0" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

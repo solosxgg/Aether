@@ -14,7 +14,7 @@
     id="nova.effect.ae.circle"
     name="Circle"
     name-en="Circle"
-    desc="O Circle do AE: desenha disco ou anel solido com feather e modo de mesclagem. EXATO."
+    desc="AE&#x27;s Circle: solid disc or ring with feather and blend mode. EXACT."
     desc-en="AE's Circle: solid disc or ring with feather and blend mode. EXACT."
     category="generate"
     tags="circle,disco,anel,generate,ae,adobe">

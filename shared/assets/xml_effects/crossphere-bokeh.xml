@@ -9,7 +9,7 @@
     id="nova.effect.crossphere.bokeh"
     name="Bokeh (CROSSPHERE)"
     name-en="Bokeh (CROSSPHERE)"
-    desc="O Bokeh do CROSSPHERE: destaca os highlights como circulos de bokeh, o resto fica nitido. APROXIMADO."
+    desc="CROSSPHERE&#x27;s Bokeh: turns highlights into bokeh circles while the rest stays sharp. APPROXIMATE."
     desc-en="CROSSPHERE's Bokeh: turns highlights into bokeh circles while the rest stays sharp. APPROXIMATE."
     category="blur"
     tags="crossphere bokeh,bokeh,desfoque,highlights,foco,lente,profundidade">

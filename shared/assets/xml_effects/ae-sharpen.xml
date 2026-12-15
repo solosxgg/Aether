@@ -11,7 +11,7 @@
     id="nova.effect.ae.sharpen"
     name="Sharpen"
     name-en="Sharpen"
-    desc="O Sharpen do AE: Laplaciano 3x3 — nitidez rapida sem gaussiana. EXATO."
+    desc="AE&#x27;s Sharpen: 3x3 Laplacian — fast sharpen without Gaussian blur. EXACT."
     desc-en="AE's Sharpen: 3x3 Laplacian — fast sharpen without Gaussian blur. EXACT."
     category="blur"
     tags="sharpen,laplacian,nitidez,ae,adobe">

@@ -43,9 +43,9 @@
 -->
 <effect
     id="nova.effect.am-long-shadow"
-    name="Sombra longa (AM)"
+    name="Long Shadow (AM)"
     name-en="Long Shadow (AM)"
-    desc="Renderiza longas sombras paralelas que se estendem a partir das partes opacas da camada (o Long Shadow do Alight Motion)."
+    desc="Renders long parallel shadows extending from opaque parts of the layer (Alight Motion&#x27;s Long Shadow)."
     desc-en="Renders long parallel shadows extending from opaque parts of the layer (Alight Motion's Long Shadow)."
     category="color"
     tags="sombra,sombra longa,long shadow,sombra projetada,flat,3d,pop,alight motion"
@@ -56,16 +56,16 @@
         <texture id="inputImg" src="content" />
         <texture id="comp" src="backdrop" />
         <!-- `<spinner>` como no AM: o `readSpinnerParam` dele lê `ticks` (as marcas claras) e não lê `snap`. -->
-        <spinner id="size" label="Tamanho" default="0.15" min="0.0" max="1.0" step="0.001" />
-        <spinner id="angle" label="Ângulo" default="45.0" min="0.0" max="3600.0" step="0.5" type="angle"
+        <spinner id="size" label="Size" default="0.15" min="0.0" max="1.0" step="0.001" />
+        <spinner id="angle" label="Angle" default="45.0" min="0.0" max="3600.0" step="0.5" type="angle"
             ticks="0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0,360.0" />
-        <color id="color" label="Cor" default="#FF000000" />
-        <spinner id="alpha" label="Alfa" default="0.1" min="0.0" max="1.0" step="0.001" type="percent" />
-        <spinner id="solidity" label="Solidez" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" />
-        <spinner id="fill" label="Preencher" default="1.0" min="0.0" max="1.0" step="0.001" type="percent"
+        <color id="color" label="Color" default="#FF000000" />
+        <spinner id="alpha" label="Alpha" default="0.1" min="0.0" max="1.0" step="0.001" type="percent" />
+        <spinner id="solidity" label="Solidity" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" />
+        <spinner id="fill" label="Fill" default="1.0" min="0.0" max="1.0" step="0.001" type="percent"
             ticks="0.5" />
-        <spinner id="fade" label="Desaparecer" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" />
-        <selector id="fadeType" label="Tipo de Desaparecimento" style="radio" options="Exato|Ângulo|Eixo X|Eixo Y"
+        <spinner id="fade" label="Fade" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" />
+        <selector id="fadeType" label="Fade Type" style="radio" options="Exact|Angle|X Axis|Y Axis"
             default="0" />
     </params>
 

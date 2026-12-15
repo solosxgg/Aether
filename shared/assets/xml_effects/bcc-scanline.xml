@@ -9,7 +9,7 @@
     id="nova.effect.bccscanline"
     name="BCC Scanline"
     name-en="BCC Scanline"
-    desc="O Scanline do BCC: listras horizontais escuras entre as linhas da imagem, com fase animavel. APROXIMADO."
+    desc="BCC&#x27;s Scanline: dark horizontal bands between image lines, with animatable phase. APPROXIMATE."
     desc-en="BCC's Scanline: dark horizontal bands between image lines, with animatable phase. APPROXIMATE."
     category="distort"
     tags="bcc scanline,scanline,listras,crt,retro,boris,bcc">

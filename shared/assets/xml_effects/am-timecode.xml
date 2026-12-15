@@ -31,9 +31,9 @@
 -->
 <effect
     id="nova.effect.am-timecode"
-    name="Código temporal"
+    name="Timecode"
     name-en="Timecode"
-    desc="Substitui o texto na camada por um código de tempo em execução (o Timecode do Alight Motion)."
+    desc="Replaces the text in the layer with a running timecode (Alight Motion&#x27;s Timecode)."
     desc-en="Replaces the text in the layer with a running timecode (Alight Motion's Timecode)."
     category="text"
     layer="text"
@@ -44,7 +44,7 @@
         <texture id="inputImg" src="content" />
 
         <switch id="rel" label="Relativo" default="false" />
-        <switch id="frames" label="Quadros" default="true" />
+        <switch id="frames" label="Frames" default="true" />
     </params>
 
     <shader><![CDATA[

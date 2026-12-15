@@ -19,9 +19,9 @@
 -->
 <effect
     id="nova.effect.aenoise"
-    name="Ruido (AE)"
+    name="Noise (AE)"
     name-en="Noise (AE)"
-    desc="O Noise do After Effects: o mesmo ruído, pixel a pixel e quadro a quadro, com quantidade, cor e corte."
+    desc="After Effects&#x27; Noise: the same noise, pixel by pixel and frame by frame, with amount, color and clipping."
     desc-en="After Effects' Noise: the same noise, pixel by pixel and frame by frame, with amount, color and clipping."
     category="noise"
     tags="noise,ruido,ae,after effects,static,grao,branco">

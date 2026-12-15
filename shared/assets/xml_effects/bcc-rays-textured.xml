@@ -56,7 +56,7 @@
     alcance="uv:1"
     name="BCC Rays Textured"
     name-en="BCC Rays Textured"
-    desc="Os raios de luz texturizados do Boris Continuum: a parte clara da camada solta raios a partir de uma fonte de luz, como no After Effects."
+    desc="Boris Continuum&#x27;s textured light rays: the bright parts of the layer cast rays from a light source, as in After Effects."
     desc-en="Boris Continuum's textured light rays: the bright parts of the layer cast rays from a light source, as in After Effects."
     category="stylize"
     blend="true"
@@ -69,41 +69,41 @@
         <texture id="texBuf" src="buffer" filter="nearest" />
         <texture id="pontosBuf" src="buffer" width="1024" height="1024" filter="nearest" />
 
-        <point id="lightSource" label="Fonte de luz" defaultX="0.6" defaultY="0.4" min="-1.0" max="2.0" unit="px" />
-        <slider id="intensity" label="Intensidade" default="125.0" min="0.0" max="3000.0" step="1.0" snap="125.0" />
-        <slider id="rayLength" label="Comprimento dos raios" default="80.0" min="0.0" max="1000.0" step="1.0" snap="80.0" />
-        <selector id="look" label="Aparência" default="0" options="Padrão|Personalizado|Estendido 1|Estendido 2|Brilho estendido|Estender e contrair|Justo|Justo e estendido|Brilho justo" />
-        <slider id="extendRays" label="Estender os raios" default="15.0" min="-2000.0" max="2000.0" step="1.0" snap="15.0" showIf="look=1" />
-        <slider id="contractRays" label="Contrair os raios" default="0.0" min="0.0" max="1000.0" step="1.0" snap="0.0" showIf="look=1" />
-        <slider id="holdoutRadius" label="Raio de exclusão" default="1.0" min="-10000.0" max="1000.0" step="0.1" snap="1.0" showIf="look=1" />
+        <point id="lightSource" label="Light Source" defaultX="0.6" defaultY="0.4" min="-1.0" max="2.0" unit="px" />
+        <slider id="intensity" label="Intensity" default="125.0" min="0.0" max="3000.0" step="1.0" snap="125.0" />
+        <slider id="rayLength" label="Ray Length" default="80.0" min="0.0" max="1000.0" step="1.0" snap="80.0" />
+        <selector id="look" label="Appearance" default="0" options="Default|Custom|Extended 1|Extended 2|Extended Glow|Extend and Contract|Tight|Tight and Extended|Tight Glow" />
+        <slider id="extendRays" label="Extend Rays" default="15.0" min="-2000.0" max="2000.0" step="1.0" snap="15.0" showIf="look=1" />
+        <slider id="contractRays" label="Contract Rays" default="0.0" min="0.0" max="1000.0" step="1.0" snap="0.0" showIf="look=1" />
+        <slider id="holdoutRadius" label="Exclusion Radius" default="1.0" min="-10000.0" max="1000.0" step="0.1" snap="1.0" showIf="look=1" />
 
-        <selector id="textureMode" group="Textura" label="Textura" default="0" options="Ligada|Ver|Desligada" />
-        <slider id="textureAmount" group="Textura" label="Quantidade da textura" default="75.0" min="-2000.0" max="2000.0" step="1.0" snap="75.0" />
-        <slider id="textureScale" group="Textura" label="Escala da textura" default="15.0" min="1.0" max="10000.0" step="0.1" snap="15.0" />
-        <slider id="textureBias" group="Textura" label="Viés da textura" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
-        <slider id="flowRate" group="Textura" label="Velocidade do fluxo" default="35.0" min="-1000.0" max="1000.0" step="0.1" snap="35.0" />
-        <slider id="flowDirection" group="Textura" label="Direção do fluxo" default="90.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="90.0" />
-        <slider id="morphStart" group="Textura" label="Início da transformação" default="0.0" min="-1000.0" max="1000.0" step="0.1" snap="0.0" />
-        <slider id="morphRate" group="Textura" label="Velocidade da transformação" default="25.0" min="-1000.0" max="1000.0" step="0.1" snap="25.0" />
-        <slider id="textureRadius" group="Textura" label="Raio da textura" default="20.0" min="0.0" max="2000.0" step="0.1" snap="20.0" />
-        <slider id="textureFalloff" group="Textura" label="Esmaecimento da textura" default="10.0" min="0.0" max="2000.0" step="0.1" snap="10.0" />
-        <selector id="rayTexture" group="Textura" label="Riscos" default="0" options="Desligados|Cintilante" />
-        <slider id="shimmerIntensity" group="Textura" label="Intensidade da cintilação" default="60.0" min="0.0" max="1000.0" step="1.0" snap="60.0" showIf="rayTexture=1" />
-        <slider id="shimmerDetail" group="Textura" label="Detalhe da cintilação" default="40.0" min="0.0" max="1000.0" step="1.0" snap="40.0" showIf="rayTexture=1" />
+        <selector id="textureMode" group="Texture" label="Texture" default="0" options="On|View|Off" />
+        <slider id="textureAmount" group="Texture" label="Texture Amount" default="75.0" min="-2000.0" max="2000.0" step="1.0" snap="75.0" />
+        <slider id="textureScale" group="Texture" label="Texture Scale" default="15.0" min="1.0" max="10000.0" step="0.1" snap="15.0" />
+        <slider id="textureBias" group="Texture" label="Texture Bias" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="flowRate" group="Texture" label="Flow Speed" default="35.0" min="-1000.0" max="1000.0" step="0.1" snap="35.0" />
+        <slider id="flowDirection" group="Texture" label="Flow Direction" default="90.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="90.0" />
+        <slider id="morphStart" group="Texture" label="Transform Start" default="0.0" min="-1000.0" max="1000.0" step="0.1" snap="0.0" />
+        <slider id="morphRate" group="Texture" label="Transform Speed" default="25.0" min="-1000.0" max="1000.0" step="0.1" snap="25.0" />
+        <slider id="textureRadius" group="Texture" label="Texture Radius" default="20.0" min="0.0" max="2000.0" step="0.1" snap="20.0" />
+        <slider id="textureFalloff" group="Texture" label="Texture Fade" default="10.0" min="0.0" max="2000.0" step="0.1" snap="10.0" />
+        <selector id="rayTexture" group="Texture" label="Riscos" default="0" options="Off|Twinkling" />
+        <slider id="shimmerIntensity" group="Texture" label="Flicker Intensity" default="60.0" min="0.0" max="1000.0" step="1.0" snap="60.0" showIf="rayTexture=1" />
+        <slider id="shimmerDetail" group="Texture" label="Flicker Detail" default="40.0" min="0.0" max="1000.0" step="1.0" snap="40.0" showIf="rayTexture=1" />
 
-        <selector id="colorMode" group="Cor" label="Cor" default="0" options="Colorir|Máscara de luz" />
-        <color id="color1" group="Cor" label="Cor 1" default="#101010" />
-        <color id="color2" group="Cor" label="Cor 2" default="#801010" />
-        <color id="color3" group="Cor" label="Cor 3" default="#EB3C00" />
-        <color id="color4" group="Cor" label="Cor 4" default="#EB803C" />
-        <color id="color5" group="Cor" label="Cor 5" default="#EBEB80" />
-        <color id="color6" group="Cor" label="Cor 6" default="#EBEBEB" />
+        <selector id="colorMode" group="Color" label="Color" default="0" options="Colorize|Light Mask" />
+        <color id="color1" group="Color" label="Color 1" default="#101010" />
+        <color id="color2" group="Color" label="Color 2" default="#801010" />
+        <color id="color3" group="Color" label="Color 3" default="#EB3C00" />
+        <color id="color4" group="Color" label="Color 4" default="#EB803C" />
+        <color id="color5" group="Color" label="Color 5" default="#EBEB80" />
+        <color id="color6" group="Color" label="Color 6" default="#EBEBEB" />
 
-        <selector id="applyMode" group="Composição" label="Modo de aplicação" default="2"
-                  options="Por trás|Nenhum|Na frente|Clarear|Escurecer|Multiplicar|Tela|Diferença|Mais claro|Mais escuro|Multiplicar em escala|Tela em escala|Diferença ×2|Diferença ×4|Somar|Subtrair|Sobrepor|Luz suave|Luz forte|Matiz|Saturação|Cor|Luminosidade|Boost Expo 1|Boost Expo 2|Boost Eq Power +|Boost Eq Power −|Boost Bias|50 50 Mix" />
-        <slider id="sourceOpacity" group="Composição" label="Opacidade da camada" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" snap="1.0" />
-        <slider id="lightOpacity" group="Composição" label="Opacidade da luz" default="1.0" min="0.0" max="100.0" step="0.001" type="percent" snap="1.0" />
-        <slider id="mixOriginal" group="Composição" label="Misturar com o original" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" snap="0.0" />
+        <selector id="applyMode" group="Compositing" label="Apply Mode" default="2"
+                  options="Behind|None|In Front|Lighten|Darken|Multiply|Screen|Difference|Lighter|Darker|Scaled Multiply|Scaled Screen|Difference ×2|Difference ×4|Add|Subtract|Overlay|Soft Light|Hard Light|Hue|Saturation|Color|Brightness|Boost Expo 1|Boost Expo 2|Boost Eq Power +|Boost Eq Power −|Boost Bias|50 50 Mix" />
+        <slider id="sourceOpacity" group="Compositing" label="Layer Opacity" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" snap="1.0" />
+        <slider id="lightOpacity" group="Compositing" label="Light Opacity" default="1.0" min="0.0" max="100.0" step="0.001" type="percent" snap="1.0" />
+        <slider id="mixOriginal" group="Compositing" label="Blend with Original" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" snap="0.0" />
     </params>
 
     <preview amostra="figura">

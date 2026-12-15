@@ -3,16 +3,16 @@
     id="nova.effect.blurrr.scanlines"
     name="Scanlines (Blurrr)"
     name-en="Scanlines (Blurrr)"
-    desc="Linhas de varredura escuras com leve borrão — tela antiga."
+    desc="Dark scan lines with a soft blur — old display."
     desc-en="Dark scan lines with a soft blur — old display."
     category="blur"
     tags="blurrr,scanline,crt,retro,blur">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="count"     label="Quantidade" default="500.0" min="50.0" max="1200.0" step="10.0" />
-        <slider id="depth"     label="Profundidade" default="0.4" min="0.0" max="1.0" step="0.01" />
-        <slider id="softness"  label="Suavidade" default="0.003" min="0.0" max="0.02" step="0.0005" />
+        <slider id="count"     label="Amount" default="500.0" min="50.0" max="1200.0" step="10.0" />
+        <slider id="depth"     label="Depth" default="0.4" min="0.0" max="1.0" step="0.01" />
+        <slider id="softness"  label="Smoothness" default="0.003" min="0.0" max="0.02" step="0.0005" />
     </params>
 
     <passes><pass /></passes>

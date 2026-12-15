@@ -16,9 +16,9 @@
 -->
 <effect
     id="nova.effect.hexagons"
-    name="Hexágonos"
+    name="Hexagons"
     name-en="Hexagons"
-    desc="Transforma a imagem numa grade de hexágonos coloridos."
+    desc="Tiles the image into a hexagonal mosaic."
     desc-en="Tiles the image into a hexagonal mosaic."
     category="stylize"
     blend="mode"
@@ -27,15 +27,15 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="cellSize" label="Tamanho da célula"
+        <slider id="cellSize" label="Cell Size"
                 default="40.0" min="6.0" max="200.0" step="1.0" />
 
-        <slider id="rotation" label="Rotação da grade"
+        <slider id="rotation" label="Grid Rotation"
                 default="0.0" min="-180.0" max="180.0" step="1.0" type="angle" snap="0.0" />
 
-        <slider id="edgeWidth" label="Contorno"
+        <slider id="edgeWidth" label="Outline"
                 default="0.05" min="0.0" max="0.4" step="0.005" snap="0.0" />
-        <color id="edgeColor" label="Cor do contorno" default="#000000" />
+        <color id="edgeColor" label="Outline Color" default="#000000" />
 
     </params>
 

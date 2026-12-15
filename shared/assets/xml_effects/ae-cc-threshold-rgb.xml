@@ -9,7 +9,7 @@
     id="nova.effect.ae.ccthresholdrgb"
     name="CC Threshold RGB"
     name-en="CC Threshold RGB"
-    desc="O CC Threshold RGB do AE: binariza R, G e B em limiares separados. EXATO."
+    desc="AE&#x27;s CC Threshold RGB: binarizes R, G and B against independent thresholds. EXACT."
     desc-en="AE's CC Threshold RGB: binarizes R, G and B against independent thresholds. EXACT."
     category="color"
     tags="cc threshold rgb,threshold,canal,cycore,ae,adobe">

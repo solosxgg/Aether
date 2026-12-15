@@ -27,9 +27,9 @@
 -->
 <effect
     id="nova.effect.channelmixer"
-    name="Misturador de canais"
+    name="Channel Mixer"
     name-en="Channel Mixer"
-    desc="Cada canal vira uma mistura dos três. Preto e branco com filtro, e looks."
+    desc="Build each output channel from the three inputs. Filtered B&amp;W and looks."
     desc-en="Build each output channel from the three inputs. Filtered B&amp;W and looks."
     category="color"
     blend="true"
@@ -38,20 +38,20 @@
     <params>
         <texture id="inputImg" src="content" />
 
-            <slider id="rr" group="Vermelho de saída" label="do vermelho" default="1.0" min="-1.0" max="2.0" step="0.01" snap="1.0" type="relative-percent" />
-            <slider id="rg" group="Vermelho de saída" label="do verde" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
-            <slider id="rb" group="Vermelho de saída" label="do azul" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
+            <slider id="rr" group="Output Red" label="of Red" default="1.0" min="-1.0" max="2.0" step="0.01" snap="1.0" type="relative-percent" />
+            <slider id="rg" group="Output Red" label="of Green" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
+            <slider id="rb" group="Output Red" label="of Blue" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
 
-            <slider id="gr" group="Verde de saída" label="do vermelho" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
-            <slider id="gg" group="Verde de saída" label="do verde" default="1.0" min="-1.0" max="2.0" step="0.01" snap="1.0" type="relative-percent" />
-            <slider id="gb" group="Verde de saída" label="do azul" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
+            <slider id="gr" group="Output Green" label="of Red" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
+            <slider id="gg" group="Output Green" label="of Green" default="1.0" min="-1.0" max="2.0" step="0.01" snap="1.0" type="relative-percent" />
+            <slider id="gb" group="Output Green" label="of Blue" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
 
-            <slider id="br" group="Azul de saída" label="do vermelho" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
-            <slider id="bg" group="Azul de saída" label="do verde" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
-            <slider id="bb" group="Azul de saída" label="do azul" default="1.0" min="-1.0" max="2.0" step="0.01" snap="1.0" type="relative-percent" />
+            <slider id="br" group="Output Blue" label="of Red" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
+            <slider id="bg" group="Output Blue" label="of Green" default="0.0" min="-1.0" max="2.0" step="0.01" snap="0.0" type="relative-percent" />
+            <slider id="bb" group="Output Blue" label="of Blue" default="1.0" min="-1.0" max="2.0" step="0.01" snap="1.0" type="relative-percent" />
 
-        <switch id="monochrome" label="Preto e branco" default="false" />
-        <switch id="preserveLuma" label="Preservar o brilho" default="true" />
+        <switch id="monochrome" label="Black &amp; White" default="false" />
+        <switch id="preserveLuma" label="Preserve Brightness" default="true" />
     </params>
 
     <preview>

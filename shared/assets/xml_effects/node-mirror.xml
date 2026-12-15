@@ -55,9 +55,9 @@
 -->
 <effect
     id="nova.effect.node-mirror"
-    name="Espelho (Node)"
+    name="Mirror (Node Video)"
     name-en="Mirror (Node Video)"
-    desc="Reflete a camada numa linha que passa por um centro, no ângulo que você escolher (o Mirror do Node Video)."
+    desc="Reflects the layer across a line through a center, at the angle you choose (Node Video&#x27;s Mirror)."
     desc-en="Reflects the layer across a line through a center, at the angle you choose (Node Video's Mirror)."
     category="distort"
     tags="espelho,espelhar,refletir,reflexão,reflexao,simetria,distorcer,mirror,reflect,reflection,symmetry,node video,nodevideo"
@@ -68,12 +68,12 @@
         <texture id="inputImg" src="content" precision="highp" />
 
         <!-- O Vector2 do Node, o centro da reflexão: um lugar (a alça na prévia), sem prender. -->
-        <point id="reflectionCenter" label="Centro de reflexão" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
+        <point id="reflectionCenter" label="Reflection Center" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
         <!-- Graus, sem prender (o Cycle 360 do Node é só a volta da régua). -->
-        <spinner id="reflectionAngle" label="Ângulo de reflexão" default="0.0" min="-3600.0" max="3600.0" step="0.1"
+        <spinner id="reflectionAngle" label="Reflection Angle" default="0.0" min="-3600.0" max="3600.0" step="0.1"
             type="angle" />
         <!-- O Bool do Node (o Float guardado é −2,61: desligado). -->
-        <switch id="invert" label="Inverter" default="false" />
+        <switch id="invert" label="Invert" default="false" />
 
         <!-- Os RTs do Node (sRGB de 8 bits, pré-multiplicados em luz linear): a camada e a saída. -->
         <texture id="camadaRt" src="buffer" format="srgb" precision="highp" />

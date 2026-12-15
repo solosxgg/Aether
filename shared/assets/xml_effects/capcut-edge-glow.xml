@@ -7,7 +7,7 @@
     alcance="0"
     name="Edge Glow (CapCut)"
     name-en="Edge Glow (CapCut)"
-    desc="Bordas detectadas e iluminadas em cor."
+    desc="Detected edges lit in color."
     desc-en="Detected edges lit in color."
     category="capcut"
     blend="mode"
@@ -15,9 +15,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <color id="edgeColor" label="Cor da borda" default="#55F7FF" />
-        <slider id="strength" label="Força" default="1.2" min="0.0" max="3.0" step="0.01" />
-        <slider id="dim" label="Escurecer original" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <color id="edgeColor" label="Border Color" default="#55F7FF" />
+        <slider id="strength" label="Strength" default="1.2" min="0.0" max="3.0" step="0.01" />
+        <slider id="dim" label="Darken Original" default="0.5" min="0.0" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

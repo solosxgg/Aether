@@ -9,7 +9,7 @@
     id="nova.effect.ae.reduceinterlace"
     name="Reduce Interlace Flicker"
     name-en="Reduce Interlace Flicker"
-    desc="O Reduce Interlace Flicker do AE: low-pass vertical 1-2-1 contra tremulacao de entrelacado. EXATO."
+    desc="AE&#x27;s Reduce Interlace Flicker: 1-2-1 vertical low-pass against interlace flicker. EXACT."
     desc-en="AE's Reduce Interlace Flicker: 1-2-1 vertical low-pass against interlace flicker. EXACT."
     category="video"
     tags="reduce interlace flicker,entrelacado,interlace,flicker,tremulacao,ae,adobe">

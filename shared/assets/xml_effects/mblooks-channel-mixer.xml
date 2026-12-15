@@ -20,7 +20,7 @@
     id="nova.effect.mblooks.channelmixer"
     name="Looks: Channel Mixer"
     name-en="Looks: Channel Mixer"
-    desc="A ferramenta Channel Mixer do Magic Bullet Looks: cada canal de saída é uma mistura do vermelho, verde e azul da imagem — ou tudo numa mistura só, em preto e branco."
+    desc="Magic Bullet Looks&#x27; Channel Mixer tool: each output channel is a mix of the image&#x27;s red, green and blue — or all of them from a single mix, in black and white."
     desc-en="Magic Bullet Looks' Channel Mixer tool: each output channel is a mix of the image's red, green and blue — or all of them from a single mix, in black and white."
     category="looks"
     stage="mblooks"

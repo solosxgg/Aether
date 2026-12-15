@@ -11,7 +11,7 @@
     id="nova.effect.cc.radialscalewipe"
     name="CC Radial Scale Wipe"
     name-en="CC Radial Scale Wipe"
-    desc="O CC Radial Scale Wipe do AE: smear radial a partir de um centro. EXATO."
+    desc="AE&#x27;s CC Radial Scale Wipe: radial smear from a center. EXACT."
     desc-en="AE's CC Radial Scale Wipe: radial smear from a center. EXACT."
     category="transition"
     tags="cc radial scale wipe,radial,smear,transition,cycore,ae,adobe">

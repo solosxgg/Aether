@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.fragmented_flow"
-    name="Fluxo Fragmentado (Blurrr)"
+    name="Fragmented Flow (Blurrr)"
     name-en="Fragmented Flow (Blurrr)"
-    desc="Estilhaços angulares que escorrem com o tempo."
+    desc="Angular shards flowing over time."
     desc-en="Angular shards flowing over time."
     category="distort"
     tags="blurr,flow,shards,fragmented,animated">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="size"   label="Tamanho"    default="30.0" min="4.0" max="120.0" step="1.0" />
+        <slider id="size"   label="Size"    default="30.0" min="4.0" max="120.0" step="1.0" />
         <slider id="flow"   label="Fluxo"      default="0.08" min="0.0" max="0.4"   step="0.005" />
-        <slider id="speed"  label="Velocidade" default="0.5"  min="0.0" max="4.0"   step="0.05" />
+        <slider id="speed"  label="Speed" default="0.5"  min="0.0" max="4.0"   step="0.05" />
     </params>
 
     <shader><![CDATA[

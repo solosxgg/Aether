@@ -26,7 +26,7 @@
     id="nova.effect.aetextevo"
     name="TextEvo"
     name-en="TextEvo"
-    desc="O controle do Text Evo do After Effects: anima o texto letra por letra pelas expressões do animador. Não pinta nada."
+    desc="After Effects&#x27; Text Evo control: animates the text letter by letter through the animator&#x27;s expressions. Draws nothing."
     desc-en="After Effects' Text Evo control: animates the text letter by letter through the animator's expressions. Draws nothing."
     category="expressao"
     tags="expression,expressao,controle,texto,text evo,textevo,after effects">

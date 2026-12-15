@@ -5,9 +5,9 @@
 -->
 <effect
     id="nova.effect.pixelate"
-    name="Pixelizar"
+    name="Pixelate"
     name-en="Pixelate"
-    desc="Reduz a imagem a blocos. Modo mosaico, círculos ou losangos."
+    desc="Blocks of colour — the classic mosaic."
     desc-en="Blocks of colour — the classic mosaic."
     category="stylize"
     blend="true"
@@ -16,13 +16,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="size" label="Tamanho do bloco"
+        <slider id="size" label="Block Size"
                 default="24.0" min="2.0" max="200.0" step="1.0" type="integer" />
 
-        <selector id="mode" label="Formato" default="0"
-                  options="Quadrado|Círculo|Losango" />
+        <selector id="mode" label="Format" default="0"
+                  options="Square|Circle|Diamond" />
 
-        <slider id="gap" label="Espaçamento"
+        <slider id="gap" label="Spacing"
                 default="0.0" min="0.0" max="0.5" step="0.01" snap="0.0" />
     </params>
 

@@ -9,9 +9,9 @@
 -->
 <effect
     id="nova.effect.invert"
-    name="Inverter"
+    name="Invert"
     name-en="Invert"
-    desc="Negativo da imagem, por canal, por luminância ou por matiz."
+    desc="Inverts the colours, in RGB or in luminance."
     desc-en="Inverts the colours, in RGB or in luminance."
     category="color"
     blend="mode"
@@ -20,8 +20,8 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="space" label="Inverter"
-                  options="RGB|Vermelho|Verde|Azul|Alfa|Luminância|Matiz" default="0" />
+        <selector id="space" label="Invert"
+                  options="RGB|Red|Green|Blue|Alpha|Luminance|Hue" default="0" />
 
     </params>
 

@@ -36,7 +36,7 @@
     alcance="max(widthNear,widthFar)*max(widthRed,widthGreen,widthBlue)*max(max(widthRedNear,widthRedFar),max(max(widthGreenNear,widthGreenFar),max(widthBlueNear,widthBlueFar)))*max(widthX,widthY)"
     name="S_ZGlow"
     name-en="S_ZGlow"
-    desc="O Z-Glow do Sapphire: luz das áreas claras com largura e brilho de perto e de longe, como no After Effects."
+    desc="Sapphire&#x27;s Z-Glow: light from the bright areas with near and far width and brightness, as in After Effects."
     desc-en="Sapphire's Z-Glow: light from the bright areas with near and far width and brightness, as in After Effects."
     category="light"
     tags="s_zglow,z-glow,zglow,glow,brilho,halo,sapphire,boris,after effects,particular">

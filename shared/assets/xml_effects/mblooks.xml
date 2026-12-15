@@ -18,7 +18,7 @@
     id="nova.effect.mblooks"
     name="Magic Bullet Looks"
     name-en="Magic Bullet Looks"
-    desc="O Magic Bullet Looks (Red Giant): a cabeça de um Look. As ferramentas vêm logo depois dela na lista; aqui fica o Strength do efeito do AE."
+    desc="Red Giant&#x27;s Magic Bullet Looks: the head of a Look. Its tools follow it in the list; this holds the AE effect&#x27;s Strength."
     desc-en="Red Giant's Magic Bullet Looks: the head of a Look. Its tools follow it in the list; this holds the AE effect's Strength."
     category="looks"
     stage="mblooks"

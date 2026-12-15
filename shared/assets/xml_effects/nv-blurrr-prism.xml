@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.prism"
-    name="Desfoque Prisma (Blurrr)"
+    name="Prism Blur (Blurrr)"
     name-en="Prism Blur (Blurrr)"
-    desc="Separa os canais RGB em seis direções e borra: prisma com rastro."
+    desc="RGB channels fanned out in six directions and blurred — prism trail."
     desc-en="RGB channels fanned out in six directions and blurred — prism trail."
     category="blur"
     tags="blurrr,prisma,prism,rgb,cromatica,chromatic,desfoque,blur,fanout">
@@ -11,15 +11,15 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="amount" label="Intensidade"
+        <slider id="amount" label="Intensity"
                 default="0.015" min="0.0" max="0.08" step="0.001" snap="0.0" />
-        <slider id="angle" label="Ângulo do leque"
+        <slider id="angle" label="Fan Angle"
                 default="0.0" min="0.0" max="360.0" step="1.0" type="angle" />
-        <slider id="spread" label="Abertura"
+        <slider id="spread" label="Aperture"
                 default="30.0" min="0.0" max="90.0" step="1.0" />
-        <slider id="samples" label="Amostras"
+        <slider id="samples" label="Samples"
                 default="24" min="4" max="48" step="1" type="integer" />
-        <slider id="boost" label="Brilho" group="Finalização"
+        <slider id="boost" label="Brightness" group="Finishing"
                 default="1.0" min="0.0" max="2.5" step="0.05" />
     </params>
 

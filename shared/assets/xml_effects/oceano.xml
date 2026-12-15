@@ -34,9 +34,9 @@
 -->
 <effect
     id="nova.effect.oceano"
-    name="Oceano"
+    name="Ocean"
     name-en="Ocean"
-    desc="Mar aberto realista: ondas picadas, reflexo do céu e do sol, espuma, nuvens e o reflexo da camada na água."
+    desc="Realistic open sea: choppy waves, sky and sun reflections, foam, clouds and the layer mirrored on the water."
     desc-en="Realistic open sea: choppy waves, sky and sun reflections, foam, clouds and the layer mirrored on the water."
     category="generate"
     tags="oceano,ocean,mar,sea,agua,água,water,ondas,waves,realista,realistic,ceu,céu,sky,nuvens,clouds,reflexo,reflection,praia,seascape">
@@ -44,33 +44,33 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="camada" label="Camada original" default="0" options="Esconder|Por cima|Por cima, com reflexo" />
-        <slider id="linhaDagua" label="Linha d'água da camada" default="0.62" min="0.0" max="1.0" step="0.005" />
-        <slider id="reflexoDaCamada" label="Força do reflexo" default="0.7" min="0.0" max="1.0" step="0.01" />
-        <selector id="qualidade" label="Qualidade" default="1" options="Rascunho|Normal|Alta" />
+        <selector id="camada" label="Original Layer" default="0" options="Hide|On Top|On Top with Reflection" />
+        <slider id="linhaDagua" label="Layer Waterline" default="0.62" min="0.0" max="1.0" step="0.005" />
+        <slider id="reflexoDaCamada" label="Reflection Strength" default="0.7" min="0.0" max="1.0" step="0.01" />
+        <selector id="qualidade" label="Quality" default="1" options="Draft|Normal|High" />
 
-        <slider id="alturaDaCamera" group="Câmera" label="Altura" default="3.0" min="0.6" max="30.0" step="0.1" snap="3.0" />
-        <slider id="inclinacao" group="Câmera" label="Inclinação" type="angle" default="-9.0" min="-60.0" max="30.0" step="0.5" snap="-9.0,0.0" />
-        <slider id="giro" group="Câmera" label="Giro" type="angle" default="0.0" min="-180.0" max="180.0" step="1.0" snap="0.0" />
-        <slider id="zoom" group="Câmera" label="Zoom" default="1.4" min="0.5" max="4.0" step="0.05" snap="1.4" />
+        <slider id="alturaDaCamera" group="Camera" label="Height" default="3.0" min="0.6" max="30.0" step="0.1" snap="3.0" />
+        <slider id="inclinacao" group="Camera" label="Skew" type="angle" default="-9.0" min="-60.0" max="30.0" step="0.5" snap="-9.0,0.0" />
+        <slider id="giro" group="Camera" label="Rotation" type="angle" default="0.0" min="-180.0" max="180.0" step="1.0" snap="0.0" />
+        <slider id="zoom" group="Camera" label="Zoom" default="1.4" min="0.5" max="4.0" step="0.05" snap="1.4" />
 
-        <slider id="alturaDasOndas" group="Ondas" label="Altura" default="1.0" min="0.0" max="3.0" step="0.01" snap="1.0" />
-        <slider id="tamanhoDasOndas" group="Ondas" label="Tamanho" default="1.0" min="0.25" max="4.0" step="0.01" snap="1.0" />
-        <slider id="agitacao" group="Ondas" label="Agitação" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
-        <slider id="velocidade" group="Ondas" label="Velocidade" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
-        <slider id="vento" group="Ondas" label="Direção do vento" type="angle" default="25.0" min="-180.0" max="180.0" step="1.0" />
-        <slider id="espuma" group="Ondas" label="Espuma" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="alturaDasOndas" group="Waves" label="Height" default="1.0" min="0.0" max="3.0" step="0.01" snap="1.0" />
+        <slider id="tamanhoDasOndas" group="Waves" label="Size" default="1.0" min="0.25" max="4.0" step="0.01" snap="1.0" />
+        <slider id="agitacao" group="Waves" label="Shake" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="velocidade" group="Waves" label="Speed" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <slider id="vento" group="Waves" label="Wind Direction" type="angle" default="25.0" min="-180.0" max="180.0" step="1.0" />
+        <slider id="espuma" group="Waves" label="Foam" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
 
-        <color id="corDaAgua" group="Água" label="Cor do fundo" default="#FF0B2A4A" />
-        <color id="corDaCrista" group="Água" label="Cor da crista" default="#FF2F8F8A" />
+        <color id="corDaAgua" group="Water" label="Background Color" default="#FF0B2A4A" />
+        <color id="corDaCrista" group="Water" label="Crest Color" default="#FF2F8F8A" />
 
-        <slider id="sol" group="Céu" label="Direção do sol" type="angle" default="35.0" min="-180.0" max="180.0" step="1.0" />
-        <slider id="alturaDoSol" group="Céu" label="Altura do sol" default="32.0" min="2.0" max="88.0" step="0.5" snap="32.0" />
-        <color id="corDoCeu" group="Céu" label="Cor do céu" default="#FF2C6FD8" />
-        <slider id="nuvens" group="Céu" label="Nuvens" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
-        <slider id="velocidadeDasNuvens" group="Céu" label="Velocidade das nuvens" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
-        <slider id="nevoa" group="Céu" label="Névoa" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
-        <slider id="exposicao" group="Céu" label="Exposição" default="1.0" min="0.2" max="3.0" step="0.01" snap="1.0" />
+        <slider id="sol" group="Sky" label="Sun Direction" type="angle" default="35.0" min="-180.0" max="180.0" step="1.0" />
+        <slider id="alturaDoSol" group="Sky" label="Sun Height" default="32.0" min="2.0" max="88.0" step="0.5" snap="32.0" />
+        <color id="corDoCeu" group="Sky" label="Sky Color" default="#FF2C6FD8" />
+        <slider id="nuvens" group="Sky" label="Clouds" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="velocidadeDasNuvens" group="Sky" label="Cloud Speed" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="nevoa" group="Sky" label="Fog" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="exposicao" group="Sky" label="Exposure" default="1.0" min="0.2" max="3.0" step="0.01" snap="1.0" />
     </params>
 
     <shader><![CDATA[

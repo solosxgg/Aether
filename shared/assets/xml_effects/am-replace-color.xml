@@ -44,9 +44,9 @@
 -->
 <effect
     id="nova.effect.am-replace-color"
-    name="Substituir Cor"
+    name="Replace Color"
     name-en="Replace Color"
-    desc="Troca uma cor da camada por outra (o Replace Color do Alight Motion)."
+    desc="Replaces one color in the layer with another (Alight Motion&#x27;s Replace Color)."
     desc-en="Replaces one color in the layer with another (Alight Motion's Replace Color)."
     category="color"
     pipeta="original"
@@ -55,12 +55,12 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <color id="oldcolor" label="Substituir Cor" default="#FFFF0000" />
-        <color id="newcolor" label="Nova cor" default="#FF0000FF" />
-        <spinner id="threshold" label="Limite" default="0.25" min="0.0" max="4.0" step="0.01" type="percent" />
-        <spinner id="feather" label="Pena" default="0.25" min="0.0" max="2.0" step="0.01" type="percent" />
-        <spinner id="alpha" label="Alfa" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
-        <switch id="lockLuminance" label="Luminância de Bloqueio" default="false" />
+        <color id="oldcolor" label="Replace Color" default="#FFFF0000" />
+        <color id="newcolor" label="New Color" default="#FF0000FF" />
+        <spinner id="threshold" label="Limit" default="0.25" min="0.0" max="4.0" step="0.01" type="percent" />
+        <spinner id="feather" label="Feather" default="0.25" min="0.0" max="2.0" step="0.01" type="percent" />
+        <spinner id="alpha" label="Alpha" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
+        <switch id="lockLuminance" label="Clamp Luminance" default="false" />
     </params>
 
     <!-- Na vitrine, o vermelho padrão não está na amostra: o laranja do horizonte vira verde. (vitrine, 0.664.0) -->

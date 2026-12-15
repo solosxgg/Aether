@@ -31,9 +31,9 @@
 <effect
     id="nova.effect.energybeam"
     alcance="0"
-    name="Feixe de energia"
+    name="Energy Beam"
     name-en="Energy Beam"
-    desc="Laser ou sabre de luz entre dois pontos, com núcleo, halo e pulso."
+    desc="Laser or sabre with core, glow and travelling pulse."
     desc-en="Laser or sabre with core, glow and travelling pulse."
     category="procedural"
     tags="laser,feixe,sabre,energia,luz,gerador,anime">
@@ -41,28 +41,28 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="fromAt" label="De onde sai" defaultX="0.15" defaultY="0.5" />
-        <point id="toAt" label="Onde chega" defaultX="0.85" defaultY="0.5" />
-        <slider id="thickness" label="Espessura"
+        <point id="fromAt" label="Origin Point" defaultX="0.15" defaultY="0.5" />
+        <point id="toAt" label="End Point" defaultX="0.85" defaultY="0.5" />
+        <slider id="thickness" label="Thickness"
                 default="0.6" min="0.05" max="4.0" step="0.05" />
-        <color id="beamColor" label="Cor" default="#FF4FC3F7" />
+        <color id="beamColor" label="Color" default="#FF4FC3F7" />
 
         <!-- ============================== Luz ============================== -->
-        <slider id="glow" group="Luz" label="Halo"
+        <slider id="glow" group="Light" label="Halo"
                 default="1.2" min="0.0" max="5.0" step="0.05" snap="0.0" />
-        <slider id="core" group="Luz" label="Núcleo branco"
+        <slider id="core" group="Light" label="White Core"
                 default="0.6" min="0.0" max="1.0" step="0.01" />
-        <slider id="tipGlow" group="Luz" label="Brilho nas pontas"
+        <slider id="tipGlow" group="Light" label="Tip Brightness"
                 default="1.0" min="0.0" max="4.0" step="0.05" snap="0.0" />
 
         <!-- ============================= Energia =========================== -->
-        <slider id="pulse" group="Energia" label="Pulso"
+        <slider id="pulse" group="Energy" label="Pulse"
                 default="0.35" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="pulseSpeed" group="Energia" label="Velocidade do pulso"
+        <slider id="pulseSpeed" group="Energy" label="Pulse Speed"
                 default="3.0" min="0.0" max="20.0" step="0.1" />
-        <slider id="wobble" group="Energia" label="Ondulação"
+        <slider id="wobble" group="Energy" label="Ripple"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="grow" group="Energia" label="Quanto já saiu"
+        <slider id="grow" group="Energy" label="Exit Progress"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
     </params>
 

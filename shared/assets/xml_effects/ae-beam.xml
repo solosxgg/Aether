@@ -14,7 +14,7 @@
     id="nova.effect.ae.beam"
     name="Beam"
     name-en="Beam"
-    desc="O Beam do AE: feixe entre dois pontos, com cor interna e externa e softness. EXATO."
+    desc="AE&#x27;s Beam: segment between two points with inside/outside colors and softness. EXACT."
     desc-en="AE's Beam: segment between two points with inside/outside colors and softness. EXACT."
     category="generate"
     tags="beam,laser,light,generate,ae,adobe">

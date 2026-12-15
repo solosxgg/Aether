@@ -26,7 +26,7 @@
     id="nova.effect.aeoptics"
     name="Optics Compensation (AE)"
     name-en="Optics Compensation (AE)"
-    desc="O Optics Compensation do After Effects: põe ou tira distorção de lente pelo campo de visão (FOV)."
+    desc="After Effects&#x27; Optics Compensation: adds or removes lens distortion by field of view (FOV)."
     desc-en="After Effects' Optics Compensation: adds or removes lens distortion by field of view (FOV)."
     category="distort"
     tags="optics compensation,optics,lente,lens,distorção,distorcao,fisheye,olho de peixe,barril,fov,after effects"

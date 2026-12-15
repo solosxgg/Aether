@@ -7,7 +7,7 @@
     id="nova.effect.aecolorcontrol"
     name="Color Control"
     name-en="Color Control"
-    desc="O Color Control do After Effects: uma cor que uma expressão da camada pode ler. Não pinta nada."
+    desc="After Effects&#x27; Color Control: a colour an expression on the layer can read. Draws nothing."
     desc-en="After Effects' Color Control: a colour an expression on the layer can read. Draws nothing."
     category="expressao"
     tags="expression,expressao,controle,cor,color,after effects">

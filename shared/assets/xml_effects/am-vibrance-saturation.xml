@@ -43,9 +43,9 @@
 -->
 <effect
     id="nova.effect.am-vibrance-saturation"
-    name="Saturação/vibração"
+    name="Saturation / Vibrance"
     name-en="Saturation / Vibrance"
-    desc="Ajusta a saturação ou pureza das cores na camada (o Saturation / Vibrance do Alight Motion)."
+    desc="Adjusts the saturation or purity of colors in the layer (Alight Motion&#x27;s Saturation / Vibrance)."
     desc-en="Adjusts the saturation or purity of colors in the layer (Alight Motion's Saturation / Vibrance)."
     category="color"
     tags="saturação,saturacao,vibração,vibracao,cor,pureza,saturation,vibrance,alight motion">
@@ -53,11 +53,11 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="saturation" label="Saturação" default="0.0" min="-1.0" max="1.0" step="0.005" ticks="0.0"
+        <spinner id="saturation" label="Saturation" default="0.0" min="-1.0" max="1.0" step="0.005" ticks="0.0"
             type="relative-percent" />
-        <spinner id="vib" label="Vibração" default="1.0" min="1.0" max="2.0" step="0.01" />
+        <spinner id="vib" label="Vibration" default="1.0" min="1.0" max="2.0" step="0.01" />
 
-        <tip text="A vibração é um aumento de saturação mais suave que afeta apenas as cores médias sem causar saturação em excesso. É melhor com imagens de vídeo ou fotográficas."
+        <tip text="Vibrance is a milder saturation boost that affects only midrange colors without causing over-saturation. It is best used with video or photographic images."
             text-en="Vibrance is a milder saturation boost that affects only midrange colors without causing over-saturation. It is best used with video or photographic images." />
     </params>
 

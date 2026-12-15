@@ -59,9 +59,9 @@
 -->
 <effect
     id="nova.effect.am-fill-behind"
-    name="Preencher Atrás"
+    name="Fill Behind"
     name-en="Fill Behind"
-    desc="Preenche a área atrás da camada com uma cópia modificada, com ajustes opcionais como desfoque, saturação, matiz e brilho, para adaptar rapidamente uma foto ou vídeo a um projeto com outra proporção ou orientação (o Fill Behind do Alight Motion)."
+    desc="Fills the area behind the layer with a modified copy of the layer, with optional adjustments such as blur, saturation, tint and brightness, to quickly adapt a photo or video to a project with a different aspect ratio or orientation (Alight Motion&#x27;s Fill Behind)."
     desc-en="Fills the area behind the layer with a modified copy of the layer, with optional adjustments such as blur, saturation, tint and brightness, to quickly adapt a photo or video to a project with a different aspect ratio or orientation (Alight Motion's Fill Behind)."
     category="stylize"
     tags="preencher,atrás,fundo,desfocado,borrado,vertical,horizontal,proporção,stories,reels,tiktok,linhas de varredura,fill,behind,background,blur,alight motion"
@@ -83,31 +83,31 @@
         <!-- A saída do AM, em 8 bits como o alvo dele (pré-multiplicada, cor podendo passar do alfa). -->
         <texture id="preenchido" src="buffer" />
 
-        <spinner id="strength" label="Intensidade" default="0.3" min="0.0" max="2.0" step="0.01" />
-        <spinner id="feather" label="Pena" default="0.05" min="0.0" max="1.0" step="0.001" />
-        <spinner id="saturation" label="Saturação" default="0.0" min="-1.0" max="1.0" step="0.005" ticks="0.0"
+        <spinner id="strength" label="Intensity" default="0.3" min="0.0" max="2.0" step="0.01" />
+        <spinner id="feather" label="Feather" default="0.05" min="0.0" max="1.0" step="0.001" />
+        <spinner id="saturation" label="Saturation" default="0.0" min="-1.0" max="1.0" step="0.005" ticks="0.0"
             type="relative-percent" />
-        <spinner id="brightness" label="Brilho" default="0.0" min="-1.0" max="1.0" step="0.01" ticks="0.0"
+        <spinner id="brightness" label="Brightness" default="0.0" min="-1.0" max="1.0" step="0.01" ticks="0.0"
             type="relative-percent" />
         <spinner id="gamma" label="Gama" default="1.0" min="0.01" max="9.99" step="0.005" ticks="0.5,1.0,2.0" />
         <spinner id="alpha" label="BG Alpha" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
         <spinner id="fgAlpha" label="FG Alpha" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
-        <color id="tintColor" label="Tonalidade" default="#FFFF5566" alpha="false" />
-        <spinner id="tintStrength" label="Tonalidade" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" />
-        <color id="edgeColor" label="Cor da Borda" default="#FF000000" alpha="false" />
-        <spinner id="edgeStrength" label="Força da Borda" default="0.0" min="0.0" max="1.0" step="0.001"
+        <color id="tintColor" label="Tint" default="#FFFF5566" alpha="false" />
+        <spinner id="tintStrength" label="Tint" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" />
+        <color id="edgeColor" label="Edge Color" default="#FF000000" alpha="false" />
+        <spinner id="edgeStrength" label="Edge Strength" default="0.0" min="0.0" max="1.0" step="0.001"
             type="percent" />
-        <spinner id="scanLines" label="Força da Linha de Varredura" default="0.0" min="0.0" max="1.0" step="0.001"
+        <spinner id="scanLines" label="Scanline Strength" default="0.0" min="0.0" max="1.0" step="0.001"
             type="percent" />
-        <spinner id="scanLineCount" label="Contagem de Linha de Varredura" default="720.0" min="100.0" max="2160.0"
+        <spinner id="scanLineCount" label="Scanline Count" default="720.0" min="100.0" max="2160.0"
             step="1.0" />
         <!-- `<point>` do AM sem atributos: (0, 0), ±9999 e passo 1 (`readPointParam`), número cru. -->
         <point id="fgOffset" label="FG Offset" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
-        <spinner id="fgScale" label="Escala FG" default="1.0" min="0.01" max="100.0" step="0.01" />
+        <spinner id="fgScale" label="FG Scale" default="1.0" min="0.01" max="100.0" step="0.01" />
         <point id="bgOffset" label="BG Offset" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
-        <spinner id="bgScale" label="Escala BG" default="1.0" min="0.01" max="100.0" step="0.01" />
+        <spinner id="bgScale" label="BG Scale" default="1.0" min="0.01" max="100.0" step="0.01" />
     </params>
 
     <!-- Na vitrine (0.683.0): na amostra que cobre o quadro não há atrás para preencher; a figura solta, com a frente

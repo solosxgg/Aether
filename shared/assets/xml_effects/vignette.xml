@@ -8,9 +8,9 @@
 -->
 <effect
     id="nova.effect.vignette"
-    name="Vinheta"
+    name="Vignette"
     name-en="Vignette"
-    desc="Escurece (ou tinge) as bordas do quadro."
+    desc="Darkens the corners, with shape and softness."
     desc-en="Darkens the corners, with shape and softness."
     category="color"
     blend="mode"
@@ -19,18 +19,18 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="center" label="Centro" defaultX="0.5" defaultY="0.5" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
 
-        <slider id="radius" label="Raio"
+        <slider id="radius" label="Radius"
                 default="0.75" min="0.0" max="2.0" step="0.01" ticks="0.0,0.5,1.0,2.0" />
 
-        <slider id="softness" label="Suavidade"
+        <slider id="softness" label="Smoothness"
                 default="0.45" min="0.01" max="1.5" step="0.01" />
 
-        <slider id="amount" label="Intensidade"
+        <slider id="amount" label="Intensity"
                 default="0.7" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
 
-        <color id="tint" label="Cor" default="#000000" />
+        <color id="tint" label="Color" default="#000000" />
     </params>
 
     <!-- Na vitrine, a vinheta padrão fica no canto: mais fechada e mais escura. (vitrine, 0.664.0) -->

@@ -12,7 +12,7 @@
     id="nova.effect.ae.mattechoker"
     name="Matte Choker"
     name-en="Matte Choker"
-    desc="O Matte Choker do AE: erode/dilate + softness + choke no alfa, em dois passos. EXATO."
+    desc="AE&#x27;s Matte Choker: erode/dilate + softness + choke on alpha, two-pass. EXACT."
     desc-en="AE's Matte Choker: erode/dilate + softness + choke on alpha, two-pass. EXACT."
     category="key"
     tags="matte choker,choker,matte,alpha,key,ae,adobe">

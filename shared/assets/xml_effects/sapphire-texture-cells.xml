@@ -29,7 +29,7 @@
     id="nova.effect.stexturecells"
     name="S_TextureCells"
     name-en="S_TextureCells"
-    desc="O Texture Cells do Sapphire: ruido celular (Voronoi) para pele de girafa, parede de concreto, membrana. APROXIMADO: ainda nao medido contra o After Effects."
+    desc="Sapphire&#x27;s Texture Cells: cellular (Voronoi) noise for giraffe skin, concrete, cell membranes. APPROXIMATE: not yet measured against After Effects."
     desc-en="Sapphire's Texture Cells: cellular (Voronoi) noise for giraffe skin, concrete, cell membranes. APPROXIMATE: not yet measured against After Effects."
     category="generate"
     blend="mode"

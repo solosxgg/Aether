@@ -29,9 +29,9 @@
 -->
 <effect
     id="nova.effect.cel-shade"
-    name="Cel-shade (anime)"
+    name="Cel Shading"
     name-en="Cel Shading"
-    desc="Cores chapadas em poucos patamares + contorno escuro: look de anime."
+    desc="Flat colors in a few steps + dark outline: anime-style shading."
     desc-en="Flat colors in a few steps + dark outline: anime-style shading."
     category="stylize"
     tags="cel,anime,cartoon,ghibli,chapado,contorno,quadrinhos,toon">
@@ -39,14 +39,14 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="levels" label="Níveis de cor"
+        <slider id="levels" label="Color Levels"
                 default="4" min="2" max="10" step="1" type="integer" />
-        <slider id="smoothness" label="Suavidade dos patamares"
+        <slider id="smoothness" label="Step Smoothness"
                 default="0.1" min="0.0" max="1.0" step="0.02" snap="0.0" />
-        <color id="outlineColor" label="Cor do contorno" default="#FF000000" />
-        <slider id="outlineStrength" label="Força do contorno"
+        <color id="outlineColor" label="Outline Color" default="#FF000000" />
+        <slider id="outlineStrength" label="Outline Strength"
                 default="3.0" min="0.0" max="10.0" step="0.1" snap="0.0" />
-        <slider id="outlineThreshold" label="Limiar do contorno"
+        <slider id="outlineThreshold" label="Outline Threshold"
                 default="0.2" min="0.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

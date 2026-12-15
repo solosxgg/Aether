@@ -11,7 +11,7 @@
     id="nova.effect.ae.ripple"
     name="Ripple"
     name-en="Ripple"
-    desc="O Ripple do AE: onda radial senoidal, pingo d'agua. EXATO."
+    desc="AE&#x27;s Ripple: radial sine ripple, drop-in-pond. EXACT."
     desc-en="AE's Ripple: radial sine ripple, drop-in-pond. EXACT."
     category="distort"
     tags="ripple,wave,radial,distort,ae,adobe">

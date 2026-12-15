@@ -30,9 +30,9 @@
 -->
 <effect
     id="nova.effect.aefractalnoise"
-    name="Ruído fractal do AE"
+    name="Fractal Noise"
     name-en="Fractal Noise"
-    desc="O Fractal Noise do After Effects: os 17 tipos (Basic, Turbulent, Dynamic, Max, Smeary, Swirly, Rocky, Cloudy, Terrain…), com o mesmo resultado do AE."
+    desc="After Effects&#x27; Fractal Noise: all 17 types (Basic, Turbulent, Dynamic, Max, Smeary, Swirly, Rocky, Cloudy, Terrain…), matching After Effects."
     desc-en="After Effects' Fractal Noise: all 17 types (Basic, Turbulent, Dynamic, Max, Smeary, Swirly, Rocky, Cloudy, Terrain…), matching After Effects."
     category="procedural"
     blend="true"

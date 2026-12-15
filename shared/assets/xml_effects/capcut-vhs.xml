@@ -6,7 +6,7 @@
     id="nova.effect.capcut.vhs"
     name="VHS (CapCut)"
     name-en="VHS (CapCut)"
-    desc="Fita VHS: scanlines, ruido, chroma split."
+    desc="VHS tape: scanlines, noise, chroma split."
     desc-en="VHS tape: scanlines, noise, chroma split."
     category="capcut"
     blend="mode"
@@ -14,9 +14,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="chroma" label="Separação RGB" default="0.007" min="0.0" max="0.03" step="0.0005" />
+        <slider id="chroma" label="RGB Split" default="0.007" min="0.0" max="0.03" step="0.0005" />
         <slider id="scanline" label="Scanlines" default="0.25" min="0.0" max="1.0" step="0.01" />
-        <slider id="noise" label="Ruido" default="0.08" min="0.0" max="0.3" step="0.01" />
+        <slider id="noise" label="Noise" default="0.08" min="0.0" max="0.3" step="0.01" />
         <slider id="wobble" label="Wobble" default="0.005" min="0.0" max="0.03" step="0.0005" />
     </params>
 

@@ -34,9 +34,9 @@
 -->
 <effect
     id="nova.effect.am-text-randomize"
-    name="Randomizador de texto"
+    name="Text Randomizer"
     name-en="Text Randomizer"
-    desc="Altera os caracteres individuais aleatoriamente em uma camada de texto (o Text Randomizer do Alight Motion)."
+    desc="Randomly changes individual characters in a text layer (Alight Motion&#x27;s Text Randomizer)."
     desc-en="Randomly changes individual characters in a text layer (Alight Motion's Text Randomizer)."
     category="text"
     layer="text"
@@ -47,13 +47,13 @@
         <texture id="inputImg" src="content" />
 
         <spinner id="amount" label="Montante" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" />
-        <spinner id="evo" label="Evolução" default="0.0" min="0.0" max="25.0" step="0.01" />
-        <spinner id="seed" label="Semente" default="0.0" min="0.0" max="25.0" step="0.01" />
-        <spinner id="start" label="Iniciar" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" />
-        <spinner id="end" label="Concluir" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" />
-        <selector id="charset" label="Conjunto de caracteres" default="0"
-            options="Letras maiúsculas|Letras minúsculas|Letras maiúsculas e minúsculas|Dígitos|Dígitos e Letras|Camada de Texto|Asterisco|Bala|Barra inferior|Em branco|Diamante|Traço|Símbolos|Dígitos, Letras e Símbolos|Estendido" />
-        <switch id="preserveSpace" label="Preservar espaço" default="true" />
+        <spinner id="evo" label="Evolution" default="0.0" min="0.0" max="25.0" step="0.01" />
+        <spinner id="seed" label="Seed" default="0.0" min="0.0" max="25.0" step="0.01" />
+        <spinner id="start" label="Start" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" />
+        <spinner id="end" label="Completion" default="1.0" min="0.0" max="1.0" step="0.001" type="percent" />
+        <selector id="charset" label="Character Set" default="0"
+            options="Uppercase Letters|Lowercase Letters|Upper &amp; Lowercase Letters|Digits|Digits &amp; Letters|Text Layer|Asterisk|Bullet|Lower Bar|Blank|Diamond|Stroke|Symbols|Digits, Letters &amp; Symbols|Extended" />
+        <switch id="preserveSpace" label="Preserve Space" default="true" />
     </params>
 
     <shader><![CDATA[

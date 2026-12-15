@@ -52,9 +52,9 @@
 -->
 <effect
     id="nova.effect.minimax"
-    name="Mínimo e máximo"
+    name="Minimax"
     name-en="Minimax"
-    desc="O Minimax do After Effects, conta por conta: erosão, dilatação, abertura e fechamento. A ferramenta de engordar ou afinar um recorte."
+    desc="After Effects&#x27; Minimax, step by step: erode, dilate, open and close. The tool for growing or choking a matte."
     desc-en="After Effects' Minimax, step by step: erode, dilate, open and close. The tool for growing or choking a matte."
     category="matte"
     tags="minimax,minimo,maximo,erosao,dilatacao,morfologia,matte,choke,spread,erode,dilate,abertura,fechamento,after effects">
@@ -64,24 +64,24 @@
         <!-- Onde o passe horizontal deposita o resultado para o vertical ler. -->
         <texture id="morf" src="buffer" />
 
-        <selector id="operation" label="Operação" default="1"
-                  options="Mínimo|Máximo|Mínimo e depois máximo|Máximo e depois mínimo" />
+        <selector id="operation" label="Operation" default="1"
+                  options="Minimum|Maximum|Minimum then Maximum|Maximum then Minimum" />
 
         <!--
           Raio em pixels da composição, inteiro como o do AE (um slider de long: o plugin lê o valor do controle
           arredondado). O teto é o que oito passos de cadeia alcançam; o AE vai a 32000.
         -->
-        <slider id="radius" label="Raio"
+        <slider id="radius" label="Radius"
                 default="1" min="0" max="3280" step="1" type="integer"
                 ticks="0,10,50,100,250,500" snap="0,1" />
 
-        <selector id="channel" label="Canal" default="0"
-                  options="Cor|Alfa e cor|Vermelho|Verde|Azul|Alfa" />
+        <selector id="channel" label="Channel" default="0"
+                  options="Color|Alpha and Color|Red|Green|Blue|Alpha" />
 
-        <selector id="direction" label="Direção" default="0"
-                  options="Horizontal e vertical|Horizontal|Vertical" />
+        <selector id="direction" label="Direction" default="0"
+                  options="Horizontal and Vertical|Horizontal|Vertical" />
 
-        <switch id="dontShrinkEdges" label="Não encolher nas bordas" default="false" />
+        <switch id="dontShrinkEdges" label="Don&#x27;t Shrink Edges" default="false" />
     </params>
 
     <!-- Na vitrine, o raio padrão (1 px) não aparece: oito. (vitrine, 0.668.0) -->

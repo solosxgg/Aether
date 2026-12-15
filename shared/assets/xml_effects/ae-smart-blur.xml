@@ -11,7 +11,7 @@
     id="nova.effect.ae.smartblur"
     name="Smart Blur"
     name-en="Smart Blur"
-    desc="O Smart Blur do AE: gaussiana que preserva bordas via threshold de luma. EXATO."
+    desc="AE&#x27;s Smart Blur: edge-preserving Gaussian gated by luma threshold. EXACT."
     desc-en="AE's Smart Blur: edge-preserving Gaussian gated by luma threshold. EXACT."
     category="blur"
     tags="smart blur,edge preserving,gaussian,blur,ae,adobe">

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.halftone"
     name="Halftone (CapCut)"
     name-en="Halftone (CapCut)"
-    desc="Pontos de meio-tom estilo pop-art."
+    desc="Pop-art halftone dots."
     desc-en="Pop-art halftone dots."
     category="capcut"
     blend="mode"
@@ -14,9 +14,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="density" label="Densidade" default="80.0" min="10.0" max="200.0" step="1.0" />
-        <color id="dotColor" label="Cor do ponto" default="#000000" />
-        <color id="bgColor" label="Cor do fundo" default="#FFFFFF" />
+        <slider id="density" label="Density" default="80.0" min="10.0" max="200.0" step="1.0" />
+        <color id="dotColor" label="Dot Color" default="#000000" />
+        <color id="bgColor" label="Background Color" default="#FFFFFF" />
     </params>
 
     <shader><![CDATA[

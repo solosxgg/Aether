@@ -12,8 +12,8 @@
     id="nv.effect.nodevideo-fill-audiovisualization-led"
     name="Fill Audiovisualization Led (NV)"
     name-en="Fill Audiovisualization Led (NV)"
-    desc="NodeVideo effect 'NodeVideo/Fill_AudioVisualization_led', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Fill_AudioVisualization_led', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Fill_AudioVisualization_led&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Fill_AudioVisualization_led&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

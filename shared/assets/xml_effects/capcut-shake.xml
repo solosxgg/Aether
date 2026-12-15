@@ -7,7 +7,7 @@
     id="nova.effect.capcut.shake"
     name="Shake (CapCut)"
     name-en="Shake (CapCut)"
-    desc="Tremor rítmico com separação RGB nos picos."
+    desc="Rhythmic shake with RGB split on peaks."
     desc-en="Rhythmic shake with RGB split on peaks."
     category="capcut"
     blend="mode"
@@ -15,9 +15,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="amplitude" label="Força" default="0.012" min="0.0" max="0.08" step="0.001" />
-        <slider id="frequency" label="Velocidade" default="6.5" min="0.5" max="30.0" step="0.1" />
-        <slider id="chroma" label="Separação RGB" default="0.6" min="0.0" max="2.0" step="0.01" />
+        <slider id="amplitude" label="Strength" default="0.012" min="0.0" max="0.08" step="0.001" />
+        <slider id="frequency" label="Speed" default="6.5" min="0.5" max="30.0" step="0.1" />
+        <slider id="chroma" label="RGB Split" default="0.6" min="0.0" max="2.0" step="0.01" />
     </params>
 
     <preview>

@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-waveform"
     name="Waveform (NV)"
     name-en="Waveform (NV)"
-    desc="NodeVideo effect 'NodeVideo/Waveform', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Waveform', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Waveform&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Waveform&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

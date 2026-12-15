@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.outline"
-    name="Contorno"
+    name="Outline"
     name-en="Outline"
-    desc="Desenha uma borda em volta do recorte da camada, ou detecta bordas internas."
+    desc="A stroke around the layer alpha."
     desc-en="A stroke around the layer alpha."
     category="stylize"
     tags="contorno,borda,sticker,outline,traço">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="thickness" label="Espessura" default="6.0" min="1.0" max="40.0" step="1.0" />
-        <color id="color" label="Cor" default="#FFFFFF" />
-        <selector id="mode" label="Modo" default="0" options="Em volta (sticker)|Bordas internas" />
-        <switch id="hideSource" label="Só o contorno" default="false" />
+        <slider id="thickness" label="Thickness" default="6.0" min="1.0" max="40.0" step="1.0" />
+        <color id="color" label="Color" default="#FFFFFF" />
+        <selector id="mode" label="Mode" default="0" options="Around (Sticker)|Inner Edges" />
+        <switch id="hideSource" label="Outline Only" default="false" />
     </params>
 
     <!-- Amostra: a figura solta no xadrez — a sombra/borda precisa de espaço transparente em volta (vitrine, 0.665.0). -->

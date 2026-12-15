@@ -11,9 +11,9 @@
 -->
 <effect
     id="nova.effect.selectivecolor"
-    name="Cor seletiva"
+    name="Selective Color"
     name-en="Selective Color"
-    desc="Mantém uma cor viva e dessatura o resto da imagem."
+    desc="Keeps one hue in colour and desaturates everything else."
     desc-en="Keeps one hue in colour and desaturates everything else."
     category="color"
     blend="mode"
@@ -22,17 +22,17 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="hue" label="Matiz (centro)"
+        <slider id="hue" label="Hue (Center)"
                 default="0.0" min="0.0" max="360.0" step="1.0" type="angle" snap="0.0" />
-        <slider id="hueRange" label="Faixa de matiz"
+        <slider id="hueRange" label="Hue Range"
                 default="20.0" min="0.0" max="180.0" step="1.0" snap="20.0" />
-        <slider id="softness" label="Suavidade"
+        <slider id="softness" label="Smoothness"
                 default="0.06" min="0.0" max="0.5" step="0.01" snap="0.06" />
 
-        <slider id="amount" label="Dessaturar o resto"
+        <slider id="amount" label="Desaturate Remainder"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
 
-        <switch id="invert" label="Inverter (apagar a cor escolhida)" default="false" />
+        <switch id="invert" label="Invert (Erase Selected Color)" default="false" />
     </params>
 
     <shader><![CDATA[

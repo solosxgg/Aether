@@ -12,7 +12,7 @@
     id="nova.effect.ae.fastblur"
     name="Fast Blur (Legacy)"
     name-en="Fast Blur (Legacy)"
-    desc="O Fast Blur legado do AE: gaussiana sigma = blurriness/3. EXATO."
+    desc="AE&#x27;s legacy Fast Blur: Gaussian with sigma = blurriness/3. EXACT."
     desc-en="AE's legacy Fast Blur: Gaussian with sigma = blurriness/3. EXACT."
     category="blur"
     tags="fast blur,legacy,gaussian,blur,ae,adobe">

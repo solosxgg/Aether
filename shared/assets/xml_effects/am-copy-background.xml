@@ -35,9 +35,9 @@
 -->
 <effect
     id="nova.effect.am-copy-background" screen-scale="safe"
-    name="Copiar fundo"
+    name="Copy Background"
     name-en="Copy Background"
-    desc="Copia o fundo para a camada, transformando-a numa camada de ajuste: os efeitos aplicados depois agem no fundo coberto pelas partes opacas (o Copy Background do Alight Motion)."
+    desc="Copies the background into the layer, effectively turning it into an adjustment layer: effects applied after this act on the background pixels covered by the opaque parts of the layer (Alight Motion&#x27;s Copy Background)."
     desc-en="Copies the background into the layer, effectively turning it into an adjustment layer: effects applied after this act on the background pixels covered by the opaque parts of the layer (Alight Motion's Copy Background)."
     category="stylize"
     tags="copiar fundo,copy background,fundo,backdrop,vidro,fosco,janela,atras,lift,ajuste,alight motion"
@@ -48,9 +48,9 @@
         <texture id="comp" src="backdrop" />
         <texture id="copia" src="buffer" />
 
-        <tip text="Esse efeito copia os pixels de atrás dessa camada para camada atual. Use isso junto com outros efeitos para aplicá-los ao plano de fundo. Por exemplo, usar a Caixa de Desfoque após aplicar a Cópia do Plano de Fundo para desfocar o fundo."
+        <tip text="This effect copies the pixels behind this layer into the current layer. Use this together with other effects to apply them to the background. For example, to use Box Blur after applying Copy Background to blur the background."
             text-en="This effect copies the pixels behind this layer into the current layer. Use this together with other effects to apply them to the background. For example, to use Box Blur after applying Copy Background to blur the background." />
-        <spinner id="fill" label="Preencher" default="0.0" min="0.0" max="1.0" step="0.01" ticks="0.5"
+        <spinner id="fill" label="Fill" default="0.0" min="0.0" max="1.0" step="0.01" ticks="0.5"
             type="percent" />
     </params>
 

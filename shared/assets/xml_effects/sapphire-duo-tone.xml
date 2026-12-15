@@ -22,7 +22,7 @@
     id="nova.effect.sduotone"
     name="S_DuoTone"
     name-en="S_DuoTone"
-    desc="Pinta a imagem entre duas cores pelo brilho, igual ao S_DuoTone do Sapphire."
+    desc="Paints the image between two colors by brightness, just like Sapphire&#x27;s S_DuoTone."
     desc-en="Paints the image between two colors by brightness, just like Sapphire's S_DuoTone."
     category="color"
     tags="s_duotone,duotone,duo tone,duas cores,sapphire,boris,colorizar,gradiente,after effects">

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.defocus"
-    name="Desfoque Perda de Foco (Blurrr)"
+    name="Defocus (Blurrr)"
     name-en="Defocus (Blurrr)"
-    desc="Desfoque macio + inchaço de brilho nas luzes — fora de foco."
+    desc="Soft blur plus highlight swell — out-of-focus look."
     desc-en="Soft blur plus highlight swell — out-of-focus look."
     category="blur"
     tags="blurrr,defocus,focus,soft,bloom,desfoque,blur">
@@ -11,9 +11,9 @@
     <params>
         <texture id="inputImg" src="content" />
         <texture id="hblur" src="buffer" />
-        <slider id="radius"   label="Raio" default="16.0" min="0.0" max="80.0" passo="0.5" />
-        <slider id="highlight" label="Brilho das luzes" default="0.4" min="0.0" max="2.0" passo="0.01" />
-        <slider id="threshold" label="Limiar" default="0.6" min="0.0" max="1.0" passo="0.01" />
+        <slider id="radius"   label="Radius" default="16.0" min="0.0" max="80.0" passo="0.5" />
+        <slider id="highlight" label="Highlight Brightness" default="0.4" min="0.0" max="2.0" passo="0.01" />
+        <slider id="threshold" label="Threshold" default="0.6" min="0.0" max="1.0" passo="0.01" />
     </params>
 
     <passes>

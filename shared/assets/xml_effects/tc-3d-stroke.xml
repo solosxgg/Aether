@@ -19,7 +19,7 @@
     id="nova.effect.tc-3d-stroke"
     name="3D Stroke"
     name-en="3D Stroke"
-    desc="Traço de luz girando em 3D, com perspectiva, brilho e começo/fim animáveis. Inspirado no 3D Stroke do Trapcode (formas prontas)."
+    desc="A light stroke spinning in 3D with perspective, glow and animatable start/end. Inspired by Trapcode 3D Stroke (preset shapes)."
     desc-en="A light stroke spinning in 3D with perspective, glow and animatable start/end. Inspired by Trapcode 3D Stroke (preset shapes)."
     category="generate"
     blend="true"

@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.lego"
-    name="Blocos de Lego (Blurrr)"
+    name="Lego (Blurrr)"
     name-en="Lego (Blurrr)"
-    desc="Converte a imagem em pinos de brinquedo — pixel art 3D."
+    desc="Turns the image into toy studs — 3D pixel art."
     desc-en="Turns the image into toy studs — 3D pixel art."
     category="stylize"
     tags="blurr,lego,brick,studs,mosaic,pixel">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="size"     label="Tamanho"    default="48.0" min="8.0" max="200.0" step="1.0" />
-        <slider id="depth"    label="Relevo"     default="0.5"  min="0.0" max="1.0"   step="0.01" />
+        <slider id="size"     label="Size"    default="48.0" min="8.0" max="200.0" step="1.0" />
+        <slider id="depth"    label="Emboss"     default="0.5"  min="0.0" max="1.0"   step="0.01" />
         <slider id="studSize" label="Pino"       default="0.35" min="0.1" max="0.5"   step="0.01" />
     </params>
 

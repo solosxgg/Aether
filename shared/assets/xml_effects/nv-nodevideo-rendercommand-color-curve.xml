@@ -12,8 +12,8 @@
     id="nv.effect.nodevideo-rendercommand-color-curve"
     name="Rendercommand Color Curve (NV)"
     name-en="Rendercommand Color Curve (NV)"
-    desc="NodeVideo effect 'NodeVideo/RenderCommand_color_curve', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RenderCommand_color_curve', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RenderCommand_color_curve&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RenderCommand_color_curve&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

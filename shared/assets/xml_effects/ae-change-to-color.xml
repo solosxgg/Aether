@@ -10,7 +10,7 @@
     id="nova.effect.ae.changetocolor"
     name="Change to Color"
     name-en="Change to Color"
-    desc="O Change to Color do AE: troca cor-alvo por outra com tolerancia H/L/S. EXATO."
+    desc="AE&#x27;s Change to Color: swaps a target color with another using H/L/S tolerance. EXACT."
     desc-en="AE's Change to Color: swaps a target color with another using H/L/S tolerance. EXACT."
     category="color"
     tags="change to color,trocar cor,color replace,hls,ae,adobe">

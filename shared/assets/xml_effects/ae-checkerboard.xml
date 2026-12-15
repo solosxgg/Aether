@@ -11,7 +11,7 @@
     id="nova.effect.ae.checkerboard"
     name="Checkerboard"
     name-en="Checkerboard"
-    desc="O Checkerboard do AE: padrao xadrez com duas cores, tamanho, ancora e amaciamento. EXATO."
+    desc="AE&#x27;s Checkerboard: two-color checker pattern with size, anchor and feathering. EXACT."
     desc-en="AE's Checkerboard: two-color checker pattern with size, anchor and feathering. EXACT."
     category="generate"
     tags="checkerboard,xadrez,padrao,gerador,ae,adobe">

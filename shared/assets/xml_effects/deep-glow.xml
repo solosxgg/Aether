@@ -83,9 +83,9 @@
 <effect
     id="nova.effect.deepglow"
     alcance="raio*13.8"
-    name="Luz profunda"
+    name="Deep Glow"
     name-en="Deep Glow"
-    desc="Glow em luz linear, somado em quatro escalas. Halo com núcleo quente e cauda longa, como luz de verdade."
+    desc="Linear-light bloom summed over four scales: hot core, long tail."
     desc-en="Linear-light bloom summed over four scales: hot core, long tail."
     category="stylize"
     blend="mode"
@@ -111,20 +111,20 @@
         <!-- Os padrões são os do print do snow (22/09): limiar baixo, raio e força altos. -->
         <slider id="limiar" label="Threshold" default="0.08" min="0.0" max="1.0"
                 step="0.01" snap="0.5" ticks="0.0,0.5,1.0" />
-        <slider id="raio" label="Raio" default="48.0" min="1.0" max="120.0" step="0.5" snap="48.0" />
-        <slider id="intensidade" label="Intensidade" default="2.9" min="0.0" max="6.0"
+        <slider id="raio" label="Radius" default="48.0" min="1.0" max="120.0" step="0.5" snap="48.0" />
+        <slider id="intensidade" label="Intensity" default="2.9" min="0.0" max="6.0"
                 step="0.05" snap="1.0" />
 
-        <slider id="cauda" group="Forma da luz" label="Cauda" default="0.5"
+        <slider id="cauda" group="Light Shape" label="Tail" default="0.5"
                 min="0.0" max="1.0" step="0.01" snap="0.5" />
-        <slider id="joelho" group="Forma da luz" label="Suavidade do corte" default="0.15"
+        <slider id="joelho" group="Light Shape" label="Cut Softness" default="0.15"
                 min="0.01" max="0.5" step="0.01" />
 
-        <color id="cor" group="Cor e saída" label="Cor da luz" default="#FFFFFF" />
-        <slider id="dispersao" group="Cor e saída" label="Dispersão" default="0.0"
+        <color id="cor" group="Color &amp; Output" label="Light Color" default="#FFFFFF" />
+        <slider id="dispersao" group="Color &amp; Output" label="Dispersion" default="0.0"
                 min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <switch id="comprimir" group="Cor e saída" label="Comprimir estouros" default="true" />
-        <switch id="soLuz" group="Cor e saída" label="Mostrar só a luz" default="false" />
+        <switch id="comprimir" group="Color &amp; Output" label="Compress Highlights" default="true" />
+        <switch id="soLuz" group="Color &amp; Output" label="Show Light Only" default="false" />
     </params>
 
     <preview amostra="foto" />

@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-assetstore-toon"
     name="Toon (NV)"
     name-en="Toon (NV)"
-    desc="NodeVideo Asset Store effect 'toon', decompiled do bundle .unity3d."
-    desc-en="NodeVideo Asset Store effect 'toon', decompiled do bundle .unity3d."
+    desc="NodeVideo Asset Store effect &#x27;toon&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo Asset Store effect &#x27;toon&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

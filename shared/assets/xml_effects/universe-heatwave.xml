@@ -40,9 +40,9 @@
 -->
 <effect
     id="nova.effect.universe.heatwave"
-    name="Onda de calor"
+    name="Heatwave"
     name-en="Heatwave"
-    desc="Ondulação de ar quente subindo em frente da imagem, com ruído rolando para cima e mais força embaixo."
+    desc="Hot-air shimmer rising up the image, driven by scrolling noise with falloff from the bottom."
     desc-en="Hot-air shimmer rising up the image, driven by scrolling noise with falloff from the bottom."
     category="distort"
     blend="mode"
@@ -52,28 +52,28 @@
         <texture id="inputImg" src="content" />
 
         <!-- Deslocamento máximo, em fração da largura. 0.01 ≈ 1% da tela. -->
-        <slider id="forca" label="Força"
+        <slider id="forca" label="Strength"
                 default="0.012" min="0.0" max="0.08" step="0.001" snap="0.0" />
 
         <!-- Quantas "lâminas" de calor cabem na vertical. Baixo = lâminas
              gordas (asfalto no verão); alto = rendilhado (vela). -->
-        <slider id="frequencia" label="Frequência"
+        <slider id="frequencia" label="Frequency"
                 default="6.0" min="1.0" max="40.0" step="0.5" snap="6.0,12.0" />
 
         <!-- Velocidade com que o ruído sobe, em unidades de fração da tela
              por segundo. -->
-        <slider id="velocidade" label="Velocidade de subida"
+        <slider id="velocidade" label="Rise Speed"
                 default="0.35" min="0.0" max="2.0" step="0.01" snap="0.0" />
 
         <!-- 0 = o efeito é uniforme; 1 = concentrado perto da base, desaparece
              no topo. Falloff exponencial (`pow(v, 1+4*base)`) para a transição
              não parecer linear. -->
-        <slider id="forcaBase" label="Peso no chão"
+        <slider id="forcaBase" label="Floor Weight"
                 default="0.6" min="0.0" max="1.0" step="0.02" snap="0.0,0.5,1.0" />
 
         <!-- Inverte para o calor "subir" de cima para baixo (forno de cabeça
              para baixo, cena de perseguição filmada a 90°). -->
-        <switch id="inverter" label="Inverter direção" default="false" />
+        <switch id="inverter" label="Reverse Direction" default="false" />
     </params>
 
     <preview amostra="personagem">

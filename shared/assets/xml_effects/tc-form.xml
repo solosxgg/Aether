@@ -17,7 +17,7 @@
     id="nova.effect.tc-form"
     name="Form"
     name-en="Form"
-    desc="Grade de pontos que sobem pelo brilho da camada e ondulam. Inspirado no Form do Trapcode (grade 2D)."
+    desc="A grid of dots that rise with the layer&#x27;s brightness and ripple. Inspired by Trapcode Form (2D grid)."
     desc-en="A grid of dots that rise with the layer's brightness and ripple. Inspired by Trapcode Form (2D grid)."
     category="generate"
     tags="form,trapcode,grade,grid,pontos,dots,particulas,displacement,deslocamento,onda,wave">

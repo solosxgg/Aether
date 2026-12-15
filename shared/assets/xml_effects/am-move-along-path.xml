@@ -32,9 +32,9 @@
 -->
 <effect
     id="nova.effect.am-move-along-path"
-    name="Mover ao longo do caminho"
+    name="Move Along Path"
     name-en="Move Along Path"
-    desc="Posiciona a camada num ponto ao longo do contorno da camada imediatamente abaixo — ou da camada mãe (o Move Along Path do Alight Motion)."
+    desc="Positions the layer at a point partway along the outline path of the layer immediately beneath — or of its parent layer (Alight Motion&#x27;s Move Along Path)."
     desc-en="Positions the layer at a point partway along the outline path of the layer immediately beneath — or of its parent layer (Alight Motion's Move Along Path)."
     category="distort"
     stage="transform"
@@ -45,11 +45,11 @@
 
         <spinner id="progress" label="Progresso" default="0.0" min="0.0" max="1.0" step="0.001" type="percent"
             ticks="-1.0,0.0,1.0" />
-        <spinner id="angle" label="Orientação" default="0.0" min="-1800.0" max="1800.0" step="1" type="angle"
+        <spinner id="angle" label="Orientation" default="0.0" min="-1800.0" max="1800.0" step="1" type="angle"
             ticks="-90,-45,0,45,90" />
-        <switch id="tangent" label="Girar Automaticamente" default="true" />
-        <spinner id="inset" label="Inserção/Desvio" default="0.0" min="-500.0" max="500.0" step="1" ticks="0.0" />
-        <point id="offset" label="Deslocamento" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
+        <switch id="tangent" label="Auto Rotate" default="true" />
+        <spinner id="inset" label="Inset/Offset" default="0.0" min="-500.0" max="500.0" step="1" ticks="0.0" />
+        <point id="offset" label="Offset" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
     </params>
 

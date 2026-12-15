@@ -30,9 +30,9 @@
 -->
 <effect
     id="nova.effect.am-drawing-progress"
-    name="Avanço do desenho"
+    name="Drawing Progress"
     name-en="Drawing Progress"
-    desc="Recorta o início e o fim do contorno vetorial da camada de forma que ele seja desenhado apenas parcialmente (o Drawing Progress do Alight Motion)."
+    desc="Trims the start and end of the layer&#x27;s vector outline so it is drawn only partially (Alight Motion&#x27;s Drawing Progress)."
     desc-en="Trims the start and end of the layer's vector outline so it is drawn only partially (Alight Motion's Drawing Progress)."
     category="stylize"
     stage="vector"
@@ -41,7 +41,7 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="start" label="Início" default="0.0" min="0.0" max="100.0" step="0.1" />
+        <spinner id="start" label="Start" default="0.0" min="0.0" max="100.0" step="0.1" />
         <spinner id="end" label="Fim" default="100.0" min="0.0" max="100.0" step="0.1" />
     </params>
 

@@ -28,9 +28,9 @@
 <effect
     id="nova.effect.shatter"
     catalog="false"
-    name="Estilhaçar"
+    name="Shatter"
     name-en="Shatter"
-    desc="A camada explode em pedaços 3D: vidro, tijolos, quebra-cabeça. Força, física, luz e espessura, como no After Effects."
+    desc="Explodes the layer into extruded 3D pieces — glass, bricks, puzzle — with forces, physics and lighting."
     desc-en="Explodes the layer into extruded 3D pieces — glass, bricks, puzzle — with forces, physics and lighting."
     category="stylize"
     stage="shatter3d"
@@ -41,7 +41,7 @@
 
         <!-- ================================= O PRINCIPAL ================================ -->
         <selector id="render" label="Render" default="0" options="All|Layer|Pieces" />
-        <switch id="reverse" label="Ao contrário (os pedaços voltam)" default="false" />
+        <switch id="reverse" label="Reverse (Pieces Return)" default="false" />
 
         <!-- ==================================== SHAPE =================================== -->
         <selector id="pattern" group="Shape" label="Pattern" default="0"
@@ -112,7 +112,7 @@
                   options="Draft|Preview|High|Export" />
 
         <!-- ==================================== EXTRA =================================== -->
-        <slider id="seed" group="Extra" label="Semente" type="integer"
+        <slider id="seed" group="Extra" label="Seed" type="integer"
                 default="0" min="0" max="100" step="1" />
     </params>
 

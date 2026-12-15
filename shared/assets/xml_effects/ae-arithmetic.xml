@@ -18,7 +18,7 @@
     id="nova.effect.ae.arithmetic"
     name="Arithmetic"
     name-en="Arithmetic"
-    desc="O Arithmetic do AE: 10 operadores exatos entre canal e valor (AND/OR/XOR/ADD/SUB/MUL/SCREEN/DIFF/LIGHTER/DARKER). EXATO."
+    desc="AE&#x27;s Arithmetic: 10 exact operators between channel and value. EXACT."
     desc-en="AE's Arithmetic: 10 exact operators between channel and value. EXACT."
     category="color"
     tags="arithmetic,aritmetica,canal,operador,bitwise,ae,adobe">

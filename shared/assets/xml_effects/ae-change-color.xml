@@ -12,7 +12,7 @@
     id="nova.effect.ae.changecolor"
     name="Change Color"
     name-en="Change Color"
-    desc="O Change Color do AE: ajusta H/L/S dos pixels proximos de uma cor-alvo. EXATO."
+    desc="AE&#x27;s Change Color: shifts H/L/S for pixels near a target color. EXACT."
     desc-en="AE's Change Color: shifts H/L/S for pixels near a target color. EXACT."
     category="color"
     tags="change color,troca cor,hls,ae,adobe">

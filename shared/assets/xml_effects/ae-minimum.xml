@@ -10,7 +10,7 @@
     id="nova.effect.ae.minimum"
     name="Minimum"
     name-en="Minimum"
-    desc="O Minimum do AE: erode — pixel vira o menor valor da vizinhanca de raio N. EXATO."
+    desc="AE&#x27;s Minimum: erode — pixel becomes the smallest value in a radius-N neighborhood. EXACT."
     desc-en="AE's Minimum: erode — pixel becomes the smallest value in a radius-N neighborhood. EXACT."
     category="stylize"
     tags="minimum,erode,morph,shrink,ae,adobe">

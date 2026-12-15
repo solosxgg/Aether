@@ -6,7 +6,7 @@
     id="nova.effect.capcut.paper"
     name="Paper (CapCut)"
     name-en="Paper (CapCut)"
-    desc="Textura de papel sobre a imagem."
+    desc="Paper texture overlay."
     desc-en="Paper texture overlay."
     category="capcut"
     blend="mode"
@@ -14,8 +14,8 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="strength" label="Força" default="0.3" min="0.0" max="1.0" step="0.01" />
-        <slider id="scale" label="Escala" default="1.0" min="0.2" max="3.0" step="0.05" />
+        <slider id="strength" label="Strength" default="0.3" min="0.0" max="1.0" step="0.01" />
+        <slider id="scale" label="Scale" default="1.0" min="0.2" max="3.0" step="0.05" />
     </params>
 
     <shader><![CDATA[

@@ -49,9 +49,9 @@
 -->
 <effect
     id="nova.effect.node-cross-blur"
-    name="Desfoque cruzado (Node)"
+    name="Cross Blur (Node Video)"
     name-en="Cross Blur (Node Video)"
-    desc="Borra a camada em cruz, na horizontal e na vertical, em luz linear (o Cross Blur do Node Video)."
+    desc="Blurs the layer in a cross, horizontally and vertically, in linear light (Node Video&#x27;s Cross Blur)."
     desc-en="Blurs the layer in a cross, horizontally and vertically, in linear light (Node Video's Cross Blur)."
     category="blur"
     tags="desfoque,cruzado,cruz,horizontal,vertical,estrela,cross,cross blur,node video,nodevideo"
@@ -62,10 +62,10 @@
         <texture id="inputImg" src="content" precision="highp" />
 
         <!-- Inteiro PRESO do Node (Clamp ligado, 1..128). -->
-        <slider id="samples" label="Amostras" default="64" min="1" max="128" step="1" type="integer" />
+        <slider id="samples" label="Samples" default="64" min="1" max="128" step="1" type="integer" />
         <!-- O Vector2 do Node, os dois braços da cruz em fração da tela: dois números crus, que vão ao uniform como
              estão. O `AboveZero` do Node: preso em ≥ 0, sem teto. -->
-        <point id="radius" label="Raio" spinner="true" vetor="true" defaultX="0.1" defaultY="0.1" min="0.0"
+        <point id="radius" label="Radius" spinner="true" vetor="true" defaultX="0.1" defaultY="0.1" min="0.0"
             max="1000.0" step="0.001" />
 
         <!-- Os RTs do Node (sRGB de 8 bits, pré-multiplicados em luz linear): a camada e a saída. -->

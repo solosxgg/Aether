@@ -27,7 +27,7 @@
     id="nova.effect.sdistort"
     name="S_Distort"
     name-en="S_Distort"
-    desc="O Distort do Sapphire: o brilho da própria imagem a entorta, como um vidro irregular, igual ao After Effects."
+    desc="Sapphire&#x27;s Distort: the image&#x27;s own brightness warps it, like uneven glass, as in After Effects."
     desc-en="Sapphire's Distort: the image's own brightness warps it, like uneven glass, as in After Effects."
     category="distort"
     stage="distortrgb"

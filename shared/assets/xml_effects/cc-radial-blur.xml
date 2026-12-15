@@ -55,7 +55,7 @@
     id="nova.effect.ccradialblur"
     name="CC Radial Blur"
     name-en="CC Radial Blur"
-    desc="O CC Radial Blur do After Effects, conta por conta: zoom ou giro em volta de um centro, nos seis tipos do plugin."
+    desc="After Effects&#x27; CC Radial Blur, step by step: zoom or spin around a centre, in all six of the plugin&#x27;s types."
     desc-en="After Effects' CC Radial Blur, step by step: zoom or spin around a centre, in all six of the plugin's types."
     category="blur"
     pontos="camada"

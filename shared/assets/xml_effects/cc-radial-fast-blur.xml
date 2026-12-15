@@ -24,7 +24,7 @@
     id="nova.effect.ccradialfastblur"
     name="CC Radial Fast Blur"
     name-en="CC Radial Fast Blur"
-    desc="Desfoque radial rápido do After Effects (CycoreFX): rastros que saem do centro, com Zoom Standard, Brightest ou Darkest, com o mesmo resultado do AE."
+    desc="After Effects&#x27; fast radial blur (CycoreFX): streaks from the center, with Standard, Brightest or Darkest zoom, matching After Effects."
     desc-en="After Effects' fast radial blur (CycoreFX): streaks from the center, with Standard, Brightest or Darkest zoom, matching After Effects."
     category="blur"
     stage="radialfastblur"

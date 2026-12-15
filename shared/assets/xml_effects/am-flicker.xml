@@ -38,9 +38,9 @@
 -->
 <effect
     id="nova.effect.am-flicker"
-    name="Cintilação"
+    name="Flicker"
     name-en="Flicker"
-    desc="A camada oscila aleatoriamente, ajustando a opacidade de forma automática ao longo do tempo (o Flicker do Alight Motion)."
+    desc="Randomly flickers the layer by automatically adjusting the opacity over time (Alight Motion&#x27;s Flicker)."
     desc-en="Randomly flickers the layer by automatically adjusting the opacity over time (Alight Motion's Flicker)."
     category="opacity"
     stage="transform"
@@ -49,10 +49,10 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="freq" label="Frequência" default="7.0" min="0.05" max="10.0" step="0.01" type="hz" />
-        <spinner id="mag" label="Intensidade" default="0.75" min="0.0" max="1.0" step="0.01" />
-        <spinner id="seed" label="Semente" default="0.0" min="0.0" max="10.0" step="0.1" />
-        <selector id="basis" label="Base" style="radio" options="Tempo|Posição" default="0" />
+        <spinner id="freq" label="Frequency" default="7.0" min="0.05" max="10.0" step="0.01" type="hz" />
+        <spinner id="mag" label="Intensity" default="0.75" min="0.0" max="1.0" step="0.01" />
+        <spinner id="seed" label="Seed" default="0.0" min="0.0" max="10.0" step="0.1" />
+        <selector id="basis" label="Base" style="radio" options="Time|Position" default="0" />
     </params>
 
     <shader><![CDATA[

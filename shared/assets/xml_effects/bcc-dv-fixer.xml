@@ -10,7 +10,7 @@
     id="nova.effect.bccdvfixer"
     name="BCC DV Fixer"
     name-en="BCC DV Fixer"
-    desc="O DV Fixer do BCC: corrige cor 'esticada' e chroma bleed de video DV antigo. APROXIMADO."
+    desc="BCC&#x27;s DV Fixer: corrects &#x27;stretched&#x27; colors and chroma bleed from old DV footage. APPROXIMATE."
     desc-en="BCC's DV Fixer: corrects 'stretched' colors and chroma bleed from old DV footage. APPROXIMATE."
     category="color"
     tags="bcc dv fixer,dv fixer,chroma bleed,artefatos,video antigo,boris,bcc">

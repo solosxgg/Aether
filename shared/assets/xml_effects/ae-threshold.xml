@@ -8,7 +8,7 @@
     id="nova.effect.ae.threshold"
     name="Threshold"
     name-en="Threshold"
-    desc="O Threshold do AE: luma Rec. 601 binarizada contra o level — preto-e-branco puro. EXATO."
+    desc="AE&#x27;s Threshold: Rec. 601 luma binarized against level — pure black-and-white. EXACT."
     desc-en="AE's Threshold: Rec. 601 luma binarized against level — pure black-and-white. EXACT."
     category="color"
     tags="threshold,limiar,binarizar,preto e branco,ae,adobe">

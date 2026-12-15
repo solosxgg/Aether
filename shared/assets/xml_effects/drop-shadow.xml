@@ -11,9 +11,9 @@
 -->
 <effect
     id="nova.effect.dropshadow"
-    name="Sombra projetada"
+    name="Drop Shadow"
     name-en="Drop Shadow"
-    desc="Sombra com deslocamento, desfoque e cor. Funciona com o recorte da camada."
+    desc="Shadow cast from the layer alpha, with angle and softness."
     desc-en="Shadow cast from the layer alpha, with angle and softness."
     category="stylize"
     tags="sombra,profundidade,contorno,shadow">
@@ -29,16 +29,16 @@
              alguém acrescentar uma linha usando a função para o arquivo parar
              de compilar. Renomeado, com migração para os projetos já salvos —
              ver `EffectDto.toModel`. -->
-        <slider id="reach" label="Distância" default="16.0" min="0.0" max="200.0" step="1.0" />
-        <slider id="angle" label="Ângulo" default="135.0" min="-180.0" max="180.0" step="1.0"
+        <slider id="reach" label="Distance" default="16.0" min="0.0" max="200.0" step="1.0" />
+        <slider id="angle" label="Angle" default="135.0" min="-180.0" max="180.0" step="1.0"
                 ticks="-90.0,0.0,90.0" snap="0.0,45.0,90.0,135.0,180.0,-45.0,-90.0,-135.0" />
-        <slider id="softness" label="Suavidade" default="12.0" min="0.0" max="80.0" step="1.0" />
-        <slider id="opacity" label="Opacidade" default="0.6" min="0.0" max="1.0" step="0.01" />
-        <color id="shadowColor" label="Cor" default="#000000" />
+        <slider id="softness" label="Smoothness" default="12.0" min="0.0" max="80.0" step="1.0" />
+        <slider id="opacity" label="Opacity" default="0.6" min="0.0" max="1.0" step="0.01" />
+        <color id="shadowColor" label="Color" default="#000000" />
         <!-- O "Shadow Only" do After Effects: devolve só a sombra, sem a camada
              por cima. Serve para montar a sombra numa camada separada — com
              outra mesclagem, outra máscara ou atrás de um elemento diferente. -->
-        <switch id="shadowOnly" label="Só a sombra" default="false" />
+        <switch id="shadowOnly" label="Shadow Only" default="false" />
     </params>
 
     <!-- Na vitrine, a sombra padrão some atrás da amostra: longe e escura. (vitrine, 0.664.0) -->

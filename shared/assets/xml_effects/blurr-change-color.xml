@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurr.change_color"
-    name="Trocar Cor (Blurrr)"
+    name="Change Color (Blurrr)"
     name-en="Change Color (Blurrr)"
-    desc="Substitui um matiz por outro preservando luminância."
+    desc="Replaces one hue with another keeping luminance."
     desc-en="Replaces one hue with another keeping luminance."
     category="color"
     tags="blurr,changecolor,replace,hue">
 
     <params>
         <texture id="inputImg" src="content" />
-        <color id="from"  label="De"   default="#ffff0000" />
-        <color id="to"    label="Para" default="#ff00bfff" />
-        <slider id="tolerance" label="Tolerância" default="0.15" min="0.0" max="0.5" step="0.005" />
-        <slider id="softness"  label="Suavidade"  default="0.1"  min="0.0" max="0.5" step="0.005" />
+        <color id="from"  label="From"   default="#ffff0000" />
+        <color id="to"    label="To" default="#ff00bfff" />
+        <slider id="tolerance" label="Tolerance" default="0.15" min="0.0" max="0.5" step="0.005" />
+        <slider id="softness"  label="Smoothness"  default="0.1"  min="0.0" max="0.5" step="0.005" />
     </params>
 
     <shader><![CDATA[

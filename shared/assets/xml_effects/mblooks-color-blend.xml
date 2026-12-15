@@ -20,7 +20,7 @@
     id="nova.effect.mblooks.colorblend"
     name="Looks: Color Blend"
     name-en="Looks: Color Blend"
-    desc="A ferramenta Color Blend do Magic Bullet Looks: um filtro de cor na frente da lente, que multiplica a imagem pela cor, no linear."
+    desc="Magic Bullet Looks&#x27; Color Blend tool: a color filter in front of the lens that multiplies the image by the color, in linear light."
     desc-en="Magic Bullet Looks' Color Blend tool: a color filter in front of the lens that multiplies the image by the color, in linear light."
     category="looks"
     stage="mblooks"

@@ -6,7 +6,7 @@
     id="nova.effect.capcut.fade.in"
     name="Fade In (CapCut)"
     name-en="Fade In (CapCut)"
-    desc="Fade do preto na entrada."
+    desc="Fade-in from black."
     desc-en="Fade-in from black."
     category="capcut"
     blend="mode"
@@ -14,7 +14,7 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="duration" label="Duração" default="0.3" min="0.05" max="1.0" step="0.01" />
+        <slider id="duration" label="Duration" default="0.3" min="0.05" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

@@ -32,9 +32,9 @@
 -->
 <effect
     id="nova.effect.handwriting"
-    name="Escrita à mão"
+    name="Handwriting Reveal"
     name-en="Handwriting Reveal"
-    desc="Revela a camada como se estivesse sendo escrita à mão, com uma ponta de caneta acompanhando o traço."
+    desc="Reveals the layer as if handwritten, with a glowing pen tip riding the stroke."
     desc-en="Reveals the layer as if handwritten, with a glowing pen tip riding the stroke."
     category="text"
     tags="escrita,mao,caneta,manuscrito,assinatura,handwriting,pen,ink,caligrafia,texto,stopmotion">
@@ -42,32 +42,32 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="duration" label="Duração da escrita"
+        <slider id="duration" label="Write Duration"
                 default="1.2" min="0.1" max="6.0" step="0.1" snap="1.2" />
 
-        <slider id="startDelay" label="Começar depois de"
+        <slider id="startDelay" label="Start After"
                 default="0.0" min="0.0" max="5.0" step="0.1" snap="0.0" />
 
-        <slider id="angle" label="Direção da escrita"
+        <slider id="angle" label="Write Direction"
                 default="0.0" min="-180.0" max="180.0" step="1.0" type="angle"
                 snap="0.0,90.0,-90.0,180.0" />
 
-        <switch id="invert" label="Apagar em vez de escrever" default="false" />
+        <switch id="invert" label="Erase Instead of Draw" default="false" />
 
-        <slider id="feather" label="Suavidade da borda"
+        <slider id="feather" label="Edge Smoothness"
                 default="0.03" min="0.0" max="0.3" step="0.005" snap="0.03" />
 
-        <slider id="wobble" label="Irregularidade do traço"
+        <slider id="wobble" label="Stroke Roughness"
                 default="0.05" min="0.0" max="0.25" step="0.005" snap="0.05" />
 
-        <slider id="wobbleFreq" label="Frequência da irregularidade"
+        <slider id="wobbleFreq" label="Roughness Frequency"
                 default="8.0" min="1.0" max="30.0" step="0.5" snap="8.0" />
 
-        <switch id="showTip" group="Ponta da caneta" label="Mostrar a ponta" default="true" />
-        <color id="tipColor" group="Ponta da caneta" label="Cor" default="#FFFFFF" />
-        <slider id="tipSize" group="Ponta da caneta" label="Tamanho"
+        <switch id="showTip" group="Pen Tip" label="Show Tip" default="true" />
+        <color id="tipColor" group="Pen Tip" label="Color" default="#FFFFFF" />
+        <slider id="tipSize" group="Pen Tip" label="Size"
                 default="0.035" min="0.0" max="0.15" step="0.005" snap="0.035" />
-        <slider id="tipIntensity" group="Ponta da caneta" label="Brilho"
+        <slider id="tipIntensity" group="Pen Tip" label="Brightness"
                 default="1.5" min="0.0" max="5.0" step="0.05" snap="1.0" />
     </params>
 

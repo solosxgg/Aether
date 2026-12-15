@@ -6,7 +6,7 @@
     id="nova.effect.capcut.ghost"
     name="Ghost (CapCut)"
     name-en="Ghost (CapCut)"
-    desc="Três cópias fantasmas sobre a imagem."
+    desc="Three ghost echoes layered over the image."
     desc-en="Three ghost echoes layered over the image."
     category="capcut"
     blend="mode"
@@ -14,8 +14,8 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="offset" label="Distância" default="0.015" min="0.0" max="0.1" step="0.001" />
-        <slider id="alpha" label="Opacidade" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="offset" label="Distance" default="0.015" min="0.0" max="0.1" step="0.001" />
+        <slider id="alpha" label="Opacity" default="0.5" min="0.0" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

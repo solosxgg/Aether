@@ -46,9 +46,9 @@
 -->
 <effect
     id="nova.effect.am-displacement-map"
-    name="Mapa de deslocamento"
+    name="Displacement Map (AM)"
     name-en="Displacement Map (AM)"
-    desc="Desloca os pixels do plano de fundo com base na cor da camada (o Displacement Map do Alight Motion)."
+    desc="Displaces pixels in the background based on the color of pixels in the layer (Alight Motion&#x27;s Displacement Map)."
     desc-en="Displaces pixels in the background based on the color of pixels in the layer (Alight Motion's Displacement Map)."
     category="distort"
     tags="mapa de deslocamento,deslocamento,deslocar,mapa,distorcer,fundo,vidro,glitch,displacement map,displace,luma map,warp,alight motion"
@@ -60,13 +60,13 @@
         <texture id="comp" src="backdrop" />
 
         <!-- `<point>` do AM sem atributos: (0, 0), ±9999 e passo 1 (`readPointParam`), número cru. -->
-        <point id="offs" label="Deslocamento" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
+        <point id="offs" label="Offset" spinner="true" defaultX="0.0" defaultY="0.0" min="-9999.0"
             max="9999.0" step="1.0" />
         <selector id="typex" label="X" style="radio" options="Lum|R|G|B" default="1" />
         <selector id="typey" label="Y" style="radio" options="Lum|R|G|B" default="2" />
-        <selector id="edges" label="Arestas" style="radio" options="Repetir|Espelhar|Claro|Ladrilho" default="1" />
-        <switch id="fromctr" label="A partir do centro" default="false" />
-        <switch id="invert" label="Inverter" default="false" />
+        <selector id="edges" label="Arestas" style="radio" options="Repeat|Mirror|Light|Tile" default="1" />
+        <switch id="fromctr" label="From Center" default="false" />
+        <switch id="invert" label="Invert" default="false" />
     </params>
 
     <!-- Na vitrine, com o Deslocamento do padrão (0, 0) a camada some sobre o próprio fundo: a amostra mostra 120. -->

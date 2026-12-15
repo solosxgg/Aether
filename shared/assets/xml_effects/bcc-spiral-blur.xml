@@ -9,7 +9,7 @@
     id="nova.effect.bccspiralblur"
     name="BCC Spiral Blur"
     name-en="BCC Spiral Blur"
-    desc="O Spiral Blur do BCC: desfoque em espiral (radial + rotational) em torno de um centro. APROXIMADO."
+    desc="BCC&#x27;s Spiral Blur: spiral blur (radial + rotational combined) around a center. APPROXIMATE."
     desc-en="BCC's Spiral Blur: spiral blur (radial + rotational combined) around a center. APPROXIMATE."
     category="blur"
     tags="bcc spiral blur,spiral blur,vortex,espiral,desfoque radial,boris,bcc">

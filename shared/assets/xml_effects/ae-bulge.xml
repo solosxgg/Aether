@@ -12,7 +12,7 @@
     id="nova.effect.ae.bulge"
     name="Bulge (AE)"
     name-en="Bulge (AE)"
-    desc="O Bulge do AE: bolha ou afundamento radial em volta do centro. EXATO."
+    desc="AE&#x27;s Bulge: radial bulge or pinch around a center. EXACT."
     desc-en="AE's Bulge: radial bulge or pinch around a center. EXACT."
     category="distort"
     tags="bulge,bolha,distort,warp,ae,adobe">

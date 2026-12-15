@@ -30,9 +30,9 @@
 -->
 <effect
     id="nova.effect.repeatradial"
-    name="Repetir em volta"
+    name="Repeat Radial"
     name-en="Repeat Radial"
-    desc="Cópias da camada em círculo, em linha ou espalhadas, com giro e escala."
+    desc="Copies around a centre, in a line, or scattered."
     desc-en="Copies around a centre, in a line, or scattered."
     category="repeat"
     tags="repetir,radial,círculo,array,cópias,mandala">
@@ -40,33 +40,33 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="copies" label="Cópias"
+        <slider id="copies" label="Copies"
                 default="6" min="1" max="16" step="1" type="integer" />
-        <selector id="mode" label="Arranjo" default="0"
-                  options="Em círculo|Em linha|Espalhadas" />
-        <slider id="radius" label="Distância do centro"
+        <selector id="mode" label="Arrangement" default="0"
+                  options="Circular|Linear|Scattered" />
+        <slider id="radius" label="Distance from Center"
                 default="0.2" min="0.0" max="1.0" step="0.005" />
 
         <!-- ============================= Arranjo =========================== -->
-        <point id="center" group="Arranjo" label="Centro" defaultX="0.5" defaultY="0.5" />
-        <slider id="startAngle" group="Arranjo" label="Ângulo inicial"
+        <point id="center" group="Arrangement" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="startAngle" group="Arrangement" label="Start Angle"
                 default="0.0" min="0.0" max="360.0" step="1.0" type="angle" />
-        <slider id="arc" group="Arranjo" label="Abertura do arco"
+        <slider id="arc" group="Arrangement" label="Arc Angle"
                 default="360.0" min="10.0" max="360.0" step="1.0" type="angle" />
-        <slider id="lineAngle" group="Arranjo" label="Direção (em linha)"
+        <slider id="lineAngle" group="Arrangement" label="Direction (Linear)"
                 default="0.0" min="0.0" max="360.0" step="1.0" type="angle" />
-        <slider id="seed" group="Arranjo" label="Semente (espalhadas)"
+        <slider id="seed" group="Arrangement" label="Seed (Scattered)"
                 default="0" min="0" max="99" step="1" type="integer" />
 
         <!-- ========================= Cada cópia ============================ -->
-        <slider id="spin" group="Cada cópia" label="Girar a cópia"
+        <slider id="spin" group="Each Copy" label="Rotate Copy"
                 default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0" />
-        <switch id="faceCenter" group="Cada cópia" label="Apontar para o centro" default="false" />
-        <slider id="shrink" group="Cada cópia" label="Encolher a cada cópia"
+        <switch id="faceCenter" group="Each Copy" label="Point to Center" default="false" />
+        <slider id="shrink" group="Each Copy" label="Shrink per Copy"
                 default="0.0" min="-0.5" max="0.5" step="0.01" snap="0.0" />
-        <slider id="fade" group="Cada cópia" label="Apagar a cada cópia"
+        <slider id="fade" group="Each Copy" label="Fade per Copy"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <switch id="keepOriginal" group="Cada cópia" label="Manter a camada original" default="true" />
+        <switch id="keepOriginal" group="Each Copy" label="Keep Original Layer" default="true" />
     </params>
 
     <!-- Amostra: a figura solta no xadrez — a sombra/borda precisa de espaço transparente em volta (vitrine, 0.665.0). -->

@@ -31,7 +31,7 @@
     id="nova.effect.plasma"
     name="Plasma"
     name-en="Plasma"
-    desc="Cores líquidas somadas de senos em várias direções, animadas."
+    desc="Liquid colors from summed sines across directions, animated."
     desc-en="Liquid colors from summed sines across directions, animated."
     category="procedural"
     tags="plasma,demoscene,sinal,ondas,arco-íris,gerador,vga">
@@ -39,13 +39,13 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="scale" label="Escala"
+        <slider id="scale" label="Scale"
                 default="6.0" min="1.0" max="40.0" step="0.5" snap="0.0" />
-        <slider id="speed" label="Velocidade"
+        <slider id="speed" label="Speed"
                 default="1.0" min="0.0" max="5.0" step="0.05" snap="0.0" />
-        <slider id="colorShift" label="Deslocamento de cor"
+        <slider id="colorShift" label="Color Shift"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="blend" label="Sobre a imagem"
+        <slider id="blend" label="Over Image"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
     </params>
 

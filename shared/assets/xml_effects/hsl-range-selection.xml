@@ -37,9 +37,9 @@
 -->
 <effect
     id="nova.effect.hslrange"
-    name="Seleção por faixa HSL"
+    name="HSL Range Selection"
     name-en="HSL Range Selection"
-    desc="Seleciona por faixas de matiz, saturação e luminosidade — não por uma cor-alvo."
+    desc="Selects by hue/saturation/lightness ranges instead of distance to one color."
     desc-en="Selects by hue/saturation/lightness ranges instead of distance to one color."
     category="matte"
     tags="hsl,matiz,saturação,luminosidade,seleção,máscara,faixa,cor,chave">
@@ -47,26 +47,26 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="hue" label="Matiz (centro)"
+        <slider id="hue" label="Hue (Center)"
                 default="0.0" min="0.0" max="360.0" step="1.0" type="angle" snap="0.0" />
-        <slider id="hueRange" label="Faixa de matiz"
+        <slider id="hueRange" label="Hue Range"
                 default="30.0" min="0.0" max="180.0" step="1.0" snap="180.0" />
 
-        <slider id="satMin" label="Saturação mínima"
+        <slider id="satMin" label="Min Saturation"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="satMax" label="Saturação máxima"
+        <slider id="satMax" label="Max Saturation"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
 
-        <slider id="lightMin" label="Luminosidade mínima"
+        <slider id="lightMin" label="Min Lightness"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="lightMax" label="Luminosidade máxima"
+        <slider id="lightMax" label="Max Lightness"
                 default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
 
-        <slider id="softness" label="Suavidade"
+        <slider id="softness" label="Smoothness"
                 default="0.08" min="0.0" max="0.5" step="0.01" snap="0.08" />
 
-        <switch id="invert" label="Inverter a seleção" default="false" />
-        <switch id="showMask" label="Ver a seleção" default="false" />
+        <switch id="invert" label="Invert Selection" default="false" />
+        <switch id="showMask" label="Show Selection" default="false" />
     </params>
 
     <shader><![CDATA[

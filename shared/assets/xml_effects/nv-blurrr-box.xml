@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.box"
-    name="Desfoque Caixa (Blurrr)"
+    name="Box Blur (Blurrr)"
     name-en="Box Blur (Blurrr)"
-    desc="Média de blocos — borrão duro, estética crua."
+    desc="Block average — hard blur, raw look."
     desc-en="Block average — hard blur, raw look."
     category="blur"
     tags="blurrr,box,caixa,desfoque,blur,media">
@@ -11,8 +11,8 @@
     <params>
         <texture id="inputImg" src="content" />
         <texture id="hblur" src="buffer" />
-        <slider id="radius"     label="Raio" default="8.0" min="0.0" max="40.0" passo="0.5" />
-        <slider id="iterations" label="Iterações" default="2" min="1" max="4" passo="1" type="integer" />
+        <slider id="radius"     label="Radius" default="8.0" min="0.0" max="40.0" passo="0.5" />
+        <slider id="iterations" label="Iterations" default="2" min="1" max="4" passo="1" type="integer" />
     </params>
     <iterations param="iterations" />
     <passes>

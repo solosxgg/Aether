@@ -11,8 +11,8 @@
     id="nv.effect.nodevideo-reflection-iphone"
     name="Reflection Iphone (NV)"
     name-en="Reflection Iphone (NV)"
-    desc="NodeVideo effect 'NodeVideo/Reflection_iPhone', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Reflection_iPhone', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Reflection_iPhone&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Reflection_iPhone&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

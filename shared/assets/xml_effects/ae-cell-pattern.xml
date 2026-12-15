@@ -15,7 +15,7 @@
     id="nova.effect.ae.cellpattern"
     name="Cell Pattern"
     name-en="Cell Pattern"
-    desc="O Cell Pattern do AE: celulas Voronoi (Bubbles/Plates/Crystals). EXATO."
+    desc="AE&#x27;s Cell Pattern: Voronoi cells (Bubbles/Plates/Crystals). EXACT."
     desc-en="AE's Cell Pattern: Voronoi cells (Bubbles/Plates/Crystals). EXACT."
     category="generate"
     tags="cell pattern,voronoi,worley,generate,ae,adobe">

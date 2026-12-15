@@ -41,7 +41,7 @@
     id="nova.effect.sdistortchroma"
     name="S_DistortChroma"
     name-en="S_DistortChroma"
-    desc="O Distort Chroma do Sapphire: desloca a imagem pelo relevo do brilho dela e separa as cores em arco-íris."
+    desc="Sapphire&#x27;s Distort Chroma: warps the image by its own brightness relief and splits the colours into a spectrum."
     desc-en="Sapphire's Distort Chroma: warps the image by its own brightness relief and splits the colours into a spectrum."
     category="distort"
     tags="s_distortchroma,distort chroma,sapphire,aberração cromática,aberracao cromatica,chroma,rgb split,arco-íris,prisma,boris,after effects">

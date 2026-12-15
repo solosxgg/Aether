@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-assetstore-stretch-segment"
     name="Stretch Segment (NV)"
     name-en="Stretch Segment (NV)"
-    desc="NodeVideo Asset Store effect 'stretch_segment', decompiled do bundle .unity3d."
-    desc-en="NodeVideo Asset Store effect 'stretch_segment', decompiled do bundle .unity3d."
+    desc="NodeVideo Asset Store effect &#x27;stretch_segment&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo Asset Store effect &#x27;stretch_segment&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

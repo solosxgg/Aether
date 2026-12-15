@@ -9,7 +9,7 @@
     id="nova.effect.universe.glitch"
     name="Glitch (Universe)"
     name-en="Glitch (Universe)"
-    desc="O Glitch do Universe: faixas horizontais deslocadas + chroma shift em seletivo. APROXIMADO."
+    desc="Universe&#x27;s Glitch: shifted horizontal bands with selective chroma offset. APPROXIMATE."
     desc-en="Universe's Glitch: shifted horizontal bands with selective chroma offset. APPROXIMATE."
     category="distort"
     blend="mode"

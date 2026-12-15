@@ -50,9 +50,9 @@
 <effect
     id="nova.effect.lightning"
     alcance="0"
-    name="Raio"
+    name="Lightning"
     name-en="Lightning"
-    desc="Descarga elétrica entre dois pontos, com galhos, tremor e halo."
+    desc="An animated electric discharge between two points."
     desc-en="An animated electric discharge between two points."
     category="procedural"
     tags="raio,elétrico,relâmpago,energia,gerador,trovão">
@@ -60,28 +60,28 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <point id="fromAt" label="De onde sai" defaultX="0.2" defaultY="0.1" />
-        <point id="toAt" label="Onde chega" defaultX="0.8" defaultY="0.9" />
-        <slider id="thickness" label="Espessura"
+        <point id="fromAt" label="Origin Point" defaultX="0.2" defaultY="0.1" />
+        <point id="toAt" label="End Point" defaultX="0.8" defaultY="0.9" />
+        <slider id="thickness" label="Thickness"
                 default="0.25" min="0.02" max="2.0" step="0.01" />
 
         <!-- ============================== Forma ============================ -->
-        <slider id="chaos" group="Forma" label="Tremor"
+        <slider id="chaos" group="Shape" label="Shake"
                 default="0.12" min="0.0" max="0.5" step="0.005" snap="0.0" />
-        <slider id="detail" group="Forma" label="Detalhe do zigue-zague"
+        <slider id="detail" group="Shape" label="Zigzag Detail"
                 default="4" min="1" max="6" step="1" type="integer" />
-        <slider id="branches" group="Forma" label="Galhos"
+        <slider id="branches" group="Shape" label="Galhos"
                 default="3" min="0" max="5" step="1" type="integer" />
-        <slider id="speed" group="Forma" label="Velocidade"
+        <slider id="speed" group="Shape" label="Speed"
                 default="8.0" min="0.0" max="40.0" step="0.5" snap="0.0" />
-        <slider id="seed" group="Forma" label="Semente"
+        <slider id="seed" group="Shape" label="Seed"
                 default="0" min="0" max="99" step="1" type="integer" />
 
         <!-- ============================== Luz ============================== -->
-        <color id="boltColor" group="Luz" label="Cor" default="#FF7FB8FF" />
-        <slider id="glow" group="Luz" label="Halo"
+        <color id="boltColor" group="Light" label="Color" default="#FF7FB8FF" />
+        <slider id="glow" group="Light" label="Halo"
                 default="1.0" min="0.0" max="4.0" step="0.05" snap="0.0" />
-        <slider id="flicker" group="Luz" label="Piscada"
+        <slider id="flicker" group="Light" label="Piscada"
                 default="0.4" min="0.0" max="1.0" step="0.01" snap="0.0" />
 
         <!-- O desvio de cada ponto do caminho (coluna) de cada raio (linha 0 = o principal, 1..5 = os galhos). -->

@@ -7,7 +7,7 @@
     id="nova.effect.capcut.moody"
     name="Moody (CapCut)"
     name-en="Moody (CapCut)"
-    desc="Clima pesado, verde-teal nos escuros, pretos lifted."
+    desc="Moody, muted teal-green look with lifted blacks."
     desc-en="Moody, muted teal-green look with lifted blacks."
     category="capcut"
     blend="mode"
@@ -15,9 +15,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="intensity" label="Intensidade" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
-        <slider id="lift" label="Lift dos pretos" default="0.08" min="0.0" max="0.3" step="0.01" />
-        <slider id="desat" label="Dessaturação" default="0.35" min="0.0" max="1.0" step="0.01" />
+        <slider id="intensity" label="Intensity" default="1.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="lift" label="Black Lift" default="0.08" min="0.0" max="0.3" step="0.01" />
+        <slider id="desat" label="Desaturation" default="0.35" min="0.0" max="1.0" step="0.01" />
     </params>
 
     <shader><![CDATA[

@@ -38,9 +38,9 @@
 -->
 <effect
     id="nova.effect.oscillate"
-    name="Oscilar (Nova, até a 0.560)"
+    name="Oscillate (Nova, up to 0.560)"
     name-en="Oscillate (Nova, up to 0.560)"
-    desc="Faz a camada ir e voltar numa direção, em profundidade ou em órbita — igual ao Oscillate do Alight Motion."
+    desc="Moves the layer back and forth along an angle, in depth or in orbit — same as Alight Motion&#x27;s Oscillate."
     desc-en="Moves the layer back and forth along an angle, in depth or in orbit — same as Alight Motion's Oscillate."
     category="distort"
     stage="transform"
@@ -50,19 +50,19 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <selector id="direction" label="Direção" options="Ângulo|Profundidade|Órbita" default="0" />
+        <selector id="direction" label="Direction" options="Angle|Depth|Orbit" default="0" />
 
-        <slider id="angle" label="Ângulo" showIf="direction!=1"
+        <slider id="angle" label="Angle" showIf="direction!=1"
                 default="45.0" min="-3600.0" max="3600.0" step="0.1"
                 snap="-360.0,-270.0,-180.0,-90.0,-45.0,0.0,45.0,90.0,180.0,270.0,360.0" type="angle" />
 
-        <slider id="frequency" label="Frequência"
+        <slider id="frequency" label="Frequency"
                 default="2.0" min="0.0" max="16.0" step="0.01" snap="0.5,1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0" />
 
         <slider id="magnitude" label="Magnitude"
                 default="25.0" min="0.0" max="4000.0" step="1.0" snap="25.0" />
 
-        <selector id="wave" label="Onda" options="Senoidal|Triangular" default="0" />
+        <selector id="wave" label="Wave" options="Sine|Triangle" default="0" />
 
         <slider id="phase" label="Fase"
                 default="0.0" min="0.0" max="1000.0" step="0.01" snap="0.0,1.0,2.0,3.0,4.0,5.0" />

@@ -47,7 +47,7 @@
     id="nova.effect.aedirectionalblur"
     name="Directional Blur (AE)"
     name-en="Directional Blur (AE)"
-    desc="O Directional Blur do After Effects, igual pixel a pixel: borra a camada numa direção, como um objeto em movimento."
+    desc="After Effects&#x27; Directional Blur, pixel for pixel: blurs the layer along one direction, like motion."
     desc-en="After Effects' Directional Blur, pixel for pixel: blurs the layer along one direction, like motion."
     category="blur"
     tags="directional blur,desfoque direcional,motion blur,movimento,velocidade,rastro,after effects,adbe"

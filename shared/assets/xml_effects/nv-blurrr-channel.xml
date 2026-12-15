@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.channel"
-    name="Desfoque por Canal (Blurrr)"
+    name="Channel Blur (Blurrr)"
     name-en="Channel Blur (Blurrr)"
-    desc="Desfoque gaussiano separado por canal RGBA — foco químico."
+    desc="Per-channel Gaussian blur — chemical focus."
     desc-en="Per-channel Gaussian blur — chemical focus."
     category="blur"
     tags="blurrr,channel,canal,rgb,alpha,desfoque,blur">

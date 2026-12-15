@@ -20,11 +20,12 @@ struct GlXmlTexture {
     bool isContent = false;
     bool isBackdrop = false;
     bool isSrgb = false;
+    bool isHalf = false;
     float scale = 1.0f;
     int width = 0;
     int height = 0;
     int margin = 0;
-    unsigned int filter = 0x2600; // GL_NEAREST
+    unsigned int filter = 0x2601; // GL_LINEAR
     unsigned int wrap = 0x812F;   // GL_CLAMP_TO_EDGE
 };
 
@@ -45,6 +46,8 @@ struct GlXmlPass {
     std::vector<std::string> skipIfZero;
     std::pair<std::string, std::string> skipIfDifferent;
     std::pair<std::string, std::string> skipIfEqual;
+    std::string shaderId;
+    std::string shaderBody;
     bool additive = false;
 };
 
@@ -54,8 +57,10 @@ struct GlXmlEffectDef {
     std::vector<GlXmlParam> params;
     std::vector<GlXmlPass> passes;
     std::string shaderBody;
+    std::string iterationsParam;
     std::map<std::string, Anim> defaults;
     bool needsBackdrop = false;
+    bool hasPerPassShaders = false;
     int maxOutputs = 1;
 };
 

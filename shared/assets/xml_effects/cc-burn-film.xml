@@ -47,7 +47,7 @@
     id="nova.effect.ccburnfilm"
     name="CC Burn Film"
     name-en="CC Burn Film"
-    desc="O CC Burn Film do After Effects, conta por conta: a película queimando a partir de um centro, como no plugin."
+    desc="After Effects&#x27; CC Burn Film, step by step: the film burning through from a centre, as in the plugin."
     desc-en="After Effects' CC Burn Film, step by step: the film burning through from a centre, as in the plugin."
     category="stylize"
     pontos="camada"

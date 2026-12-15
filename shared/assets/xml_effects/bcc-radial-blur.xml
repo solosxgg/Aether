@@ -10,7 +10,7 @@
     id="nova.effect.bccradialblur"
     name="BCC Radial Blur"
     name-en="BCC Radial Blur"
-    desc="O Radial Blur do BCC: zoom/spin com preserve highlights (passo max). APROXIMADO."
+    desc="BCC&#x27;s Radial Blur: zoom/spin with preserve highlights (max pass). APPROXIMATE."
     desc-en="BCC's Radial Blur: zoom/spin with preserve highlights (max pass). APPROXIMATE."
     category="blur"
     tags="bcc radial blur,radial blur,zoom blur,spin blur,boris,bcc">

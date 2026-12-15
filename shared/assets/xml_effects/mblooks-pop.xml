@@ -23,7 +23,7 @@
     id="nova.effect.mblooks.pop"
     name="Looks: Pop"
     name-en="Looks: Pop"
-    desc="A ferramenta Pop do Magic Bullet Looks: realça o contraste local dos meios-tons (ou, negativa, alisa a imagem preservando as bordas)."
+    desc="Magic Bullet Looks&#x27; Pop tool: boosts midtone local contrast (or, negative, smooths the image while keeping edges)."
     desc-en="Magic Bullet Looks' Pop tool: boosts midtone local contrast (or, negative, smooths the image while keeping edges)."
     category="looks"
     stage="mblooks"

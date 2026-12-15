@@ -19,7 +19,7 @@
     id="nova.effect.mblooks.saturation"
     name="Looks: Saturation"
     name-en="Looks: Saturation"
-    desc="A ferramenta Saturation do Magic Bullet Looks: muda a saturação de todas as cores, com os pesos da luma ajustáveis e uma compensação de exposição em stops."
+    desc="Magic Bullet Looks&#x27; Saturation tool: changes the saturation of every color, with adjustable luma weights and an exposure compensation in stops."
     desc-en="Magic Bullet Looks' Saturation tool: changes the saturation of every color, with adjustable luma weights and an exposure compensation in stops."
     category="looks"
     stage="mblooks"

@@ -10,7 +10,7 @@
     id="nova.effect.ae.solidcomposite"
     name="Solid Composite"
     name-en="Solid Composite"
-    desc="O Solid Composite do AE: compoe uma cor solida com a camada no modo escolhido. EXATO."
+    desc="AE&#x27;s Solid Composite: composites a solid color with the layer in the chosen mode. EXACT."
     desc-en="AE's Solid Composite: composites a solid color with the layer in the chosen mode. EXACT."
     category="color"
     tags="solid composite,solido,cor solida,ae,adobe,after effects">

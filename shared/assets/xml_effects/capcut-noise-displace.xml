@@ -6,7 +6,7 @@
     id="nova.effect.capcut.noise.displace"
     name="Noise Displace (CapCut)"
     name-en="Noise Displace (CapCut)"
-    desc="Deslocamento por noise animado."
+    desc="Animated noise-driven displacement."
     desc-en="Animated noise-driven displacement."
     category="capcut"
     blend="mode"
@@ -14,9 +14,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="amount" label="Força" default="0.02" min="0.0" max="0.1" step="0.001" />
-        <slider id="scale" label="Escala" default="4.0" min="0.5" max="20.0" step="0.5" />
-        <slider id="speed" label="Velocidade" default="0.4" min="0.0" max="3.0" step="0.05" />
+        <slider id="amount" label="Strength" default="0.02" min="0.0" max="0.1" step="0.001" />
+        <slider id="scale" label="Scale" default="4.0" min="0.5" max="20.0" step="0.5" />
+        <slider id="speed" label="Speed" default="0.4" min="0.0" max="3.0" step="0.05" />
     </params>
 
     <shader><![CDATA[

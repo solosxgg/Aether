@@ -34,9 +34,9 @@
 -->
 <effect
     id="nova.effect.am-stripes"
-    name="Listras"
+    name="Stripes"
     name-en="Stripes"
-    desc="Desenha um padrão de listras nas partes opacas da camada (o Stripes do Alight Motion)."
+    desc="Renders a pattern of stripes in the opaque parts of the layer (Alight Motion&#x27;s Stripes)."
     desc-en="Renders a pattern of stripes in the opaque parts of the layer (Alight Motion's Stripes)."
     category="procedural"
     tags="listras,faixas,padrão,stripes,pattern,linhas,alight motion"
@@ -45,16 +45,16 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="amount" label="Contagem" default="10.0" min="0.5" max="200.0" step="0.1" ticks="10.0" />
-        <slider id="width" label="Largura" default="0.5" min="0.0" max="1.0" step="0.01" ticks="0.5" />
-        <slider id="angle" label="Ângulo" default="45.0" min="0.0" max="3600.0" step="0.5" type="angle"
+        <slider id="amount" label="Count" default="10.0" min="0.5" max="200.0" step="0.1" ticks="10.0" />
+        <slider id="width" label="Width" default="0.5" min="0.0" max="1.0" step="0.01" ticks="0.5" />
+        <slider id="angle" label="Angle" default="45.0" min="0.0" max="3600.0" step="0.5" type="angle"
             ticks="0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0,360.0" />
         <slider id="phase" label="Fase" default="0.0" min="0.0" max="1000.0" step="0.01"
             ticks="1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0" />
-        <color id="color" label="Cor" default="#FF2D1EF6" />
-        <switch id="punchout" label="Expandir" default="false" />
-        <slider id="smoothing" label="Suavização" default="0.01" min="0.0" max="0.5" step="0.01" />
-        <switch id="screenSpace" label="Espaço na tela" default="false" />
+        <color id="color" label="Color" default="#FF2D1EF6" />
+        <switch id="punchout" label="Expand" default="false" />
+        <slider id="smoothing" label="Smoothing" default="0.01" min="0.0" max="0.5" step="0.01" />
+        <switch id="screenSpace" label="Screen Space" default="false" />
     </params>
 
     <shader><![CDATA[

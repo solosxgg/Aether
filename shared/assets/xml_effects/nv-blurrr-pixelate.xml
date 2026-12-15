@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.pixelate"
-    name="Pixelado Suave (Blurrr)"
+    name="Soft Pixelate (Blurrr)"
     name-en="Soft Pixelate (Blurrr)"
-    desc="Blocos quadrados com borda suave entre eles."
+    desc="Square blocks with a soft edge between them."
     desc-en="Square blocks with a soft edge between them."
     category="blur"
     tags="blurrr,pixel,pixelate,mosaico,bloco,blur">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="size"     label="Tamanho do bloco" default="24.0" min="2.0" max="200.0" step="1.0" />
-        <slider id="softness" label="Suavidade" default="0.2" min="0.0" max="1.0" step="0.01" />
+        <slider id="size"     label="Block Size" default="24.0" min="2.0" max="200.0" step="1.0" />
+        <slider id="softness" label="Smoothness" default="0.2" min="0.0" max="1.0" step="0.01" />
     </params>
 
     <passes><pass /></passes>

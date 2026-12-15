@@ -21,7 +21,7 @@
     id="nova.effect.stvdamage"
     name="S_TVDamage"
     name-en="S_TVDamage"
-    desc="O TV Damage do Sapphire: scanlines, chroma shift, chuvisco, pulo vertical e tracking error, tudo somado. APROXIMADO: ainda nao medido contra o After Effects."
+    desc="Sapphire&#x27;s TV Damage: scanlines, chroma shift, noise, vertical roll and tracking error combined. APPROXIMATE: not yet measured against After Effects."
     desc-en="Sapphire's TV Damage: scanlines, chroma shift, noise, vertical roll and tracking error combined. APPROXIMATE: not yet measured against After Effects."
     category="distort"
     blend="mode"

@@ -70,9 +70,9 @@
 -->
 <effect
     id="nova.effect.extrude"
-    name="Extrusão 2.5D"
+    name="Extrude 2.5D"
     name-en="Extrude 2.5D"
-    desc="Espessura desenhada como imagem plana, barata e sem giro: lados com cor, profundidade e luz. Para espessura de verdade, use Extrusão 3D."
+    desc="Thickness drawn as a flat image — cheap, no rotation. For real thickness, use Extrude 3D."
     desc-en="Thickness drawn as a flat image — cheap, no rotation. For real thickness, use Extrude 3D."
     category="stylize"
     tags="extrusão,extrude,3d,profundidade,espessura,texto 3d,letra 3d,lados,perspectiva,ponto de fuga,relevo"
@@ -81,37 +81,37 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <slider id="depth" label="Profundidade"
+        <slider id="depth" label="Depth"
                 default="60.0" min="0.0" max="600.0" step="1.0" snap="0.0" />
 
-        <selector id="mode" label="Tipo" default="0"
-                  options="Reta (numa direção)|Perspectiva (para um ponto de fuga)" />
+        <selector id="mode" label="Type" default="0"
+                  options="Straight (One Direction)|Perspective (Toward Vanishing Point)" />
 
-        <slider id="angle" label="Direção (no tipo reta; 45° = para baixo e à direita)"
+        <slider id="angle" label="Direction (Linear; 45° = Down &amp; Right)"
                 default="45.0" min="-180.0" max="180.0" step="1.0" type="angle"
                 snap="0.0,45.0,90.0,135.0,180.0,-45.0,-90.0,-135.0" />
 
-        <point id="vanish" label="Ponto de fuga (no tipo perspectiva)"
+        <point id="vanish" label="Vanishing Point (Perspective Mode)"
                defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" />
 
-        <selector id="sideMode" group="Lados" label="Cor dos lados" default="0"
-                  options="A da própria camada|Cor sólida|Degradê (frente até o fundo)" />
-        <color id="sideColor" group="Lados" label="Cor (sólida, ou a da frente do degradê)" default="#5B6CFF" />
-        <color id="sideColor2" group="Lados" label="Cor do fundo do degradê" default="#0A0A2E" />
-        <slider id="darken" group="Lados" label="Escurecer com a profundidade"
+        <selector id="sideMode" group="Sides" label="Side Color" default="0"
+                  options="Own Layer|Solid Color|Gradient (Front to Back)" />
+        <color id="sideColor" group="Sides" label="Color (Solid or Gradient Front)" default="#5B6CFF" />
+        <color id="sideColor2" group="Sides" label="Gradient Back Color" default="#0A0A2E" />
+        <slider id="darken" group="Sides" label="Darken with Depth"
                 default="0.45" min="0.0" max="1.0" step="0.01" snap="0.45" />
-        <slider id="lightAmount" group="Lados" label="Luz nos lados"
+        <slider id="lightAmount" group="Sides" label="Side Light"
                 default="0.6" min="0.0" max="1.0" step="0.01" snap="0.0" />
-        <slider id="lightAngle" group="Lados" label="De onde vem a luz (−45° = do alto, à direita)"
+        <slider id="lightAngle" group="Sides" label="Light Direction (−45° = Top Right)"
                 default="-45.0" min="-180.0" max="180.0" step="1.0" type="angle"
                 snap="0.0,45.0,90.0,135.0,180.0,-45.0,-90.0,-135.0" />
 
         <!-- Escondida (pedido do snow, 25/09/2026): sempre no máximo agora; a
              prévia mais leve é o ajuste global de Desempenho, não um dial por
              efeito. Ver o comentário completo em bokeh.xml. -->
-        <slider id="quality" group="Avançado" label="Amostras (máximo por pixel)" hidden="true"
+        <slider id="quality" group="Advanced" label="Samples (Max per Pixel)" hidden="true"
                 default="128.0" min="16.0" max="128.0" step="1.0" type="integer" />
-        <switch id="hideFace" group="Avançado" label="Só a extrusão (sem a frente)" default="false" />
+        <switch id="hideFace" group="Advanced" label="Extrusion Only (No Front)" default="false" />
     </params>
 
     <!-- Amostra: a figura solta no xadrez — a sombra/borda precisa de espaço transparente em volta (vitrine, 0.665.0). -->

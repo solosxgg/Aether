@@ -6,7 +6,7 @@
     id="nova.effect.capcut.matte"
     name="Matte (CapCut)"
     name-en="Matte (CapCut)"
-    desc="Look matte: baixo contraste cinemático."
+    desc="Matte film: low-contrast cinematic."
     desc-en="Matte film: low-contrast cinematic."
     category="capcut"
     blend="mode"

@@ -29,7 +29,7 @@
     id="nova.effect.cctoner"
     name="CC Toner"
     name-en="CC Toner"
-    desc="Pinta a imagem pela luminância com duas, três ou cinco cores, ou uma só, igual ao CC Toner do After Effects."
+    desc="Maps the image&#x27;s luminance onto two, three or five colours, or a single one, just like After Effects&#x27; CC Toner."
     desc-en="Maps the image's luminance onto two, three or five colours, or a single one, just like After Effects' CC Toner."
     category="color"
     tags="cc toner,toner,tritone,duotone,pentone,tom,poster,cycore,cor,colorir">

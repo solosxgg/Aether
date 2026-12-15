@@ -18,9 +18,9 @@
 -->
 <effect
     id="nova.effect.am-flip-layer2-legacy"
-    name="Virar Camada (antigo)"
+    name="Flip Layer (legacy)"
     name-en="Flip Layer (legacy)"
-    desc="O Virar Camada antigo do Alight Motion, dos projetos feitos antes da versão atual dele."
+    desc="Alight Motion&#x27;s old Flip Layer, from projects made before its current version."
     desc-en="Alight Motion's old Flip Layer, from projects made before its current version."
     category="3d"
     tags="virar,flip,3d,alight motion"
@@ -32,24 +32,24 @@
         <texture id="inputImg" src="content" />
         <texture id="comp" src="backdrop" />
 
-        <spinner id="angle" label="Ângulo" default="0.0" min="-3600.0" max="3600.0" step="0.1" ticks="0.0" type="angle" />
-        <spinner id="axis" label="Eixo" default="0.0" min="0.0" max="3600.0" step="1.0" ticks="0,45,90,180,270,360" type="angle" />
-        <spinner id="crop" label="Recortar" default="1.0" min="0.01" max="2.0" step="0.001" ticks="1.0" />
-        <spinner id="zdist" label="Distância" default="0.0" min="0.0" max="10.0" step="0.001" ticks="1.0" />
+        <spinner id="angle" label="Angle" default="0.0" min="-3600.0" max="3600.0" step="0.1" ticks="0.0" type="angle" />
+        <spinner id="axis" label="Axis" default="0.0" min="0.0" max="3600.0" step="1.0" ticks="0,45,90,180,270,360" type="angle" />
+        <spinner id="crop" label="Crop" default="1.0" min="0.01" max="2.0" step="0.001" ticks="1.0" />
+        <spinner id="zdist" label="Distance" default="0.0" min="0.0" max="10.0" step="0.001" ticks="1.0" />
 
-        <switch id="solid" label="Sólido" default="false" group="Sólido" />
-        <color id="solidColor" label="Cor" default="#FFDD4455" alpha="false" group="Sólido" enabledIf="solid=true" />
-        <spinner id="thickness" label="Espessura" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" group="Sólido"
+        <switch id="solid" label="Solid" default="false" group="Solid" />
+        <color id="solidColor" label="Color" default="#FFDD4455" alpha="false" group="Solid" enabledIf="solid=true" />
+        <spinner id="thickness" label="Thickness" default="1.0" min="0.0" max="2.0" step="0.01" ticks="1.0" group="Solid"
             enabledIf="solid=true" />
 
-        <switch id="enableLight" label="Ativar iluminação" default="false" group="Fonte de luz" />
-        <spinner id="lightIntensity" label="Intensidade" default="0.3" min="0.0" max="1.0" step="0.001" type="percent"
-            group="Fonte de luz" enabledIf="enableLight=true" />
-        <color id="lightColor" label="Cor" default="#FFFFFFFF" alpha="false" group="Fonte de luz" enabledIf="enableLight=true" />
-        <spinner id="light" label="Ângulo" default="0.0" min="-3600.0" max="3600.0" step="0.1" ticks="0.0" type="angle"
-            group="Fonte de luz" enabledIf="enableLight=true" />
-        <spinner id="lightDepth" label="Elevação" default="0.3" min="-5.0" max="5.0" step="0.01" ticks="0.0"
-            group="Fonte de luz" enabledIf="enableLight=true" />
+        <switch id="enableLight" label="Enable Lighting" default="false" group="Light Source" />
+        <spinner id="lightIntensity" label="Intensity" default="0.3" min="0.0" max="1.0" step="0.001" type="percent"
+            group="Light Source" enabledIf="enableLight=true" />
+        <color id="lightColor" label="Color" default="#FFFFFFFF" alpha="false" group="Light Source" enabledIf="enableLight=true" />
+        <spinner id="light" label="Angle" default="0.0" min="-3600.0" max="3600.0" step="0.1" ticks="0.0" type="angle"
+            group="Light Source" enabledIf="enableLight=true" />
+        <spinner id="lightDepth" label="Elevation" default="0.3" min="-5.0" max="5.0" step="0.01" ticks="0.0"
+            group="Light Source" enabledIf="enableLight=true" />
     </params>
 
     <shader><![CDATA[

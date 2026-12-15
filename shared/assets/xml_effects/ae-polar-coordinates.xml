@@ -11,7 +11,7 @@
     id="nova.effect.ae.polarcoord"
     name="Polar Coordinates"
     name-en="Polar Coordinates"
-    desc="O Polar Coordinates do AE: converte retangular para polar ou vice-versa. EXATO."
+    desc="AE&#x27;s Polar Coordinates: rectangular to polar or vice versa. EXACT."
     desc-en="AE's Polar Coordinates: rectangular to polar or vice versa. EXACT."
     category="distort"
     tags="polar coordinates,polar,distort,warp,ae,adobe">

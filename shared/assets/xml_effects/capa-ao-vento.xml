@@ -33,9 +33,9 @@
 -->
 <effect
     id="nova.effect.capaaovento"
-    name="Capa ao vento"
+    name="Cape in the Wind"
     name-en="Cape in the Wind"
-    desc="Simula o balanço de uma capa ao vento: a borda de cima fica presa, o resto balança com um vento 3D."
+    desc="Simulates a cape swaying in the wind: the top edge is pinned while the rest sways under a 3D wind."
     desc-en="Simulates a cape swaying in the wind: the top edge is pinned while the rest sways under a 3D wind."
     category="distort"
     stage="capaaovento"
@@ -46,14 +46,14 @@
         <!-- A camada entra pela textura "content" (convenção da pipeline). -->
         <texture id="inputImg" src="content" />
 
-        <slider id="ventoX" label="Vento X" default="20" min="-100" max="100" step="1" />
-        <slider id="ventoY" label="Vento Y" default="0" min="-100" max="100" step="1" />
-        <slider id="ventoZ" label="Vento Z" default="0" min="-100" max="100" step="1"
+        <slider id="ventoX" label="Wind X" default="20" min="-100" max="100" step="1" />
+        <slider id="ventoY" label="Wind Y" default="0" min="-100" max="100" step="1" />
+        <slider id="ventoZ" label="Wind Z" default="0" min="-100" max="100" step="1"
                 desc="Negativo: o vento vem na sua direção; positivo: vai para longe." />
-        <slider id="forca" label="Força" default="100" min="0" max="200" step="1" />
+        <slider id="forca" label="Strength" default="100" min="0" max="200" step="1" />
         <slider id="rajadas" label="Rajadas" default="50" min="0" max="100" step="1"
                 desc="Quanto o vento varia: em zero a capa só inclina e para; mais, ela continua balançando." />
-        <slider id="pano" label="Pano" type="integer" default="10" min="2" max="24" step="1"
+        <slider id="pano" label="Cloth" type="integer" default="10" min="2" max="24" step="1"
                 desc="Resolução da malha: quanto maior, mais natural (e mais pesado)." />
     </params>
 

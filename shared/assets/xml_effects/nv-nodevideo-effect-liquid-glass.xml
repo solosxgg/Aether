@@ -30,9 +30,9 @@
 -->
 <effect
     id="nv.effect.nodevideo-effect-liquid-glass"
-    name="Vidro líquido (NV)"
+    name="Liquid Glass (NV)"
     name-en="Liquid Glass (NV)"
-    desc="Uma placa de vidro com chanfro, refração, dispersão de cor e brilho na borda sobre a camada (o Liquid Glass do Node Video)."
+    desc="A glass slab with bevel, refraction, color dispersion and edge glint over the layer (Node Video&#x27;s Liquid Glass)."
     desc-en="A glass slab with bevel, refraction, color dispersion and edge glint over the layer (Node Video's Liquid Glass)."
     category="nodevideo"
     tags="nodevideo,nv,vidro,vidro líquido,glass,liquid glass,refração,chanfro,ios"
@@ -41,51 +41,51 @@
 
     <params>
         <texture id="inputImg" src="content" precision="highp" />
-        <point id="centro" label="Centro" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
+        <point id="centro" label="Center" defaultX="0.5" defaultY="0.5" min="-10.0" max="10.0" />
         <!-- AboveZero no Node: ≥ 0, sem teto. -->
-        <point id="tamanho" label="Tamanho" vetor="true" spinner="true" defaultX="0.3" defaultY="0.15" min="0.0"
+        <point id="tamanho" label="Size" vetor="true" spinner="true" defaultX="0.3" defaultY="0.15" min="0.0"
             max="100.0" step="0.01" />
-        <slider id="rotacao" label="Rotação" default="0" min="0" max="360" step="0.1" />
-        <slider id="desfoque" label="Desfoque" default="0" min="-0.5" max="0.5" step="0.001" />
+        <slider id="rotacao" label="Rotation" default="0" min="0" max="360" step="0.1" />
+        <slider id="desfoque" label="Blur" default="0" min="-0.5" max="0.5" step="0.001" />
 
-        <selector id="modoDoCanto" label="Modo de canto" group="Forma" default="0" options="Único|Por canto" />
-        <point id="topo" label="Topo" group="Forma" vetor="true" spinner="true" defaultX="0.2" defaultY="0.2"
+        <selector id="modoDoCanto" label="Corner Mode" group="Shape" default="0" options="Single|Per Corner" />
+        <point id="topo" label="Top" group="Shape" vetor="true" spinner="true" defaultX="0.2" defaultY="0.2"
             min="0.0" max="100.0" step="0.01" showIf="modoDoCanto=1" />
-        <point id="inferior" label="Inferior" group="Forma" vetor="true" spinner="true" defaultX="0.2" defaultY="0.2"
+        <point id="inferior" label="Bottom" group="Shape" vetor="true" spinner="true" defaultX="0.2" defaultY="0.2"
             min="0.0" max="100.0" step="0.01" showIf="modoDoCanto=1" />
-        <slider id="raioDoCanto" label="Raio do canto" group="Forma" default="0.2" min="0" max="1" step="0.001"
+        <slider id="raioDoCanto" label="Corner Radius" group="Shape" default="0.2" min="0" max="1" step="0.001"
             showIf="modoDoCanto=0" />
-        <slider id="curvaturaDoCanto" label="Curvatura do canto" group="Forma" default="2" min="2" max="10" step="0.01" />
-        <slider id="anel" label="Anel" group="Forma" default="0" min="0" max="0.5" step="0.001" />
+        <slider id="curvaturaDoCanto" label="Corner Curvature" group="Shape" default="2" min="2" max="10" step="0.01" />
+        <slider id="anel" label="Ring" group="Shape" default="0" min="0" max="0.5" step="0.001" />
 
-        <selector id="modoDoPreenchimento" label="Modo" group="Preenchimento" default="0" options="Normal|Colorido" />
-        <slider id="saturacao" label="Saturação" group="Preenchimento" default="1.2" min="-1" max="2" step="0.01" />
-        <slider id="brilho" label="Brilho" group="Preenchimento" default="0.1" min="-1" max="1" step="0.01" />
-        <color id="corDoPreenchimento" label="Cor" group="Preenchimento" default="#FFFFFFFF" />
-        <slider id="opacidade" label="Opacidade" group="Preenchimento" default="0" min="0" max="1" step="0.01" />
-        <slider id="achatar" label="Achatar" group="Preenchimento" default="0" min="0" max="1" step="0.01" />
+        <selector id="modoDoPreenchimento" label="Mode" group="Fill" default="0" options="Normal|Colored" />
+        <slider id="saturacao" label="Saturation" group="Fill" default="1.2" min="-1" max="2" step="0.01" />
+        <slider id="brilho" label="Brightness" group="Fill" default="0.1" min="-1" max="1" step="0.01" />
+        <color id="corDoPreenchimento" label="Color" group="Fill" default="#FFFFFFFF" />
+        <slider id="opacidade" label="Opacity" group="Fill" default="0" min="0" max="1" step="0.01" />
+        <slider id="achatar" label="Flatten" group="Fill" default="0" min="0" max="1" step="0.01" />
 
-        <slider id="larguraDoChanfro" label="Largura" group="Chanfro" default="0.03" min="0.001" max="0.8" step="0.001" />
-        <slider id="curvaturaDoChanfro" label="Curvatura" group="Chanfro" default="1" min="0.5" max="8" step="0.01" />
+        <slider id="larguraDoChanfro" label="Width" group="Bevel" default="0.03" min="0.001" max="0.8" step="0.001" />
+        <slider id="curvaturaDoChanfro" label="Curvature" group="Bevel" default="1" min="0.5" max="8" step="0.01" />
         <!-- A partida do Node (60) passa da régua dele (0..50): AboveZero, sem teto. -->
-        <slider id="elevacao" label="Elevação" group="Chanfro" default="60" min="0" max="100" step="0.1" />
+        <slider id="elevacao" label="Elevation" group="Bevel" default="60" min="0" max="100" step="0.1" />
 
-        <selector id="modoDaRefracao" label="Modo" group="Refração" default="2" options="Desligado|Ligado|Dispersão" />
-        <slider id="intensidade" label="Intensidade" group="Refração" default="0.5" min="0" max="5" step="0.01"
+        <selector id="modoDaRefracao" label="Mode" group="Refraction" default="2" options="Off|On|Dispersion" />
+        <slider id="intensidade" label="Intensity" group="Refraction" default="0.5" min="0" max="5" step="0.01"
             showIf="modoDaRefracao!=0" />
-        <slider id="dispersao" label="Dispersão" group="Refração" default="1" min="0" max="2" step="0.01"
+        <slider id="dispersao" label="Dispersion" group="Refraction" default="1" min="0" max="2" step="0.01"
             showIf="modoDaRefracao=2" />
 
-        <switch id="brilhoDaBorda" label="Ativar" group="Brilho da borda" default="true" />
-        <slider id="direcao1" label="Direção" group="Brilho da borda" default="255" min="0" max="360" step="0.1"
+        <switch id="brilhoDaBorda" label="Enable" group="Edge Glow" default="true" />
+        <slider id="direcao1" label="Direction" group="Edge Glow" default="255" min="0" max="360" step="0.1"
             enabledIf="brilhoDaBorda=true" />
-        <slider id="direcao2" label="Direção 2" group="Brilho da borda" default="75" min="0" max="360" step="0.1"
+        <slider id="direcao2" label="Direction 2" group="Edge Glow" default="75" min="0" max="360" step="0.1"
             enabledIf="brilhoDaBorda=true" />
-        <color id="cor1" label="Cor1" group="Brilho da borda" default="#FF939393" enabledIf="brilhoDaBorda=true" />
-        <color id="cor2" label="Cor2" group="Brilho da borda" default="#FF242424" enabledIf="brilhoDaBorda=true" />
-        <slider id="envolver" label="Envolver" group="Brilho da borda" default="1" min="0" max="1" step="0.01"
+        <color id="cor1" label="Color 1" group="Edge Glow" default="#FF939393" enabledIf="brilhoDaBorda=true" />
+        <color id="cor2" label="Color 2" group="Edge Glow" default="#FF242424" enabledIf="brilhoDaBorda=true" />
+        <slider id="envolver" label="Wrap" group="Edge Glow" default="1" min="0" max="1" step="0.01"
             enabledIf="brilhoDaBorda=true" />
-        <slider id="nitidez" label="Nitidez" group="Brilho da borda" default="0.15" min="0" max="1" step="0.01"
+        <slider id="nitidez" label="Sharpness" group="Edge Glow" default="0.15" min="0" max="1" step="0.01"
             enabledIf="brilhoDaBorda=true" />
 
         <!-- Os RTs do Node: a camada (pré-multiplicada em luz linear, de pé) e o desfoque na metade. -->

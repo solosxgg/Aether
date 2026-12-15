@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.posterize"
-    name="Posterizar"
+    name="Posterize"
     name-en="Posterize"
-    desc="Reduz a quantidade de tons, criando faixas chapadas de cor."
+    desc="Reduces the number of colour levels."
     desc-en="Reduces the number of colour levels."
     category="stylize"
     blend="mode"
@@ -11,10 +11,10 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="levels" label="Níveis" default="6" min="2" max="32" step="1" type="integer" />
+        <slider id="levels" label="Levels" default="6" min="2" max="32" step="1" type="integer" />
         <!-- NÃO chame este parâmetro de `mix`: viraria `uniform float mix` e
              sombrearia a função nativa mix() do GLSL, quebrando a compilação. -->
-        <switch id="perChannel" label="Por canal" default="true" />
+        <switch id="perChannel" label="Per Channel" default="true" />
     </params>
 
     <shader><![CDATA[

@@ -26,7 +26,7 @@
     id="nova.effect.vc-color-vibrance"
     name="VC Color Vibrance"
     name-en="VC Color Vibrance"
-    desc="Colorização intensa, vibração, alfa por unmultiply e correção da cor desbotada na borda (recriação do Color Vibrance da Video Copilot)."
+    desc="Hot colorization, vibrance, unmultiply alpha and faded-edge color fix (a recreation of Video Copilot&#x27;s Color Vibrance)."
     desc-en="Hot colorization, vibrance, unmultiply alpha and faded-edge color fix (a recreation of Video Copilot's Color Vibrance)."
     category="color"
     tags="vc color vibrance,video copilot,vibrance,vibração,colorize,colorizar,unmultiply,alfa,matte,borda,cor,saturação,after effects">

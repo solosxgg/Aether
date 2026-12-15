@@ -9,9 +9,9 @@
 -->
 <effect
     id="nova.effect.am-pulse-size-legacy"
-    name="Tamanho do pulso (antigo)"
+    name="Pulse Size (legacy)"
     name-en="Pulse Size (legacy)"
-    desc="O Tamanho do pulso antigo do Alight Motion, dos projetos feitos antes da versão atual dele."
+    desc="Alight Motion&#x27;s old Pulse Size, from projects made before its current version."
     desc-en="Alight Motion's old Pulse Size, from projects made before its current version."
     category="distort"
     stage="transform"
@@ -21,11 +21,11 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <spinner id="freq" label="Frequência" default="2.0" min="0.1" max="16.0" step="0.1" />
-        <spinner id="minsize" label="Encolher" default="0.9" min="0.0" max="1.0" step="0.01" />
-        <spinner id="maxsize" label="Ampliar" default="1.1" min="1.0" max="2.0" step="0.01" />
-        <spinner id="phase" label="Fase Inicial" default="0.0" min="0.0" max="2.0" step="0.01" />
-        <selector id="type" label="Onda" options="Seno|Triângulo" default="0" />
+        <spinner id="freq" label="Frequency" default="2.0" min="0.1" max="16.0" step="0.1" />
+        <spinner id="minsize" label="Shrink" default="0.9" min="0.0" max="1.0" step="0.01" />
+        <spinner id="maxsize" label="Zoom" default="1.1" min="1.0" max="2.0" step="0.01" />
+        <spinner id="phase" label="Initial Phase" default="0.0" min="0.0" max="2.0" step="0.01" />
+        <selector id="type" label="Wave" options="Sine|Triangle" default="0" />
     </params>
 
     <shader><![CDATA[

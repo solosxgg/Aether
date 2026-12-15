@@ -43,7 +43,7 @@
     id="nova.effect.bccrain"
     name="BCC Rain"
     name-en="BCC Rain"
-    desc="A chuva do BCC Rain do After Effects (Boris Continuum): riscos de chuva com profundidade, ângulo, velocidade e desfoque."
+    desc="After Effects&#x27; BCC Rain (Boris Continuum): rain streaks with depth, angle, speed and blur."
     desc-en="After Effects' BCC Rain (Boris Continuum): rain streaks with depth, angle, speed and blur."
     category="generate"
     tags="bcc rain,rain,chuva,boris,continuum,bcc,particulas,partículas,particles,tempestade,storm,clima,weather,garoa">

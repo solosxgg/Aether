@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <effect
     id="nova.effect.blurrr.ghost"
-    name="Fantasma Duplo (Blurrr)"
+    name="Ghost Double (Blurrr)"
     name-en="Ghost Double (Blurrr)"
-    desc="Duas cópias deslocadas e semi-transparentes — fantasma."
+    desc="Two offset semi-transparent copies — ghost."
     desc-en="Two offset semi-transparent copies — ghost."
     category="blur"
     tags="blurrr,ghost,fantasma,duplo,double,offset,blur">
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="offset" label="Deslocamento" default="0.02" min="0.0" max="0.1" step="0.001" />
-        <slider id="angle"  label="Ângulo" default="0.0" min="0.0" max="360.0" step="1.0" type="angle" />
-        <slider id="mistura" label="Mistura" default="0.5" min="0.0" max="1.0" step="0.01" />
+        <slider id="offset" label="Offset" default="0.02" min="0.0" max="0.1" step="0.001" />
+        <slider id="angle"  label="Angle" default="0.0" min="0.0" max="360.0" step="1.0" type="angle" />
+        <slider id="mistura" label="Mix" default="0.5" min="0.0" max="1.0" step="0.01" />
     </params>
 
     <passes><pass /></passes>

@@ -34,7 +34,7 @@
     id="nova.effect.twixtorpro"
     name="Twixtor Pro"
     name-en="Twixtor Pro"
-    desc="O Twixtor Pro do After Effects: Speed % de -10000 a 10000 (negativo volta), Motion Vectors, Frame Interp, Warping e Motion Blur Compensation com as opções e padrões de lá."
+    desc="After Effects&#x27; Twixtor Pro: Speed % from -10000 to 10000 (negative plays backwards), Motion Vectors, Frame Interp, Warping and Motion Blur Compensation with the same options and defaults."
     desc-en="After Effects' Twixtor Pro: Speed % from -10000 to 10000 (negative plays backwards), Motion Vectors, Frame Interp, Warping and Motion Blur Compensation with the same options and defaults."
     category="time"
     stage="twixtor"
@@ -44,36 +44,36 @@
         <texture id="inputImg" src="content" />
 
         <!-- Track Control -->
-        <selector id="motionVectors" group="Track Control" label="Vetores de movimento"
-                  options="Sem vetores|Sloppy|Medium|High|Best|DNN Model 1" default="4" />
-        <selector id="imagePrep" group="Track Control" label="Preparo da imagem"
-                  options="Nenhum|Realçar contraste e bordas" default="0" />
+        <selector id="motionVectors" group="Track Control" label="Motion Vectors"
+                  options="No Vectors|Sloppy|Medium|High|Best|DNN Model 1" default="4" />
+        <selector id="imagePrep" group="Track Control" label="Image Prep"
+                  options="None|Enhance Contrast &amp; Edges" default="0" />
 
         <!-- Output Control: o Speed % é o do AE, de -10000 a 10000 (negativo volta). -->
         <!-- Time Remap Mode (15/11/2026, "frame number setting in time remap option"): Speed % anda pela velocidade;
              Frame Number mostra direto o quadro da fonte do "Número do quadro" (anime para fazer a rampa, como no AE). -->
-        <selector id="timeRemapMode" group="Output Control" label="Modo do tempo" options="Velocidade|Número do quadro" default="0" />
-        <slider id="frameNum" group="Output Control" label="Número do quadro" default="0.0" min="0.0" max="3000.0"
+        <selector id="timeRemapMode" group="Output Control" label="Time Mode" options="Speed|Frame Number" default="0" />
+        <slider id="frameNum" group="Output Control" label="Frame Number" default="0.0" min="0.0" max="3000.0"
                 max-digitado="1000000.0" step="1.0" showIf="timeRemapMode=1" />
         <!-- Input: Frame Rate: a que taxa os quadros da fonte chegam (0 = a do vídeo). Acima da do vídeo segura
              quadros, abaixo pula — a conta medida no AE (`model/TaxaDeEntrada`). -->
-        <slider id="inputFrameRate" group="Output Control" label="Taxa de entrada (fps)" default="0.0" min="0.0" max="120.0"
+        <slider id="inputFrameRate" group="Output Control" label="Input Rate (fps)" default="0.0" min="0.0" max="120.0"
                 step="0.001" snap="0.0,23.976,24.0,25.0,29.97,30.0,50.0,59.94,60.0" />
-        <slider id="speed" group="Output Control" label="Velocidade %"
+        <slider id="speed" group="Output Control" label="Speed %"
                 default="100.0" min="-1000.0" max="2000.0" min-digitado="-10000.0" max-digitado="10000.0"
                 step="1.0" snap="100.0,0.0,-100.0" showIf="timeRemapMode!=1" />
-        <selector id="frameInterpAe" group="Output Control" label="Entre quadros"
-                  options="Mais próximo|Mistura|Mistura ponderada pelo movimento" default="1" />
+        <selector id="frameInterpAe" group="Output Control" label="Between Frames"
+                  options="Nearest|Mix|Motion-Weighted Blend" default="1" />
         <selector id="warpingAe" group="Output Control" label="Warping"
-                  options="Inverso|Inverso com Smart Blend|Direto|Direto sem Smart Blend" default="0" />
-        <slider id="motionBlurComp" group="Output Control" label="Compensação de motion blur"
+                  options="Inverse|Reverse With Smart Blend|Direct|Forward Without Smart Blend" default="0" />
+        <slider id="motionBlurComp" group="Output Control" label="Motion Blur Compensation"
                 default="0.0" min="0.0" max="2.0" max-digitado="10.0" step="0.01" snap="0.0,1.0" />
 
         <!-- Display: Twixtored Output | Source (a fonte sem o Twixtor, como no AE). -->
-        <selector id="displayAe" group="Output Control" label="Ver" options="Resultado do Twixtor|Vídeo original" default="0" />
+        <selector id="displayAe" group="Output Control" label="View" options="Twixtor Result|Original Video" default="0" />
 
         <!-- Main_BG Layer Settings: a sensibilidade na escala do AE (70 = o padrão). -->
-        <slider id="bgSensitivity" group="Main_BG" label="Sensibilidade do movimento"
+        <slider id="bgSensitivity" group="Main_BG" label="Motion Sensitivity"
                 default="70.0" min="0.0" max="100.0" step="1.0" snap="70.0" />
     </params>
 

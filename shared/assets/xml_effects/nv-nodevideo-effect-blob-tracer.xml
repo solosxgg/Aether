@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-effect-blob-tracer"
     name="Effect Blob Tracer (NV)"
     name-en="Effect Blob Tracer (NV)"
-    desc="NodeVideo effect 'NodeVideo/Effect_blob_tracer', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/Effect_blob_tracer', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/Effect_blob_tracer&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/Effect_blob_tracer&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 

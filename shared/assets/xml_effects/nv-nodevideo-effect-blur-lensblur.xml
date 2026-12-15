@@ -30,9 +30,9 @@
 -->
 <effect
     id="nv.effect.nodevideo-effect-blur-lensblur"
-    name="Desfoque de lente (NV)"
+    name="Lens Blur (NV)"
     name-en="Lens Blur (NV)"
-    desc="Desfoque de lente com bokeh em forma de polígono, círculo, coração ou estrela, com realces (o Lens Blur do Node Video)."
+    desc="Lens blur with polygon, circle, heart or star bokeh and highlights (Node Video&#x27;s Lens Blur)."
     desc-en="Lens blur with polygon, circle, heart or star bokeh and highlights (Node Video's Lens Blur)."
     category="nodevideo"
     tags="nodevideo,nv,desfoque,lente,bokeh,blur,lens blur,coração,estrela,realce"
@@ -41,21 +41,21 @@
 
     <params>
         <texture id="inputImg" src="content" precision="highp" />
-        <slider id="raio" label="Raio" default="0.1" min="0" max="1" step="0.001" />
-        <selector id="forma" label="Forma" default="0" options="Polígono|Círculo|Coração|Estrela" />
-        <slider id="lados" type="integer" label="Número de lados" default="6" min="3" max="10" step="1" />
-        <slider id="raioInterno" label="Raio interno" default="0.2" min="0" max="1" step="0.01" showIf="forma=3" />
-        <slider id="recorteInterno" label="Recorte interno" default="0" min="0" max="1" step="0.01" />
+        <slider id="raio" label="Radius" default="0.1" min="0" max="1" step="0.001" />
+        <selector id="forma" label="Shape" default="0" options="Polygon|Circle|Heart|Star" />
+        <slider id="lados" type="integer" label="Number of Sides" default="6" min="3" max="10" step="1" />
+        <slider id="raioInterno" label="Inner Radius" default="0.2" min="0" max="1" step="0.01" showIf="forma=3" />
+        <slider id="recorteInterno" label="Inner Cutout" default="0" min="0" max="1" step="0.01" />
         <!-- AboveZero no Node: ≥ 0, sem teto. -->
-        <slider id="intensidade" label="Intensidade" default="0.3" min="0" max="5" step="0.01" />
-        <slider id="rotacao" label="Rotação" default="0" min="0" max="360" step="0.1" />
-        <selector id="qualidade" label="Qualidade" default="1" options="Baixo|Médio|Alto" />
-        <switch id="realces" label="Ativar" group="Realces" default="false" />
-        <slider id="ganho" label="Ganho" group="Realces" default="1" min="0" max="5" step="0.01" enabledIf="realces=true" />
-        <slider id="saturacao" label="Saturação" group="Realces" default="0" min="0" max="5" step="0.01" enabledIf="realces=true" />
-        <selector id="fonteDoLimiar" label="Fonte de limiar" group="Realces" default="2" options="Matiz|Saturação|Luminosidade"
+        <slider id="intensidade" label="Intensity" default="0.3" min="0" max="5" step="0.01" />
+        <slider id="rotacao" label="Rotation" default="0" min="0" max="360" step="0.1" />
+        <selector id="qualidade" label="Quality" default="1" options="Low|Medium|High" />
+        <switch id="realces" label="Enable" group="Highlights" default="false" />
+        <slider id="ganho" label="Gain" group="Highlights" default="1" min="0" max="5" step="0.01" enabledIf="realces=true" />
+        <slider id="saturacao" label="Saturation" group="Highlights" default="0" min="0" max="5" step="0.01" enabledIf="realces=true" />
+        <selector id="fonteDoLimiar" label="Threshold Source" group="Highlights" default="2" options="Hue|Saturation|Brightness"
             enabledIf="realces=true" />
-        <point id="limiar" label="Limiar" group="Realces" vetor="true" spinner="true" defaultX="0.7" defaultY="1.0"
+        <point id="limiar" label="Threshold" group="Highlights" vetor="true" spinner="true" defaultX="0.7" defaultY="1.0"
             min="0" max="1" step="0.01" enabledIf="realces=true" />
 
         <!-- Os RTs do Node: a camada (pré-multiplicada em luz linear, de pé), o nível (¼) e a soma. -->

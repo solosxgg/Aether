@@ -34,7 +34,7 @@
     id="nova.effect.setching"
     name="S_Etching"
     name-en="S_Etching"
-    desc="O Etching do Sapphire: a imagem vira gravura em linhas cruzadas que engrossam nas sombras, com bordas desenhadas, igual ao After Effects."
+    desc="Sapphire&#x27;s Etching: turns the image into a cross-hatched engraving whose lines thicken in the shadows, with drawn edges, as in After Effects."
     desc-en="Sapphire's Etching: turns the image into a cross-hatched engraving whose lines thicken in the shadows, with drawn edges, as in After Effects."
     category="stylize"
     tags="s_etching,etching,gravura,hachura,linhas,engraving,sapphire,boris,after effects">

@@ -35,7 +35,7 @@
     id="nova.effect.bccpyramidblur"
     name="BCC Pyramid Blur"
     name-en="BCC Pyramid Blur"
-    desc="O Pyramid Blur do Boris Continuum: desfoque em triângulo, horizontal e vertical, igual ao After Effects."
+    desc="Boris Continuum&#x27;s Pyramid Blur: a triangle blur, horizontal and vertical, as in After Effects."
     desc-en="Boris Continuum's Pyramid Blur: a triangle blur, horizontal and vertical, as in After Effects."
     category="blur"
     tags="bcc,boris,continuum,pyramid blur,pyramid,desfoque,blur,triângulo,box,after effects">
@@ -45,13 +45,13 @@
         <texture id="pbA" src="buffer" />
         <texture id="pbB" src="buffer" />
 
-        <selector id="blurQuality" label="Qualidade do desfoque" default="1" options="Box|Pyramid|Pyramid Smoother" />
-        <switch id="lockBlur" label="Travar desfoque" default="true" />
-        <slider id="horizontalBlur" label="Desfoque horizontal" default="10.0" min="0.0" max="1000.0" step="0.1" snap="10.0" />
-        <slider id="verticalBlur" label="Desfoque vertical" default="10.0" min="0.0" max="1000.0" step="0.1" snap="10.0" />
-        <switch id="blurAlpha" label="Desfocar alfa" default="true" />
-        <switch id="mirrorEdge" label="Espelhar borda" default="true" />
-        <slider id="mixWithOriginal" label="Misturar com o original" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" snap="0.0" />
+        <selector id="blurQuality" label="Blur Quality" default="1" options="Box|Pyramid|Pyramid Smoother" />
+        <switch id="lockBlur" label="Lock Blur" default="true" />
+        <slider id="horizontalBlur" label="Horizontal Blur" default="10.0" min="0.0" max="1000.0" step="0.1" snap="10.0" />
+        <slider id="verticalBlur" label="Vertical Blur" default="10.0" min="0.0" max="1000.0" step="0.1" snap="10.0" />
+        <switch id="blurAlpha" label="Blur Alpha" default="true" />
+        <switch id="mirrorEdge" label="Mirror Edges" default="true" />
+        <slider id="mixWithOriginal" label="Blend with Original" default="0.0" min="0.0" max="1.0" step="0.001" type="percent" snap="0.0" />
     </params>
 
     <preview amostra="figura">

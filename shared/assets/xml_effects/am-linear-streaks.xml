@@ -34,9 +34,9 @@
 -->
 <effect
     id="nova.effect.am-linear-streaks"
-    name="Faixas Lineares"
+    name="Linear Streaks"
     name-en="Linear Streaks"
-    desc="Cria listras em forma de linha, deslizando a camada em um ângulo e combinando pixels sobrepostos (o Linear Streaks do Alight Motion)."
+    desc="Creates line-shaped streaks by sliding the layer along an angle and combining overlapping pixels (Alight Motion&#x27;s Linear Streaks)."
     desc-en="Creates line-shaped streaks by sliding the layer along an angle and combining overlapping pixels (Alight Motion's Linear Streaks)."
     category="blur"
     tags="faixas,faixas lineares,listras,rastro,arrastar,borrão de movimento,streaks,linear streaks,smear,alight motion"
@@ -49,17 +49,17 @@
         <texture id="pre" src="buffer" />
         <!-- `<spinner>` como no AM: sem `step`, o `readSpinnerParam` dele dá a potência de 10 logo abaixo de
              (máx − mín) ÷ 100; lê `ticks` (as marcas claras) e não lê `snap`. -->
-        <spinner id="strength" label="Intensidade" default="0.15" min="0.0" max="1.0" step="0.01" />
-        <spinner id="angle" label="Ângulo" default="0.0" min="0.0" max="3600.0" step="0.5" type="angle"
+        <spinner id="strength" label="Intensity" default="0.15" min="0.0" max="1.0" step="0.01" />
+        <spinner id="angle" label="Angle" default="0.0" min="0.0" max="3600.0" step="0.5" type="angle"
             ticks="0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0,360.0" />
-        <spinner id="alpha" label="Alfa" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
-        <spinner id="bias" label="Inclinação" default="0.0" min="-1.0" max="1.0" step="0.01" type="percent"
+        <spinner id="alpha" label="Alpha" default="1.0" min="0.0" max="1.0" step="0.01" type="percent" />
+        <spinner id="bias" label="Skew" default="0.0" min="-1.0" max="1.0" step="0.01" type="percent"
             ticks="0.0" />
         <!-- O AM guarda o VALOR da escolha (Mín 0, Máx 1, Méd 3, Off 2), numa fileira de botões. -->
-        <selector id="rmode" label="R" style="radio" options="Mín|Máx|Méd|Off" values="0|1|3|2" default="1" />
-        <selector id="gmode" label="G" style="radio" options="Mín|Máx|Méd|Off" values="0|1|3|2" default="1" />
-        <selector id="bmode" label="B" style="radio" options="Mín|Máx|Méd|Off" values="0|1|3|2" default="1" />
-        <selector id="amode" label="A" style="radio" options="Mín|Máx|Méd|Off" values="0|1|3|2" default="1" />
+        <selector id="rmode" label="R" style="radio" options="Min|Max|Avg|Off" values="0|1|3|2" default="1" />
+        <selector id="gmode" label="G" style="radio" options="Min|Max|Avg|Off" values="0|1|3|2" default="1" />
+        <selector id="bmode" label="B" style="radio" options="Min|Max|Avg|Off" values="0|1|3|2" default="1" />
+        <selector id="amode" label="A" style="radio" options="Min|Max|Avg|Off" values="0|1|3|2" default="1" />
     </params>
 
     <passes>

@@ -17,7 +17,7 @@
     id="nova.effect.tc-tao"
     name="Tao"
     name-en="Tao"
-    desc="Cometa de luz percorrendo um caminho 3D (Lissajous, trifólio, espiral). Inspirado no Tao do Trapcode (caminhos prontos)."
+    desc="A comet of light running along a 3D path (Lissajous, trefoil, spiral). Inspired by Trapcode Tao (preset paths)."
     desc-en="A comet of light running along a 3D path (Lissajous, trefoil, spiral). Inspired by Trapcode Tao (preset paths)."
     category="generate"
     blend="true"

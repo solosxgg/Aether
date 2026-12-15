@@ -21,7 +21,7 @@
     id="nova.effect.mblooks.telecinenet"
     name="Looks: Telecine Net"
     name-en="Looks: Telecine Net"
-    desc="A ferramenta Telecine Net do Magic Bullet Looks: a imagem multiplicada pelo próprio desfoque, como uma rede na frente da lente — suaviza e escurece, com a exposição para compensar."
+    desc="Magic Bullet Looks&#x27; Telecine Net tool: the image multiplied by its own blur, like a net in front of the lens — softens and darkens, with exposure to compensate."
     desc-en="Magic Bullet Looks' Telecine Net tool: the image multiplied by its own blur, like a net in front of the lens — softens and darkens, with exposure to compensate."
     category="looks"
     stage="mblooks"

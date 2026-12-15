@@ -9,8 +9,8 @@
     id="nv.effect.nodevideo-raytracing-coin"
     name="Raytracing Coin (NV)"
     name-en="Raytracing Coin (NV)"
-    desc="NodeVideo effect 'NodeVideo/RayTracing_coin', decompiled do bundle .unity3d."
-    desc-en="NodeVideo effect 'NodeVideo/RayTracing_coin', decompiled do bundle .unity3d."
+    desc="NodeVideo effect &#x27;NodeVideo/RayTracing_coin&#x27;, decompiled from the .unity3d bundle."
+    desc-en="NodeVideo effect &#x27;NodeVideo/RayTracing_coin&#x27;, decompiled from the .unity3d bundle."
     category="nodevideo"
     tags="nodevideo,nv,unity,asset-store">
 
