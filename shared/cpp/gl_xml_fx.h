@@ -61,4 +61,7 @@ sk_sp<SkImage> RunGlXmlEffect(
     int baseW,
     int baseH);
 
+void SetXmlFxError(const std::string& msg);
+std::string PopXmlFxError();
+
 } // namespace am

@@ -22,6 +22,7 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "AMGlXmlFx", __VA_ARGS__)
 
@@ -127,6 +128,21 @@ GlRunnerState& GetState() {
     return s;
 }
 
+std::mutex& ErrorMutex() {
+    static std::mutex m;
+    return m;
+}
+
+std::string& LastError() {
+    static std::string e;
+    return e;
+}
+
+std::unordered_set<std::string>& ReportedErrors() {
+    static std::unordered_set<std::string> s;
+    return s;
+}
+
 const char* kFullscreenVert = R"(#version 300 es
 out vec2 acScreenNorm;
 void main() {
@@ -175,6 +191,7 @@ GLuint CompileShader(GLenum type, const char* src, const char* label) {
         std::string log(len > 0 ? len : 1, '\0');
         if (len > 0) glGetShaderInfoLog(shader, len, nullptr, &log[0]);
         LOGE("Shader compile failed (%s): %s", label, log.c_str());
+        SetXmlFxError(std::string("Shader compile failed (") + label + "): " + log);
         glDeleteShader(shader);
         return 0;
     }
@@ -203,6 +220,7 @@ GLuint LinkProgram(const char* vertSrc, const char* fragSrc, const char* label) 
         std::string log(len > 0 ? len : 1, '\0');
         if (len > 0) glGetProgramInfoLog(prog, len, nullptr, &log[0]);
         LOGE("Program link failed (%s): %s", label, log.c_str());
+        SetXmlFxError(std::string("Program link failed (") + label + "): " + log);
         glDeleteProgram(prog);
         return 0;
     }
@@ -307,8 +325,16 @@ TexBuffer* AcquireBuffer(GlRunnerState& st, int w, int h) {
     glGenFramebuffers(1, &nb.fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, nb.fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, nb.tex, 0);
+    GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        LOGE("AcquireBuffer FBO incomplete: 0x%x (%dx%d)", status, w, h);
+        SetXmlFxError("FBO incomplete in AcquireBuffer");
+        glDeleteFramebuffers(1, &nb.fbo);
+        glDeleteTextures(1, &nb.tex);
+        return nullptr;
+    }
 
     st.pool.push_back(nb);
     return &st.pool.back();
@@ -422,17 +448,22 @@ sk_sp<SkImage> RunGlXmlEffect(
     float localTimeMs,
     int baseW,
     int baseH) {
-    if (!grContext || !sourceImage || baseW <= 0 || baseH <= 0) return nullptr;
+    if (!grContext || !sourceImage || baseW <= 0 || baseH <= 0) {
+        SetXmlFxError("Invalid arguments to RunGlXmlEffect");
+        return nullptr;
+    }
 
     // Flush Skia Ganesh GL before raw GL calls.
     grContext->flushAndSubmit();
 
     GrBackendTexture srcBackendTex;
     if (!SkImages::GetBackendTextureFromImage(sourceImage, &srcBackendTex, false)) {
+        SetXmlFxError("GetBackendTextureFromImage failed");
         return nullptr;
     }
     GrGLTextureInfo srcGlInfo;
     if (!GrBackendTextures::GetGLTextureInfo(srcBackendTex, &srcGlInfo) || srcGlInfo.fID == 0) {
+        SetXmlFxError("Invalid Skia GL texture (fID == 0)");
         return nullptr;
     }
 
@@ -440,6 +471,7 @@ sk_sp<SkImage> RunGlXmlEffect(
     std::lock_guard<std::mutex> lock(st.mutex);
 
     if (!EnsureCommonResources(st)) {
+        SetXmlFxError("EnsureCommonResources failed");
         grContext->resetContext();
         return nullptr;
     }
@@ -450,20 +482,43 @@ sk_sp<SkImage> RunGlXmlEffect(
         return nullptr;
     }
 
-    // Save minimal GL state we touch
+    GLint maxTexUnits = 16;
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &maxTexUnits);
+    if (def.textures.size() > static_cast<size_t>(std::max<GLint>(0, maxTexUnits))) {
+        SetXmlFxError("XML effect texture count exceeds GL_MAX_TEXTURE_IMAGE_UNITS");
+        grContext->resetContext();
+        return nullptr;
+    }
+
+    // Reset raw GL state that Skia Ganesh GL leaves dirty
+    glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
-    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
+    glDisable(GL_DITHER);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_FALSE);
 
     // Allocate offscreen buffers for all declared textures
     std::unordered_map<std::string, TexBuffer*> texMap;
     for (const auto& t : def.textures) {
         int tw = t.isContent ? baseW : std::max(1, static_cast<int>(std::floor(baseW * t.scale)));
         int th = t.isContent ? baseH : std::max(1, static_cast<int>(std::floor(baseH * t.scale)));
-        texMap[t.id] = AcquireBuffer(st, tw, th);
+        TexBuffer* buf = AcquireBuffer(st, tw, th);
+        if (!buf) {
+            ReleaseAllBuffers(st);
+            grContext->resetContext();
+            return nullptr;
+        }
+        texMap[t.id] = buf;
     }
     TexBuffer* finalRawBuf = AcquireBuffer(st, baseW, baseH);
+    if (!finalRawBuf) {
+        ReleaseAllBuffers(st);
+        grContext->resetContext();
+        return nullptr;
+    }
 
     // 1) Unpremultiply Skia source texture into content texture(s)
     for (const auto& t : def.textures) {
@@ -581,6 +636,16 @@ sk_sp<SkImage> RunGlXmlEffect(
     glGenFramebuffers(1, &outFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, outFbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, outTex, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        SetXmlFxError("Output FBO incomplete");
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glDeleteFramebuffers(1, &outFbo);
+        glDeleteTextures(1, &outTex);
+        ReleaseAllBuffers(st);
+        grContext->resetContext();
+        return nullptr;
+    }
 
     glUseProgram(st.premulProg);
     glActiveTexture(GL_TEXTURE0);
@@ -588,6 +653,7 @@ sk_sp<SkImage> RunGlXmlEffect(
     glUniform1i(st.premulTexLoc, 0);
     DrawFullscreen(outFbo, baseW, baseH, st.vao);
 
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindVertexArray(0);
@@ -603,6 +669,7 @@ sk_sp<SkImage> RunGlXmlEffect(
     outGlInfo.fTarget = GL_TEXTURE_2D;
     outGlInfo.fID = outTex;
     outGlInfo.fFormat = GL_RGBA8;
+    outGlInfo.fProtected = skgpu::Protected::kNo;
     GrBackendTexture outBackendTex = GrBackendTextures::MakeGL(baseW, baseH, skgpu::Mipmapped::kNo, outGlInfo);
 
     struct OutTexCtx {
@@ -623,6 +690,21 @@ sk_sp<SkImage> RunGlXmlEffect(
         SkColorSpace::MakeSRGB(),
         releaseProc,
         new OutTexCtx{outTex});
+}
+
+void SetXmlFxError(const std::string& msg) {
+    if (msg.empty()) return;
+    std::lock_guard<std::mutex> lock(ErrorMutex());
+    if (ReportedErrors().insert(msg).second) {
+        LastError() = msg;
+    }
+}
+
+std::string PopXmlFxError() {
+    std::lock_guard<std::mutex> lock(ErrorMutex());
+    std::string out = std::move(LastError());
+    LastError().clear();
+    return out;
 }
 
 } // namespace am

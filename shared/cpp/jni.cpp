@@ -15,6 +15,7 @@
 
 #include "easing.h"
 #include "engine.h"
+#include "gl_xml_fx.h"
 #include "gl_yuv.h"
 #include "scene.h"
 #include "text.h"
@@ -484,6 +485,11 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeSetModel)(JNIEnv* env, jclass, jbyteArra
                     am::SetModelParts(model.get(), ints(parts), ints(skinInts), floats(skinFloats));
     if (ok) am::SetModel(key, std::move(model));
     return ok;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(nativePopXmlFxError)(JNIEnv* env, jclass) {
+    const std::string err = am::PopXmlFxError();
+    return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
 }
 
 }

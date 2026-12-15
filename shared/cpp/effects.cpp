@@ -2656,19 +2656,22 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
     }
     SkRect frame = SkRect::MakeIWH(scene.width, scene.height);
     if (auto* rec = canvas->recordingContext()) {
-        if (auto* direct = rec->asDirectContext(); direct && direct->backend() == GrBackendApi::kOpenGL) {
-            const LayerEffect* glFx = nullptr;
-            const Definition* glDef = nullptr;
-            for (const LayerEffect& e : layer.effects) {
-                if (e.hidden) continue;
-                const Definition* d = find(e.id);
-                if (d && d->glXml) {
-                    glFx = &e;
-                    glDef = d;
-                    break;
-                }
+        const LayerEffect* glFx = nullptr;
+        const Definition* glDef = nullptr;
+        for (const LayerEffect& e : layer.effects) {
+            if (e.hidden) continue;
+            const Definition* d = find(e.id);
+            if (d && d->glXml) {
+                glFx = &e;
+                glDef = d;
+                break;
             }
-            if (glFx && glDef && area.isFinite() && !area.isEmpty()) {
+        }
+        if (glFx && glDef) {
+            auto* direct = rec->asDirectContext();
+            if (!direct || direct->backend() != GrBackendApi::kOpenGL) {
+                SetXmlFxError("XML effect requires OpenGL backend (active backend is not GL)");
+            } else if (area.isFinite() && !area.isEmpty()) {
                 const int w = std::max(1, static_cast<int>(std::ceil(area.width())));
                 const int h = std::max(1, static_cast<int>(std::ceil(area.height())));
                 const SkImageInfo info = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
@@ -2683,7 +2686,11 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                             canvas->drawImageRect(outImg, area, SkSamplingOptions(SkFilterMode::kLinear), &paint);
                             return true;
                         }
+                    } else {
+                        SetXmlFxError("XML effect: surf->makeImageSnapshot() failed");
                     }
+                } else {
+                    SetXmlFxError("XML effect: SkSurfaces::RenderTarget failed");
                 }
             }
         }

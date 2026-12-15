@@ -726,6 +726,16 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 } finally {
                     drawing = null
                 }
+                if (app.absentmotion.BuildConfig.DEBUG) {
+                    NativeEngine.popXmlFxError()?.let { err ->
+                        Log.e("AMGlXmlFx", err)
+                        appContext?.let { ctx ->
+                            Handler(android.os.Looper.getMainLooper()).post {
+                                android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
                 if (failed) {
                     Log.e("AMEngine", "preview rendering failed")
                 } else {
