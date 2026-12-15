@@ -35,19 +35,33 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.31.6" "ndk;30.0.16248370"
       - name: Configure Gradle JDK
         run: echo 'org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64' >> gradle.properties
-      - name: Build Skia (compat)
-        run: tools/build_skia.sh compat
       - name: Configure debug keystore
         env:
           AETHER_DEBUG_KEYSTORE_B64: ${{ secrets.AETHER_DEBUG_KEYSTORE_B64 }}
         run: |
           if [ -n "$AETHER_DEBUG_KEYSTORE_B64" ]; then
             mkdir -p "$HOME/.android"
-            echo "$AETHER_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-            echo "Decoded AETHER_DEBUG_KEYSTORE_B64 to $HOME/.android/debug.keystore"
+            if printf '%s' "$AETHER_DEBUG_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$HOME/.android/debug.keystore.tmp" 2>/dev/null \
+              && [ -s "$HOME/.android/debug.keystore.tmp" ] \
+              && keytool -list -keystore "$HOME/.android/debug.keystore.tmp" -storepass android >/dev/null 2>&1; then
+              mv "$HOME/.android/debug.keystore.tmp" "$HOME/.android/debug.keystore"
+              echo "Using custom AETHER_DEBUG_KEYSTORE_B64"
+            else
+              rm -f "$HOME/.android/debug.keystore.tmp"
+              echo "::warning::AETHER_DEBUG_KEYSTORE_B64 is invalid or corrupted; continuing with Gradle's default debug keystore."
+            fi
           else
             echo "AETHER_DEBUG_KEYSTORE_B64 is not set; using Gradle's default debug keystore."
           fi
+      - name: Cache Skia (compat)
+        id: cache-skia
+        uses: actions/cache@v4
+        with:
+          path: third_party/skia/out/android-arm64-compat
+          key: skia-compat-${{ hashFiles('tools/build_skia.sh', 'tools/skia-patches/**') }}
+      - name: Build Skia (compat)
+        if: steps.cache-skia.outputs.cache-hit != 'true'
+        run: tools/build_skia.sh compat
       - name: Build compatDebug APK
         run: ./gradlew :app:assembleCompatDebug --no-daemon
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
