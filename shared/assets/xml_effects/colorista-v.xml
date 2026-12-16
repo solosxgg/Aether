@@ -1,0 +1,660 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect id="nova.effect.coloristav" name="Colorista V" name-en="Colorista V" desc="After Effects' Magic Bullet Colorista V: shadows/midtones/highlights wheels, exposure, temperature and tint, highlight boost and rolloff, vignette, hue, saturation and strength." desc-en="After Effects' Magic Bullet Colorista V: shadows/midtones/highlights wheels, exposure, temperature and tint, highlight boost and rolloff, vignette, hue, saturation and strength." category="color" tags="colorista,colorista v,colorista iv,magic bullet,red giant,correção de cor,color correction,3-way,lift,gamma,gain,temperatura,temperature,tint,saturação,vinheta,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        
+        <texture id="curvas" src="colorista-curves" />
+        
+        <texture id="regioes" src="colorista-regions" />
+        
+        <texture id="chaveBorrada" src="colorista-key" />
+
+        
+        <selector id="controlResponse" group="Color Handling" style="dropdown" default="0" label="Control Response">
+            <choice label="Video" value="0" />
+            <choice label="Log" value="1" />
+        </selector>
+        <slider id="strength" label="Colorista Strength" default="100.0" min="0.0" max="100.0" step="0.1" />
+
+        <slider id="shadowsR" group="3-Way" label="Shadows Red" default="1.0" min="0.0" max="2.0" step="0.0001" snap="1.0" />
+        <slider id="shadowsG" group="3-Way" label="Shadows Green" default="1.0" min="0.0" max="2.0" step="0.0001" snap="1.0" />
+        <slider id="shadowsB" group="3-Way" label="Shadows Blue" default="1.0" min="0.0" max="2.0" step="0.0001" snap="1.0" />
+        <slider id="midtonesR" group="3-Way" label="Midtones Red" default="1.0" min="0.0" max="2.0" step="0.0001" snap="1.0" />
+        <slider id="midtonesG" group="3-Way" label="Midtones Green" default="1.0" min="0.0" max="2.0" step="0.0001" snap="1.0" />
+        <slider id="midtonesB" group="3-Way" label="Midtones Blue" default="1.0" min="0.0" max="2.0" step="0.0001" snap="1.0" />
+        <slider id="highlightsR" group="3-Way" label="Highlights Red" default="1.0" min="0.0" max="2.0" step="0.0001" snap="1.0" />
+        <slider id="highlightsG" group="3-Way" label="Highlights Green" default="1.0" min="0.0" max="2.0" step="0.0001" snap="1.0" />
+        <slider id="highlightsB" group="3-Way" label="Highlights Blue" default="1.0" min="0.0" max="2.0" step="0.0001" snap="1.0" />
+
+        <slider id="temperature" group="White Balance" label="Temperature" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="tint" group="White Balance" label="Tint" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="exposure" label="Exposure" default="0.0" min="-5.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="highlightBoost" label="Highlight Boost" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="contrast" label="Contrast" default="0.0" min="-10.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="highlightRolloff" label="Highlight Rolloff" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="saturation" group="Hue and Saturation" label="Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="hue" group="Hue and Saturation" label="Hue" default="0.0" min="-180.0" max="180.0" step="0.1" snap="0.0" />
+        
+        <slider id="tom0" group="Tone Curve" label="Tone Curve 0" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom1" group="Tone Curve" label="Tone Curve 1" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom2" group="Tone Curve" label="Tone Curve 2" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom3" group="Tone Curve" label="Tone Curve 3" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom4" group="Tone Curve" label="Tone Curve 4" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom5" group="Tone Curve" label="Tone Curve 5" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom6" group="Tone Curve" label="Tone Curve 6" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom7" group="Tone Curve" label="Tone Curve 7" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom8" group="Tone Curve" label="Tone Curve 8" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom9" group="Tone Curve" label="Tone Curve 9" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom10" group="Tone Curve" label="Tone Curve 10" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom11" group="Tone Curve" label="Tone Curve 11" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom12" group="Tone Curve" label="Tone Curve 12" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom13" group="Tone Curve" label="Tone Curve 13" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom14" group="Tone Curve" label="Tone Curve 14" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom15" group="Tone Curve" label="Tone Curve 15" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom16" group="Tone Curve" label="Tone Curve 16" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom17" group="Tone Curve" label="Tone Curve 17" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom18" group="Tone Curve" label="Tone Curve 18" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom19" group="Tone Curve" label="Tone Curve 19" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom20" group="Tone Curve" label="Tone Curve 20" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom21" group="Tone Curve" label="Tone Curve 21" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom22" group="Tone Curve" label="Tone Curve 22" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom23" group="Tone Curve" label="Tone Curve 23" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom24" group="Tone Curve" label="Tone Curve 24" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom25" group="Tone Curve" label="Tone Curve 25" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom26" group="Tone Curve" label="Tone Curve 26" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom27" group="Tone Curve" label="Tone Curve 27" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom28" group="Tone Curve" label="Tone Curve 28" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom29" group="Tone Curve" label="Tone Curve 29" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom30" group="Tone Curve" label="Tone Curve 30" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom31" group="Tone Curve" label="Tone Curve 31" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom32" group="Tone Curve" label="Tone Curve 32" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom33" group="Tone Curve" label="Tone Curve 33" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom34" group="Tone Curve" label="Tone Curve 34" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom35" group="Tone Curve" label="Tone Curve 35" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom36" group="Tone Curve" label="Tone Curve 36" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom37" group="Tone Curve" label="Tone Curve 37" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom38" group="Tone Curve" label="Tone Curve 38" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom39" group="Tone Curve" label="Tone Curve 39" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom40" group="Tone Curve" label="Tone Curve 40" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom41" group="Tone Curve" label="Tone Curve 41" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom42" group="Tone Curve" label="Tone Curve 42" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom43" group="Tone Curve" label="Tone Curve 43" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom44" group="Tone Curve" label="Tone Curve 44" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom45" group="Tone Curve" label="Tone Curve 45" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom46" group="Tone Curve" label="Tone Curve 46" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom47" group="Tone Curve" label="Tone Curve 47" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom48" group="Tone Curve" label="Tone Curve 48" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom49" group="Tone Curve" label="Tone Curve 49" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom50" group="Tone Curve" label="Tone Curve 50" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom51" group="Tone Curve" label="Tone Curve 51" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom52" group="Tone Curve" label="Tone Curve 52" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom53" group="Tone Curve" label="Tone Curve 53" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom54" group="Tone Curve" label="Tone Curve 54" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom55" group="Tone Curve" label="Tone Curve 55" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom56" group="Tone Curve" label="Tone Curve 56" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom57" group="Tone Curve" label="Tone Curve 57" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom58" group="Tone Curve" label="Tone Curve 58" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom59" group="Tone Curve" label="Tone Curve 59" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom60" group="Tone Curve" label="Tone Curve 60" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom61" group="Tone Curve" label="Tone Curve 61" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom62" group="Tone Curve" label="Tone Curve 62" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom63" group="Tone Curve" label="Tone Curve 63" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom64" group="Tone Curve" label="Tone Curve 64" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom65" group="Tone Curve" label="Tone Curve 65" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom66" group="Tone Curve" label="Tone Curve 66" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom67" group="Tone Curve" label="Tone Curve 67" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom68" group="Tone Curve" label="Tone Curve 68" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom69" group="Tone Curve" label="Tone Curve 69" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom70" group="Tone Curve" label="Tone Curve 70" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom71" group="Tone Curve" label="Tone Curve 71" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom72" group="Tone Curve" label="Tone Curve 72" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom73" group="Tone Curve" label="Tone Curve 73" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom74" group="Tone Curve" label="Tone Curve 74" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom75" group="Tone Curve" label="Tone Curve 75" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom76" group="Tone Curve" label="Tone Curve 76" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom77" group="Tone Curve" label="Tone Curve 77" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom78" group="Tone Curve" label="Tone Curve 78" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom79" group="Tone Curve" label="Tone Curve 79" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom80" group="Tone Curve" label="Tone Curve 80" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom81" group="Tone Curve" label="Tone Curve 81" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom82" group="Tone Curve" label="Tone Curve 82" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom83" group="Tone Curve" label="Tone Curve 83" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom84" group="Tone Curve" label="Tone Curve 84" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom85" group="Tone Curve" label="Tone Curve 85" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom86" group="Tone Curve" label="Tone Curve 86" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom87" group="Tone Curve" label="Tone Curve 87" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom88" group="Tone Curve" label="Tone Curve 88" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom89" group="Tone Curve" label="Tone Curve 89" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom90" group="Tone Curve" label="Tone Curve 90" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom91" group="Tone Curve" label="Tone Curve 91" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom92" group="Tone Curve" label="Tone Curve 92" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom93" group="Tone Curve" label="Tone Curve 93" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom94" group="Tone Curve" label="Tone Curve 94" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom95" group="Tone Curve" label="Tone Curve 95" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom96" group="Tone Curve" label="Tone Curve 96" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom97" group="Tone Curve" label="Tone Curve 97" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom98" group="Tone Curve" label="Tone Curve 98" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom99" group="Tone Curve" label="Tone Curve 99" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom100" group="Tone Curve" label="Tone Curve 100" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom101" group="Tone Curve" label="Tone Curve 101" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom102" group="Tone Curve" label="Tone Curve 102" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom103" group="Tone Curve" label="Tone Curve 103" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom104" group="Tone Curve" label="Tone Curve 104" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom105" group="Tone Curve" label="Tone Curve 105" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom106" group="Tone Curve" label="Tone Curve 106" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom107" group="Tone Curve" label="Tone Curve 107" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom108" group="Tone Curve" label="Tone Curve 108" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom109" group="Tone Curve" label="Tone Curve 109" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom110" group="Tone Curve" label="Tone Curve 110" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom111" group="Tone Curve" label="Tone Curve 111" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom112" group="Tone Curve" label="Tone Curve 112" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom113" group="Tone Curve" label="Tone Curve 113" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom114" group="Tone Curve" label="Tone Curve 114" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom115" group="Tone Curve" label="Tone Curve 115" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom116" group="Tone Curve" label="Tone Curve 116" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom117" group="Tone Curve" label="Tone Curve 117" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom118" group="Tone Curve" label="Tone Curve 118" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom119" group="Tone Curve" label="Tone Curve 119" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom120" group="Tone Curve" label="Tone Curve 120" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom121" group="Tone Curve" label="Tone Curve 121" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom122" group="Tone Curve" label="Tone Curve 122" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom123" group="Tone Curve" label="Tone Curve 123" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom124" group="Tone Curve" label="Tone Curve 124" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom125" group="Tone Curve" label="Tone Curve 125" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom126" group="Tone Curve" label="Tone Curve 126" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom127" group="Tone Curve" label="Tone Curve 127" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom128" group="Tone Curve" label="Tone Curve 128" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom129" group="Tone Curve" label="Tone Curve 129" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom130" group="Tone Curve" label="Tone Curve 130" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom131" group="Tone Curve" label="Tone Curve 131" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom132" group="Tone Curve" label="Tone Curve 132" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom133" group="Tone Curve" label="Tone Curve 133" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom134" group="Tone Curve" label="Tone Curve 134" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom135" group="Tone Curve" label="Tone Curve 135" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom136" group="Tone Curve" label="Tone Curve 136" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom137" group="Tone Curve" label="Tone Curve 137" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom138" group="Tone Curve" label="Tone Curve 138" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        <slider id="tom139" group="Tone Curve" label="Tone Curve 139" default="0.0" min="-100.0" max="100.0" step="0.0001" hidden="true" />
+        
+        <slider id="hsl0" group="HSL" label="Red Hue" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl1" group="HSL" label="Orange Hue" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl2" group="HSL" label="Yellow Hue" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl3" group="HSL" label="Green Hue" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl4" group="HSL" label="Aqua Hue" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl5" group="HSL" label="Blue Hue" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl6" group="HSL" label="Purple Hue" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl7" group="HSL" label="Magenta Hue" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl8" group="HSL" label="Red Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl9" group="HSL" label="Orange Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl10" group="HSL" label="Yellow Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl11" group="HSL" label="Green Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl12" group="HSL" label="Aqua Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl13" group="HSL" label="Blue Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl14" group="HSL" label="Purple Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl15" group="HSL" label="Magenta Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl16" group="HSL" label="Red Luminance" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl17" group="HSL" label="Orange Luminance" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl18" group="HSL" label="Yellow Luminance" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl19" group="HSL" label="Green Luminance" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl20" group="HSL" label="Aqua Luminance" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl21" group="HSL" label="Blue Luminance" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl22" group="HSL" label="Purple Luminance" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="hsl23" group="HSL" label="Magenta Luminance" default="0.0" min="-100.0" max="100.0" step="0.1" hidden="true" />
+        
+        <slider id="seq0" group="Saturation EQ" label="Saturation by Luma 1" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq1" group="Saturation EQ" label="Saturation by Luma 2" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq2" group="Saturation EQ" label="Saturation by Luma 3" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq3" group="Saturation EQ" label="Saturation by Luma 4" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq4" group="Saturation EQ" label="Saturation by Luma 5" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq5" group="Saturation EQ" label="Saturation by Luma 6" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq6" group="Saturation EQ" label="Saturation by Luma 7" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq7" group="Saturation EQ" label="Saturation by Saturation 1" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq8" group="Saturation EQ" label="Saturation by Saturation 2" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq9" group="Saturation EQ" label="Saturation by Saturation 3" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq10" group="Saturation EQ" label="Saturation by Saturation 4" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq11" group="Saturation EQ" label="Saturation by Saturation 5" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq12" group="Saturation EQ" label="Saturation by Saturation 6" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        <slider id="seq13" group="Saturation EQ" label="Saturation by Saturation 7" default="0.0" min="-1.0" max="3.0" step="0.001" hidden="true" />
+        
+        <selector id="keyMode" group="Key" style="dropdown" default="0" label="Key Mode" hidden="true">
+            <choice label="Off" value="0" />
+            <choice label="Inside Key" value="1" />
+            <choice label="Cutout" value="2" />
+            <choice label="Key Only" value="3" />
+        </selector>
+        <switch id="showSkin" group="Key" label="Show Skin Overlay" default="false" hidden="true" />
+        <slider id="key0" group="Key" label="Hue Center" default="0.068" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key1" group="Key" label="Hue Low Range" default="0.1" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key2" group="Key" label="Hue High Range" default="0.1" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key3" group="Key" label="Hue Low Softness" default="0.5" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key4" group="Key" label="Hue High Softness" default="0.5" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key5" group="Key" label="Saturation Center" default="0.5" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key6" group="Key" label="Saturation Low Range" default="0.4" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key7" group="Key" label="Saturation High Range" default="0.4" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key8" group="Key" label="Saturation Low Softness" default="0.5" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key9" group="Key" label="Saturation High Softness" default="0.5" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key10" group="Key" label="Luminance Center" default="0.5" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key11" group="Key" label="Luminance Low Range" default="0.4" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key12" group="Key" label="Luminance High Range" default="0.4" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key13" group="Key" label="Luminance Low Softness" default="0.5" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key14" group="Key" label="Luminance High Softness" default="0.5" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key15" group="Key" label="Clip Black" default="0.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key16" group="Key" label="Clip White" default="1.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key17" group="Key" label="Key Blur" default="0.0" min="0.0" max="100.0" step="0.1" hidden="true" />
+        <slider id="key18" group="Key" label="Ignore Hue" default="0.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key19" group="Key" label="Ignore Saturation" default="0.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key20" group="Key" label="Ignore Luminance" default="0.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key21" group="Key" label="Invert Key" default="0.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key22" group="Key" label="Key 22" default="0.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key23" group="Key" label="Key 23" default="0.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key24" group="Key" label="Key 24" default="0.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key25" group="Key" label="Key 25" default="1.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="key26" group="Key" label="Key 26" default="0.0" min="-1.0" max="2.0" step="0.001" hidden="true" />
+        <slider id="clarity" group="Structure and Lighting" label="Clarity" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="shadowRegions" group="Structure and Lighting" label="Shadow Regions" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="highlightRegions" group="Structure and Lighting" label="Highlight Regions" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="vignette" group="Structure and Lighting" label="Vignette" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        
+        <lut id="lut" label="LUT" />
+        <slider id="lutStrength" group="LUT" label="LUT Strength" default="100.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="lutMenu" group="LUT" label="LUT Menu" default="1.0" min="0.0" max="100.0" step="1.0" hidden="true" />
+    </params>
+
+    <preview>
+        <set param="highlightsB" value="1.15" />
+        <set param="shadowsR" value="0.9" />
+        <set param="saturation" value="15.0" />
+    </preview>
+
+    <shader><![CDATA[
+/** O buffer do Colorista em 8 bpc: float16 arredondado para zero, devolvido em float (o mesmo do Looks). */
+float meia(float x) {
+    uint b = floatBitsToUint(x);
+    uint e = (b >> 23) & 0xFFu;
+    if (e == 0xFFu) return x;
+    float a = abs(x);
+    if (a >= 65504.0) return x < 0.0 ? -65504.0 : 65504.0;
+    if (a < 6.103515625e-05) return trunc(x * 16777216.0) * 5.9604644775390625e-08;
+    return uintBitsToFloat(b & 0xFFFFE000u);
+}
+vec3 meia(vec3 v) { return vec3(meia(v.x), meia(v.y), meia(v.z)); }
+
+vec3 srgbLin(vec3 t) {
+    vec3 t2 = pow((max(t, 0.0) + 0.055) * 0.94787, vec3(2.4));
+    return max(mix(t2, t * 0.0774, vec3(lessThan(t, vec3(0.04045)))), 0.0);
+}
+vec3 linSrgb(vec3 t) {
+    vec3 t2 = pow(max(t, 0.0), vec3(0.41667)) * 1.055 - 0.055;
+    return max(mix(t2, t * 12.92, vec3(lessThan(t, vec3(0.0031308)))), 0.0);
+}
+
+/** ACEScc → linear e volta (as funções do kernel do plugin; o HighlightBoost em Log). */
+float acesccLin(float t) {
+    if (t <= -0.301369863) return (exp2(t * 17.52 - 9.72) - 0.0000152587890625) * 2.0;
+    if (t < 1.467996312) return exp2(t * 17.52 - 9.72);
+    return 65504.0;
+}
+float linAcescc(float t) {
+    if (t <= 0.0) return -0.3584474886;
+    if (t < 0.000030517578125) return (log2(0.0000152587890625 + t * 0.5) + 9.72) / 17.52;
+    return (log2(t) + 9.72) / 17.52;
+}
+
+/** HighlightBoost: inBlack = 0,8 − b·0,3, rangeRcp = 1/(1 − inBlack); em Log a curva é a ACEScc, não a sRGB. */
+vec3 realce(vec3 t, float b) {
+    float preto = 0.8 - b * 0.3;
+    float rcp = 1.0 / (1.0 - preto);
+    bool emLog = controlResponse == 1;
+    vec3 l = emLog ? vec3(acesccLin(t.r), acesccLin(t.g), acesccLin(t.b)) : srgbLin(t);
+    vec3 t1 = max((l - preto) * rcp, 0.0);
+    vec3 r = l + t1 * t1 * (b * 6.0);
+    return emLog ? vec3(linAcescc(r.r), linAcescc(r.g), linAcescc(r.b)) : linSrgb(r);
+}
+
+/** TempTintLogV (Log): Exposure e Temp/Tint numa soma só — wrapper 0x1801dedf0, e = Exposure·0,4/7. */
+vec3 tempTintLog(vec3 t, float temp, float tint, float expo) {
+    float T = temp * 0.01, Ti = tint * 0.01, e = expo * 0.05714285746216774;
+    return t + vec3(T * 0.0349 + Ti * 0.0136 + e, T * -0.0007 - Ti * 0.0119 + e, Ti * 0.0477 - T * 0.0385 + e);
+}
+
+/** TempTintKernel (vídeo): deslocamento em YUV 709 girado −12°, ganho máx(2·offset + 1, 0). */
+vec3 tempTint(vec3 t, float temp, float tint) {
+    float T = temp * 0.01, Ti = tint * 0.01;
+    float X = 0.9781476007338057, Y = -0.20791169081775934;   // cos e sen de −12°
+    float d1 = -T * 0.1;
+    float u = (d1 * X - T * 0.1 * Y) + Ti * 0.33609 * 0.15;
+    float v = (T * 0.1 * X + d1 * Y) + Ti * 0.55861 * 0.15;
+    vec3 off = vec3(1.28033 * v, -0.21482 * u - 0.38059 * v, 2.12798 * u);
+    return t * max(off + off + 1.0, 0.0);
+}
+
+/** VignetteKernel (vídeo): centro no meio, raio = meia diagonal; expoente A·0,99 + 0,01. */
+vec3 vinheta(vec3 t, float amount) {
+    vec2 tam = acResolution;
+    float A = abs(amount), realces = 1.0, quanto = 1.0;
+    if (amount < 0.0) { realces = 0.5; quanto = -1.0; }
+    if (A > 0.0 && A < 0.05) quanto *= A / 0.05;
+    float expo = A * 0.99 + 0.01;
+    vec2 c = tam * 0.5;
+    float inv = 1.0 / sqrt(c.x * c.x + c.y * c.y);
+    vec2 p = floor(gl_FragCoord.xy);
+    if (acEntradaDePe == 1) p.y = tam.y - 1.0 - p.y;   // a linha 0 do AE é o topo (a cena de pé tem a base na 0)
+    vec2 d = p - c;
+    float ln = 1.0 - length(d) * inv;
+    vec3 t1 = vec3(pow(clamp(ln, 0.0, 1.0), expo));
+    bool emLog = controlResponse == 1;     // Log: sem linearizar, e o escurecimento vira soma (t2 − 1)·0,2
+    vec3 t0 = emLog ? t : srgbLin(t);
+    float lum = (min(t.r, min(t.g, t.b)) + max(t.r, max(t.g, t.b))) * 0.5;
+    vec3 t2 = vec3(min(max(lum - 0.75, 0.0) * 4.0, 1.0));
+    t2 *= t2;
+    t2 = max(1.0 - (1.0 - t2) * (1.0 - t1), 0.0);
+    t2 = t1 + realces * (t2 - t1);
+    if (quanto < 0.0) {
+        t2 = 6.0 - t2 * 5.0;
+        t2 = emLog ? t0 + (t2 - 1.0) * 0.2 : t2 * t0;
+        t0 = -quanto * (t2 - t0) + t0;
+    } else {
+        t2 = emLog ? t0 + (t2 - 1.0) * 0.2 : t2 * t0;
+        t0 = quanto * (t2 - t0) + t0;
+    }
+    return emLog ? t0 : linSrgb(t0);
+}
+
+/** hybridGammaCV de um canal. */
+float hibrida(float x0, float g) {
+    float x = max(x0, 0.000001);
+    float oog = 1.0 / g;
+    float r = max(1.0 - g, 0.0) * 0.9;
+    float oomr = 1.0 / (1.0 - r), ormo = 1.0 / (r - 1.0);
+    float t1 = pow(x, oog);
+    float m = clamp(x, 0.0, 1.0);
+    if (g > 1.0) {
+        float t3 = (1.0 - pow(max(1.0 - x, 0.0), g) + t1) * 0.5;
+        return m * (t1 - t3) + t3;
+    } else if (g < 1.0) {
+        float t3 = (1.0 - pow(max(1.0 - x, 0.0), g) + t1) * 0.5;
+        t3 *= clamp((x - 1.0) * ormo, 0.0, 1.0);
+        float t2 = clamp((x - r) * oomr, 0.0, 1.0);
+        return x >= 1.0 ? t1 : t3 + t2 * t1;
+    }
+    return x;
+}
+
+float stucon2(float m) {
+    float toe = clamp(m * 2.0, 0.0, 1.0);
+    toe = toe * toe * 0.5;
+    float sh = clamp(1.0 - (m - 0.5) * 2.0, 0.0, 1.0);
+    sh = 0.5 - sh * sh * 0.5;
+    return clamp(toe + sh, 0.0, 1.0);
+}
+
+/** Midtones2 (render novo): gama = máx(M, 0,1), a versão "máx" com a maior gama; máscara limiar 0,8 · 5, gama 2. */
+vec3 meios(vec3 t, vec3 M) {
+    vec3 g = max(M, vec3(0.1));
+    float gm = max(g.x, max(g.y, g.z));
+    vec3 t0 = vec3(hibrida(t.r, g.r), hibrida(t.g, g.g), hibrida(t.b, g.b));
+    vec3 t2 = vec3(hibrida(t.r, gm), hibrida(t.g, gm), hibrida(t.b, gm));
+    vec3 t1 = clamp((t0 - 0.8) * 5.0, 0.0, 1.0);
+    t1 = vec3(stucon2(t1.r), stucon2(t1.g), stucon2(t1.b));
+    t1 = t1 * t1;
+    return t1 * (t2 - t0) + t0;
+}
+
+/** HueKernel2: HSY pelo YUV 709, giro = Hue/360. */
+vec3 matiz(vec3 t, float rot) {
+    float y = 0.2126 * t.r + 0.7152 * t.g + 0.0722 * t.b;
+    float u = -0.09991 * t.r - 0.33609 * t.g + 0.436 * t.b;
+    float v = 0.615 * t.r - 0.55861 * t.g - 0.05639 * t.b;
+    float h = atan(-u, v) / 3.14159265358979 * 0.5 - 0.0361;
+    if (h < 0.0) h += 1.0;
+    float s = sqrt(u * u + v * v);
+    h = fract(h + rot);
+    if (h >= 0.5) h -= 1.0;
+    h = (h + 0.0361) * 2.0;
+    float vv = cos(3.14159265358979 * h) * s;
+    float uu = -sin(3.14159265358979 * h) * s;
+    return vec3(y + 1.28033 * vv, y - 0.21482 * uu - 0.38059 * vv, y + 2.12798 * uu);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Contrast (linha 0) e Tone Curve (linha 1): o Curves2 do plugin — x = máx(pixel, 0), a tabela lida em
+// x + 0,25/1024 com filtro linear de peso 8 bits (a GPU do AE), borda presa; de 1 para cima, (x − 1)·inclinação +
+// valor final. Linha 2: [0] inclinação do Contrast (valor final 1), [1] valor final e [2] inclinação da Tone Curve.
+// ---------------------------------------------------------------------------------------------------------
+float curva(int linha, int c, float x0, float fim, float incl) {
+    float x = max(x0, 0.0);
+    if (x >= 1.0) return (x - 1.0) * incl + fim;
+    float p = (x + 0.25 / 1024.0) * 4096.0 - 0.5;
+    float i0 = floor(p);
+    float f = roundEven((p - i0) * 256.0) / 256.0;
+    int a = clamp(int(i0), 0, 4095), b = clamp(int(i0) + 1, 0, 4095);
+    return texelFetch(curvas, ivec2(a, linha), 0)[c] * (1.0 - f) + texelFetch(curvas, ivec2(b, linha), 0)[c] * f;
+}
+
+vec3 curvas2(vec3 t, int linha, vec3 fim, vec3 incl) {
+    return vec3(curva(linha, 0, t.r, fim.r, incl.r), curva(linha, 1, t.g, fim.g, incl.g), curva(linha, 2, t.b, fim.b, incl.b));
+}
+
+bool temTom() {
+    return tom0 != 0.0 || tom1 != 0.0 || tom2 != 0.0 || tom3 != 0.0 || tom4 != 0.0
+        || tom35 != 0.0 || tom36 != 0.0 || tom37 != 0.0 || tom38 != 0.0 || tom39 != 0.0
+        || tom70 != 0.0 || tom71 != 0.0 || tom72 != 0.0 || tom73 != 0.0 || tom74 != 0.0
+        || tom105 != 0.0 || tom106 != 0.0 || tom107 != 0.0 || tom108 != 0.0 || tom109 != 0.0;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// HSL: o RangedHSLKernel do plugin. Matiz normalizado (máx > 1 divide e depois multiplica), RGB→HSL, tabela de 1024
+// matizes (linha 3, nearest: matiz', saturação, luminância), HSL→RGB; saturação e luminância em gama 2,2.
+// ---------------------------------------------------------------------------------------------------------
+vec3 rgbHsl(vec3 t) {
+    float mn = min(t.r, min(t.g, t.b)), mx = max(t.r, max(t.g, t.b));
+    if (mx == 0.0) return vec3(0.0);
+    if (mn == mx) return vec3(0.0, 0.0, mx);
+    vec3 h;
+    h.z = (mn + mx) * 0.5;
+    h.y = h.z <= 0.5 ? (mx - mn) / (mx + mn) : (mx - mn) / (2.0 - mx - mn);
+    float rc = 1.0 / ((mx - mn) * 6.0);
+    if (t.r >= t.g) {
+        if (t.g >= t.b) h.x = 0.16666667 - (mx - t.g) * rc;
+        else if (t.b >= t.r) h.x = 0.83333333 - (mx - t.r) * rc;
+        else h.x = 0.83333333 + (mx - t.b) * rc;
+    } else {
+        if (t.r >= t.b) h.x = 0.16666667 + (mx - t.r) * rc;
+        else if (t.b >= t.g) h.x = 0.5 + (mx - t.g) * rc;
+        else h.x = 0.5 - (mx - t.b) * rc;
+    }
+    return h;
+}
+
+vec3 hslRgb(vec3 h) {
+    h = clamp(h, 0.0, 1.0);
+    if (h.z == 0.0) return vec3(0.0);
+    if (h.y == 0.0) return vec3(h.z);
+    float mx = h.z <= 0.5 ? h.z + h.z * h.y : h.z + h.y - h.z * h.y;
+    float mn = h.z * 2.0 - mx;
+    float x = h.x * 6.0, d = mx - mn;
+    if (x <= 1.0) return vec3(mx, mn + d * x, mn);
+    if (x <= 3.0) return x <= 2.0 ? vec3(mn + d * (2.0 - x), mx, mn) : vec3(mn, mx, mn + d * (x - 2.0));
+    if (x <= 5.0) return x <= 4.0 ? vec3(mn, mn + d * (4.0 - x), mx) : vec3(mn + d * (x - 4.0), mn, mx);
+    return vec3(mx, mn, mn + d * (6.0 - x));
+}
+
+bool hslMatiz() { return hsl0 != 0.0 || hsl1 != 0.0 || hsl2 != 0.0 || hsl3 != 0.0 || hsl4 != 0.0 || hsl5 != 0.0 || hsl6 != 0.0 || hsl7 != 0.0; }
+bool hslSat() { return hsl8 != 0.0 || hsl9 != 0.0 || hsl10 != 0.0 || hsl11 != 0.0 || hsl12 != 0.0 || hsl13 != 0.0 || hsl14 != 0.0 || hsl15 != 0.0; }
+bool hslLum() { return hsl16 != 0.0 || hsl17 != 0.0 || hsl18 != 0.0 || hsl19 != 0.0 || hsl20 != 0.0 || hsl21 != 0.0 || hsl22 != 0.0 || hsl23 != 0.0; }
+
+vec3 hslDoColorista(vec3 entrada) {
+    vec3 t0 = max(entrada, 0.0);
+    float mx = max(max(t0.r, t0.g), t0.b);
+    if (mx > 1.0) t0 *= 1.0 / mx;
+    vec3 h = rgbHsl(t0);
+    vec4 t4 = texelFetch(curvas, ivec2(clamp(int(floor(h.x * 1024.0)), 0, 1023), 3), 0);
+    if (hslMatiz()) t0 = hslRgb(vec3(t4.x, h.y, h.z));
+    if (mx > 1.0) t0 *= mx;
+    float cinzaV = dot(t0, vec3(0.2126, 0.7152, 0.0722));
+    t0 = pow(max(t0, 0.0), vec3(2.2));
+    if (hslSat()) {
+        float cinza = dot(t0, vec3(0.2126, 0.7152, 0.0722));
+        t0 = max(t4.y + 1.0, 0.0) * (t0 - cinza) + cinza;
+    }
+    if (hslLum()) {
+        float dist = distance(entrada, vec3(cinzaV));
+        float aj = cinzaV * 0.5 + 1.0;
+        float tp = clamp(dist - aj * 0.04, 0.0, 1.0);
+        tp = clamp(tp / (aj * 0.08), 0.0, 1.0);
+        t0 *= max(tp * t4.z + 1.0, 0.0);
+    }
+    return pow(max(t0, 0.0), vec3(0.454545));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Saturation EQ: o SaturationEq do plugin — a tabela (linha 4, 1027 texels) lida com filtro LINEAR de peso 8 bits
+// (a GPU do AE), coordenada normalizada, borda presa: sat = tab(luma).r · tab(S do HSL).g, em volta da luma 709.
+// ---------------------------------------------------------------------------------------------------------
+float tabSatEq(int c, float u) {
+    // o endereço em ponto fixo 8 bits, do produto EXATO u·1027·256 (u partido em duas metades de 12 bits: cada
+    // produto cabe no float), arredondado; menos meio texel (128/256)
+    float uh = floor(u * 4096.0) / 4096.0, ul = u - uh;
+    float hi = uh * 262912.0, lo = ul * 262912.0, ih = floor(hi);
+    float q = ih + floor((hi - ih) + lo + 0.5) - 128.0;
+    float i0 = floor(q / 256.0);
+    float f = (q - i0 * 256.0) / 256.0;
+    int a = clamp(int(i0), 0, 1026), b = clamp(int(i0) + 1, 0, 1026);
+    return texelFetch(curvas, ivec2(a, 4), 0)[c] * (1.0 - f) + texelFetch(curvas, ivec2(b, 4), 0)[c] * f;
+}
+
+bool temSatEq() { return seq0 != 0.0 || seq1 != 0.0 || seq2 != 0.0 || seq3 != 0.0 || seq4 != 0.0 || seq5 != 0.0 || seq6 != 0.0 || seq7 != 0.0 || seq8 != 0.0 || seq9 != 0.0 || seq10 != 0.0 || seq11 != 0.0 || seq12 != 0.0 || seq13 != 0.0; }
+
+vec3 satEq(vec3 t) {
+    float luma = 0.2126 * t.r + 0.7152 * t.g + 0.0722 * t.b;
+    float k = tabSatEq(0, luma) * tabSatEq(1, rgbHsl(t).y);
+    return k * (t - luma) + luma;
+}
+
+/** Shoulder (Highlight Rolloff): início 0,5 e escala 0,5 em Video; em Log (render >= 0x500) início 0,1, escala 0,9. */
+vec3 ombro(vec3 t, float forca) {
+    float ini = controlResponse == 1 ? 0.1 : 0.5;
+    float esc = max(1.0 - ini, 0.001);
+    vec3 a = (srgbLin(t) - ini) * (1.0 / esc);
+    vec3 b = a * (1.0 / (a + 1.0));
+    b = mix(b, a, vec3(lessThan(a, vec3(0.0))));
+    a = forca * (b - a) + a;
+    return linSrgb(a * esc + ini);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Key: o ColoristaKeyer (rampas no HSL da camada original, argumentos da linha 5) e o ColoristaKeyClip (a chave
+// passa pelo buffer float16 antes do clip); o SkintoneOverlay (grade de 32/1920 da largura).
+// ---------------------------------------------------------------------------------------------------------
+float chaveDoColorista(vec3 fonte) {
+    vec4 a0 = texelFetch(curvas, ivec2(0, 5), 0), a1 = texelFetch(curvas, ivec2(1, 5), 0);
+    vec3 p0 = texelFetch(curvas, ivec2(2, 5), 0).rgb, p2 = texelFetch(curvas, ivec2(3, 5), 0).rgb;
+    vec3 p3 = texelFetch(curvas, ivec2(4, 5), 0).rgb, s0 = texelFetch(curvas, ivec2(5, 5), 0).rgb;
+    vec3 s1 = texelFetch(curvas, ivec2(6, 5), 0).rgb;
+    vec3 h = rgbHsl(fonte);
+    h.x = h.x + a0.x; h.x = h.x - floor(h.x);
+    vec3 b = clamp((h - p0) * s0, 0.0, 1.0);
+    b = mix(b, step(p0, h), vec3(equal(s0, vec3(0.0))));
+    vec3 c = clamp((p3 - h) * s1, 0.0, 1.0);
+    c = mix(c, step(h, p3), vec3(equal(s1, vec3(0.0))));
+    b = mix(c, b, vec3(lessThan(h, p2)));
+    float k = b.x * b.y * b.z;
+    if (a0.y > 0.5) k = 1.0 - k;
+    k = clamp(k, 0.0, 1.0);
+    if (a0.z > 0.5) k = clamp(meia(vec3(k)).x * a1.x + a1.y, 0.0, 1.0);
+    return k;
+}
+
+vec3 pele(vec3 t) {
+    vec2 tam = vec2(textureSize(inputImg, 0));
+    vec2 px = floor(acScreenNorm * tam);
+    float g = (32.0 / 1920.0) * tam.x;
+    float raio = max(g * 0.1, 1.0);
+    if (!(mod(px.x, g) < raio || mod(px.y, g) < raio)) return t;
+    vec3 h = rgbHsl(t);
+    float hm = 1.0 - abs(h.x - 0.068) * (1.0 / 0.02);
+    if (hm <= 0.0) return t;
+    float m = hm * min(h.z * (1.0 / 0.15), 1.0) * clamp(1.0 - (h.z - 0.85) * (1.0 / 0.15), 0.0, 1.0) * 0.5;
+    if (m <= 0.0) return t;
+    return m * (vec3(1.0, 104.0 / 255.0, 0.0) - t) + t;
+}
+
+// O kernel CubeLut: t = x·(N−1)/N + 1/(2N) e o filtro linear da GPU do AE (borda presa) com o peso arredondado
+// para 8 bits, empate para o par — com o peso em float ficam 3 % dos pixels a 1 nível; assim, 100 % iguais ao AE
+// (tools/colorista/lut.py e gpu.py, rodadas r8 e r9). Com N ímpar (o 33³ de um LUT próprio, rodada r13) o endereço
+// precisa do produto exato: em float o Los Feliz ficava em 99,95 %. O DOMAIN do arquivo não entra (o kernel não tem
+// domínio). Um .cube 1D vai pelo LUT comum do app.
+vec3 lutDoColorista(vec3 t) {
+    if (lutTipo != 2) return (lutStrength * 0.01) * (lutAplicar(t, false) - t) + t;
+    int n = lutTamanho;
+    float fn = float(n);
+    vec3 c = max(t, 0.0) * ((fn - 1.0) / fn) + 1.0 / (fn + fn);
+    // o endereço em ponto fixo 8 bits do produto EXATO c·N·256 (c partido em duas metades de 12 bits, como no
+    // Saturation EQ), empate para o par; menos meio texel (128/256)
+    vec3 ch = floor(c * 4096.0) / 4096.0, cl = c - ch;
+    vec3 hi = ch * (fn * 256.0), lo = cl * (fn * 256.0), ih = floor(hi);
+    vec3 q = clamp(ih + roundEven((hi - ih) + lo) - 128.0, 0.0, (fn - 1.0) * 256.0);
+    vec3 i0 = min(floor(q / 256.0), vec3(fn - 2.0));
+    vec3 f = (q - i0 * 256.0) / 256.0;
+    ivec3 i = ivec3(i0);
+    vec3 c00 = mix(acLutCanto(lut, i), acLutCanto(lut, i + ivec3(1, 0, 0)), f.x);
+    vec3 c10 = mix(acLutCanto(lut, i + ivec3(0, 1, 0)), acLutCanto(lut, i + ivec3(1, 1, 0)), f.x);
+    vec3 c01 = mix(acLutCanto(lut, i + ivec3(0, 0, 1)), acLutCanto(lut, i + ivec3(1, 0, 1)), f.x);
+    vec3 c11 = mix(acLutCanto(lut, i + ivec3(0, 1, 1)), acLutCanto(lut, i + ivec3(1, 1, 1)), f.x);
+    vec3 b = mix(mix(c00, c10, f.y), mix(c01, c11, f.y), f.z);
+    return (lutStrength * 0.01) * (b - t) + t;
+}
+
+void main() {
+    vec4 cor = texture(inputImg, acScreenNorm);
+    if (cor.a <= 0.0) { fragColor = vec4(0.0); return; }
+    // a camada em 8 bits, como o AE entrega em 8 bpc
+    vec3 x = meia(floor(clamp(cor.rgb / cor.a, 0.0, 1.0) * 255.0 + 0.5) / 255.0);
+    vec3 t = x;
+    // Regions/Clarity: o resultado da pirâmide, mesmo pixel do buffer (fora da camada não chega aqui: alfa 0)
+    if (clarity != 0.0 || shadowRegions != 0.0 || highlightRegions != 0.0)
+        t = texelFetch(regioes, ivec2(acScreenNorm * vec2(textureSize(regioes, 0))), 0).rgb;
+    if (highlightBoost != 0.0) t = meia(realce(t, highlightBoost * 0.01));
+    if (controlResponse == 1) {
+        if (exposure != 0.0 || temperature != 0.0 || tint != 0.0) t = meia(tempTintLog(t, temperature, tint, exposure));
+    } else {
+        if (exposure != 0.0) t = meia(t * exp2(exposure / 2.2));
+        if (temperature != 0.0 || tint != 0.0) t = meia(tempTint(t, temperature, tint));
+    }
+    if (vignette != 0.0) t = meia(vinheta(t, vignette * 0.01));
+    vec3 S = vec3(shadowsR, shadowsG, shadowsB), H = vec3(highlightsR, highlightsG, highlightsB);
+    if (S != vec3(1.0) || H != vec3(1.0)) {
+        vec3 l = S - 1.0;
+        t = meia((t * (1.0 - l) + l) * H);
+    }
+    vec3 Mi = vec3(midtonesR, midtonesG, midtonesB);
+    if (Mi != vec3(1.0)) t = meia(meios(t, Mi));
+    if (hslMatiz() || hslSat() || hslLum()) t = meia(hslDoColorista(t));
+    if (hue != 0.0) t = meia(matiz(t, hue / 360.0));
+    if (saturation != 0.0) {
+        float l = 0.2126 * t.r + 0.7152 * t.g + 0.0722 * t.b;
+        t = meia((saturation * 0.01 + 1.0) * (t - l) + l);
+    }
+    if (contrast != 0.0) t = meia(curvas2(t, 0, vec3(1.0), texelFetch(curvas, ivec2(0, 2), 0).rgb));
+    if (temTom()) t = meia(curvas2(t, 1, texelFetch(curvas, ivec2(1, 2), 0).rgb, texelFetch(curvas, ivec2(2, 2), 0).rgb));
+    if (highlightRolloff != 0.0) t = meia(ombro(t, highlightRolloff * 0.01));
+    if (temSatEq()) t = meia(satEq(t));
+    if (lutTipo != 0 && lutStrength > 0.0) t = meia(lutDoColorista(t));
+    if (showSkin) t = meia(pele(t));
+    float alfa = cor.a;
+    if (keyMode > 0) {
+        ivec2 tamChave = textureSize(chaveBorrada, 0);
+        float m = key17 != 0.0 && tamChave.x > 1
+            ? texelFetch(chaveBorrada, ivec2(acScreenNorm * vec2(tamChave)), 0).r     // Key Blur (já com o Clip)
+            : meia(vec3(chaveDoColorista(x))).x;
+        if (keyMode == 1) t = m * (t - x) + x;
+        else if (keyMode == 2) alfa = cor.a * (floor(clamp(m, 0.0, 1.0) * 255.0 + 0.5) / 255.0);
+        else t = vec3(m);
+    }
+    if (strength < 100.0) t = (strength * 0.01) * (t - x) + x;
+    vec3 sai = floor(clamp(t, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    fragColor = vec4(sai * alfa, alfa);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect id="nova.effect.am-colorize" name="Colorize" name-en="Colorize" desc="Changes the color of the layer, keeping the original luminance (Alight Motion's Colorize)." desc-en="Changes the color of the layer, keeping the original luminance (Alight Motion's Colorize)." category="color" tags="colorizar,colorir,tingir,matiz,tonalidade,colorize,tint,hue,alight motion">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <hue-disc id="tint" label="Tint" />
+    </params>
+
+    
+    <preview>
+        <set param="tint" x="150.0" y="0.85" z="0.0" />
+    </preview>
+
+
+
+    <shader><![CDATA[
+// O croma (U, V) e a volta do YUV para o RGB, nos números do BT.601 (os mesmos do AM).
+vec2 cromaDe(vec3 c) {
+    return vec2(dot(c, vec3(-0.14713, -0.28886, 0.436)),
+                dot(c, vec3(0.615, -0.51499, -0.10001)));
+}
+
+vec3 rgbDe(float y, vec2 uv) {
+    return vec3(y + 1.13983 * uv.y,
+                y - 0.39465 * uv.x - 0.58060 * uv.y,
+                y + 2.03211 * uv.x);
+}
+
+// A cor pura do matiz (em voltas, 0..1) com brilho 0,5: a rampa de seis lados do HSV com saturação 1.
+vec3 corDoMatiz(float voltas) {
+    vec3 rampa = abs(fract(vec3(voltas) + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return 0.5 * clamp(rampa - 1.0, 0.0, 1.0);
+}
+
+void main() {
+    vec4 camada = texture(inputImg, acScreenNorm);
+    float a = camada.a;
+    vec3 pre = camada.rgb * a;                                   // o AM trabalha pré-multiplicado
+    float y = dot(pre, vec3(0.299, 0.587, 0.114));
+    vec2 uv = mix(cromaDe(pre), cromaDe(corDoMatiz(tint.x / 360.0)), tint.y * a);
+    vec3 saida = clamp(rgbDe(y, uv), 0.0, 1.0);                  // o buffer de 8 bits do AM corta em 0 e 1
+    fragColor = a > 0.0 ? vec4(min(saida / a, vec3(1.0)), a) : vec4(0.0);
+}
+    ]]></shader>
+</effect>

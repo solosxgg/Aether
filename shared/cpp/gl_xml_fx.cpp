@@ -63,7 +63,30 @@ std::vector<std::string> SplitDelim(const char* s, char delim) {
 }
 
 bool ParseHexColor(const char* s, float out[4]) {
-    if (!s || s[0] != '#') return false;
+    if (!s || !*s) return false;
+    if (s[0] != '#') {
+        if (std::strchr(s, ',') != nullptr) {
+            float rgba[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            const char* cur = s;
+            int parsed = 0;
+            while (parsed < 4 && *cur) {
+                char* end = nullptr;
+                float v = std::strtof(cur, &end);
+                if (end == cur || !std::isfinite(v)) break;
+                rgba[parsed++] = v;
+                cur = end;
+                while (*cur == ',' || std::isspace(static_cast<unsigned char>(*cur))) ++cur;
+            }
+            if (parsed >= 3) {
+                out[0] = rgba[0];
+                out[1] = rgba[1];
+                out[2] = rgba[2];
+                out[3] = (parsed >= 4) ? rgba[3] : 1.0f;
+                return true;
+            }
+        }
+        return false;
+    }
     size_t len = std::strlen(s + 1);
     auto hexVal = [](char c) -> int {
         if (c >= '0' && c <= '9') return c - '0';
@@ -192,6 +215,19 @@ struct CachedProgram {
     GLint locAcMapaDeOutraCamada = -1;
     GLint locAcCaixaDoTexto = -1;
     GLint locAcTamanhoDoTexto = -1;
+    GLint locAcCamera3D = -1;
+    GLint locAcCameraInvVP = -1;
+    GLint locAcCameraOlho = -1;
+    GLint locAcCameraOlhoNova = -1;
+    GLint locGradacaoPosExposicao = -1;
+    struct CaminhoLocs {
+        GLint count = -1;
+        GLint proporcao = -1;
+        GLint p0 = -1;
+        GLint p1 = -1;
+    };
+    std::vector<CaminhoLocs> caminhoLocs;
+    std::vector<GLint> lutLocs;
     GLint locRpOnda = -1;
     GLint locRpLuz = -1;
     GLint locRpFase = -1;
@@ -275,6 +311,9 @@ struct GlRunnerState {
     GLuint transparentFallbackTex = 0;
     GLuint noiseFallbackTex = 0;
     GLuint simplexFallbackTex = 0;
+    GLuint lutFallback3DTex = 0;
+    GLuint nodeGrading3DTex = 0;
+    std::string nodeGrading3DKey;
     std::unordered_map<int, GLuint> procTexs;
     std::unordered_map<std::string, CachedProgram> programs;
     std::deque<TexBuffer> pool;
@@ -426,6 +465,11 @@ void PurgeGlXmlEffectResources(const std::string& defId) {
         } else {
             ++it;
         }
+    }
+    if (st.nodeGrading3DTex != 0) {
+        glDeleteTextures(1, &st.nodeGrading3DTex);
+        st.nodeGrading3DTex = 0;
+        st.nodeGrading3DKey.clear();
     }
     glReleaseShaderCompiler();
 }
@@ -640,6 +684,18 @@ bool EnsureCommonResources(GlRunnerState& st) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kRows, 0, GL_RGBA, GL_UNSIGNED_BYTE, simData.data());
+    }
+    if (!st.lutFallback3DTex) {
+        const uint8_t neutralPx[4] = {0, 0, 0, 255};
+        glGenTextures(1, &st.lutFallback3DTex);
+        glBindTexture(GL_TEXTURE_3D, st.lutFallback3DTex);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, neutralPx);
+        glBindTexture(GL_TEXTURE_3D, 0);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     return true;
@@ -1321,7 +1377,10 @@ bool GuardForStep(const std::string& stepClean, LoopVarKind kind, std::string* o
 }
 
 std::string GuardWhileCond(const std::string& cond) {
-    // Guard integer upper-bound comparisons like `k < 30` inside `while (...)` against Mali loop_unroll.
+    // Guard `while(true)` and integer upper-bound comparisons like `k < 30` inside `while (...)` against Mali loop_unroll.
+    if (TrimStr(cond.c_str(), cond.size()) == "true") {
+        return "acZero == 0";
+    }
     std::string out;
     out.reserve(cond.size() + 32);
     const size_t n = cond.size();
@@ -1707,6 +1766,10 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         "uniform int acMapaDeOutraCamada;\n"
         "uniform vec4 acCaixaDoTexto;\n"
         "uniform float acTamanhoDoTexto;\n"
+        "uniform int acCamera3D;\n"
+        "uniform mat4 acCameraInvVP;\n"
+        "uniform vec3 acCameraOlho;\n"
+        "uniform vec3 acCameraOlhoNova;\n"
         "vec2 acTela(vec2 uv) {\n"
         "    vec3 c = acParaTela * vec3(uv, 1.0);\n"
         "    return c.xy / c.z;\n"
@@ -1724,11 +1787,32 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         "    return vec2(q.x, acEntradaDePe == 1 ? (1.0 - q.y) : q.y);\n"
         "}\n";
     for (const auto& t : def.textures) {
-        hdr += "uniform sampler2D ";
+        hdr += t.is3D ? "uniform sampler3D " : "uniform sampler2D ";
         hdr += t.id;
         hdr += ";\n";
     }
+    if (!def.lutIds.empty()) {
+        bool emittedLutCanto = false;
+        for (const auto& lutId : def.lutIds) {
+            hdr += "const int " + lutId + "Tipo = 0;\n";
+            hdr += "const int " + lutId + "Tamanho = 0;\n";
+            hdr += "uniform sampler3D " + lutId + ";\n";
+            hdr += "vec3 " + lutId + "Aplicar(vec3 c, bool t) { return c; }\n";
+            if (!emittedLutCanto) {
+                hdr += "vec3 acLutCanto(sampler3D s, ivec3 i) { return vec3(0.0); }\n";
+                emittedLutCanto = true;
+            }
+        }
+    }
     for (const auto& p : def.params) {
+        const std::string glslName = GlslUniformNameForParam(p.id);
+        if (p.kind == GlXmlParam::Kind::Caminho) {
+            hdr += "uniform int " + glslName + ";\n";
+            hdr += "uniform vec2 " + glslName + "Proporcao;\n";
+            hdr += "uniform vec4 " + glslName + "P0[99];\n";
+            hdr += "uniform vec4 " + glslName + "P1[99];\n";
+            continue;
+        }
         const char* typeStr = "float ";
         switch (p.kind) {
             case GlXmlParam::Kind::Slider: typeStr = "float "; break;
@@ -1737,8 +1821,9 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
             case GlXmlParam::Kind::Color: typeStr = "vec4 "; break;
             case GlXmlParam::Kind::Point: typeStr = "vec2 "; break;
             case GlXmlParam::Kind::Xyz: typeStr = "vec3 "; break;
+            case GlXmlParam::Kind::Orient: typeStr = "mat4 "; break;
+            case GlXmlParam::Kind::Caminho: typeStr = "int "; break;
         }
-        const std::string glslName = GlslUniformNameForParam(p.id);
         hdr += "uniform ";
         hdr += typeStr;
         hdr += glslName;
@@ -1868,16 +1953,33 @@ CachedProgram* GetOrCompileProgram(
     cp.locAcMapaDeOutraCamada = glGetUniformLocation(cp.program, "acMapaDeOutraCamada");
     cp.locAcCaixaDoTexto = glGetUniformLocation(cp.program, "acCaixaDoTexto");
     cp.locAcTamanhoDoTexto = glGetUniformLocation(cp.program, "acTamanhoDoTexto");
+    cp.locAcCamera3D = glGetUniformLocation(cp.program, "acCamera3D");
+    cp.locAcCameraInvVP = glGetUniformLocation(cp.program, "acCameraInvVP");
+    cp.locAcCameraOlho = glGetUniformLocation(cp.program, "acCameraOlho");
+    cp.locAcCameraOlhoNova = glGetUniformLocation(cp.program, "acCameraOlhoNova");
+    cp.locGradacaoPosExposicao = glGetUniformLocation(cp.program, "gradacaoPosExposicao");
     cp.texLocs.reserve(def.textures.size());
     for (const auto& t : def.textures) {
         cp.texLocs.push_back(glGetUniformLocation(cp.program, t.id.c_str()));
     }
+    cp.lutLocs.reserve(def.lutIds.size());
+    for (const auto& lutId : def.lutIds) {
+        cp.lutLocs.push_back(glGetUniformLocation(cp.program, lutId.c_str()));
+    }
     cp.paramLocs.reserve(def.params.size());
     cp.paramFimLocs.reserve(def.params.size());
-    for (const auto& p : def.params) {
+    cp.caminhoLocs.resize(def.params.size());
+    for (size_t i = 0; i < def.params.size(); ++i) {
+        const auto& p = def.params[i];
         const std::string glslName = GlslUniformNameForParam(p.id);
         cp.paramLocs.push_back(glGetUniformLocation(cp.program, glslName.c_str()));
         cp.paramFimLocs.push_back(glGetUniformLocation(cp.program, (p.id + "Fim").c_str()));
+        if (p.kind == GlXmlParam::Kind::Caminho) {
+            cp.caminhoLocs[i].count = cp.paramLocs.back();
+            cp.caminhoLocs[i].proporcao = glGetUniformLocation(cp.program, (glslName + "Proporcao").c_str());
+            cp.caminhoLocs[i].p0 = glGetUniformLocation(cp.program, (glslName + "P0").c_str());
+            cp.caminhoLocs[i].p1 = glGetUniformLocation(cp.program, (glslName + "P1").c_str());
+        }
     }
     if (def.id == "nova.effect.bccripple") {
         cp.locRpOnda = glGetUniformLocation(cp.program, "rpOnda");
@@ -2132,6 +2234,17 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                     def->needsState = true;
                 } else if (std::strcmp(src, "audio") == 0) {
                     tex.srcKind = GlXmlTexSrc::Audio;
+                } else if (std::strcmp(src, "spectrum") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Spectrum;
+                } else if (std::strcmp(src, "waveform") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Waveform;
+                } else if (std::strcmp(src, "colorista-curves") == 0) {
+                    tex.srcKind = GlXmlTexSrc::ColoristaCurves;
+                } else if (std::strcmp(src, "colorista-regions") == 0) {
+                    tex.srcKind = GlXmlTexSrc::ColoristaRegions;
+                    def->needsSrcRaw = true;
+                } else if (std::strcmp(src, "colorista-key") == 0) {
+                    tex.srcKind = GlXmlTexSrc::ColoristaKey;
                 } else if (std::strcmp(src, "video") == 0) {
                     tex.srcKind = GlXmlTexSrc::Video;
                     def->needsSrcRaw = true;
@@ -2255,7 +2368,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 p.defaultAnim.value = {dx, dy};
                 def->defaults[p.id] = p.defaultAnim;
                 def->params.push_back(std::move(p));
-            } else if (c->name == "xyz") {
+            } else if (c->name == "xyz" || c->name == "hue-disc") {
                 GlXmlParam p;
                 p.id = pid;
                 p.kind = GlXmlParam::Kind::Xyz;
@@ -2272,6 +2385,70 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 p.defaultAnim.value = {xyz[0], xyz[1], xyz[2]};
                 def->defaults[p.id] = p.defaultAnim;
                 def->params.push_back(std::move(p));
+            } else if (c->name == "orient") {
+                GlXmlParam p;
+                p.id = pid;
+                p.kind = GlXmlParam::Kind::Orient;
+                float xyz[3] = {0.0f, 0.0f, 0.0f};
+                if (const char* d = c->attr("default")) {
+                    ParseFloatList(d, xyz, 3);
+                }
+                p.defaultVec[0] = xyz[0];
+                p.defaultVec[1] = xyz[1];
+                p.defaultVec[2] = xyz[2];
+                p.defaultAnim.value = {xyz[0], xyz[1], xyz[2]};
+                def->defaults[p.id] = p.defaultAnim;
+                def->params.push_back(std::move(p));
+            } else if (c->name == "flare") {
+                GlXmlParam p;
+                p.id = pid;
+                p.kind = GlXmlParam::Kind::Selector;
+                p.defaultInt = 0;
+                p.defaultAnim.value = {0.0f};
+                def->defaults[p.id] = p.defaultAnim;
+                def->params.push_back(std::move(p));
+            } else if (c->name == "caminho") {
+                GlXmlParam p;
+                p.id = pid;
+                p.kind = GlXmlParam::Kind::Caminho;
+                p.defaultInt = 0;
+                p.defaultAnim.value = {0.0f};
+                def->defaults[p.id] = p.defaultAnim;
+                def->params.push_back(std::move(p));
+            } else if (c->name == "cycle") {
+                GlXmlTexture tex;
+                tex.id = pid;
+                tex.srcKind = GlXmlTexSrc::Cycle;
+                tex.cyclePresetParam = std::string(pid) + "Preset";
+                tex.filter = GL_LINEAR;
+                tex.wrap = GL_CLAMP_TO_EDGE;
+                def->textures.push_back(std::move(tex));
+                Anim defPreset;
+                defPreset.value = {0.0f};
+                def->defaults[std::string(pid) + "Preset"] = defPreset;
+            } else if (c->name == "curve") {
+                GlXmlTexture tex;
+                tex.id = pid;
+                tex.srcKind = GlXmlTexSrc::Curve;
+                tex.filter = GL_LINEAR;
+                tex.wrap = GL_CLAMP_TO_EDGE;
+                def->textures.push_back(std::move(tex));
+                for (const char* k : {"curveContrast", "curveShadows", "curveMidtones", "curveHighlights", "curveRed", "curveGreen", "curveBlue"}) {
+                    Anim a;
+                    a.value = {0.0f};
+                    def->defaults[k] = a;
+                }
+            } else if (c->name == "node-grading") {
+                GlXmlTexture tex;
+                tex.id = pid;
+                tex.srcKind = GlXmlTexSrc::NodeGrading3D;
+                tex.is3D = true;
+                tex.isHalf = true;
+                tex.filter = GL_LINEAR;
+                tex.wrap = GL_CLAMP_TO_EDGE;
+                def->textures.push_back(std::move(tex));
+            } else if (c->name == "lut") {
+                def->lutIds.push_back(pid);
             }
         }
     }
@@ -2640,6 +2817,536 @@ void RunBlobAnalysisPass(
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void BuildOrientMat4(float rxDeg, float ryDeg, float rzDeg, float out[16]) {
+    constexpr float kDeg2Rad = 3.14159265358979323846f / 180.0f;
+    const float rx = rxDeg * kDeg2Rad;
+    const float ry = ryDeg * kDeg2Rad;
+    const float rz = rzDeg * kDeg2Rad;
+    const float cx = std::cos(rx), sx = std::sin(rx);
+    const float cy = std::cos(ry), sy = std::sin(ry);
+    const float cz = std::cos(rz), sz = std::sin(rz);
+
+    // Rz * Rx * Ry (column-major)
+    const float rxx = cz * cy - sz * sx * sy;
+    const float rxy = sz * cy + cz * sx * sy;
+    const float rxz = -cx * sy;
+
+    const float ryx = -sz * cx;
+    const float ryy = cz * cx;
+    const float ryz = sx;
+
+    const float rzx = cz * sy + sz * sx * cy;
+    const float rzy = sz * sy - cz * sx * cy;
+    const float rzz = cx * cy;
+
+    out[0] = rxx;  out[1] = rxy;  out[2] = rxz;  out[3] = 0.0f;
+    out[4] = ryx;  out[5] = ryy;  out[6] = ryz;  out[7] = 0.0f;
+    out[8] = rzx;  out[9] = rzy;  out[10] = rzz; out[11] = 0.0f;
+    out[12] = 0.0f; out[13] = 0.0f; out[14] = 0.0f; out[15] = 1.0f;
+}
+
+void BuildDefaultCameraInvVP(float screenW, float screenH, float outInvVP[16], float outOlho[3]) {
+    const float sw = std::max(1.0f, screenW);
+    const float sh = std::max(1.0f, screenH);
+    const float focal = std::max(sw, sh) / (2.0f * std::tan(30.0f * 3.14159265f / 180.0f));
+    const float eyeX = sw * 0.5f;
+    const float eyeY = sh * 0.5f;
+    const float eyeZ = -focal;
+    outOlho[0] = eyeX;
+    outOlho[1] = eyeY;
+    outOlho[2] = eyeZ;
+    // Maps NDC (x in [-1,1], y in [-1,1], z=1) to a world point at z = focal ahead of eye
+    outInvVP[0] = sw * 0.5f; outInvVP[1] = 0.0f;      outInvVP[2] = 0.0f; outInvVP[3] = 0.0f;
+    outInvVP[4] = 0.0f;      outInvVP[5] = -sh * 0.5f; outInvVP[6] = 0.0f; outInvVP[7] = 0.0f;
+    outInvVP[8] = eyeX;      outInvVP[9] = eyeY;      outInvVP[10] = 0.0f; outInvVP[11] = 1.0f;
+    outInvVP[12] = 0.0f;     outInvVP[13] = 0.0f;     outInvVP[14] = focal; outInvVP[15] = 0.0f;
+}
+
+int BuildCaminhoSegments(int shapeIdx, float outP0[99 * 4], float outP1[99 * 4]) {
+    std::memset(outP0, 0, sizeof(float) * 99 * 4);
+    std::memset(outP1, 0, sizeof(float) * 99 * 4);
+    auto setCubic = [&](int idx, float x0, float y0, float cx0, float cy0, float x1, float y1, float cx1, float cy1) {
+        if (idx < 0 || idx >= 99) return;
+        outP0[idx * 4 + 0] = x0;  outP0[idx * 4 + 1] = y0;
+        outP0[idx * 4 + 2] = cx0; outP0[idx * 4 + 3] = cy0;
+        outP1[idx * 4 + 0] = x1;  outP1[idx * 4 + 1] = y1;
+        outP1[idx * 4 + 2] = cx1; outP1[idx * 4 + 3] = cy1;
+    };
+    auto setLine = [&](int idx, float x0, float y0, float x1, float y1) {
+        setCubic(idx, x0, y0, x0 + (x1 - x0) / 3.0f, y0 + (y1 - y0) / 3.0f,
+                 x1, y1, x0 + 2.0f * (x1 - x0) / 3.0f, y0 + 2.0f * (y1 - y0) / 3.0f);
+    };
+    switch (shapeIdx) {
+        case 0: { // Circle
+            constexpr float r = 0.30f;
+            constexpr float k = 0.55228475f * r;
+            setCubic(0,  r,  0.0f,  r,  k,     0.0f,  r,  k,  r);
+            setCubic(1,  0.0f,  r, -k,  r,    -r,  0.0f, -r,  k);
+            setCubic(2, -r,  0.0f, -r, -k,     0.0f, -r, -k, -r);
+            setCubic(3,  0.0f, -r,  k, -r,     r,  0.0f,  r, -k);
+            return 4;
+        }
+        case 1: { // Rectangle
+            constexpr float s = 0.28f;
+            setLine(0, -s, -s,  s, -s);
+            setLine(1,  s, -s,  s,  s);
+            setLine(2,  s,  s, -s,  s);
+            setLine(3, -s,  s, -s, -s);
+            return 4;
+        }
+        case 2: { // Diamond
+            constexpr float r = 0.34f;
+            setLine(0,  0.0f, -r,  r,  0.0f);
+            setLine(1,  r,  0.0f,  0.0f,  r);
+            setLine(2,  0.0f,  r, -r,  0.0f);
+            setLine(3, -r,  0.0f,  0.0f, -r);
+            return 4;
+        }
+        case 3: { // Star (5 points -> 10 segments)
+            constexpr float rOut = 0.35f;
+            constexpr float rIn = 0.15f;
+            constexpr float kPi = 3.14159265358979323846f;
+            for (int i = 0; i < 10; ++i) {
+                const float a0 = -kPi * 0.5f + static_cast<float>(i) * (kPi / 5.0f);
+                const float a1 = -kPi * 0.5f + static_cast<float>(i + 1) * (kPi / 5.0f);
+                const float rad0 = (i % 2 == 0) ? rOut : rIn;
+                const float rad1 = ((i + 1) % 2 == 0) ? rOut : rIn;
+                setLine(i, std::cos(a0) * rad0, std::sin(a0) * rad0, std::cos(a1) * rad1, std::sin(a1) * rad1);
+            }
+            return 10;
+        }
+        case 4: { // Line
+            setLine(0, -0.35f, 0.0f, 0.35f, 0.0f);
+            return 1;
+        }
+        default: // None
+            return 0;
+    }
+}
+
+void HsvToRgbHelper(float hDeg, float s, float v, float out[3]) {
+    float h = std::fmod(hDeg, 360.0f);
+    if (h < 0.0f) h += 360.0f;
+    const float c = v * s;
+    const float x = c * (1.0f - std::fabs(std::fmod(h / 60.0f, 2.0f) - 1.0f));
+    const float m = v - c;
+    float r = 0.0f, g = 0.0f, b = 0.0f;
+    if (h < 60.0f) { r = c; g = x; }
+    else if (h < 120.0f) { r = x; g = c; }
+    else if (h < 180.0f) { g = c; b = x; }
+    else if (h < 240.0f) { g = x; b = c; }
+    else if (h < 300.0f) { r = x; b = c; }
+    else { r = c; b = x; }
+    out[0] = r + m; out[1] = g + m; out[2] = b + m;
+}
+
+void RgbToHsvHelper(float r, float g, float b, float out[3]) {
+    const float mx = std::max({r, g, b});
+    const float mn = std::min({r, g, b});
+    const float d = mx - mn;
+    float h = 0.0f;
+    if (d > 1e-6f) {
+        if (mx == r) h = 60.0f * std::fmod((g - b) / d + 6.0f, 6.0f);
+        else if (mx == g) h = 60.0f * ((b - r) / d + 2.0f);
+        else h = 60.0f * ((r - g) / d + 4.0f);
+    }
+    const float s = (mx > 1e-6f) ? (d / mx) : 0.0f;
+    out[0] = h; out[1] = s; out[2] = mx;
+}
+
+float EvalProceduralAudioLevel(float u, float timeSec) {
+    constexpr float kPi = 3.14159265358979323846f;
+    const float beat = std::pow(0.5f + 0.5f * std::sin(timeSec * 2.1333f * kPi), 3.0f);
+    const float bassEnv = std::exp(-u * 3.8f) * (0.40f + 0.52f * beat);
+    const float midEnv = std::exp(-std::pow((u - 0.36f) / 0.24f, 2.0f)) *
+                         (0.32f + 0.38f * (0.5f + 0.5f * std::sin(timeSec * 4.7f + u * 8.5f)));
+    const float hiEnv = (0.14f + 0.22f * (0.5f + 0.5f * std::sin(timeSec * 9.3f + u * 19.0f))) *
+                        (0.35f + 0.65f * u);
+    const float ripple = 0.08f * std::sin(u * 31.0f - timeSec * 6.5f) + 0.05f * std::cos(u * 53.0f + timeSec * 11.0f);
+    return std::clamp(0.06f + bassEnv + midEnv + hiEnv + ripple, 0.03f, 0.95f);
+}
+
+TexBuffer* UploadProceduralRgba8(GlRunnerState& st, int w, int h, GLenum filter, const std::vector<uint8_t>& data) {
+    TexBuffer* buf = AcquireBuffer(st, w, h, filter, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!buf) return nullptr;
+    glBindTexture(GL_TEXTURE_2D, buf->tex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return buf;
+}
+
+TexBuffer* GenerateAudioTex(GlRunnerState& st, float timeSec) {
+    constexpr int W = 32;
+    std::vector<uint8_t> data(static_cast<size_t>(W) * 4, 255);
+    for (int i = 0; i < W; ++i) {
+        const float u = static_cast<float>(i) / static_cast<float>(W - 1);
+        const uint8_t v = static_cast<uint8_t>(std::lround(EvalProceduralAudioLevel(u, timeSec) * 255.0f));
+        data[i * 4 + 0] = v;
+        data[i * 4 + 1] = v;
+        data[i * 4 + 2] = v;
+        data[i * 4 + 3] = 255;
+    }
+    return UploadProceduralRgba8(st, W, 1, GL_LINEAR, data);
+}
+
+TexBuffer* GenerateSpectrumTex(
+    GlRunnerState& st,
+    int bands,
+    const float inCol[4],
+    const float outCol[4],
+    float hueDeg,
+    bool dynamicHue,
+    bool colorSymmetry,
+    float timeSec) {
+    constexpr int W = 256;
+    const int quantas = std::clamp(bands, 1, 4096);
+    const int totalTexels = 1 + 3 * quantas;
+    const int H = std::max(1, (totalTexels + W - 1) / W);
+    std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 0);
+
+    data[0] = static_cast<uint8_t>((quantas >> 8) & 0xFF);
+    data[1] = static_cast<uint8_t>(quantas & 0xFF);
+    data[2] = 0;
+    data[3] = 255;
+
+    float inHsv[3], outHsv[3];
+    RgbToHsvHelper(inCol[0], inCol[1], inCol[2], inHsv);
+    RgbToHsvHelper(outCol[0], outCol[1], outCol[2], outHsv);
+    const float dynShift = dynamicHue ? (timeSec * 45.0f) : 0.0f;
+
+    for (int b = 0; b < quantas; ++b) {
+        const float u = (quantas > 1) ? static_cast<float>(b) / static_cast<float>(quantas - 1) : 0.0f;
+        const float mag = EvalProceduralAudioLevel(u, timeSec) * 0.48f;
+        const uint32_t v24 = static_cast<uint32_t>(std::lround(std::clamp(mag, 0.0f, 1.0f) * 16777215.0f));
+
+        const size_t t1 = static_cast<size_t>(1 + 3 * b) * 4;
+        data[t1 + 0] = static_cast<uint8_t>((v24 >> 16) & 0xFFu);
+        data[t1 + 1] = static_cast<uint8_t>((v24 >> 8) & 0xFFu);
+        data[t1 + 2] = static_cast<uint8_t>(v24 & 0xFFu);
+        data[t1 + 3] = 255;
+
+        const float symU = colorSymmetry ? (1.0f - std::fabs(2.0f * u - 1.0f)) : u;
+        const float shift = hueDeg * symU + dynShift;
+        float cIn[3], cOut[3];
+        if (std::fabs(shift) > 1e-3f) {
+            HsvToRgbHelper(inHsv[0] + shift, std::max(inHsv[1], 0.0f), inHsv[2], cIn);
+            HsvToRgbHelper(outHsv[0] + shift, std::max(outHsv[1], 0.0f), outHsv[2], cOut);
+        } else {
+            cIn[0] = inCol[0]; cIn[1] = inCol[1]; cIn[2] = inCol[2];
+            cOut[0] = outCol[0]; cOut[1] = outCol[1]; cOut[2] = outCol[2];
+        }
+
+        const size_t t2 = static_cast<size_t>(2 + 3 * b) * 4;
+        data[t2 + 0] = static_cast<uint8_t>(std::lround(std::clamp(cIn[0], 0.0f, 1.0f) * 255.0f));
+        data[t2 + 1] = static_cast<uint8_t>(std::lround(std::clamp(cIn[1], 0.0f, 1.0f) * 255.0f));
+        data[t2 + 2] = static_cast<uint8_t>(std::lround(std::clamp(cIn[2], 0.0f, 1.0f) * 255.0f));
+        data[t2 + 3] = 255;
+
+        const size_t t3 = static_cast<size_t>(3 + 3 * b) * 4;
+        data[t3 + 0] = static_cast<uint8_t>(std::lround(std::clamp(cOut[0], 0.0f, 1.0f) * 255.0f));
+        data[t3 + 1] = static_cast<uint8_t>(std::lround(std::clamp(cOut[1], 0.0f, 1.0f) * 255.0f));
+        data[t3 + 2] = static_cast<uint8_t>(std::lround(std::clamp(cOut[2], 0.0f, 1.0f) * 255.0f));
+        data[t3 + 3] = 255;
+    }
+    return UploadProceduralRgba8(st, W, H, GL_NEAREST, data);
+}
+
+TexBuffer* GenerateWaveformTex(GlRunnerState& st, int samples, int displayMode, float timeSec) {
+    constexpr int W = 256;
+    constexpr float kPi = 3.14159265358979323846f;
+    const int quantos = std::clamp(samples, 1, 4096);
+    const int divisor = (quantos > 1) ? (quantos - 1) : 1;
+    const int totalTexels = 2 + quantos;
+    const int H = std::max(1, (totalTexels + W - 1) / W);
+    std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 0);
+
+    data[0] = static_cast<uint8_t>((quantos >> 8) & 0xFF);
+    data[1] = static_cast<uint8_t>(quantos & 0xFF);
+    data[2] = static_cast<uint8_t>((divisor >> 8) & 0xFF);
+    data[3] = static_cast<uint8_t>(divisor & 0xFF);
+
+    const float beat = 0.60f + 0.40f * std::sin(timeSec * 4.5f);
+    for (int k = 0; k <= quantos; ++k) {
+        const float u = static_cast<float>(k) / static_cast<float>(std::max(1, quantos - 1));
+        const float env = 0.22f + 0.78f * std::sin(std::clamp(u, 0.0f, 1.0f) * kPi);
+        const float wave = env * beat * (
+            0.52f * std::sin(u * 26.0f - timeSec * 8.5f) +
+            0.30f * std::sin(u * 61.0f + timeSec * 13.5f) +
+            0.18f * std::cos(u * 117.0f - timeSec * 19.0f));
+        uint16_t vx = 32768u;
+        uint16_t vy = 32768u;
+        if (displayMode == 0) {
+            const float amp = std::clamp(std::fabs(wave) * 0.90f + 0.06f, 0.0f, 0.98f);
+            const int delta = static_cast<int>(std::lround(amp * 31000.0f));
+            vx = static_cast<uint16_t>(std::clamp(32768 - delta, 0, 65535));
+            vy = static_cast<uint16_t>(std::clamp(32768 + delta, 0, 65535));
+        } else {
+            const int delta = static_cast<int>(std::lround(wave * 29000.0f));
+            vx = static_cast<uint16_t>(std::clamp(32768 + delta, 0, 65535));
+            vy = static_cast<uint16_t>(std::clamp(32768 - delta, 0, 65535));
+        }
+        const size_t idx = static_cast<size_t>(k + 1) * 4;
+        data[idx + 0] = static_cast<uint8_t>((vx >> 8) & 0xFFu);
+        data[idx + 1] = static_cast<uint8_t>(vx & 0xFFu);
+        data[idx + 2] = static_cast<uint8_t>((vy >> 8) & 0xFFu);
+        data[idx + 3] = static_cast<uint8_t>(vy & 0xFFu);
+    }
+    return UploadProceduralRgba8(st, W, H, GL_NEAREST, data);
+}
+
+TexBuffer* GenerateCycleTex(GlRunnerState& st, int preset) {
+    constexpr int W = 257;
+    std::vector<uint8_t> data(static_cast<size_t>(W) * 4, 255);
+    struct Stop { float t; float r, g, b; };
+    static const Stop kSolar[] = {{0.0f,0,0,0},{0.25f,0.45f,0.05f,0.0f},{0.55f,0.95f,0.35f,0.02f},{0.82f,1.0f,0.85f,0.20f},{1.0f,1,1,1}};
+    static const Stop kFire[] = {{0.0f,0,0,0},{0.3f,0.75f,0.05f,0.02f},{0.65f,1.0f,0.52f,0.04f},{0.9f,1.0f,0.94f,0.45f},{1.0f,1,1,1}};
+    static const Stop kThermal[] = {{0.0f,0.05f,0.03f,0.35f},{0.25f,0.45f,0.05f,0.65f},{0.5f,0.88f,0.12f,0.25f},{0.75f,1.0f,0.62f,0.05f},{1.0f,1.0f,0.98f,0.75f}};
+    static const Stop kNeon[] = {{0.0f,0.12f,0.02f,0.38f},{0.3f,0.05f,0.65f,1.0f},{0.55f,0.10f,1.0f,0.82f},{0.8f,1.0f,0.15f,0.78f},{1.0f,1.0f,0.85f,1.0f}};
+    static const Stop kOcean[] = {{0.0f,0.02f,0.08f,0.28f},{0.3f,0.02f,0.38f,0.65f},{0.6f,0.08f,0.78f,0.82f},{0.85f,0.52f,0.95f,0.98f},{1.0f,0.95f,1.0f,1.0f}};
+    static const Stop kSunset[] = {{0.0f,0.14f,0.04f,0.32f},{0.3f,0.62f,0.08f,0.38f},{0.6f,0.96f,0.36f,0.20f},{0.85f,1.0f,0.74f,0.28f},{1.0f,1.0f,0.96f,0.82f}};
+
+    auto sampleStops = [](const Stop* stops, int count, float t, float out[3]) {
+        for (int s = 0; s + 1 < count; ++s) {
+            if (t <= stops[s + 1].t) {
+                const float span = std::max(1e-5f, stops[s + 1].t - stops[s].t);
+                const float f = std::clamp((t - stops[s].t) / span, 0.0f, 1.0f);
+                out[0] = stops[s].r + (stops[s + 1].r - stops[s].r) * f;
+                out[1] = stops[s].g + (stops[s + 1].g - stops[s].g) * f;
+                out[2] = stops[s].b + (stops[s + 1].b - stops[s].b) * f;
+                return;
+            }
+        }
+        out[0] = stops[count - 1].r; out[1] = stops[count - 1].g; out[2] = stops[count - 1].b;
+    };
+
+    for (int i = 0; i < W; ++i) {
+        const float t = static_cast<float>(i) / 256.0f;
+        float rgb[3] = {t, t, t};
+        switch (preset) {
+            case 0: HsvToRgbHelper(t * 360.0f, 1.0f, 1.0f, rgb); break;
+            case 1: sampleStops(kSolar, 5, t, rgb); break;
+            case 2: sampleStops(kFire, 5, t, rgb); break;
+            case 3: sampleStops(kThermal, 5, t, rgb); break;
+            case 4: sampleStops(kNeon, 5, t, rgb); break;
+            case 5: sampleStops(kOcean, 5, t, rgb); break;
+            case 6: sampleStops(kSunset, 5, t, rgb); break;
+            default: rgb[0] = rgb[1] = rgb[2] = t; break;
+        }
+        data[i * 4 + 0] = static_cast<uint8_t>(std::lround(std::clamp(rgb[0], 0.0f, 1.0f) * 255.0f));
+        data[i * 4 + 1] = static_cast<uint8_t>(std::lround(std::clamp(rgb[1], 0.0f, 1.0f) * 255.0f));
+        data[i * 4 + 2] = static_cast<uint8_t>(std::lround(std::clamp(rgb[2], 0.0f, 1.0f) * 255.0f));
+        data[i * 4 + 3] = 255;
+    }
+    return UploadProceduralRgba8(st, W, 1, GL_LINEAR, data);
+}
+
+TexBuffer* GenerateCurveTex(
+    GlRunnerState& st,
+    float contrast,
+    float shadows,
+    float midtones,
+    float highlights,
+    float red,
+    float green,
+    float blue) {
+    constexpr int W = 256;
+    std::vector<uint8_t> data(static_cast<size_t>(W) * 4, 255);
+    const float sh = std::clamp(shadows, -1.0f, 1.0f) * 0.25f;
+    const float md = std::clamp(midtones, -1.0f, 1.0f);
+    const float hi = std::clamp(highlights, -1.0f, 1.0f) * 0.25f;
+    const float ct = std::clamp(contrast, -1.0f, 1.0f);
+    const float ch[3] = {
+        std::clamp(red, -1.0f, 1.0f),
+        std::clamp(green, -1.0f, 1.0f),
+        std::clamp(blue, -1.0f, 1.0f),
+    };
+    for (int i = 0; i < W; ++i) {
+        const float x0 = static_cast<float>(i) / 255.0f;
+        float v = x0;
+        if (std::fabs(md) > 1e-4f) {
+            v = std::pow(std::clamp(v, 0.0f, 1.0f), std::pow(2.0f, -md * 1.3f));
+        }
+        if (std::fabs(sh) > 1e-4f) {
+            const float wSh = std::pow(1.0f - x0, 2.2f) * (x0 * 3.0f);
+            v += sh * wSh;
+        }
+        if (std::fabs(hi) > 1e-4f) {
+            const float wHi = std::pow(x0, 2.2f) * ((1.0f - x0) * 3.0f);
+            v += hi * wHi;
+        }
+        if (std::fabs(ct) > 1e-4f) {
+            const float sCurve = v * v * (3.0f - 2.0f * v);
+            v = std::clamp(v + ct * (sCurve - v) * 1.4f, 0.0f, 1.0f);
+        }
+        for (int c = 0; c < 3; ++c) {
+            float cv = v;
+            if (std::fabs(ch[c]) > 1e-4f) {
+                cv = std::pow(std::clamp(cv, 0.0f, 1.0f), std::pow(2.0f, -ch[c] * 1.2f));
+            }
+            data[i * 4 + c] = static_cast<uint8_t>(std::lround(std::clamp(cv, 0.0f, 1.0f) * 255.0f));
+        }
+    }
+    return UploadProceduralRgba8(st, W, 1, GL_LINEAR, data);
+}
+
+TexBuffer* GenerateColoristaCurvesTex(GlRunnerState& st, float contrast) {
+    constexpr int W = 4096;
+    constexpr int H = 6;
+    std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 255);
+    const float k = std::clamp(contrast, -10.0f, 10.0f) * 0.25f;
+    for (int i = 0; i < W; ++i) {
+        const float x = static_cast<float>(i) / 4095.0f;
+        const float s = x * x * (3.0f - 2.0f * x);
+        const float cVal = std::clamp(x + k * (s - x), 0.0f, 1.0f);
+        const uint8_t cByte = static_cast<uint8_t>(std::lround(cVal * 255.0f));
+        const uint8_t idByte = static_cast<uint8_t>(std::lround(x * 255.0f));
+        const size_t r0 = static_cast<size_t>(i) * 4;
+        data[r0 + 0] = cByte; data[r0 + 1] = cByte; data[r0 + 2] = cByte;
+        const size_t r1 = (static_cast<size_t>(W) + i) * 4;
+        data[r1 + 0] = idByte; data[r1 + 1] = idByte; data[r1 + 2] = idByte;
+    }
+    // Row 2: [0] contrast slope, [1] tone end (1), [2] tone slope (1)
+    // Rows 3..5 default neutral (0 / 255)
+    for (int i = 0; i < W; ++i) {
+        const size_t r3 = (static_cast<size_t>(3 * W) + i) * 4;
+        const uint8_t hByte = static_cast<uint8_t>(std::lround((static_cast<float>(i) / 1024.0f) * 255.0f));
+        data[r3 + 0] = hByte; data[r3 + 1] = 0; data[r3 + 2] = 0;
+        const size_t r4 = (static_cast<size_t>(4 * W) + i) * 4;
+        data[r4 + 0] = 255; data[r4 + 1] = 255; data[r4 + 2] = 255;
+    }
+    return UploadProceduralRgba8(st, W, H, GL_NEAREST, data);
+}
+
+GLuint GetOrBakeNodeGrading3D(
+    GlRunnerState& st,
+    int toneMapping,
+    const float lift[4],
+    const float gamma[4],
+    const float gain[4],
+    float temperature,
+    float tint,
+    float exposure,
+    const float colorFilter[4],
+    float hueShift,
+    float saturation,
+    float contrast,
+    const float chMix[9]) {
+    char keyBuf[512];
+    std::snprintf(
+        keyBuf, sizeof(keyBuf),
+        "%d|%.3f,%.3f,%.3f,%.3f|%.3f,%.3f,%.3f,%.3f|%.3f,%.3f,%.3f,%.3f|%.2f,%.2f,%.3f|%.3f,%.3f,%.3f|%.2f,%.2f,%.2f|%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f",
+        toneMapping,
+        lift[0], lift[1], lift[2], lift[3],
+        gamma[0], gamma[1], gamma[2], gamma[3],
+        gain[0], gain[1], gain[2], gain[3],
+        temperature, tint, exposure,
+        colorFilter[0], colorFilter[1], colorFilter[2],
+        hueShift, saturation, contrast,
+        chMix[0], chMix[1], chMix[2], chMix[3], chMix[4], chMix[5], chMix[6], chMix[7], chMix[8]);
+    const std::string key(keyBuf);
+    if (st.nodeGrading3DTex != 0 && st.nodeGrading3DKey == key) {
+        return st.nodeGrading3DTex;
+    }
+
+    constexpr int N = 33;
+    std::vector<uint8_t> lut(static_cast<size_t>(N) * N * N * 4, 255);
+    const float expoMult = std::pow(2.0f, exposure);
+    const float wbR = 1.0f + temperature * 0.004f + tint * 0.0015f;
+    const float wbG = 1.0f - tint * 0.003f;
+    const float wbB = 1.0f - temperature * 0.004f + tint * 0.0015f;
+    const float satMult = std::clamp(1.0f + saturation * 0.01f, 0.0f, 2.0f);
+    const float ctMult = std::clamp(1.0f + contrast * 0.01f, 0.05f, 2.5f);
+    const float liftBias = (lift[3] - 0.5f) * 0.5f;
+    const float gammaBias = (gamma[3] - 0.5f) * 0.8f;
+    const float gainMult = std::max(0.05f, 1.0f + (gain[3] - 0.5f) * 1.5f);
+
+    auto lgg = [&](float c, int ch) -> float {
+        const float lf = (lift[ch] - 1.0f) * 0.5f + liftBias;
+        const float gn = std::max(0.01f, gain[ch] * gainMult);
+        const float gm = std::max(0.1f, gamma[ch] + gammaBias);
+        float v = c * gn + lf;
+        v = std::max(0.0f, v);
+        return std::pow(v, 1.0f / gm);
+    };
+
+    for (int bz = 0; bz < N; ++bz) {
+        const float logB = static_cast<float>(bz) / static_cast<float>(N - 1);
+        const float linB0 = std::max(0.0f, (std::exp2((logB - 0.386036009f) / 0.0734997839f) - 0.0479959995f) / 5.55555582f);
+        for (int gy = 0; gy < N; ++gy) {
+            const float logG = static_cast<float>(gy) / static_cast<float>(N - 1);
+            const float linG0 = std::max(0.0f, (std::exp2((logG - 0.386036009f) / 0.0734997839f) - 0.0479959995f) / 5.55555582f);
+            for (int rx = 0; rx < N; ++rx) {
+                const float logR = static_cast<float>(rx) / static_cast<float>(N - 1);
+                const float linR0 = std::max(0.0f, (std::exp2((logR - 0.386036009f) / 0.0734997839f) - 0.0479959995f) / 5.55555582f);
+
+                float r = linR0 * expoMult * colorFilter[0] * wbR;
+                float g = linG0 * expoMult * colorFilter[1] * wbG;
+                float b = linB0 * expoMult * colorFilter[2] * wbB;
+
+                r = lgg(r, 0);
+                g = lgg(g, 1);
+                b = lgg(b, 2);
+
+                const float mr = (r * chMix[0] + g * chMix[1] + b * chMix[2]) * 0.01f;
+                const float mg = (r * chMix[3] + g * chMix[4] + b * chMix[5]) * 0.01f;
+                const float mb = (r * chMix[6] + g * chMix[7] + b * chMix[8]) * 0.01f;
+                r = std::max(0.0f, mr);
+                g = std::max(0.0f, mg);
+                b = std::max(0.0f, mb);
+
+                if (std::fabs(hueShift) > 1e-3f) {
+                    float hsv[3];
+                    RgbToHsvHelper(r, g, b, hsv);
+                    float rgbTmp[3];
+                    HsvToRgbHelper(hsv[0] + hueShift, hsv[1], hsv[2], rgbTmp);
+                    r = rgbTmp[0]; g = rgbTmp[1]; b = rgbTmp[2];
+                }
+
+                const float luma = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+                r = luma + (r - luma) * satMult;
+                g = luma + (g - luma) * satMult;
+                b = luma + (b - luma) * satMult;
+
+                constexpr float kMid = 0.18f;
+                r = std::max(0.0f, kMid + (r - kMid) * ctMult);
+                g = std::max(0.0f, kMid + (g - kMid) * ctMult);
+                b = std::max(0.0f, kMid + (b - kMid) * ctMult);
+
+                if (toneMapping == 1) {
+                    r = r / (1.0f + r);
+                    g = g / (1.0f + g);
+                    b = b / (1.0f + b);
+                } else if (toneMapping == 2) {
+                    auto aces = [](float x) {
+                        return std::clamp((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f), 0.0f, 1.0f);
+                    };
+                    r = aces(r); g = aces(g); b = aces(b);
+                }
+
+                const size_t idx = (static_cast<size_t>(bz * N + gy) * N + rx) * 4;
+                lut[idx + 0] = static_cast<uint8_t>(std::lround(std::clamp(r, 0.0f, 1.0f) * 255.0f));
+                lut[idx + 1] = static_cast<uint8_t>(std::lround(std::clamp(g, 0.0f, 1.0f) * 255.0f));
+                lut[idx + 2] = static_cast<uint8_t>(std::lround(std::clamp(b, 0.0f, 1.0f) * 255.0f));
+                lut[idx + 3] = 255;
+            }
+        }
+    }
+
+    if (st.nodeGrading3DTex == 0) {
+        glGenTextures(1, &st.nodeGrading3DTex);
+    }
+    glBindTexture(GL_TEXTURE_3D, st.nodeGrading3DTex);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, N, N, N, 0, GL_RGBA, GL_UNSIGNED_BYTE, lut.data());
+    glBindTexture(GL_TEXTURE_3D, 0);
+    st.nodeGrading3DKey = key;
+    return st.nodeGrading3DTex;
+}
+
 sk_sp<SkImage> RunGlXmlEffect(
     GrDirectContext* grContext,
     const GlXmlEffectDef& def,
@@ -2729,12 +3436,18 @@ sk_sp<SkImage> RunGlXmlEffect(
     }
 
     for (const auto& t : def.textures) {
-        if (t.srcKind == GlXmlTexSrc::Mask) {
+        if (t.srcKind == GlXmlTexSrc::Mask || t.srcKind == GlXmlTexSrc::ColoristaKey) {
             fallbackTexIds[t.id] = st.whiteFallbackTex;
             continue;
         }
-        if (t.srcKind == GlXmlTexSrc::Audio) {
+        if (t.srcKind == GlXmlTexSrc::Audio || t.srcKind == GlXmlTexSrc::Spectrum ||
+            t.srcKind == GlXmlTexSrc::Waveform || t.srcKind == GlXmlTexSrc::Cycle ||
+            t.srcKind == GlXmlTexSrc::Curve || t.srcKind == GlXmlTexSrc::ColoristaCurves) {
             fallbackTexIds[t.id] = st.transparentFallbackTex;
+            continue;
+        }
+        if (t.srcKind == GlXmlTexSrc::NodeGrading3D) {
+            fallbackTexIds[t.id] = st.lutFallback3DTex;
             continue;
         }
         if (t.srcKind == GlXmlTexSrc::Image) {
@@ -2750,7 +3463,8 @@ sk_sp<SkImage> RunGlXmlEffect(
             continue;
         }
         if (t.srcKind == GlXmlTexSrc::Original || t.srcKind == GlXmlTexSrc::Layer ||
-            t.srcKind == GlXmlTexSrc::Video || t.srcKind == GlXmlTexSrc::Custom) {
+            t.srcKind == GlXmlTexSrc::Video || t.srcKind == GlXmlTexSrc::ColoristaRegions ||
+            t.srcKind == GlXmlTexSrc::Custom) {
             fallbackTexIds[t.id] = srcRawBuf ? srcRawBuf->tex : st.transparentFallbackTex;
             continue;
         }
@@ -2930,11 +3644,18 @@ sk_sp<SkImage> RunGlXmlEffect(
                     if (scalars) (*scalars)[p.id] = std::max(std::fabs(ev.v[0]), std::fabs(ev.v[1]));
                     break;
                 }
-                case GlXmlParam::Kind::Xyz: {
+                case GlXmlParam::Kind::Xyz:
+                case GlXmlParam::Kind::Orient: {
                     ev.v[0] = evalParamAt(p.id, 0, p.defaultVec[0], tMs);
                     ev.v[1] = evalParamAt(p.id, 1, p.defaultVec[1], tMs);
                     ev.v[2] = evalParamAt(p.id, 2, p.defaultVec[2], tMs);
                     if (scalars) (*scalars)[p.id] = std::max({std::fabs(ev.v[0]), std::fabs(ev.v[1]), std::fabs(ev.v[2])});
+                    break;
+                }
+                case GlXmlParam::Kind::Caminho: {
+                    float v = evalParamAt(p.id, 0, static_cast<float>(p.defaultInt), tMs);
+                    ev.intVal = static_cast<int>(std::lround(v));
+                    if (scalars) (*scalars)[p.id] = static_cast<float>(ev.intVal);
                     break;
                 }
             }
@@ -2987,8 +3708,107 @@ sk_sp<SkImage> RunGlXmlEffect(
             case GlXmlParam::Kind::Color: glUniform4f(loc, ev.v[0], ev.v[1], ev.v[2], ev.v[3]); break;
             case GlXmlParam::Kind::Point: glUniform2f(loc, ev.v[0], ev.v[1]); break;
             case GlXmlParam::Kind::Xyz: glUniform3f(loc, ev.v[0], ev.v[1], ev.v[2]); break;
+            case GlXmlParam::Kind::Orient: {
+                float mat[16];
+                BuildOrientMat4(ev.v[0], ev.v[1], ev.v[2], mat);
+                glUniformMatrix4fv(loc, 1, GL_FALSE, mat);
+                break;
+            }
+            case GlXmlParam::Kind::Caminho: break;
         }
     };
+
+    auto getScalar = [&](const char* key, float defVal) -> float {
+        auto it = scalarValues.find(key);
+        return it != scalarValues.end() ? it->second : defVal;
+    };
+    auto findColorVal = [&](const char* id, float out[4]) {
+        for (size_t i = 0; i < def.params.size(); ++i) {
+            if (def.params[i].id == id && def.params[i].kind == GlXmlParam::Kind::Color) {
+                std::memcpy(out, evalParams[i].v, sizeof(float) * 4);
+                return;
+            }
+        }
+    };
+
+    const float timeSec = frame.localTimeMs / 1000.0f;
+    for (const auto& t : def.textures) {
+        if (t.srcKind == GlXmlTexSrc::Audio) {
+            if (TexBuffer* b = GenerateAudioTex(st, timeSec)) {
+                fallbackTexIds[t.id] = b->tex;
+            }
+        } else if (t.srcKind == GlXmlTexSrc::Spectrum) {
+            float inCol[4] = {1.0f, 0.0f, 1.0f, 1.0f};
+            float outCol[4] = {1.0f, 0.196f, 0.588f, 1.0f};
+            findColorVal("insideColor", inCol);
+            findColorVal("outsideColor", outCol);
+            const int bands = static_cast<int>(std::lround(getScalar("bands", 64.0f)));
+            const float hueDeg = getScalar("hue", 0.0f);
+            const bool dynHue = getScalar("dynamicHue", 1.0f) > 0.5f;
+            const bool symCol = getScalar("colorSymmetry", 1.0f) > 0.5f;
+            if (TexBuffer* b = GenerateSpectrumTex(st, bands, inCol, outCol, hueDeg, dynHue, symCol, timeSec)) {
+                fallbackTexIds[t.id] = b->tex;
+            }
+        } else if (t.srcKind == GlXmlTexSrc::Waveform) {
+            const int samples = static_cast<int>(std::lround(getScalar("samples", 120.0f)));
+            const int disp = static_cast<int>(std::lround(getScalar("display", 1.0f)));
+            if (TexBuffer* b = GenerateWaveformTex(st, samples, disp, timeSec)) {
+                fallbackTexIds[t.id] = b->tex;
+            }
+        } else if (t.srcKind == GlXmlTexSrc::Cycle) {
+            const int preset = static_cast<int>(std::lround(
+                evalParamAt(t.cyclePresetParam.empty() ? (t.id + "Preset") : t.cyclePresetParam, 0, 0.0f, frame.localTimeMs)));
+            if (TexBuffer* b = GenerateCycleTex(st, preset)) {
+                fallbackTexIds[t.id] = b->tex;
+            }
+        } else if (t.srcKind == GlXmlTexSrc::Curve) {
+            if (TexBuffer* b = GenerateCurveTex(
+                    st,
+                    evalParamAt("curveContrast", 0, 0.0f, frame.localTimeMs),
+                    evalParamAt("curveShadows", 0, 0.0f, frame.localTimeMs),
+                    evalParamAt("curveMidtones", 0, 0.0f, frame.localTimeMs),
+                    evalParamAt("curveHighlights", 0, 0.0f, frame.localTimeMs),
+                    evalParamAt("curveRed", 0, 0.0f, frame.localTimeMs),
+                    evalParamAt("curveGreen", 0, 0.0f, frame.localTimeMs),
+                    evalParamAt("curveBlue", 0, 0.0f, frame.localTimeMs))) {
+                fallbackTexIds[t.id] = b->tex;
+            }
+        } else if (t.srcKind == GlXmlTexSrc::ColoristaCurves) {
+            if (TexBuffer* b = GenerateColoristaCurvesTex(st, getScalar("contrast", 0.0f))) {
+                fallbackTexIds[t.id] = b->tex;
+            }
+        } else if (t.srcKind == GlXmlTexSrc::NodeGrading3D) {
+            float liftCol[4] = {1.0f, 1.0f, 1.0f, 0.5f};
+            float gammaCol[4] = {1.0f, 1.0f, 1.0f, 0.5f};
+            float gainCol[4] = {1.0f, 1.0f, 1.0f, 0.5f};
+            float filtCol[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            findColorVal("lift", liftCol);
+            findColorVal("gamma", gammaCol);
+            findColorVal("gain", gainCol);
+            findColorVal("colorFilter", filtCol);
+            const float chMix[9] = {
+                getScalar("rRed", 100.0f), getScalar("rGreen", 0.0f), getScalar("rBlue", 0.0f),
+                getScalar("gRed", 0.0f), getScalar("gGreen", 100.0f), getScalar("gBlue", 0.0f),
+                getScalar("bRed", 0.0f), getScalar("bGreen", 0.0f), getScalar("bBlue", 100.0f),
+            };
+            fallbackTexIds[t.id] = GetOrBakeNodeGrading3D(
+                st,
+                static_cast<int>(std::lround(getScalar("toneMapping", 0.0f))),
+                liftCol, gammaCol, gainCol,
+                getScalar("temperature", 0.0f),
+                getScalar("tint", 0.0f),
+                getScalar("exposure", 0.0f),
+                filtCol,
+                getScalar("hueShift", 0.0f),
+                getScalar("saturation", 0.0f),
+                getScalar("contrast", -0.5f),
+                chMix);
+        }
+    }
+
+    float defaultInvVP[16];
+    float defaultOlho[3];
+    BuildDefaultCameraInvVP(screenW, screenH, defaultInvVP, defaultOlho);
 
     auto bindProgramUniforms = [&](const CachedProgram* prog, int iterIdx, int iterCount) {
         if (prog->locAcZero >= 0) glUniform1i(prog->locAcZero, 0);
@@ -3024,20 +3844,43 @@ sk_sp<SkImage> RunGlXmlEffect(
         if (prog->locAcStateFresh >= 0) glUniform1i(prog->locAcStateFresh, 1);
         if (prog->locAcAmostras >= 0) glUniform1i(prog->locAcAmostras, shutterAmostras);
         if (prog->locAcMapaDeOutraCamada >= 0) glUniform1i(prog->locAcMapaDeOutraCamada, 0);
-        if (prog->locAcCaixaDoTexto >= 0) glUniform4f(prog->locAcCaixaDoTexto, 0.0f, 0.0f, 0.0f, 0.0f);
-        if (prog->locAcTamanhoDoTexto >= 0) glUniform1f(prog->locAcTamanhoDoTexto, 0.0f);
+        if (prog->locAcCaixaDoTexto >= 0) glUniform4f(prog->locAcCaixaDoTexto, frame.textBox[0], frame.textBox[1], frame.textBox[2], frame.textBox[3]);
+        if (prog->locAcTamanhoDoTexto >= 0) glUniform1f(prog->locAcTamanhoDoTexto, frame.textSize);
+        if (prog->locAcCamera3D >= 0) glUniform1i(prog->locAcCamera3D, frame.hasCamera3D ? 1 : 0);
+        if (prog->locAcCameraInvVP >= 0) glUniformMatrix4fv(prog->locAcCameraInvVP, 1, GL_FALSE, frame.hasCamera3D ? frame.cameraInvVP : defaultInvVP);
+        if (prog->locAcCameraOlho >= 0) {
+            const float* o = frame.hasCamera3D ? frame.cameraOlho : defaultOlho;
+            glUniform3f(prog->locAcCameraOlho, o[0], o[1], o[2]);
+        }
+        if (prog->locAcCameraOlhoNova >= 0) {
+            const float* o = frame.hasCamera3D ? frame.cameraOlhoNova : defaultOlho;
+            glUniform3f(prog->locAcCameraOlhoNova, o[0], o[1], o[2]);
+        }
+        if (prog->locGradacaoPosExposicao >= 0) {
+            glUniform1f(prog->locGradacaoPosExposicao, std::pow(2.0f, getScalar("exposure", 0.0f)));
+        }
 
         for (size_t i = 0; i < def.params.size(); ++i) {
+            if (def.params[i].kind == GlXmlParam::Kind::Caminho) {
+                if (i < prog->caminhoLocs.size()) {
+                    const auto& cl = prog->caminhoLocs[i];
+                    if (cl.count >= 0 || cl.p0 >= 0 || cl.p1 >= 0) {
+                        float p0[99 * 4];
+                        float p1[99 * 4];
+                        const int segCount = BuildCaminhoSegments(evalParams[i].intVal, p0, p1);
+                        if (cl.count >= 0) glUniform1i(cl.count, segCount);
+                        if (cl.proporcao >= 0) glUniform2f(cl.proporcao, screenW / maxScreenDim, screenH / maxScreenDim);
+                        if (cl.p0 >= 0) glUniform4fv(cl.p0, 99, p0);
+                        if (cl.p1 >= 0) glUniform4fv(cl.p1, 99, p1);
+                    }
+                }
+                continue;
+            }
             uploadParamVal(prog->paramLocs[i], def.params[i], evalParams[i]);
             if (i < prog->paramFimLocs.size()) {
                 uploadParamVal(prog->paramFimLocs[i], def.params[i], evalParamsFim[i]);
             }
         }
-
-        auto getScalar = [&](const char* key, float defVal) -> float {
-            auto it = scalarValues.find(key);
-            return it != scalarValues.end() ? it->second : defVal;
-        };
 
         if (def.id == "nova.effect.bccripple") {
             constexpr float kPi = 3.14159265358979323846f;
@@ -3506,7 +4349,10 @@ sk_sp<SkImage> RunGlXmlEffect(
                     isTargetNoSwap = !swapped;
                 }
                 if (isTargetNoSwap) {
-                    glBindTexture(GL_TEXTURE_2D, 0);
+                    glBindTexture(t.is3D ? GL_TEXTURE_3D : GL_TEXTURE_2D, 0);
+                } else if (t.is3D) {
+                    auto fbIt = fallbackTexIds.find(t.id);
+                    glBindTexture(GL_TEXTURE_3D, fbIt != fallbackTexIds.end() ? fbIt->second : st.lutFallback3DTex);
                 } else {
                     auto it = texMap.find(t.id);
                     if (it != texMap.end() && it->second) {
@@ -3517,6 +4363,15 @@ sk_sp<SkImage> RunGlXmlEffect(
                     }
                 }
                 glUniform1i(prog->texLocs[ti], static_cast<int>(nextUnit));
+                ++nextUnit;
+                maxBoundUnit = std::max(maxBoundUnit, nextUnit);
+            }
+            for (size_t li = 0; li < prog->lutLocs.size(); ++li) {
+                if (prog->lutLocs[li] < 0) continue;
+                if (nextUnit >= maxUnitCount) break;
+                glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(nextUnit));
+                glBindTexture(GL_TEXTURE_3D, st.lutFallback3DTex);
+                glUniform1i(prog->lutLocs[li], static_cast<int>(nextUnit));
                 ++nextUnit;
                 maxBoundUnit = std::max(maxBoundUnit, nextUnit);
             }
@@ -3586,6 +4441,7 @@ sk_sp<SkImage> RunGlXmlEffect(
     for (size_t ti = 0; ti < maxBoundUnit; ++ti) {
         glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(ti));
         glBindTexture(GL_TEXTURE_2D, 0);
+        glBindTexture(GL_TEXTURE_3D, 0);
     }
 
     if (cacheEntry) {

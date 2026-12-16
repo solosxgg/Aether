@@ -2804,6 +2804,45 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         frameInfo.areaH = area.height();
                         frameInfo.baseW = w;
                         frameInfo.baseH = h;
+                        if (const Layer* cam = ActiveCamera(scene.layers, timeMs)) {
+                            const Placement cp = EffectivePlacement(scene.layers, *cam, timeMs);
+                            const float fov = cam->camera.fov.get(0, cam->localTime(timeMs), 60.0f);
+                            const float halfRad = std::clamp(fov, 0.1f, 179.9f) * 0.5f * 3.14159265f / 180.0f;
+                            const float sw = static_cast<float>(std::max(1, scene.width));
+                            const float sh = static_cast<float>(std::max(1, scene.height));
+                            const float focal = std::max(sw, sh) / (2.0f * std::tan(halfRad));
+                            const float r = 3.14159265f / 180.0f;
+                            const SkM44 view = cp.tilt.transpose() *
+                                SkM44::Rotate({0.0f, 0.0f, 1.0f}, -cp.rotation * r) *
+                                SkM44::Translate(-cp.location.x(), -cp.location.y(), -cp.z);
+                            const SkM44 proj(
+                                2.0f * focal / sw, 0.0f, 0.0f, 0.0f,
+                                0.0f, -2.0f * focal / sh, 0.0f, 0.0f,
+                                0.0f, 0.0f, 1.0f, -1.0f,
+                                0.0f, 0.0f, 1.0f, 0.0f);
+                            const SkM44 vp = proj * view;
+                            SkM44 invVP;
+                            if (vp.invert(&invVP)) {
+                                invVP.getColMajor(frameInfo.cameraInvVP);
+                                frameInfo.cameraOlho[0] = cp.location.x();
+                                frameInfo.cameraOlho[1] = cp.location.y();
+                                frameInfo.cameraOlho[2] = cp.z;
+                                frameInfo.cameraOlhoNova[0] = cp.location.x();
+                                frameInfo.cameraOlhoNova[1] = cp.location.y();
+                                frameInfo.cameraOlhoNova[2] = cp.z;
+                                frameInfo.hasCamera3D = true;
+                            }
+                        }
+                        if (layer.text && workRect.width() > 0.0f && workRect.height() > 0.0f) {
+                            const SkRect tb = TextInkBounds(layer);
+                            if (!tb.isEmpty()) {
+                                frameInfo.textBox[0] = (tb.left() - workRect.left()) / workRect.width();
+                                frameInfo.textBox[1] = (tb.top() - workRect.top()) / workRect.height();
+                                frameInfo.textBox[2] = tb.width() / workRect.width();
+                                frameInfo.textBox[3] = tb.height() / workRect.height();
+                                frameInfo.textSize = layer.value("size", 0, frameInfo.localTimeMs, tb.height() * 0.85f);
+                            }
+                        }
 
                         int segStart = 0;
                         const int totalEffects = static_cast<int>(layer.effects.size());

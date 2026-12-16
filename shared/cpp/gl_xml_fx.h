@@ -28,6 +28,14 @@ enum class GlXmlTexSrc {
     State,
     Quadro,
     Audio,
+    Spectrum,
+    Waveform,
+    Cycle,
+    Curve,
+    NodeGrading3D,
+    ColoristaCurves,
+    ColoristaRegions,
+    ColoristaKey,
     Custom,
 };
 
@@ -56,6 +64,7 @@ struct GlXmlTexture {
     bool isSrgb = false;
     bool isHalf = false;
     bool isSimplexTable = false;
+    bool is3D = false;
     bool stateMemoryCache = false;
     bool isAnalysisTarget = false;
     GlXmlProcTexKind procTexKind = GlXmlProcTexKind::None;
@@ -63,6 +72,7 @@ struct GlXmlTexture {
     int pack = 1;
     std::string historySpacingParam;
     std::string activeWhenParam;
+    std::string cyclePresetParam;
     float scale = 1.0f;
     int width = 0;
     int height = 0;
@@ -72,7 +82,7 @@ struct GlXmlTexture {
 };
 
 struct GlXmlParam {
-    enum class Kind { Slider, Switch, Selector, Color, Point, Xyz };
+    enum class Kind { Slider, Switch, Selector, Color, Point, Xyz, Orient, Caminho };
     std::string id;
     Kind kind = Kind::Slider;
     Anim defaultAnim;
@@ -116,6 +126,7 @@ struct GlXmlEffectDef {
     std::string shutterShiftParam;
     std::string shutterCompParam;
     int maxOutputs = 1;
+    std::vector<std::string> lutIds;
 };
 
 struct GlXmlFrameInfo {
@@ -138,6 +149,17 @@ struct GlXmlFrameInfo {
     float areaH = 0.0f;
     int baseW = 0;
     int baseH = 0;
+    bool hasCamera3D = false;
+    float cameraInvVP[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f
+    };
+    float cameraOlho[3] = {0.0f, 0.0f, 0.0f};
+    float cameraOlhoNova[3] = {0.0f, 0.0f, 0.0f};
+    float textBox[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float textSize = 0.0f;
 };
 
 // Parses an XML effect definition (<effect> with <params>, <passes>, <shader>).

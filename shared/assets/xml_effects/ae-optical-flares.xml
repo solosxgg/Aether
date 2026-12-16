@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect id="nova.effect.aeopticalflares" name="Optical Flares" name-en="Optical Flares" desc="Video Copilot's Optical Flares: the whole flare (glows, streaks, irises, rings…) at the light position, matching After Effects." desc-en="Video Copilot's Optical Flares: the whole flare (glows, streaks, irises, rings…) at the light position, matching After Effects." category="generate" stage="opticalflares" tags="optical flares,lens flare,flare,video copilot,luz,light,brilho,glow,streak,iris,anamórfico,anamorphic,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <point id="positionXY" label="Position XY" defaultX="0.35" defaultY="0.35" />
+        <point id="centerPosition" label="Center Position" defaultX="0.5" defaultY="0.5" />
+        <slider id="brightness" label="Brightness" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="scale" label="Scale" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="rotationOffset" label="Rotation Offset" default="0.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="0.0" />
+        <color id="color" label="Color" default="#FFFFFF" />
+        <selector id="colorMode" label="Color Mode" default="0" options="Tint|Multiply" />
+        <slider id="animationEvolution" label="Animation Evolution" default="0.0" min="-36000.0" max="36000.0" step="1.0" type="angle" snap="0.0" />
+        <selector id="renderMode" label="Render Mode" default="0" options="On Black|On Transparent|Over Original" />
+        <flare id="flare" label="Flare" />
+    </params>
+
+    
+    <shader><![CDATA[
+const float PI = 3.14159265359;
+
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+vec2 rot2(vec2 p, float a) {
+    float c = cos(a), s = sin(a);
+    return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+}
+
+float polyGhost(vec2 uv, vec2 pos, float rad, float sides, float rot) {
+    vec2 d = rot2(uv - pos, rot);
+    float a = atan(d.y, d.x);
+    float r = PI * 2.0 / sides;
+    float dist = cos(floor(0.5 + a / r) * r - a) * length(d);
+    float fill = 1.0 - smoothstep(rad * 0.78, rad, dist);
+    float rim = smoothstep(rad * 0.55, rad * 0.85, dist) * (1.0 - smoothstep(rad * 0.85, rad * 1.05, dist));
+    return fill * 0.45 + rim * 0.65;
+}
+
+void main() {
+    vec4 orig = texture(inputImg, acScreenNorm);
+    float asp = max(acAspect, 0.1);
+    vec2 uv = (acScreenNorm - vec2(0.5)) * vec2(asp, 1.0);
+    vec2 lPos = (positionXY - vec2(0.5)) * vec2(asp, 1.0);
+    vec2 cPos = (centerPosition - vec2(0.5)) * vec2(asp, 1.0);
+
+    float sc = max(scale * 0.01, 0.02);
+    float br = max(brightness * 0.01, 0.0);
+    float rotRad = (rotationOffset + animationEvolution * 0.15) * (PI / 180.0);
+    float shimmer = 0.88 + 0.12 * sin(animationEvolution * 0.08 + acTime * 2.0);
+
+    vec2 d = (uv - lPos) / sc;
+    float r = length(d);
+    float ang = atan(d.y, d.x) + rotRad;
+
+    // Style weights by preset (0=Anamorphic, 1=Classic Sun, 2=Cinema Glow, 3=Sci-Fi Ring, 4=Rainbow Star)
+    float streakW = (flare == 0) ? 1.35 : (flare == 2 ? 0.95 : (flare == 3 ? 0.35 : 0.55));
+    float rayW = (flare == 1) ? 1.25 : (flare == 4 ? 1.35 : (flare == 0 ? 0.45 : 0.75));
+    float ringW = (flare == 3) ? 1.4 : (flare == 2 ? 0.75 : 0.45);
+    float rayCount = (flare == 4) ? 8.0 : (flare == 1 ? 12.0 : 6.0);
+
+    // Core glow + soft atmospheric halo
+    float core = exp(-r * 22.0) * 1.6 + exp(-r * 6.5) * 0.65 + exp(-r * 2.2) * 0.25;
+
+    // Diffraction starburst rays
+    float spikes = pow(abs(cos(ang * rayCount * 0.5)), 14.0) * exp(-r * 3.8) * 0.85
+                 + pow(abs(sin(ang * (rayCount + 2.0) * 0.5 + 0.4)), 22.0) * exp(-r * 5.2) * 0.55;
+    spikes *= rayW;
+
+    // Anamorphic horizontal streak
+    vec2 sd = rot2(d, rotationOffset * (PI / 180.0));
+    float streak = exp(-abs(sd.y) * 55.0) * exp(-abs(sd.x) * 1.6) * 1.15 * streakW;
+    float streak2 = exp(-abs(sd.y) * 14.0) * exp(-abs(sd.x) * 2.6) * 0.35 * streakW;
+
+    // Chromatic halo ring around light source
+    float ringR = 0.22;
+    float ringR_r = exp(-pow((r - ringR * 0.96) * 26.0, 2.0));
+    float ringR_g = exp(-pow((r - ringR * 1.00) * 26.0, 2.0));
+    float ringR_b = exp(-pow((r - ringR * 1.04) * 26.0, 2.0));
+    vec3 hoop = vec3(ringR_r, ringR_g, ringR_b) * 0.35 * ringW;
+
+    // Multi-iris ghosts along optical axis (light -> center)
+    vec2 axis = cPos - lPos;
+    vec3 ghosts = vec3(0.0);
+    float gOffsets[6] = float[6](-0.35, 0.30, 0.62, 0.95, 1.38, 1.82);
+    float gSizes[6] = float[6](0.06, 0.045, 0.085, 0.055, 0.11, 0.075);
+    for (int i = 0; i < 6; ++i) {
+        vec2 gp = lPos + axis * gOffsets[i];
+        float gVal = polyGhost(uv, gp, gSizes[i] * sc, 6.0, rotRad + float(i) * 0.5);
+        vec3 gTint = (flare == 4)
+            ? 0.5 + 0.5 * cos(vec3(0.0, 2.094, 4.188) + float(i) * 1.1 + animationEvolution * 0.02)
+            : mix(vec3(0.45, 0.72, 1.0), vec3(1.0, 0.62, 0.35), float(i) / 5.0);
+        ghosts += gTint * gVal * 0.22;
+    }
+
+    vec3 baseCol = (flare == 0) ? vec3(0.45, 0.75, 1.0)
+                 : (flare == 1) ? vec3(1.0, 0.78, 0.42)
+                 : (flare == 2) ? vec3(0.95, 0.68, 0.45)
+                 : (flare == 3) ? vec3(0.35, 0.85, 1.0)
+                 : vec3(0.85, 0.55, 1.0);
+
+    vec3 flareRgb = vec3(core) + baseCol * (spikes + streak + streak2) + hoop + ghosts;
+    if (colorMode == 0) {
+        // Tint: preserve white core, tint outer glow
+        vec3 tinted = mix(flareRgb * color.rgb, flareRgb, clamp(core * 0.65, 0.0, 1.0));
+        flareRgb = tinted;
+    } else {
+        // Multiply
+        flareRgb *= color.rgb;
+    }
+    flareRgb *= br * shimmer;
+
+    if (renderMode == 0) {
+        fragColor = vec4(clamp(flareRgb, 0.0, 1.0), 1.0);
+    } else if (renderMode == 1) {
+        float a = clamp(max(flareRgb.r, max(flareRgb.g, flareRgb.b)), 0.0, 1.0);
+        fragColor = a > 1e-5 ? vec4(clamp(flareRgb / a, 0.0, 1.0), a) : vec4(0.0);
+    } else {
+        // Over Original (screen-like additive over source)
+        vec3 pre = orig.rgb * orig.a + flareRgb;
+        float outA = clamp(max(orig.a, max(pre.r, max(pre.g, pre.b))), 0.0, 1.0);
+        fragColor = outA > 1e-5 ? vec4(clamp(pre / outA, 0.0, 1.0), outA) : vec4(0.0);
+    }
+}
+    ]]></shader>
+</effect>

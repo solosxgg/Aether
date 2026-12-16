@@ -526,7 +526,20 @@ data class EffectDefinition(
                             val pid = attr("id").orEmpty()
                             if (pid.isNotEmpty()) {
                                 val raw = (attr("default") ?: "#ffffff").lowercase(Locale.US)
-                                val hex = if (raw.length == 7) "#ff" + raw.drop(1) else raw
+                                val hex = when {
+                                    raw.startsWith("#") && raw.length == 7 -> "#ff" + raw.drop(1)
+                                    raw.startsWith("#") -> raw
+                                    else -> {
+                                        val rgba = floatList(raw, 4)
+                                        if (rgba.size >= 3) {
+                                            val r = (rgba[0].coerceIn(0f, 1f) * 255f).toInt()
+                                            val g = (rgba[1].coerceIn(0f, 1f) * 255f).toInt()
+                                            val b = (rgba[2].coerceIn(0f, 1f) * 255f).toInt()
+                                            val a = ((rgba.getOrElse(3) { 1f }).coerceIn(0f, 1f) * 255f).toInt()
+                                            String.format(Locale.US, "#%02x%02x%02x%02x", a, r, g, b)
+                                        } else "#ffffffff"
+                                    }
+                                }
                                 params += EffectParam(
                                     id = pid,
                                     label = labelOf(pid),
@@ -581,6 +594,123 @@ data class EffectDefinition(
                                     step = step,
                                     section = sectionOf(),
                                     hidden = attr("hidden") == "true",
+                                )
+                            }
+                        }
+                        "orient" -> if (inParams) {
+                            val pid = attr("id").orEmpty()
+                            if (pid.isNotEmpty()) {
+                                val triple = floatList(attr("default"), 3)
+                                val dx = triple.getOrElse(0) { 0f }
+                                val dy = triple.getOrElse(1) { 0f }
+                                val dz = triple.getOrElse(2) { 0f }
+                                params += EffectParam(
+                                    id = pid,
+                                    label = labelOf(pid),
+                                    kind = "xyz",
+                                    default = formatFloats(floatArrayOf(dx, dy, dz)),
+                                    min = -360f,
+                                    max = 360f,
+                                    step = 1f,
+                                    section = sectionOf(),
+                                    hidden = attr("hidden") == "true",
+                                )
+                            }
+                        }
+                        "hue-disc" -> if (inParams) {
+                            val pid = attr("id").orEmpty()
+                            if (pid.isNotEmpty()) {
+                                val triple = floatList(attr("default"), 3)
+                                val hue = (triple.getOrElse(0) { 0f }).mod(360f)
+                                val sat = (triple.getOrElse(1) { 0f }).coerceIn(0f, 1f)
+                                val bias = (triple.getOrElse(2) { 0f }).coerceIn(-1f, 1f)
+                                params += EffectParam(
+                                    id = pid,
+                                    label = labelOf(pid),
+                                    kind = "wheel",
+                                    default = formatFloats(floatArrayOf(hue, sat, bias)),
+                                    section = sectionOf(),
+                                    hidden = attr("hidden") == "true",
+                                )
+                            }
+                        }
+                        "flare" -> if (inParams) {
+                            val pid = attr("id").orEmpty()
+                            if (pid.isNotEmpty()) {
+                                val opts = listOf("Anamorphic", "Classic Sun", "Cinema Glow", "Sci-Fi Ring", "Rainbow Star")
+                                params += EffectParam(
+                                    id = pid,
+                                    label = labelOf(pid),
+                                    kind = "choice",
+                                    default = "0",
+                                    min = 0f,
+                                    max = (opts.size - 1).toFloat(),
+                                    step = 1f,
+                                    options = opts,
+                                    section = sectionOf(),
+                                    hidden = attr("hidden") == "true",
+                                )
+                            }
+                        }
+                        "caminho" -> if (inParams) {
+                            val pid = attr("id").orEmpty()
+                            if (pid.isNotEmpty()) {
+                                val opts = listOf("Circle", "Rectangle", "Diamond", "Star", "Line", "None")
+                                params += EffectParam(
+                                    id = pid,
+                                    label = labelOf(pid),
+                                    kind = "choice",
+                                    default = "0",
+                                    min = 0f,
+                                    max = (opts.size - 1).toFloat(),
+                                    step = 1f,
+                                    options = opts,
+                                    section = sectionOf(),
+                                    hidden = attr("hidden") == "true",
+                                )
+                            }
+                        }
+                        "cycle" -> if (inParams) {
+                            val pid = attr("id").orEmpty()
+                            if (pid.isNotEmpty()) {
+                                val opts = listOf("Rainbow", "Solar", "Fire", "Thermal", "Neon", "Ocean", "Sunset", "Grayscale")
+                                params += EffectParam(
+                                    id = "${pid}Preset",
+                                    label = labelOf(pid),
+                                    kind = "choice",
+                                    default = "0",
+                                    min = 0f,
+                                    max = (opts.size - 1).toFloat(),
+                                    step = 1f,
+                                    options = opts,
+                                    section = sectionOf(),
+                                    hidden = attr("hidden") == "true",
+                                )
+                            }
+                        }
+                        "curve" -> if (inParams) {
+                            val sec = sectionOf()
+                            val hid = attr("hidden") == "true"
+                            val defs = listOf(
+                                "curveContrast" to "Contrast",
+                                "curveShadows" to "Shadows",
+                                "curveMidtones" to "Midtones",
+                                "curveHighlights" to "Highlights",
+                                "curveRed" to "Red",
+                                "curveGreen" to "Green",
+                                "curveBlue" to "Blue",
+                            )
+                            for ((cid, clabel) in defs) {
+                                params += EffectParam(
+                                    id = cid,
+                                    label = clabel,
+                                    kind = "float",
+                                    default = formatFloats(floatArrayOf(0f)),
+                                    min = -1f,
+                                    max = 1f,
+                                    step = 0.01f,
+                                    section = sec,
+                                    hidden = hid,
                                 )
                             }
                         }
