@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Brightness & Contrast (After Effects nativo).
+
+  MEDIDO NO AE 2023 (11/12/2026, `tools/brightnesscontrast/medir.jsx`, 8 bpc, gradiente 0..255): no modo normal o
+  brilho e o contraste são CURVAS por canal que nunca estouram — o brilho é quase linear embaixo (ganho ≈ 2^(b/110))
+  e faz um joelho suave até o branco; o contraste é um S em volta de 128. A conta de antes
+  (c + b/255 · (1 − |2c − 1|)) passava de 1 acima de Brightness ≈ 127 e deixava meia imagem BRANCA (relato do
+  #iphone-bug-report, 11/12/2026: "fica com uma parte branca"; o AE com 150 leva 128 a 239).
+  Agora as curvas medidas estão em `brightnesscontrast/curvas_ae.png` (em assets/): 31 linhas de brilho (−150..150 de 10 em 10)
+  e 16 de contraste (−50..100 de 10 em 10), 256 colunas; a ordem é contraste(brilho(c)). Interpolando entre as
+  linhas e as colunas, o erro contra o AE fica em 1 nível de 255.
+  Modo legacy (checkbox "Use Legacy"): c' = c + brightness/255; c'' = (c' − 0,5)·(1 + contrast/100) + 0,5.
+-->
+<effect
+    id="nova.effect.ae.brightnesscontrast"
+    name="Brightness &amp; Contrast (AE)"
+    name-en="Brightness &amp; Contrast (AE)"
+    desc="After Effects' Brightness &amp; Contrast: smooth tone curves that preserve highlights, plus Legacy mode."
+    desc-en="After Effects' Brightness &amp; Contrast: smooth tone curves that preserve highlights, plus Legacy mode."
+    category="color"
+    tags="brightness contrast,brilho,contraste,ae,adobe">
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="curvas" src="image" files="brightnesscontrast/curvas_ae.png" />
+        <slider id="brightness" label="Brightness" default="0.0" min="-150.0" max="150.0" step="1.0" snap="0.0" />
+        <slider id="contrast"   label="Contrast"   default="0.0" min="-50.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="legacy"     label="Use Legacy" default="0.0" min="0.0" max="1.0" step="1.0" snap="0.0,1.0" />
+    </params>
+    <preview amostra="personagem" />
+    <shader><![CDATA[
+/** O valor da linha `linha` da tabela na posição contínua `v` (0..1), interpolado entre as colunas. */
+float naLinha(int linha, float v) {
+    float x = clamp(v, 0.0, 1.0) * 255.0;
+    int i = int(floor(x));
+    int j = min(i + 1, 255);
+    return mix(texelFetch(curvas, ivec2(i, linha), 0).r, texelFetch(curvas, ivec2(j, linha), 0).r, x - float(i));
+}
+
+/** A curva medida: `primeira` linha da família, `n` linhas, de `de` em passos de 10, no valor `p` do controle. */
+float curva(int primeira, int n, float de, float p, float v) {
+    float k = clamp((p - de) / 10.0, 0.0, float(n - 1));
+    int a = int(floor(k));
+    int b = min(a + 1, n - 1);
+    return mix(naLinha(primeira + a, v), naLinha(primeira + b, v), k - float(a));
+}
+
+vec3 aplicar(vec3 c, float br, float ct, float leg) {
+    if (leg > 0.5) {
+        vec3 b = c + vec3(br / 255.0);
+        return clamp((b - 0.5) * (1.0 + ct / 100.0) + 0.5, 0.0, 1.0);
+    }
+    vec3 r;
+    for (int k = 0; k < 3; k++) {
+        float b = curva(0, 31, -150.0, br, c[k]);
+        r[k] = curva(31, 16, -50.0, ct, b);
+    }
+    return r;
+}
+void main() {
+    vec4 src = texture(inputImg, acScreenNorm);
+    fragColor = vec4(aplicar(src.rgb, brightness, contrast, step(0.5, legacy)), src.a);
+}
+    ]]></shader>
+</effect>

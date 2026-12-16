@@ -230,6 +230,39 @@ struct CachedProgram {
     bool failed = false;
 };
 
+struct CachedTex {
+    GLuint tex = 0;
+    int w = 0;
+    int h = 0;
+    GLenum internalFormat = GL_RGBA8;
+    size_t byteSize = 0;
+};
+
+struct TrackedBlobState {
+    int id = 0;
+    float cx = 0.0f;
+    float cy = 0.0f;
+    int missingFrames = 0;
+    std::deque<std::pair<float, float>> trail;
+};
+
+struct LayerFxCacheEntry {
+    std::string key;
+    std::string effectId;
+    int w = 0;
+    int h = 0;
+    float lastTimeMs = -1e9f;
+    uint64_t lastUsedSeq = 0;
+    std::deque<CachedTex> historyRing;
+    std::unordered_map<std::string, CachedTex> stateTextures;
+    int nextBlobId = 1;
+    std::vector<TrackedBlobState> trackedBlobs;
+};
+
+constexpr size_t kMaxFxCacheBytes = 48u * 1024u * 1024u;
+constexpr size_t kMaxFxCacheEntries = 12;
+constexpr size_t kMaxHistoryFramesPerEntry = 24;
+
 struct GlRunnerState {
     std::mutex mutex;
     GLuint vao = 0;
@@ -242,8 +275,12 @@ struct GlRunnerState {
     GLuint transparentFallbackTex = 0;
     GLuint noiseFallbackTex = 0;
     GLuint simplexFallbackTex = 0;
+    std::unordered_map<int, GLuint> procTexs;
     std::unordered_map<std::string, CachedProgram> programs;
     std::deque<TexBuffer> pool;
+    std::unordered_map<std::string, LayerFxCacheEntry> fxCache;
+    size_t fxCacheBytes = 0;
+    uint64_t fxCacheSeq = 0;
 };
 
 GlRunnerState& GetState() {
@@ -289,6 +326,75 @@ struct TestErrorGuard {
     }
 };
 
+void DeleteCachedTex(GlRunnerState& st, CachedTex& ct) {
+    if (ct.tex != 0) {
+        glDeleteTextures(1, &ct.tex);
+        ct.tex = 0;
+    }
+    if (st.fxCacheBytes >= ct.byteSize) {
+        st.fxCacheBytes -= ct.byteSize;
+    } else {
+        st.fxCacheBytes = 0;
+    }
+    ct.byteSize = 0;
+    ct.w = 0;
+    ct.h = 0;
+}
+
+void ClearEntryHistory(GlRunnerState& st, LayerFxCacheEntry& entry) {
+    for (auto& ct : entry.historyRing) {
+        DeleteCachedTex(st, ct);
+    }
+    entry.historyRing.clear();
+}
+
+void ClearEntryState(GlRunnerState& st, LayerFxCacheEntry& entry, const GlXmlEffectDef* def, bool includeMemoryCache) {
+    for (auto it = entry.stateTextures.begin(); it != entry.stateTextures.end();) {
+        bool isMemCache = false;
+        if (!includeMemoryCache && def) {
+            for (const auto& t : def->textures) {
+                if (t.srcKind == GlXmlTexSrc::State && t.id == it->first && t.stateMemoryCache) {
+                    isMemCache = true;
+                    break;
+                }
+            }
+        }
+        if (isMemCache) {
+            ++it;
+        } else {
+            DeleteCachedTex(st, it->second);
+            it = entry.stateTextures.erase(it);
+        }
+    }
+}
+
+void EvictFxCacheIfNeeded(GlRunnerState& st, const std::string& keepKey) {
+    while (st.fxCache.size() > kMaxFxCacheEntries || st.fxCacheBytes > kMaxFxCacheBytes) {
+        auto victimIt = st.fxCache.end();
+        uint64_t bestSeq = UINT64_MAX;
+        for (auto it = st.fxCache.begin(); it != st.fxCache.end(); ++it) {
+            if (it->first == keepKey) continue;
+            if (it->second.lastUsedSeq < bestSeq) {
+                bestSeq = it->second.lastUsedSeq;
+                victimIt = it;
+            }
+        }
+        if (victimIt != st.fxCache.end()) {
+            ClearEntryHistory(st, victimIt->second);
+            ClearEntryState(st, victimIt->second, nullptr, true);
+            st.fxCache.erase(victimIt);
+            continue;
+        }
+        auto keepIt = st.fxCache.find(keepKey);
+        if (keepIt != st.fxCache.end() && !keepIt->second.historyRing.empty()) {
+            DeleteCachedTex(st, keepIt->second.historyRing.back());
+            keepIt->second.historyRing.pop_back();
+            continue;
+        }
+        break;
+    }
+}
+
 void PurgeGlXmlEffectResources(const std::string& defId) {
     GlRunnerState& st = GetState();
     std::lock_guard<std::mutex> lock(st.mutex);
@@ -299,6 +405,15 @@ void PurgeGlXmlEffectResources(const std::string& defId) {
                 glDeleteProgram(it->second.program);
             }
             it = st.programs.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = st.fxCache.begin(); it != st.fxCache.end();) {
+        if (it->second.effectId == defId) {
+            ClearEntryHistory(st, it->second);
+            ClearEntryState(st, it->second, nullptr, true);
+            it = st.fxCache.erase(it);
         } else {
             ++it;
         }
@@ -528,6 +643,379 @@ bool EnsureCommonResources(GlRunnerState& st) {
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     return true;
+}
+
+GLuint UploadRgba8Tex(int w, int h, GLenum filter, GLenum wrap, const uint8_t* data) {
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(filter));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(filter));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(wrap));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(wrap));
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return tex;
+}
+
+float SmoothValueNoise1D(uint32_t seed, float u) {
+    auto hashF = [&](int i) -> float {
+        uint32_t x = static_cast<uint32_t>(i) * 0x9E3779B1u ^ seed * 0x85EBCA77u;
+        x ^= x >> 15;
+        x *= 0x2C1B3C6Du;
+        x ^= x >> 12;
+        return static_cast<float>(x & 0xFFFFu) / 32767.5f - 1.0f;
+    };
+    float sum = 0.0f;
+    float amp = 0.55f;
+    float freq = 1.6f;
+    for (int oct = 0; oct < 4; ++oct) {
+        const float x = u * freq;
+        const int i0 = static_cast<int>(std::floor(x));
+        const float f = x - static_cast<float>(i0);
+        const float s = f * f * (3.0f - 2.0f * f);
+        sum += amp * (hashF(i0) + (hashF(i0 + 1) - hashF(i0)) * s);
+        freq *= 2.03f;
+        amp *= 0.45f;
+    }
+    return std::clamp(sum, -1.0f, 1.0f);
+}
+
+void Write16BitNoiseSegment(
+    std::vector<uint8_t>& buf,
+    int stride,
+    int startRow,
+    int count,
+    float rangeLimit,
+    uint32_t seed) {
+    for (int i = 0; i < count; ++i) {
+        const float u = static_cast<float>(i) / 16.0f;
+        const float v = SmoothValueNoise1D(seed, u) * (rangeLimit * 0.96f);
+        const float norm = std::clamp((v / rangeLimit + 1.0f) * 0.5f, 0.0f, 1.0f);
+        const uint32_t q = static_cast<uint32_t>(std::lround(norm * 65535.0f));
+        const int x = i % stride;
+        const int y = startRow + i / stride;
+        const size_t idx = (static_cast<size_t>(y) * stride + x) * 4;
+        buf[idx + 0] = static_cast<uint8_t>((q >> 8) & 0xFFu);
+        buf[idx + 1] = static_cast<uint8_t>(q & 0xFFu);
+        buf[idx + 2] = 0;
+        buf[idx + 3] = 255;
+    }
+}
+
+GLuint GetOrCreateProcTex(GlRunnerState& st, GlXmlProcTexKind kind) {
+    if (kind == GlXmlProcTexKind::None) return st.noiseFallbackTex;
+    if (kind == GlXmlProcTexKind::SimplexTable) return st.simplexFallbackTex;
+    const int key = static_cast<int>(kind);
+    if (auto it = st.procTexs.find(key); it != st.procTexs.end() && it->second != 0) {
+        return it->second;
+    }
+
+    GLuint tex = 0;
+    constexpr float kPi = 3.14159265358979323846f;
+    switch (kind) {
+        case GlXmlProcTexKind::FilmDamageTabelas: {
+            constexpr int W = 256, H = 8;
+            std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 255);
+            uint32_t rng = 0x6D2B79F5u;
+            auto nextU32 = [&]() -> uint32_t {
+                rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+                return rng;
+            };
+            auto put32 = [&](int x, int row, uint32_t val) {
+                const size_t r0 = (static_cast<size_t>(row) * W + x) * 4;
+                const size_t r1 = (static_cast<size_t>(row + 1) * W + x) * 4;
+                data[r0 + 0] = static_cast<uint8_t>(val & 0xFFu);
+                data[r0 + 1] = static_cast<uint8_t>((val >> 8) & 0xFFu);
+                data[r0 + 2] = static_cast<uint8_t>((val >> 16) & 0xFFu);
+                data[r1 + 0] = static_cast<uint8_t>((val >> 24) & 0xFFu);
+            };
+            for (int x = 0; x < W; ++x) {
+                put32(x, 0, nextU32());
+                float ini = static_cast<float>(nextU32() & 0xFFFFu) / 6553.5f;
+                float comp = 0.05f + static_cast<float>(nextU32() & 0xFFFFu) / 65535.0f * 0.45f;
+                uint32_t iniBits = 0, compBits = 0;
+                std::memcpy(&iniBits, &ini, 4);
+                std::memcpy(&compBits, &comp, 4);
+                put32(x, 2, iniBits);
+                put32(x, 4, compBits);
+                put32(x, 6, nextU32());
+            }
+            tex = UploadRgba8Tex(W, H, GL_NEAREST, GL_REPEAT, data.data());
+            break;
+        }
+        case GlXmlProcTexKind::FilmDamageStain:
+        case GlXmlProcTexKind::FilmDamageDust:
+        case GlXmlProcTexKind::FilmDamageHair:
+        case GlXmlProcTexKind::FilmDamageScratch: {
+            constexpr int W = 256, H = 256, Cell = 32;
+            std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 0);
+            uint32_t rng = 0x12345678u + static_cast<uint32_t>(key) * 0x9E3779B9u;
+            auto nextF = [&]() -> float {
+                rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+                return static_cast<float>(rng & 0xFFFFu) / 65535.0f;
+            };
+            for (int cy = 0; cy < 8; ++cy) {
+                for (int cx = 0; cx < 8; ++cx) {
+                    const float p0x = 0.25f + 0.5f * nextF();
+                    const float p0y = 0.25f + 0.5f * nextF();
+                    const float rx = 0.14f + 0.22f * nextF();
+                    const float ry = 0.14f + 0.22f * nextF();
+                    const float ang = nextF() * kPi;
+                    const float ca = std::cos(ang), sa = std::sin(ang);
+                    for (int py = 0; py < Cell; ++py) {
+                        for (int px = 0; px < Cell; ++px) {
+                            const float u = (px + 0.5f) / Cell;
+                            const float v = (py + 0.5f) / Cell;
+                            const float dx = u - p0x;
+                            const float dy = v - p0y;
+                            float alpha = 0.0f;
+                            if (kind == GlXmlProcTexKind::FilmDamageStain) {
+                                const float lx = (dx * ca + dy * sa) / rx;
+                                const float ly = (-dx * sa + dy * ca) / ry;
+                                const float r = std::sqrt(lx * lx + ly * ly);
+                                const float edge = 1.0f - std::clamp((r - 0.55f) / 0.45f, 0.0f, 1.0f);
+                                alpha = edge * edge * (0.45f + 0.45f * std::max(0.0f, r));
+                            } else if (kind == GlXmlProcTexKind::FilmDamageDust) {
+                                const float r = std::sqrt(dx * dx + dy * dy);
+                                alpha = std::exp(-r * r * 140.0f);
+                                const float d2 = std::hypot(u - (0.3f + 0.4f * ry), v - (0.3f + 0.4f * rx));
+                                alpha = std::max(alpha, std::exp(-d2 * d2 * 220.0f) * 0.85f);
+                            } else if (kind == GlXmlProcTexKind::FilmDamageHair) {
+                                const float lx = dx * ca + dy * sa;
+                                const float ly = -dx * sa + dy * ca;
+                                const float curve = ly - 0.18f * std::sin(lx * 7.5f + ang);
+                                const float d = std::fabs(curve);
+                                const float endFade = std::clamp(1.0f - std::fabs(lx) / 0.42f, 0.0f, 1.0f);
+                                alpha = std::exp(-d * d * 2400.0f) * endFade;
+                            } else {
+                                const float tilt = (rx - 0.25f) * 0.18f;
+                                const float d = std::fabs((u - p0x) - (v - 0.5f) * tilt);
+                                const float endFade = std::clamp(1.0f - std::fabs(v - 0.5f) / 0.48f, 0.0f, 1.0f);
+                                alpha = std::exp(-d * d * 2600.0f) * endFade;
+                            }
+                            const uint8_t b = static_cast<uint8_t>(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
+                            const size_t idx = (static_cast<size_t>(cy * Cell + py) * W + (cx * Cell + px)) * 4;
+                            data[idx + 0] = b;
+                            data[idx + 1] = b;
+                            data[idx + 2] = b;
+                            data[idx + 3] = 255;
+                        }
+                    }
+                }
+            }
+            tex = UploadRgba8Tex(W, H, GL_LINEAR, GL_CLAMP_TO_EDGE, data.data());
+            break;
+        }
+        case GlXmlProcTexKind::SShake: {
+            constexpr int W = 1024, H = 62;
+            static const int kStartRow[20] = {0, 17, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 49, 54, 55, 56, 58, 60, 61};
+            static const int kCount[20] = {16385, 16385, 513, 513, 513, 513, 513, 513, 513, 513, 513, 513, 4097, 4097, 513, 513, 1025, 1025, 513, 513};
+            std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 0);
+            for (int t = 0; t < 20; ++t) {
+                Write16BitNoiseSegment(data, W, kStartRow[t], kCount[t], 0.91f, 0xA1B2C3D4u + static_cast<uint32_t>(t) * 19937u);
+            }
+            tex = UploadRgba8Tex(W, H, GL_NEAREST, GL_CLAMP_TO_EDGE, data.data());
+            break;
+        }
+        case GlXmlProcTexKind::SFlicker: {
+            constexpr int W = 1024, H = 132, kCount = 32769;
+            std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 0);
+            for (int t = 0; t < 4; ++t) {
+                Write16BitNoiseSegment(data, W, t * 33, kCount, 0.94f, 0x5EED1234u + static_cast<uint32_t>(t) * 7919u);
+            }
+            tex = UploadRgba8Tex(W, H, GL_NEAREST, GL_CLAMP_TO_EDGE, data.data());
+            break;
+        }
+        case GlXmlProcTexKind::BccGlint: {
+            constexpr int W = 768, H = 512;
+            std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 0);
+            for (int t = 0; t < 3; ++t) {
+                const int baseH = (t == 2) ? 256 : 512;
+                for (int l = 0; l < 8; ++l) {
+                    const int ox = 256 * t + 256 - (256 >> l);
+                    const int mw = std::max(1, 256 >> l);
+                    const int mh = std::max(1, baseH >> l);
+                    for (int y = 0; y < mh; ++y) {
+                        const float v = (y + 0.5f) / static_cast<float>(mh);
+                        for (int x = 0; x < mw; ++x) {
+                            const float u = (x + 0.5f) / static_cast<float>(mw);
+                            float val = 0.0f;
+                            if (t == 0) {
+                                const float dx = (u - 0.5f) * 2.0f;
+                                const float dy = (v - 0.5f) * 2.0f;
+                                val = std::exp(-dx * dx * 5.0f) * std::max(0.0f, 1.0f - std::fabs(dy));
+                                val = std::pow(val, 1.15f);
+                            } else if (t == 1) {
+                                const float halfW = std::max(0.03f, 0.5f * (1.0f - v));
+                                const float dx = (u - 0.5f) / halfW;
+                                val = std::exp(-dx * dx * 2.6f) * std::sin(std::clamp(v, 0.0f, 1.0f) * kPi);
+                            } else {
+                                const float dx = (u - 0.5f) * 2.0f;
+                                const float dy = (v - 0.5f) * 2.0f;
+                                const float r2 = dx * dx + dy * dy;
+                                val = std::exp(-r2 * 4.5f) * std::max(0.0f, 1.0f - std::sqrt(r2));
+                            }
+                            const uint8_t b = static_cast<uint8_t>(std::lround(std::clamp(val, 0.0f, 1.0f) * 255.0f));
+                            const size_t idx = (static_cast<size_t>(y) * W + (ox + x)) * 4;
+                            data[idx + 0] = b;
+                            data[idx + 1] = b;
+                            data[idx + 2] = b;
+                            data[idx + 3] = 255;
+                        }
+                    }
+                }
+            }
+            tex = UploadRgba8Tex(W, H, GL_LINEAR, GL_CLAMP_TO_EDGE, data.data());
+            break;
+        }
+        case GlXmlProcTexKind::BccDbGraus: {
+            constexpr int W = 5, H = 1081;
+            std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 255);
+            for (int deg = -360; deg <= 720; ++deg) {
+                const int row = deg + 360;
+                const float rad = static_cast<float>(deg) * 0.017453294f;
+                const float vals[3] = {std::cos(rad), std::sin(rad), std::tan(rad)};
+                uint8_t bytes[12] = {};
+                std::memcpy(bytes, vals, 12);
+                for (int tx = 0; tx < 4; ++tx) {
+                    const size_t idx = (static_cast<size_t>(row) * W + tx) * 4;
+                    data[idx + 0] = bytes[tx * 3 + 0];
+                    data[idx + 1] = bytes[tx * 3 + 1];
+                    data[idx + 2] = bytes[tx * 3 + 2];
+                }
+            }
+            tex = UploadRgba8Tex(W, H, GL_NEAREST, GL_CLAMP_TO_EDGE, data.data());
+            break;
+        }
+        case GlXmlProcTexKind::AeWaveWarp: {
+            constexpr int W = 512, H = 15;
+            std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 255);
+            auto putTres = [&](int x, int y, int32_t v) {
+                const uint32_t u = static_cast<uint32_t>(v + 65536);
+                const size_t idx = (static_cast<size_t>(y) * W + x) * 4;
+                data[idx + 0] = static_cast<uint8_t>(u & 0xFFu);
+                data[idx + 1] = static_cast<uint8_t>((u >> 8) & 0xFFu);
+                data[idx + 2] = static_cast<uint8_t>((u >> 16) & 0xFFu);
+            };
+            double noiseWave[256] = {};
+            uint64_t pm = 17245;
+            for (int i = 0; i < 256; ++i) {
+                pm = (pm * 16807ULL) % 2147483647ULL;
+                noiseWave[i] = (static_cast<double>(pm) / 2147483647.0) * 2.0 - 1.0;
+            }
+            double smoothWave[256];
+            std::memcpy(smoothWave, noiseWave, sizeof(smoothWave));
+            for (int pass = 0; pass < 10; ++pass) {
+                double next[256];
+                for (int i = 0; i < 256; ++i) {
+                    next[i] = (smoothWave[(i + 255) & 255] + smoothWave[i] + smoothWave[(i + 1) & 255]) / 3.0;
+                }
+                std::memcpy(smoothWave, next, sizeof(smoothWave));
+            }
+            for (int i = 0; i < 256; ++i) {
+                const double t = static_cast<double>(i) / 256.0;
+                const double tri = t < 0.25 ? 4.0 * t : (t < 0.75 ? 2.0 - 4.0 * t : 4.0 * t - 4.0);
+                const double uc = 2.0 * t - 1.0;
+                const double cir = (t < 0.5)
+                    ? std::sqrt(std::max(0.0, 1.0 - (4.0 * t - 1.0) * (4.0 * t - 1.0)))
+                    : -std::sqrt(std::max(0.0, 1.0 - (4.0 * (t - 0.5) - 1.0) * (4.0 * (t - 0.5) - 1.0)));
+                const double semi = std::sqrt(std::max(0.0, 1.0 - uc * uc));
+                const double uncirc = 1.0 - semi;
+                const double w[9] = {
+                    std::sin(2.0 * kPi * t),
+                    t < 0.5 ? 1.0 : -1.0,
+                    tri,
+                    1.0 - 2.0 * t,
+                    cir,
+                    semi,
+                    uncirc,
+                    noiseWave[i],
+                    smoothWave[i],
+                };
+                for (int wt = 0; wt < 9; ++wt) {
+                    putTres(i, wt, static_cast<int32_t>(std::llround(w[wt] * 65536.0)));
+                }
+            }
+            auto putDupla = [&](int x, int y, double val) {
+                const bool neg = val < 0.0;
+                const uint64_t m = static_cast<uint64_t>(std::llround(std::fabs(val) * static_cast<double>(1ULL << 53)));
+                const size_t idx0 = (static_cast<size_t>(y) * W + x) * 4;
+                const size_t idx1 = (static_cast<size_t>(y) * W + x + 1) * 4;
+                const size_t idx2 = (static_cast<size_t>(y) * W + x + 2) * 4;
+                data[idx0 + 0] = static_cast<uint8_t>(m & 0xFFu);
+                data[idx0 + 1] = static_cast<uint8_t>((m >> 8) & 0xFFu);
+                data[idx0 + 2] = static_cast<uint8_t>((m >> 16) & 0xFFu);
+                data[idx1 + 0] = static_cast<uint8_t>((m >> 24) & 0xFFu);
+                data[idx1 + 1] = static_cast<uint8_t>((m >> 32) & 0xFFu);
+                data[idx1 + 2] = static_cast<uint8_t>((m >> 40) & 0xFFu);
+                data[idx2 + 0] = static_cast<uint8_t>((m >> 48) & 0xFFu);
+                data[idx2 + 1] = neg ? 1u : 0u;
+                data[idx2 + 2] = 0;
+            };
+            for (int g = 0; g < 360; ++g) {
+                const int y = 9 + g / 64;
+                const int x0 = (g % 64) * 8;
+                const double rad = static_cast<double>(g - 90) * (3.14159265358979323846 / 180.0);
+                const double s = std::sin(rad);
+                const double c = std::cos(rad);
+                putTres(x0 + 0, y, static_cast<int32_t>(std::llround(s * 65536.0)));
+                putTres(x0 + 1, y, static_cast<int32_t>(std::llround(c * 65536.0)));
+                putDupla(x0 + 2, y, s);
+                putDupla(x0 + 5, y, c);
+            }
+            tex = UploadRgba8Tex(W, H, GL_NEAREST, GL_CLAMP_TO_EDGE, data.data());
+            break;
+        }
+        case GlXmlProcTexKind::AeBrightnessContrast: {
+            constexpr int W = 256, H = 47;
+            std::vector<uint8_t> data(static_cast<size_t>(W) * H * 4, 255);
+            for (int row = 0; row < 31; ++row) {
+                const float br = -150.0f + static_cast<float>(row) * 10.0f;
+                const float p = std::pow(2.0f, std::fabs(br) / 75.0f);
+                for (int i = 0; i < W; ++i) {
+                    const float v = static_cast<float>(i) / 255.0f;
+                    float o = v;
+                    if (br > 0.0f) {
+                        o = 1.0f - std::pow(std::max(0.0f, 1.0f - v), p);
+                    } else if (br < 0.0f) {
+                        o = std::pow(v, p);
+                    }
+                    const uint8_t b = static_cast<uint8_t>(std::lround(std::clamp(o, 0.0f, 1.0f) * 255.0f));
+                    const size_t idx = (static_cast<size_t>(row) * W + i) * 4;
+                    data[idx + 0] = b; data[idx + 1] = b; data[idx + 2] = b;
+                }
+            }
+            for (int row = 0; row < 16; ++row) {
+                const float ct = -50.0f + static_cast<float>(row) * 10.0f;
+                for (int i = 0; i < W; ++i) {
+                    const float v = static_cast<float>(i) / 255.0f;
+                    float o = v;
+                    if (ct > 0.0f) {
+                        const float p = 1.0f + (ct / 100.0f) * 1.6f;
+                        o = (v < 0.5f)
+                            ? 0.5f * std::pow(2.0f * v, p)
+                            : 1.0f - 0.5f * std::pow(2.0f * (1.0f - v), p);
+                    } else if (ct < 0.0f) {
+                        o = 0.5f + (v - 0.5f) * (1.0f + ct / 100.0f);
+                    }
+                    const uint8_t b = static_cast<uint8_t>(std::lround(std::clamp(o, 0.0f, 1.0f) * 255.0f));
+                    const size_t idx = (static_cast<size_t>(31 + row) * W + i) * 4;
+                    data[idx + 0] = b; data[idx + 1] = b; data[idx + 2] = b;
+                }
+            }
+            tex = UploadRgba8Tex(W, H, GL_NEAREST, GL_CLAMP_TO_EDGE, data.data());
+            break;
+        }
+        default:
+            return st.noiseFallbackTex;
+    }
+
+    if (tex != 0) {
+        st.procTexs[key] = tex;
+        return tex;
+    }
+    return st.noiseFallbackTex;
 }
 
 bool IsIdentChar(char c) {
@@ -1608,6 +2096,42 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                     const char* filesAttr = c->attr("files");
                     tex.isSimplexTable = (filesAttr && std::strstr(filesAttr, "ssimplex") != nullptr) ||
                                          (std::strcmp(pid, "tabSimplex") == 0);
+                    if (tex.isSimplexTable) {
+                        tex.procTexKind = GlXmlProcTexKind::SimplexTable;
+                    } else if (filesAttr) {
+                        if (std::strstr(filesAttr, "filmdamage/tabelas") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageTabelas;
+                        else if (std::strstr(filesAttr, "stamps_stains") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageStain;
+                        else if (std::strstr(filesAttr, "stamps_dust") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageDust;
+                        else if (std::strstr(filesAttr, "stamps_hairs") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageHair;
+                        else if (std::strstr(filesAttr, "stamps_scratches") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageScratch;
+                        else if (std::strstr(filesAttr, "sshake") != nullptr) tex.procTexKind = GlXmlProcTexKind::SShake;
+                        else if (std::strstr(filesAttr, "sflicker") != nullptr) tex.procTexKind = GlXmlProcTexKind::SFlicker;
+                        else if (std::strstr(filesAttr, "bccglint") != nullptr) tex.procTexKind = GlXmlProcTexKind::BccGlint;
+                        else if (std::strstr(filesAttr, "bccdb/graus") != nullptr) tex.procTexKind = GlXmlProcTexKind::BccDbGraus;
+                        else if (std::strstr(filesAttr, "wavewarp/tabelas") != nullptr) tex.procTexKind = GlXmlProcTexKind::AeWaveWarp;
+                        else if (std::strstr(filesAttr, "curvas_ae") != nullptr) tex.procTexKind = GlXmlProcTexKind::AeBrightnessContrast;
+                    }
+                } else if (std::strcmp(src, "history") == 0) {
+                    tex.srcKind = GlXmlTexSrc::History;
+                    tex.historyOffset = std::max(1, ParseIntAttr(c->attr("offset"), 1));
+                    if (const char* sp = c->attr("spacing"); sp && *sp) tex.historySpacingParam = sp;
+                    if (const char* aw = c->attr("activeWhen"); aw && *aw) tex.activeWhenParam = aw;
+                    def->needsHistory = true;
+                    def->needsSrcRaw = true;
+                    def->maxHistoryOffset = std::max(def->maxHistoryOffset, tex.historyOffset);
+                } else if (std::strcmp(src, "quadro") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Quadro;
+                    tex.historyOffset = std::max(1, ParseIntAttr(c->attr("offset"), 1));
+                    def->needsHistory = true;
+                    def->needsSrcRaw = true;
+                    def->maxHistoryOffset = std::max(def->maxHistoryOffset, 8);
+                } else if (std::strcmp(src, "state") == 0) {
+                    tex.srcKind = GlXmlTexSrc::State;
+                    const char* mem = c->attr("memory");
+                    tex.stateMemoryCache = (mem && std::strcmp(mem, "cache") == 0);
+                    def->needsState = true;
+                } else if (std::strcmp(src, "audio") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Audio;
                 } else if (std::strcmp(src, "video") == 0) {
                     tex.srcKind = GlXmlTexSrc::Video;
                     def->needsSrcRaw = true;
@@ -1615,6 +2139,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                     tex.srcKind = GlXmlTexSrc::Custom;
                     def->needsSrcRaw = true;
                 }
+                tex.pack = std::max(1, ParseIntAttr(c->attr("pack"), 1));
                 tex.scale = std::max(0.001f, ParseFloatAttr(c->attr("scale"), 1.0f));
                 tex.width = std::max(0, ParseIntAttr(c->attr("width"), 0));
                 tex.height = std::max(0, ParseIntAttr(c->attr("height"), 0));
@@ -1775,6 +2300,20 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
             if (const char* blend = c->attr("blend")) {
                 pass.additive = (std::strcmp(blend, "additive") == 0);
             }
+            if (const char* aSrc = c->attr("analysisSource"); aSrc && *aSrc) {
+                pass.analysisSource = aSrc;
+                for (auto& tex : def->textures) {
+                    if (tex.id == pass.analysisSource) tex.isAnalysisTarget = true;
+                }
+                for (const auto& tName : pass.targets) {
+                    for (auto& tex : def->textures) {
+                        if (tex.id == tName) tex.isAnalysisTarget = true;
+                    }
+                }
+            }
+            if (const char* aParams = c->attr("analysisParams"); aParams && *aParams) {
+                pass.analysisParams = SplitDelim(aParams, ',');
+            }
             if (const char* sh = c->attr("shader"); sh && *sh) {
                 pass.shaderId = sh;
                 def->hasPerPassShaders = true;
@@ -1819,6 +2358,286 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
     }
 
     return def;
+}
+
+bool CopyTexBufferToCachedTex(GlRunnerState& st, const TexBuffer* src, CachedTex& dst) {
+    if (!src || src->w <= 0 || src->h <= 0) return false;
+    const GLenum fmt = src->internalFormat;
+    const size_t bpp = (fmt == GL_RGBA16F) ? 8u : 4u;
+    const size_t neededBytes = static_cast<size_t>(src->w) * static_cast<size_t>(src->h) * bpp;
+    if (dst.tex == 0 || dst.w != src->w || dst.h != src->h || dst.internalFormat != fmt) {
+        DeleteCachedTex(st, dst);
+        glGenTextures(1, &dst.tex);
+        glBindTexture(GL_TEXTURE_2D, dst.tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(src->filter));
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(src->filter));
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(src->wrap));
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(src->wrap));
+        const GLenum pixType = (fmt == GL_RGBA16F) ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE;
+        glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(fmt), src->w, src->h, 0, GL_RGBA, pixType, nullptr);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        dst.w = src->w;
+        dst.h = src->h;
+        dst.internalFormat = fmt;
+        dst.byteSize = neededBytes;
+        st.fxCacheBytes += neededBytes;
+    } else {
+        glBindTexture(GL_TEXTURE_2D, dst.tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(src->filter));
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(src->filter));
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(src->wrap));
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(src->wrap));
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dst.tex, 0);
+    const GLenum singleBuf = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &singleBuf);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, src->fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, st.mrtFbo);
+        glBlitFramebuffer(0, 0, src->w, src->h, 0, 0, dst.w, dst.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return true;
+}
+
+void BlitCachedTexToBuffer(GlRunnerState& st, const CachedTex& src, const TexBuffer* dst) {
+    if (!dst || src.tex == 0 || src.w <= 0 || src.h <= 0) return;
+    glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, src.tex, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, st.mrtFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst->fbo);
+        glBlitFramebuffer(0, 0, src.w, src.h, 0, 0, dst->w, dst->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void RunBlobAnalysisPass(
+    GlRunnerState& st,
+    LayerFxCacheEntry* cacheEntry,
+    const TexBuffer* srcBuf,
+    const TexBuffer* dstBuf,
+    float cut,
+    float minArea,
+    float maxArea) {
+    if (!srcBuf || !dstBuf || dstBuf->w <= 0 || dstBuf->h <= 0) return;
+    const int aw = std::clamp(srcBuf->w, 1, 160);
+    const int ah = std::clamp(srcBuf->h, 1, 96);
+    TexBuffer* downBuf = AcquireBuffer(st, aw, ah, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!downBuf) return;
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, srcBuf->fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, downBuf->fbo);
+    glBlitFramebuffer(0, 0, srcBuf->w, srcBuf->h, 0, 0, aw, ah, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, downBuf->fbo);
+    std::vector<uint8_t> rgba(static_cast<size_t>(aw) * ah * 4);
+    glReadPixels(0, 0, aw, ah, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+
+    const uint8_t thrByte = static_cast<uint8_t>(std::clamp(std::lround(cut * 255.0f), 0L, 254L));
+    const int totalPx = aw * ah;
+    std::vector<uint8_t> visited(static_cast<size_t>(totalPx), 0);
+    struct DetectedBlob {
+        float cx, cy, hw, hh, area;
+        int matchedIdx = -1;
+        int id = 0;
+        bool born = false;
+        std::deque<std::pair<float, float>> trail;
+    };
+    std::vector<DetectedBlob> blobs;
+    std::vector<int> queue;
+    queue.reserve(512);
+
+    for (int y = 0; y < ah; ++y) {
+        for (int x = 0; x < aw; ++x) {
+            const int idx0 = y * aw + x;
+            if (visited[idx0] || rgba[static_cast<size_t>(idx0) * 4] <= thrByte) continue;
+            visited[idx0] = 1;
+            queue.clear();
+            queue.push_back(idx0);
+            int minX = x, maxX = x, minY = y, maxY = y;
+            double sumX = 0.0, sumY = 0.0;
+            size_t head = 0;
+            while (head < queue.size()) {
+                const int cur = queue[head++];
+                const int cx = cur % aw;
+                const int cy = cur / aw;
+                minX = std::min(minX, cx); maxX = std::max(maxX, cx);
+                minY = std::min(minY, cy); maxY = std::max(maxY, cy);
+                sumX += cx + 0.5;
+                sumY += cy + 0.5;
+                const int nx[4] = {cx - 1, cx + 1, cx, cx};
+                const int ny[4] = {cy, cy, cy - 1, cy + 1};
+                for (int d = 0; d < 4; ++d) {
+                    if (nx[d] < 0 || nx[d] >= aw || ny[d] < 0 || ny[d] >= ah) continue;
+                    const int ni = ny[d] * aw + nx[d];
+                    if (!visited[ni] && rgba[static_cast<size_t>(ni) * 4] > thrByte) {
+                        visited[ni] = 1;
+                        queue.push_back(ni);
+                    }
+                }
+            }
+            const float area = static_cast<float>(queue.size()) / static_cast<float>(totalPx);
+            if (area >= minArea && area <= maxArea) {
+                DetectedBlob b;
+                b.cx = std::clamp(static_cast<float>(sumX / (queue.size() * aw)), 0.0f, 1.0f);
+                b.cy = std::clamp(static_cast<float>(sumY / (queue.size() * ah)), 0.0f, 1.0f);
+                b.hw = std::clamp(0.5f * static_cast<float>(maxX - minX + 1) / static_cast<float>(aw), 0.004f, 1.0f);
+                b.hh = std::clamp(0.5f * static_cast<float>(maxY - minY + 1) / static_cast<float>(ah), 0.004f, 1.0f);
+                b.area = area;
+                blobs.push_back(std::move(b));
+            }
+        }
+    }
+
+    std::sort(blobs.begin(), blobs.end(), [](const DetectedBlob& a, const DetectedBlob& b) {
+        return a.area > b.area;
+    });
+    const int maxBlobs = std::min<int>(24, std::max(0, (dstBuf->w - 8) / 9));
+    if (static_cast<int>(blobs.size()) > maxBlobs) {
+        blobs.resize(static_cast<size_t>(maxBlobs));
+    }
+
+    if (cacheEntry) {
+        std::vector<bool> prevUsed(cacheEntry->trackedBlobs.size(), false);
+        for (auto& b : blobs) {
+            float bestDist = 0.18f * 0.18f;
+            int bestIdx = -1;
+            for (size_t i = 0; i < cacheEntry->trackedBlobs.size(); ++i) {
+                if (prevUsed[i]) continue;
+                const float dx = b.cx - cacheEntry->trackedBlobs[i].cx;
+                const float dy = b.cy - cacheEntry->trackedBlobs[i].cy;
+                const float d2 = dx * dx + dy * dy;
+                if (d2 < bestDist) {
+                    bestDist = d2;
+                    bestIdx = static_cast<int>(i);
+                }
+            }
+            if (bestIdx >= 0) {
+                prevUsed[static_cast<size_t>(bestIdx)] = true;
+                b.id = cacheEntry->trackedBlobs[static_cast<size_t>(bestIdx)].id;
+                b.trail = cacheEntry->trackedBlobs[static_cast<size_t>(bestIdx)].trail;
+                b.born = false;
+            } else {
+                b.id = std::max(1, cacheEntry->nextBlobId++);
+                b.born = true;
+            }
+            b.trail.push_back({b.cx, b.cy});
+            while (b.trail.size() > 5) b.trail.pop_front();
+        }
+        cacheEntry->trackedBlobs.clear();
+        for (const auto& b : blobs) {
+            TrackedBlobState ts;
+            ts.id = b.id;
+            ts.cx = b.cx;
+            ts.cy = b.cy;
+            ts.trail = b.trail;
+            cacheEntry->trackedBlobs.push_back(std::move(ts));
+        }
+    } else {
+        for (size_t i = 0; i < blobs.size(); ++i) {
+            blobs[i].id = static_cast<int>(i + 1);
+            blobs[i].born = true;
+            blobs[i].trail.push_back({blobs[i].cx, blobs[i].cy});
+        }
+    }
+
+    constexpr int kTrailPts = 5;
+    constexpr int kTexelsPerBlob = 3 + kTrailPts;
+    std::vector<uint8_t> row(static_cast<size_t>(dstBuf->w) * 4, 0);
+    auto putPx = [&](int x, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+        if (x < 0 || x >= dstBuf->w) return;
+        const size_t idx = static_cast<size_t>(x) * 4;
+        row[idx + 0] = r;
+        row[idx + 1] = g;
+        row[idx + 2] = b;
+        row[idx + 3] = a;
+    };
+
+    const int nBlobs = static_cast<int>(blobs.size());
+    for (int i = 0; i < nBlobs; ++i) {
+        const DetectedBlob& b = blobs[static_cast<size_t>(i)];
+        const int base = i * kTexelsPerBlob;
+        const uint16_t id16 = static_cast<uint16_t>(std::clamp(b.id, 1, 65535));
+        const uint16_t x16 = static_cast<uint16_t>(std::lround(b.cx * 65535.0f));
+        const uint16_t y16 = static_cast<uint16_t>(std::lround(b.cy * 65535.0f));
+        const uint8_t hw8 = static_cast<uint8_t>(std::clamp(std::lround(b.hw * 255.0f), 1L, 255L));
+        const uint8_t hh8 = static_cast<uint8_t>(std::clamp(std::lround(b.hh * 255.0f), 1L, 255L));
+        const uint8_t fc = static_cast<uint8_t>((b.born ? 128 : 0) | 127);
+        putPx(base + 0, id16 >> 8, id16 & 0xFF, x16 >> 8, x16 & 0xFF);
+        putPx(base + 1, y16 >> 8, y16 & 0xFF, hw8, hh8);
+        putPx(base + 2, fc, 0, 0, 255);
+        for (int p = 0; p < kTrailPts; ++p) {
+            const int tpIdx = std::max(0, static_cast<int>(b.trail.size()) - kTrailPts + p);
+            const auto pt = b.trail.empty() ? std::make_pair(b.cx, b.cy) : b.trail[static_cast<size_t>(tpIdx)];
+            const uint16_t tx16 = static_cast<uint16_t>(std::lround(pt.first * 65535.0f));
+            const uint16_t ty16 = static_cast<uint16_t>(std::lround(pt.second * 65535.0f));
+            putPx(base + 3 + p, tx16 >> 8, tx16 & 0xFF, ty16 >> 8, ty16 & 0xFF);
+        }
+    }
+
+    const int edgeBase = (nBlobs + 1) * kTexelsPerBlob;
+    if (nBlobs >= 2 && edgeBase < dstBuf->w) {
+        std::vector<bool> inTree(static_cast<size_t>(nBlobs), false);
+        std::vector<float> minDist(static_cast<size_t>(nBlobs), 1e9f);
+        std::vector<int> parent(static_cast<size_t>(nBlobs), -1);
+        inTree[0] = true;
+        for (int j = 1; j < nBlobs; ++j) {
+            const float dx = blobs[j].cx - blobs[0].cx;
+            const float dy = blobs[j].cy - blobs[0].cy;
+            minDist[j] = dx * dx + dy * dy;
+            parent[j] = 0;
+        }
+        int eOut = 0;
+        for (int step = 1; step < nBlobs; ++step) {
+            int best = -1;
+            float bestD = 1e9f;
+            for (int j = 0; j < nBlobs; ++j) {
+                if (!inTree[j] && minDist[j] < bestD) {
+                    bestD = minDist[j];
+                    best = j;
+                }
+            }
+            if (best < 0) break;
+            inTree[best] = true;
+            if (edgeBase + eOut < dstBuf->w) {
+                putPx(edgeBase + eOut, static_cast<uint8_t>(parent[best]), static_cast<uint8_t>(best), 0, 255);
+                ++eOut;
+            }
+            for (int j = 0; j < nBlobs; ++j) {
+                if (!inTree[j]) {
+                    const float dx = blobs[j].cx - blobs[best].cx;
+                    const float dy = blobs[j].cy - blobs[best].cy;
+                    const float d2 = dx * dx + dy * dy;
+                    if (d2 < minDist[j]) {
+                        minDist[j] = d2;
+                        parent[j] = best;
+                    }
+                }
+            }
+        }
+        if (edgeBase + eOut < dstBuf->w) {
+            putPx(edgeBase + eOut, 255, 255, 0, 255);
+        }
+    } else if (edgeBase < dstBuf->w) {
+        putPx(edgeBase, 255, 255, 0, 255);
+    }
+
+    glBindTexture(GL_TEXTURE_2D, dstBuf->tex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dstBuf->w, 1, GL_RGBA, GL_UNSIGNED_BYTE, row.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 sk_sp<SkImage> RunGlXmlEffect(
@@ -1914,8 +2733,16 @@ sk_sp<SkImage> RunGlXmlEffect(
             fallbackTexIds[t.id] = st.whiteFallbackTex;
             continue;
         }
+        if (t.srcKind == GlXmlTexSrc::Audio) {
+            fallbackTexIds[t.id] = st.transparentFallbackTex;
+            continue;
+        }
         if (t.srcKind == GlXmlTexSrc::Image) {
-            fallbackTexIds[t.id] = t.isSimplexTable ? st.simplexFallbackTex : st.noiseFallbackTex;
+            fallbackTexIds[t.id] = GetOrCreateProcTex(st, t.procTexKind);
+            continue;
+        }
+        if (t.srcKind == GlXmlTexSrc::History || t.srcKind == GlXmlTexSrc::Quadro) {
+            fallbackTexIds[t.id] = st.transparentFallbackTex;
             continue;
         }
         if (t.srcKind == GlXmlTexSrc::Layer && t.emptyTransparent) {
@@ -1944,10 +2771,15 @@ sk_sp<SkImage> RunGlXmlEffect(
                 tw = std::max(1, static_cast<int>(std::floor(baseW * t.scale))) + 2 * t.margin;
                 th = std::max(1, static_cast<int>(std::floor(baseH * t.scale))) + 2 * t.margin;
             }
+            if (t.pack > 1 && t.width == 0) {
+                tw = std::max(1, (tw + t.pack - 1) / t.pack);
+            }
         }
         GLenum fmt = GL_RGBA8;
         if (t.isSrgb) {
             fmt = GL_SRGB8_ALPHA8;
+        } else if (t.srcKind == GlXmlTexSrc::State || t.isAnalysisTarget) {
+            fmt = GL_RGBA8;
         } else if (t.isHalf || (!t.isContent && !t.isBackdrop && def.passes.size() > 1)) {
             fmt = GL_RGBA16F;
         }
@@ -2435,6 +3267,97 @@ sk_sp<SkImage> RunGlXmlEffect(
         return 0.0f;
     };
 
+    bool hasAnalysisPass = false;
+    for (const auto& p : def.passes) {
+        if (!p.analysisSource.empty()) {
+            hasAnalysisPass = true;
+            break;
+        }
+    }
+
+    LayerFxCacheEntry* cacheEntry = nullptr;
+    int stateFresh = 1;
+    bool anyHistoryActive = false;
+    int maxHistoryNeeded = 0;
+
+    if (def.needsHistory || def.needsState || hasAnalysisPass) {
+        const std::string cacheKey = std::to_string(frame.layerId) + "#" +
+                                     std::to_string(frame.effectIndex) + "#" + def.id;
+        auto [it, inserted] = st.fxCache.emplace(cacheKey, LayerFxCacheEntry{});
+        cacheEntry = &it->second;
+        if (inserted) {
+            cacheEntry->key = cacheKey;
+            cacheEntry->effectId = def.id;
+        }
+        cacheEntry->lastUsedSeq = ++st.fxCacheSeq;
+
+        const float frameMs = frame.fps > 0.0f ? (1000.0f / frame.fps) : (1000.0f / 30.0f);
+        const float dtMs = frame.localTimeMs - cacheEntry->lastTimeMs;
+        const bool dimChanged = (cacheEntry->w != baseW || cacheEntry->h != baseH);
+        const bool isFresh = inserted || dimChanged || cacheEntry->lastTimeMs < -1e8f ||
+                             dtMs <= 0.0f || dtMs > frameMs * 2.5f;
+        stateFresh = isFresh ? 1 : 0;
+
+        if (isFresh) {
+            ClearEntryHistory(st, *cacheEntry);
+            ClearEntryState(st, *cacheEntry, &def, dimChanged);
+            cacheEntry->trackedBlobs.clear();
+            cacheEntry->nextBlobId = 1;
+        }
+
+        for (const auto& t : def.textures) {
+            if (t.srcKind == GlXmlTexSrc::History) {
+                const bool active = t.activeWhenParam.empty() || std::fabs(tokenVal(t.activeWhenParam)) > 1e-6f;
+                if (!active) {
+                    fallbackTexIds[t.id] = st.transparentFallbackTex;
+                    continue;
+                }
+                anyHistoryActive = true;
+                int spacing = 1;
+                if (!t.historySpacingParam.empty()) {
+                    spacing = std::max(1, static_cast<int>(std::lround(tokenVal(t.historySpacingParam))));
+                }
+                const int effOffset = std::max(1, t.historyOffset * spacing);
+                maxHistoryNeeded = std::max(maxHistoryNeeded, effOffset);
+                const size_t ringIdx = static_cast<size_t>(effOffset - 1);
+                if (ringIdx < cacheEntry->historyRing.size() && cacheEntry->historyRing[ringIdx].tex != 0) {
+                    fallbackTexIds[t.id] = cacheEntry->historyRing[ringIdx].tex;
+                } else {
+                    fallbackTexIds[t.id] = st.transparentFallbackTex;
+                }
+            } else if (t.srcKind == GlXmlTexSrc::Quadro) {
+                anyHistoryActive = true;
+                const int delay = std::max(1, static_cast<int>(std::abs(std::lround(tokenVal("delayFrames")))));
+                maxHistoryNeeded = std::max(maxHistoryNeeded, delay);
+                const size_t ringIdx = static_cast<size_t>(delay - 1);
+                if (ringIdx < cacheEntry->historyRing.size() && cacheEntry->historyRing[ringIdx].tex != 0) {
+                    fallbackTexIds[t.id] = cacheEntry->historyRing[ringIdx].tex;
+                } else {
+                    fallbackTexIds[t.id] = st.transparentFallbackTex;
+                }
+            } else if (t.srcKind == GlXmlTexSrc::State) {
+                auto bufIt = texMap.find(t.id);
+                if (bufIt == texMap.end() || !bufIt->second) continue;
+                auto stIt = cacheEntry->stateTextures.find(t.id);
+                if (stIt != cacheEntry->stateTextures.end() &&
+                    stIt->second.tex != 0 &&
+                    stIt->second.w == bufIt->second->w &&
+                    stIt->second.h == bufIt->second->h &&
+                    (t.stateMemoryCache || !isFresh)) {
+                    BlitCachedTexToBuffer(st, stIt->second, bufIt->second);
+                } else {
+                    ClearBuffer(bufIt->second);
+                }
+            }
+        }
+    }
+
+    auto bindStateFresh = [&](const CachedProgram* prog) {
+        if (prog && prog->locAcStateFresh >= 0) {
+            glUniform1i(prog->locAcStateFresh, stateFresh);
+        }
+    };
+
     int iterCount = 1;
     if (!def.iterationsParam.empty()) {
         iterCount = std::clamp(static_cast<int>(std::lround(tokenVal(def.iterationsParam))), 1, 16);
@@ -2446,6 +3369,7 @@ sk_sp<SkImage> RunGlXmlEffect(
         glUseProgram(sharedProg->program);
         activeProg = sharedProg;
         bindProgramUniforms(sharedProg, 0, iterCount);
+        bindStateFresh(sharedProg);
     }
 
     for (int iterIdx = 0; iterIdx < iterCount; ++iterIdx) {
@@ -2477,6 +3401,26 @@ sk_sp<SkImage> RunGlXmlEffect(
                 }
             }
 
+            if (!pass.analysisSource.empty()) {
+                auto srcIt = texMap.find(pass.analysisSource);
+                TexBuffer* srcAnalysisBuf = (srcIt != texMap.end()) ? srcIt->second : nullptr;
+                TexBuffer* dstAnalysisBuf = finalRawBuf;
+                if (!pass.targets.empty()) {
+                    auto dstIt = texMap.find(pass.targets[0]);
+                    if (dstIt != texMap.end() && dstIt->second) dstAnalysisBuf = dstIt->second;
+                }
+                if (srcAnalysisBuf && dstAnalysisBuf) {
+                    const float cutVal = pass.analysisParams.size() > 0 ? tokenVal(pass.analysisParams[0]) : 0.5f;
+                    const float minAreaVal = pass.analysisParams.size() > 1 ? tokenVal(pass.analysisParams[1]) : 0.002f;
+                    const float maxAreaVal = pass.analysisParams.size() > 2 ? tokenVal(pass.analysisParams[2]) : 0.8f;
+                    RunBlobAnalysisPass(st, cacheEntry, srcAnalysisBuf, dstAnalysisBuf, cutVal, minAreaVal, maxAreaVal);
+                    if (activeProg) {
+                        glUseProgram(activeProg->program);
+                    }
+                }
+                continue;
+            }
+
             CachedProgram* prog = sharedProg;
             if (!prog) {
                 const std::string& bodySrc = pass.shaderBody.empty() ? def.shaderBody : pass.shaderBody;
@@ -2491,17 +3435,42 @@ sk_sp<SkImage> RunGlXmlEffect(
                 glUseProgram(prog->program);
                 activeProg = prog;
                 bindProgramUniforms(prog, iterIdx, iterCount);
+                bindStateFresh(prog);
             } else if (!sharedProg && prog->locAcIteration >= 0) {
                 glUniform1i(prog->locAcIteration, iterIdx);
             }
 
+            // Detect self-reading target textures (e.g., state ping-pong) and write to a fresh scratch buffer
             std::vector<TexBuffer*> targets;
+            std::vector<std::pair<std::string, TexBuffer*>> targetSwaps;
             if (pass.targets.empty()) {
                 targets.push_back(finalRawBuf);
             } else {
                 for (const auto& tName : pass.targets) {
                     auto it = texMap.find(tName);
-                    targets.push_back((it != texMap.end() && it->second) ? it->second : finalRawBuf);
+                    if (it != texMap.end() && it->second) {
+                        TexBuffer* origBuf = it->second;
+                        bool isUsedAsSampler = false;
+                        for (size_t ti = 0; ti < def.textures.size(); ++ti) {
+                            if (def.textures[ti].id == tName && prog->texLocs[ti] >= 0) {
+                                isUsedAsSampler = true;
+                                break;
+                            }
+                        }
+                        if (isUsedAsSampler) {
+                            TexBuffer* scratch = AcquireBuffer(st, origBuf->w, origBuf->h, origBuf->filter, origBuf->wrap, origBuf->internalFormat);
+                            if (!scratch) {
+                                grContext->resetContext();
+                                return nullptr;
+                            }
+                            targets.push_back(scratch);
+                            targetSwaps.push_back({tName, scratch});
+                        } else {
+                            targets.push_back(origBuf);
+                        }
+                    } else {
+                        targets.push_back(finalRawBuf);
+                    }
                 }
             }
 
@@ -2516,7 +3485,8 @@ sk_sp<SkImage> RunGlXmlEffect(
                 glUniform2f(prog->locAcTexelSize, 1.0f / static_cast<float>(primaryTarget->w), 1.0f / static_cast<float>(primaryTarget->h));
             }
 
-            // Bind active declared textures to sequential units, unbinding current target(s) to prevent GL feedback loops
+            // Bind active declared textures to sequential units. If a target was swapped to a scratch buffer,
+            // texMap[t.id] still points to the previous buffer so self-feedback reads work without GL feedback loops.
             size_t nextUnit = 0;
             for (size_t ti = 0; ti < def.textures.size(); ++ti) {
                 if (prog->texLocs[ti] < 0) continue;
@@ -2527,8 +3497,15 @@ sk_sp<SkImage> RunGlXmlEffect(
                 }
                 glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(nextUnit));
                 const auto& t = def.textures[ti];
-                bool isTarget = std::find(pass.targets.begin(), pass.targets.end(), t.id) != pass.targets.end();
-                if (isTarget) {
+                bool isTargetNoSwap = false;
+                if (std::find(pass.targets.begin(), pass.targets.end(), t.id) != pass.targets.end()) {
+                    bool swapped = false;
+                    for (const auto& sw : targetSwaps) {
+                        if (sw.first == t.id) { swapped = true; break; }
+                    }
+                    isTargetNoSwap = !swapped;
+                }
+                if (isTargetNoSwap) {
                     glBindTexture(GL_TEXTURE_2D, 0);
                 } else {
                     auto it = texMap.find(t.id);
@@ -2580,6 +3557,10 @@ sk_sp<SkImage> RunGlXmlEffect(
             if (pass.additive) {
                 glDisable(GL_BLEND);
             }
+
+            for (const auto& sw : targetSwaps) {
+                texMap[sw.first] = sw.second;
+            }
         }
 
         if (iterIdx + 1 < iterCount) {
@@ -2605,6 +3586,32 @@ sk_sp<SkImage> RunGlXmlEffect(
     for (size_t ti = 0; ti < maxBoundUnit; ++ti) {
         glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(ti));
         glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+    if (cacheEntry) {
+        cacheEntry->w = baseW;
+        cacheEntry->h = baseH;
+        cacheEntry->lastTimeMs = frame.localTimeMs;
+        if (def.needsHistory && anyHistoryActive && srcRawBuf) {
+            const size_t cap = std::clamp<size_t>(static_cast<size_t>(std::max(1, maxHistoryNeeded)), 1u, kMaxHistoryFramesPerEntry);
+            CachedTex pushed;
+            if (CopyTexBufferToCachedTex(st, srcRawBuf, pushed)) {
+                cacheEntry->historyRing.push_front(pushed);
+                while (cacheEntry->historyRing.size() > cap) {
+                    DeleteCachedTex(st, cacheEntry->historyRing.back());
+                    cacheEntry->historyRing.pop_back();
+                }
+            }
+        }
+        if (def.needsState) {
+            for (const auto& t : def.textures) {
+                if (t.srcKind != GlXmlTexSrc::State) continue;
+                auto bufIt = texMap.find(t.id);
+                if (bufIt == texMap.end() || !bufIt->second) continue;
+                CopyTexBufferToCachedTex(st, bufIt->second, cacheEntry->stateTextures[t.id]);
+            }
+        }
+        EvictFxCacheIfNeeded(st, cacheEntry->key);
     }
 
     // 3) Premultiply final output into a fresh GL texture owned by Skia

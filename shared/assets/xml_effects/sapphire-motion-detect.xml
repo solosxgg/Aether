@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_MOTIONDETECT — o Motion Detect do Sapphire (Boris FX), lido do plugin
+  ============================================================================
+
+  Pedido do snow (16/11/2026): "faça o efeito s_motiondetect 100% igual do after effects". Está em presets da pasta
+  dele (Flicker Motion, os nep_motionframer do Neptuns Edit Pack 6, entre outros).
+
+  DE ONDE VEIO (tools/smotiondetect): a conta INTEIRA está em texto na sapphire_ae.dll (`Motion_Detect` e
+  `Motion_Detect_Autogen`, `python tools/sapphire/extrair.py Motion_Detect`):
+
+      s    = o quadro de agora;  d = s − o quadro de Delay Frames antes (negativo = depois)
+      m0   = |d| (All), d (Brighter), −d (Darker)
+      m    = sat_scale(m0, Saturation) · SL + Offset Darks       SL = sinal(b) · máx(0, |b| − Offset Darks), b = Brightness
+      saída = Combine(s, m): Motion Only m · Mult s·m · Add s+m · Screen screen_super(s, m) · Difference |s − clamp(m)|
+              · Overlay overlay_super(s, m) · Subtract s − m
+
+  - screen_super(a, b) = máx(a, máx(b, a + (1 − a)·b))  (lido em código, 0x180e9bba0);
+  - overlay_super(a, b) = b ≤ 0,5: 2ab; a > 1 ou b > 1: máx(a, b); senão 1 − 2(1 − a)(1 − b)  (0x180ea4d40);
+  - sat_scale(c, k) = k·c + (1 − k)·(5R + 8G + 3B)/16 (S_Hotspots); os sliders chegam em 16.16;
+  - o Delay Frames é inteiro (2,5 pega o quadro 3 antes) e conta quadros da COMPOSIÇÃO desde o início da camada
+    (composição a 24 fps e camada esticada conferidas); antes do início/fora do vídeo a fonte segura o primeiro/último.
+  - Input Opacity: Normal faz a conta na cor pré-multiplicada; All Opaque e As Premult, na cor reta. Output Opacity:
+    All Opaque (o padrão deste efeito) sai opaco; Copy From Input leva o alfa da fonte.
+  - a máscara (PROCESS_MASKS, o desfoque das três caixas do S_HalfTone): dissolve(Fonte, resultado, máscara) na conta
+    do Input Opacity e ANTES do corte em 0..1; a camada da máscara também passa pelo Input Opacity (a Luma de As
+    Premult é a da cor reta).
+  Medido no AE em 16 bpc (76 quadros + 26 com máscara, máx 0,02 de 255 no modelo) e 8 bpc (só o arredondamento do
+  8 bits); o shader na GPU do PC contra o modelo, com as mesmas entradas de 8 bits: máx 0,5 de 255 (o arredondamento
+  da saída). Bancada: tools/smotiondetect/benchmark (modelo.py, comparar_gpu.py).
+
+  QUEM DESENHA O QUADRO DE ANTES é o compositor (`stage="motiondetect"`, SceneRenderer.cadeiaComMotionDetect): a
+  camada pelos efeitos de antes no instante de Delay Frames antes, entregue no `src="quadro"`. Tocando em ordem, o
+  quadro de agora volta como o de antes (um anel), então só uma imagem é desenhada por quadro.
+
+  COMO É FEITO AQUI (o buffer do motor é RGBA8):
+    0  mH  o desfoque em x da camada de máscara (24 bits) — só com máscara e Blur Mask > 0
+    1      a diferença, o brilho, a saturação, o Combine, a saída e a máscara
+
+  O QUE NÃO ENTROU: Mask from Path e Mocha. Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.smotiondetect"
+    name="S_MotionDetect"
+    name-en="S_MotionDetect"
+    desc="Sapphire's Motion Detect: isolates pixel changes from one frame to the next, as in After Effects."
+    desc-en="Sapphire's Motion Detect: isolates pixel changes from one frame to the next, as in After Effects."
+    category="stylize"
+    stage="motiondetect"
+    tags="s_motiondetect,motiondetect,motion detect,detectar movimento,movimento,diferença,flicker,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="antesImg" src="quadro" />
+        <texture id="mH" src="buffer" />
+
+        <slider id="delayFrames" label="Delay Frames" default="1.0" min="-60.0" max="60.0" step="1.0" snap="1.0" />
+        <slider id="brightness" label="Brightness" default="1.0" min="0.0" max="20.0" step="0.01" snap="1.0" />
+        <slider id="offsetDarks" label="Offset Darks" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="saturation" label="Saturation" default="1.0" min="-2.0" max="10.0" step="0.01" snap="1.0" />
+        <selector id="motion" label="Motion" default="0" options="All|Brighter|Darker" />
+        <selector id="combine" label="Combine" default="0" options="Motion Only|Mult|Add|Screen|Difference|Overlay|Subtract" />
+        <selector id="inputOpacity" label="Input Opacity" default="1" options="All Opaque|Normal|As Premult" />
+        <selector id="outputOpacity" label="Output Opacity" default="0" options="All Opaque|Copy From Input" />
+
+        <texture id="maskImg" src="layer" group="Mask" label="Mask from Layer" empty="transparent" />
+        <selector id="maskUse" group="Mask" label="Mask Use" default="0" options="Luma|Alpha" />
+        <slider id="blurMask" group="Mask" label="Blur Mask" default="12.0" min="0.0" max="200.0" step="0.1" snap="12.0" />
+        <switch id="invertMask" group="Mask" label="Invert Mask" default="false" />
+    </params>
+
+    <passes>
+        <pass target="mH" skipIfZero="blurMask" />       <!-- 0: a máscara desfocada em x -->
+        <pass />                                         <!-- 1: o resto -->
+    </passes>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;     // a maior largura do desfoque, em px do buffer
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (Blur Mask é em px da composição)
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+}
+
+/** Espelha o índice na camada repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+ivec2 naCamada(ivec2 q) {
+    return gInicio + ivec2(espelhar(q.x, gN.x), espelhar(q.y, gN.y));
+}
+
+// ---- o núcleo das três caixas (o do S_Hotspots) -----------------------------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+// Um valor de 0..1 em 24 bits num texel RGBA8.
+vec4 gravar24(float m) {
+    // o mín: em float32, 16777215 + 0,5 arredonda para 2^24 e o byte de cima estourava (a máscara 1 voltava 254/255)
+    float a = min(floor(clamp(m, 0.0, 1.0) * 16777215.0 + 0.5), 16777215.0);
+    float b0 = floor(a / 65536.0);
+    float r = a - b0 * 65536.0;
+    float b1 = floor(r / 256.0);
+    return vec4(b0, b1, r - b1 * 256.0, 255.0) / 255.0;
+}
+
+float ler24(vec4 v) {
+    vec3 b = floor(v.rgb * 255.0 + 0.5);
+    return (b.x * 65536.0 + b.y * 256.0 + b.z) / 16777215.0;
+}
+
+// Input Opacity: Normal (1) faz a conta na cor pré-multiplicada; All Opaque (0) e As Premult (2), na cor reta.
+vec3 entrada(vec4 c) { return inputOpacity == 1 ? c.rgb * c.a : c.rgb; }
+
+// ---- a máscara ------------------------------------------------------------------------------
+bool temMascara() { return textureSize(maskImg, 0).x > 1; }
+
+// A camada da máscara passa pelo Input Opacity como a fonte (medido: a Luma com As Premult é a da cor reta).
+float mascara(ivec2 p) {
+    vec4 m = texture(maskImg, (vec2(p) + 0.5) / vec2(gT));
+    float v = maskUse == 1 ? m.a : dot(entrada(m), vec3(0.3125, 0.5, 0.1875));
+    return invertMask ? 1.0 - v : v;
+}
+
+// O subpixel 0 da definição: a largura arredonda, meio para cima.
+int larguraDaMascara() { return int(clamp(floor(blurMask * gEscala + 0.5), 0.0, LARGURA_MAX)); }
+
+float mascaraDesfocada(ivec2 q, bool emX) {
+    int n = larguraDaMascara();
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += k * (emX ? mascara(p) : ler24(texelFetch(mH, p, 0)));
+    }
+    return soma;
+}
+
+// ---- a conta do Motion_Detect ---------------------------------------------------------------
+// O slider chega ao Sapphire em 16.16 (S_Hotspots).
+float fixo(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+
+    if (acPass == 0) {
+        fragColor = (fora || !temMascara()) ? vec4(0.0) : gravar24(mascaraDesfocada(q, true));
+        return;
+    }
+
+    // ---- 1: o resto ----
+    vec4 S = texelFetch(inputImg, t, 0);
+    if (fora) {
+        fragColor = S;
+        return;
+    }
+    vec4 P = texelFetch(antesImg, t, 0);
+    vec3 s = entrada(S);
+    vec3 d = s - entrada(P);
+    vec3 m0 = motion == 2 ? -d : (motion == 1 ? d : abs(d));
+
+    // SCALE_LIGHTS_OFFSET_DARKS(sat_scale(m0, Saturation), Brightness, Offset Darks)
+    float b = fixo(brightness);
+    float od = fixo(offsetDarks);
+    float k = fixo(saturation);
+    float sl = sign(b) * max(0.0, abs(b) - od);
+    float luma = (0.1875 * m0.b + 0.5 * m0.g) + 0.3125 * m0.r;
+    vec3 m = (k * m0 + (1.0 - k) * luma) * sl + od;
+
+    vec3 r;
+    if (combine == 0) r = m;                                                  // Motion Only
+    else if (combine == 1) r = s * m;                                         // Mult
+    else if (combine == 2) r = s + m;                                         // Add
+    else if (combine == 3) r = max(s, max(m, s + (1.0 - s) * m));             // Screen (screen_super)
+    else if (combine == 4) r = abs(s - clamp(m, 0.0, 1.0));                   // Difference (diff_rgb)
+    else if (combine == 5) {                                                  // Overlay (overlay_super, decide pelo m)
+        vec3 baixo = 2.0 * s * m;
+        vec3 alto = 1.0 - 2.0 * (1.0 - s) * (1.0 - m);
+        vec3 acima = max(s, m);
+        for (int i = 0; i < 3; i++) {
+            r[i] = m[i] <= 0.5 ? baixo[i] : ((s[i] > 1.0 || m[i] > 1.0) ? acima[i] : alto[i]);
+        }
+    } else r = s - m;                                                         // Subtract
+
+    // A máscara: dissolve(Fonte, resultado, máscara) na conta do Input Opacity, ANTES do corte em 0..1 e da saída
+    // (medido: com Brightness 2 o resultado passa de 1 e a máscara mistura o valor sem corte).
+    if (temMascara()) {
+        float mk = larguraDaMascara() > 0 ? mascaraDesfocada(q, false) : mascara(t);
+        r = s + (r - s) * mk;
+    }
+
+    vec3 cor = clamp(r, 0.0, 1.0);
+    // Output Opacity: All Opaque (0) sai opaco; Copy From Input leva o alfa da fonte (a cor sai como está).
+    float a = outputOpacity == 0 ? 1.0 : S.a;
+
+    // a saída em níveis inteiros, arredondada como o AE de 8 bpc
+    fragColor = vec4(floor(cor * 255.0 + 0.5) / 255.0, a);
+}
+]]></shader>
+</effect>

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_TIMEWARPRGB — cada canal de cor da camada em um quadro diferente (R, G e B atrasados no tempo).
+
+  ATENÇÃO: versão LEVE feita do zero (12/11/2026), SEM a receita do plugin do Sapphire — não havia a DLL/arquivo do
+  S_TimeWarpRGB à mão. Não é "100% igual ao After Effects": é o mesmo efeito de ideia (canais em instantes diferentes),
+  pensado para celular fraco (Moto G42, 4 GB). Quando houver o plugin original, trocar a conta por ela.
+
+  O QUE FAZ: o canal c lê a camada `atraso_c` quadros ATRÁS (0 = agora). Só o passado existe no anel (src="history"), então
+  o atraso é sempre >= 0; para o "futuro" do Node/Sapphire, atrase os outros canais.
+
+  POR QUE É LEVE (contra o "Time Warp RGB (NV)", que tem 10 quadros no anel):
+  - anel de 4 quadros (offset 1..4) em vez de 10: o anel é guardado por camada em tamanho cheio, então são 6 quadros
+    de textura a menos na RAM/VRAM (em 1080p, ~48 MB a menos por camada);
+  - 3 leituras de textura por pixel (uma por canal) em vez de 4, sem laço e sem ramo por pixel: o atraso é igual para
+    a tela toda, então a GPU não diverge;
+  - a checagem "esse quadro existe no anel?" (textureSize) é feita UMA vez no começo, não a cada leitura;
+  - sem conversão sRGB <-> linear (eram 6 pow() por pixel): os canais são trocados direto na cor do app.
+  O que isso custa: a cor não passa por luz linear, então o resultado difere um pouco do Node nas bordas semitransparentes.
+-->
+<effect
+    id="nova.effect.stimewarprgb"
+    name="S_TimeWarpRGB"
+    name-en="S_TimeWarpRGB"
+    desc="Offsets Red, Green, and Blue channels across previous frames for chromatic trails and time-glitch effects."
+    desc-en="Offsets Red, Green, and Blue channels across previous frames for chromatic trails and time-glitch effects."
+    category="distort"
+    stage="screen"
+    tags="s_timewarprgb,time warp rgb,timewarprgb,sapphire,boris,tempo,time,rgb,canais,channels,glitch,rastro,trail,leve,light">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="h1" src="history" offset="1" />
+        <texture id="h2" src="history" offset="2" />
+        <texture id="h3" src="history" offset="3" />
+        <texture id="h4" src="history" offset="4" />
+        <slider id="delayR" label="R Delay (frames)" default="0" min="0" max="4" step="1" />
+        <slider id="delayG" label="G Delay (frames)" default="1" min="0" max="4" step="1" />
+        <slider id="delayB" label="B Delay (frames)" default="2" min="0" max="4" step="1" />
+        <slider id="mixOriginal" label="Original Mix" default="0.0" min="0.0" max="1.0" step="0.01" />
+    </params>
+
+    <!-- O atraso só aparece no que se mexe: a figura solta anda na miniatura. -->
+    <preview amostra="figura" />
+
+    <shader><![CDATA[
+// O anel devolve 1x1 (textura transparente) para o quadro que ainda não tem.
+bool tem(ivec2 t) { return t.x > 1 || t.y > 1; }
+
+// Lê o canal da camada `d` quadros atrás (já limitado ao que o anel tem). `d` é igual para a tela toda.
+vec4 quadro(int d, vec2 uv) {
+    if (d <= 0) return texture(inputImg, uv);
+    if (d == 1) return texture(h1, uv);
+    if (d == 2) return texture(h2, uv);
+    if (d == 3) return texture(h3, uv);
+    return texture(h4, uv);
+}
+
+void main()
+{
+    vec2 uv = acScreenNorm;
+
+    // Quantos quadros o anel tem de verdade (feito uma vez; os quadros chegam em ordem, do mais novo ao mais velho).
+    int tenho = 0;
+    if (tem(textureSize(h1, 0))) { tenho = 1;
+    if (tem(textureSize(h2, 0))) { tenho = 2;
+    if (tem(textureSize(h3, 0))) { tenho = 3;
+    if (tem(textureSize(h4, 0))) { tenho = 4; } } } }
+
+    int dr = min(int(floor(delayR + 0.5)), tenho);
+    int dg = min(int(floor(delayG + 0.5)), tenho);
+    int db = min(int(floor(delayB + 0.5)), tenho);
+
+    vec4 r = quadro(dr, uv);
+    vec4 g = (dg == dr) ? r : quadro(dg, uv);
+    vec4 b = (db == dr) ? r : ((db == dg) ? g : quadro(db, uv));
+
+    vec4 saida = vec4(r.r, g.g, b.b, max(r.a, max(g.a, b.a)));
+
+    // Mistura com a camada de agora (só paga a leitura a mais quando o controle está ligado).
+    if (mixOriginal > 0.001) saida = mix(saida, texture(inputImg, uv), mixOriginal);
+
+    fragColor = saida;
+}
+    ]]></shader>
+</effect>

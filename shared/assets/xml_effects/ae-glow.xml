@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.aeglow"
+    alcance="radius+3"
+    name="Glow (AE)"
+    name-en="Glow (AE)"
+    desc="After Effects' Glow: bright parts bloom and bleed light softly around the layer."
+    desc-en="After Effects' Glow: bright parts bloom and bleed light softly around the layer."
+    category="stylize"
+    tags="glow,bloom,light,neon,after effects,ae">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="thr" src="buffer" scale="0.5" />
+        <texture id="blurA" src="buffer" scale="0.5" />
+        <texture id="blurB" src="buffer" scale="0.5" />
+        <texture id="blurC" src="buffer" scale="0.25" />
+        <texture id="blurD" src="buffer" scale="0.25" />
+
+        <selector id="basedOn" label="Glow Based On" default="1" options="Alpha Channel|Color Channels" />
+        <slider id="threshold" label="Glow Threshold (%)" default="60.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="radius" label="Glow Radius" default="10.0" min="0.0" max="1000.0" step="0.1" ticks="0,10,50,100,250,500" />
+        <slider id="intensity" label="Glow Intensity" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <selector id="composite" label="Composite Original" default="1" options="On Top|Behind|None" />
+        <selector id="operation" label="Glow Operation" default="2" options="None|Normal|Add|Screen" />
+        <selector id="dimensions" label="Glow Dimensions" default="0" options="Horizontal &amp;amp;amp; Vertical|Horizontal|Vertical" />
+    </params>
+
+    <preview>
+        <set param="threshold" value="45.0" />
+        <set param="radius" value="40.0" />
+        <set param="intensity" value="1.5" />
+    </preview>
+
+    <passes>
+        <pass target="thr" />
+        <pass target="blurA" />
+        <pass target="blurB" />
+        <pass target="blurC" />
+        <pass target="blurD" />
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+const int OP_NONE = 0;
+const int OP_NORMAL = 1;
+const int OP_ADD = 2;
+const int OP_SCREEN = 3;
+const int COMP_ON_TOP = 0;
+const int COMP_BEHIND = 1;
+
+float rampThreshold(float v, float t) {
+    float w = 16.0 / 255.0;
+    float lo = max(0.0, t - w);
+    float hi = min(1.0, t + w);
+    if (hi <= lo + 1e-5) return step(t, v);
+    return clamp((v - lo) / (hi - lo), 0.0, 1.0);
+}
+
+vec4 gauss13(sampler2D tex, vec2 uv, vec2 stepUv, float sigmaPx) {
+    if (sigmaPx <= 0.25) return texture(tex, uv);
+    float invTwoSig2 = 0.5 / max(sigmaPx * sigmaPx, 0.05);
+    vec4 acc = vec4(0.0);
+    float wSum = 0.0;
+    for (int i = -6; i <= 6; i++) {
+        float fi = float(i);
+        float w = exp(-fi * fi * invTwoSig2);
+        vec2 suv = clamp(uv + stepUv * fi, vec2(0.0), vec2(1.0));
+        acc += texture(tex, suv) * w;
+        wSum += w;
+    }
+    return acc / max(wSum, 1e-5);
+}
+
+void main() {
+    vec2 uv = acScreenNorm;
+    if (acPass == 0) {
+        vec4 s = texture(inputImg, uv);
+        float t = clamp(threshold * 0.01, 0.0, 1.0);
+        if (basedOn == 0) {
+            float a = rampThreshold(s.a, t);
+            fragColor = vec4(s.rgb * a, a);
+        } else {
+            vec3 gRgb = vec3(
+                rampThreshold(s.r, t),
+                rampThreshold(s.g, t),
+                rampThreshold(s.b, t)
+            ) * s.rgb * s.a;
+            float ga = max(gRgb.r, max(gRgb.g, gRgb.b));
+            fragColor = vec4(gRgb, ga);
+        }
+        return;
+    }
+
+    float baseSig = max(0.0, radius) / 2.5;
+    float sigHalf = min(baseSig * 0.5, 4.5);
+    float stepScaleHalf = max(1.0, (baseSig * 0.5) / 3.0);
+    float sigQuarter = min(baseSig * 0.25, 4.5);
+    float stepScaleQuarter = max(1.0, (baseSig * 0.25) / 3.0);
+
+    if (acPass == 1) {
+        if (dimensions == 2 || radius <= 0.01) {
+            fragColor = texture(thr, uv);
+        } else {
+            fragColor = gauss13(thr, uv, vec2(acTexelSize.x * stepScaleHalf, 0.0), sigHalf / stepScaleHalf);
+        }
+        return;
+    }
+    if (acPass == 2) {
+        if (dimensions == 1 || radius <= 0.01) {
+            fragColor = texture(blurA, uv);
+        } else {
+            fragColor = gauss13(blurA, uv, vec2(0.0, acTexelSize.y * stepScaleHalf), sigHalf / stepScaleHalf);
+        }
+        return;
+    }
+    if (acPass == 3) {
+        if (dimensions == 2 || radius <= 12.0) {
+            fragColor = texture(blurB, uv);
+        } else {
+            fragColor = gauss13(blurB, uv, vec2(acTexelSize.x * stepScaleQuarter, 0.0), sigQuarter / stepScaleQuarter);
+        }
+        return;
+    }
+    if (acPass == 4) {
+        if (dimensions == 1 || radius <= 12.0) {
+            fragColor = texture(blurC, uv);
+        } else {
+            fragColor = gauss13(blurC, uv, vec2(0.0, acTexelSize.y * stepScaleQuarter), sigQuarter / stepScaleQuarter);
+        }
+        return;
+    }
+
+    vec4 orig = texture(inputImg, uv);
+    vec4 o = vec4(orig.rgb * orig.a, orig.a);
+    vec4 gTight = texture(blurB, uv);
+    vec4 gWide = texture(blurD, uv);
+    float wideMix = smoothstep(12.0, 45.0, radius);
+    vec4 g = mix(gTight, gWide, wideMix);
+
+    g.rgb *= intensity;
+    if (basedOn == 0) g.a = min(g.a * intensity, 1.0);
+    g = clamp(g, 0.0, 1.0);
+    g.rgb = min(g.rgb, vec3(g.a));
+
+    vec4 r;
+    if (operation == OP_NONE) {
+        r = g;
+    } else if (operation == OP_NORMAL) {
+        r = o + g * (1.0 - o.a);
+    } else if (operation == OP_ADD) {
+        float uniao = o.a + g.a - o.a * g.a;
+        r = vec4(min(o.rgb + g.rgb, vec3(1.0)), uniao);
+    } else {
+        r = o + g - o * g;
+    }
+    if (composite == COMP_ON_TOP) {
+        r = o + r * (1.0 - o.a);
+    } else if (composite == COMP_BEHIND) {
+        r = r + o * (1.0 - r.a);
+    }
+    r = clamp(r, 0.0, 1.0);
+    fragColor = r.a > 1e-5 ? vec4(clamp(r.rgb / r.a, 0.0, 1.0), r.a) : vec4(0.0);
+}
+]]></shader>
+</effect>

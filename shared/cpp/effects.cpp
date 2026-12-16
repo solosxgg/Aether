@@ -2786,6 +2786,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         };
 
                         GlXmlFrameInfo frameInfo;
+                        frameInfo.layerId = layer.id;
                         frameInfo.localTimeMs = layer.localTime(timeMs);
                         frameInfo.timeMs = static_cast<float>(timeMs);
                         frameInfo.layerStartMs = static_cast<float>(layer.startTime);
@@ -2813,6 +2814,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                             if (!d || !d->glXml) continue;
 
                             runNativeSegment(segStart, k);
+                            frameInfo.effectIndex = k;
                             sk_sp<SkImage> bImg = d->glXml->needsBackdrop ? getBackdropImg() : nullptr;
                             if (sk_sp<SkImage> outImg = RunGlXmlEffect(direct, *d->glXml, currentImg, bImg, e, frameInfo)) {
                                 currentImg = std::move(outImg);

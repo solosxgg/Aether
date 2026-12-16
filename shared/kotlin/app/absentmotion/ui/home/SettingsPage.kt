@@ -492,6 +492,8 @@ private const val XML_FX_REPORT_FILE = "xml_fx_report.txt"
 
 private data class XmlFxScanEntry(val id: String, val fileName: String, val name: String)
 
+private data class XmlFxCatalogLoad(val entries: List<XmlFxScanEntry>, val hiddenSkipped: Int)
+
 private data class XmlFxScanResult(val id: String, val fileName: String, val status: String, val error: String = "")
 
 private data class XmlFxScanState(
@@ -499,10 +501,11 @@ private data class XmlFxScanState(
     val results: LinkedHashMap<String, XmlFxScanResult> = LinkedHashMap(),
 )
 
-private fun loadXmlFxEntries(context: Context): List<XmlFxScanEntry> {
+private fun loadXmlFxEntries(context: Context): XmlFxCatalogLoad {
     val entries = ArrayList<XmlFxScanEntry>(1200)
     val seenFiles = HashSet<String>(1200)
     val seenIds = HashSet<String>(1200)
+    var hiddenSkipped = 0
 
     runCatching {
         context.assets.open("xml_effects/index.json").bufferedReader().use { reader ->
@@ -512,10 +515,14 @@ private fun loadXmlFxEntries(context: Context): List<XmlFxScanEntry> {
                 val id = obj.optString("id").trim()
                 val file = obj.optString("file").trim()
                 if (id.isEmpty() || file.isEmpty()) continue
+                seenFiles.add(file)
+                if (obj.optBoolean("hidden", false)) {
+                    hiddenSkipped++
+                    continue
+                }
                 val name = obj.optString("name-en")
                     .ifBlank { obj.optString("name") }
                     .ifBlank { file.removeSuffix(".xml") }
-                seenFiles.add(file)
                 if (seenIds.add(id)) {
                     entries.add(XmlFxScanEntry(id = id, fileName = file, name = name))
                 }
@@ -530,6 +537,7 @@ private fun loadXmlFxEntries(context: Context): List<XmlFxScanEntry> {
             if (!file.endsWith(".xml", ignoreCase = true) || !seenFiles.add(file)) continue
             var id = file.removeSuffix(".xml")
             var name = id
+            var isHidden = false
             runCatching {
                 context.assets.open("xml_effects/$file").bufferedReader().use { reader ->
                     val parser = factory.newPullParser()
@@ -540,18 +548,23 @@ private fun loadXmlFxEntries(context: Context): List<XmlFxScanEntry> {
                             id = parser.getAttributeValue(null, "id")?.trim().orEmpty().ifEmpty { id }
                             name = (parser.getAttributeValue(null, "name-en")
                                 ?: parser.getAttributeValue(null, "name"))?.trim().orEmpty().ifEmpty { name }
+                            isHidden = parser.getAttributeValue(null, "hidden")?.trim().equals("true", ignoreCase = true)
                             break
                         }
                         event = parser.next()
                     }
                 }
             }
+            if (isHidden) {
+                hiddenSkipped++
+                continue
+            }
             if (seenIds.add(id)) {
                 entries.add(XmlFxScanEntry(id = id, fileName = file, name = name))
             }
         }
     }
-    return entries
+    return XmlFxCatalogLoad(entries = entries, hiddenSkipped = hiddenSkipped)
 }
 
 private fun xmlFxStateFile(context: Context): File = File(context.filesDir, XML_FX_STATE_FILE)
@@ -590,18 +603,24 @@ private fun writeXmlFxStateSync(context: Context, state: XmlFxScanState) {
     }
 }
 
-private fun loadAndRecoverXmlFxState(context: Context, entries: List<XmlFxScanEntry>): Pair<XmlFxScanState, String?> {
+private fun loadAndRecoverXmlFxState(
+    context: Context,
+    entries: List<XmlFxScanEntry>,
+    hiddenSkipped: Int,
+): Pair<XmlFxScanState, String?> {
     val file = xmlFxStateFile(context)
     if (!file.isFile) return XmlFxScanState() to null
+    val visibleIds = entries.mapTo(HashSet(entries.size)) { it.id }
     val parsed = runCatching {
         val root = JSONObject(file.readText(Charsets.UTF_8))
-        val inProg = if (root.isNull("inProgressId")) null else root.optString("inProgressId").takeIf { it.isNotBlank() }
+        val inProg = if (root.isNull("inProgressId")) null else root.optString("inProgressId").takeIf { it.isNotBlank() && it in visibleIds }
         val resultsObj = root.optJSONObject("results")
         val results = LinkedHashMap<String, XmlFxScanResult>()
         if (resultsObj != null) {
             val keys = resultsObj.keys()
             while (keys.hasNext()) {
                 val id = keys.next()
+                if (id !in visibleIds) continue
                 val obj = resultsObj.optJSONObject(id) ?: continue
                 results[id] = XmlFxScanResult(
                     id = id,
@@ -626,7 +645,7 @@ private fun loadAndRecoverXmlFxState(context: Context, entries: List<XmlFxScanEn
         )
         val recovered = XmlFxScanState(inProgressId = null, results = updatedResults)
         runCatching { writeXmlFxStateSync(context, recovered) }
-        saveXmlFxReport(context, entries, updatedResults)
+        saveXmlFxReport(context, entries, updatedResults, hiddenSkipped)
         return recovered to crashedId
     }
     return parsed to null
@@ -641,17 +660,14 @@ private fun classifyXmlFxResult(entry: XmlFxScanEntry, raw: String): XmlFxScanRe
     else -> XmlFxScanResult(entry.id, entry.fileName, "RENDER_ERR", raw)
 }
 
-private fun buildXmlFxReport(entries: List<XmlFxScanEntry>, results: Map<String, XmlFxScanResult>): String {
-    val ordered = ArrayList<XmlFxScanResult>(results.size)
-    val seen = HashSet<String>(results.size)
+private fun buildXmlFxReport(
+    entries: List<XmlFxScanEntry>,
+    results: Map<String, XmlFxScanResult>,
+    hiddenSkipped: Int,
+): String {
+    val ordered = ArrayList<XmlFxScanResult>(entries.size)
     for (entry in entries) {
-        results[entry.id]?.let {
-            ordered.add(it)
-            seen.add(entry.id)
-        }
-    }
-    for ((id, r) in results) {
-        if (seen.add(id)) ordered.add(r)
+        results[entry.id]?.let { ordered.add(it) }
     }
 
     val crashed = ordered.filter { it.status == "CRASHED" }
@@ -664,6 +680,7 @@ private fun buildXmlFxReport(entries: List<XmlFxScanEntry>, results: Map<String,
     return buildString {
         appendLine("=== Aether Motion XML Effects Self-Test Report ===")
         appendLine("Total: ${entries.size} | Tested: ${ordered.size}")
+        appendLine("Hidden skipped: $hiddenSkipped")
         appendLine("OK: $okCount")
         appendLine("NO_OP: ${noOp.size}")
         appendLine("BLACK_OR_EMPTY: ${black.size}")
@@ -703,11 +720,16 @@ private fun buildXmlFxReport(entries: List<XmlFxScanEntry>, results: Map<String,
     }
 }
 
-private fun saveXmlFxReport(context: Context, entries: List<XmlFxScanEntry>, results: Map<String, XmlFxScanResult>): File? {
+private fun saveXmlFxReport(
+    context: Context,
+    entries: List<XmlFxScanEntry>,
+    results: Map<String, XmlFxScanResult>,
+    hiddenSkipped: Int,
+): File? {
     val file = xmlFxReportFile(context) ?: return null
     runCatching {
         file.parentFile?.mkdirs()
-        file.writeText(buildXmlFxReport(entries, results), Charsets.UTF_8)
+        file.writeText(buildXmlFxReport(entries, results, hiddenSkipped), Charsets.UTF_8)
     }
     return file
 }
@@ -719,6 +741,7 @@ private fun XmlFxScannerDialog(engine: (() -> EngineThread)?, onClose: () -> Uni
     val scope = rememberCoroutineScope()
 
     var entries by remember { mutableStateOf<List<XmlFxScanEntry>>(emptyList()) }
+    var hiddenSkipped by remember { mutableStateOf(0) }
     var scanState by remember { mutableStateOf(XmlFxScanState()) }
     var loading by remember { mutableStateOf(true) }
     var running by remember { mutableStateOf(false) }
@@ -734,11 +757,12 @@ private fun XmlFxScannerDialog(engine: (() -> EngineThread)?, onClose: () -> Uni
 
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) {
-            val list = loadXmlFxEntries(context)
-            val (state, crashId) = loadAndRecoverXmlFxState(context, list)
-            Triple(list, state, crashId)
+            val catalog = loadXmlFxEntries(context)
+            val (state, crashId) = loadAndRecoverXmlFxState(context, catalog.entries, catalog.hiddenSkipped)
+            Triple(catalog, state, crashId)
         }
-        entries = loaded.first
+        entries = loaded.first.entries
+        hiddenSkipped = loaded.first.hiddenSkipped
         scanState = loaded.second
         recoveredCrashId = loaded.third
         loading = false
@@ -809,13 +833,13 @@ private fun XmlFxScannerDialog(engine: (() -> EngineThread)?, onClose: () -> Uni
                     withContext(Dispatchers.IO) {
                         writeXmlFxStateSync(context, nextState)
                         if (countSinceReport % 25 == 0) {
-                            saveXmlFxReport(context, entries, mutableResults)
+                            saveXmlFxReport(context, entries, mutableResults, hiddenSkipped)
                         }
                     }
                     scanState = nextState
                 }
                 val savedFile = withContext(Dispatchers.IO) {
-                    saveXmlFxReport(context, entries, mutableResults)
+                    saveXmlFxReport(context, entries, mutableResults, hiddenSkipped)
                 }
                 statusMessage = when {
                     stopRequested -> "Stopped (${mutableResults.size}/$total)"
@@ -847,8 +871,8 @@ private fun XmlFxScannerDialog(engine: (() -> EngineThread)?, onClose: () -> Uni
         if (loading || results.isEmpty()) return
         scope.launch {
             val (report, savedFile) = withContext(Dispatchers.IO) {
-                val text = buildXmlFxReport(entries, scanState.results)
-                val file = saveXmlFxReport(context, entries, scanState.results)
+                val text = buildXmlFxReport(entries, scanState.results, hiddenSkipped)
+                val file = saveXmlFxReport(context, entries, scanState.results, hiddenSkipped)
                 text to file
             }
             context.getSystemService(ClipboardManager::class.java)
@@ -905,11 +929,12 @@ private fun XmlFxScannerDialog(engine: (() -> EngineThread)?, onClose: () -> Uni
                         Text("${(fraction * 100f).toInt()}%", color = Am.HomeDim, fontSize = 13.sp)
                     }
 
+                    val hiddenSuffix = if (hiddenSkipped > 0) " · $hiddenSkipped hidden skipped" else ""
                     val activeLabel = when {
                         running && currentEntry != null -> "Testing: ${currentEntry?.name} (${currentEntry?.fileName})"
-                        done >= total && total > 0 -> "All $total effects tested"
-                        done > 0 -> "Paused at $done / $total"
-                        else -> "Ready to scan $total XML effects"
+                        done >= total && total > 0 -> "All $total effects tested$hiddenSuffix"
+                        done > 0 -> "Paused at $done / $total$hiddenSuffix"
+                        else -> "Ready to scan $total XML effects$hiddenSuffix"
                     }
                     Text(activeLabel, color = Am.HomeDim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
 

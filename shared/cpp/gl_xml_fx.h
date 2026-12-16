@@ -24,7 +24,27 @@ enum class GlXmlTexSrc {
     Mask,
     Image,
     Video,
+    History,
+    State,
+    Quadro,
+    Audio,
     Custom,
+};
+
+enum class GlXmlProcTexKind {
+    None,
+    SimplexTable,
+    FilmDamageTabelas,
+    FilmDamageStain,
+    FilmDamageDust,
+    FilmDamageHair,
+    FilmDamageScratch,
+    SShake,
+    SFlicker,
+    BccGlint,
+    BccDbGraus,
+    AeWaveWarp,
+    AeBrightnessContrast,
 };
 
 struct GlXmlTexture {
@@ -36,6 +56,13 @@ struct GlXmlTexture {
     bool isSrgb = false;
     bool isHalf = false;
     bool isSimplexTable = false;
+    bool stateMemoryCache = false;
+    bool isAnalysisTarget = false;
+    GlXmlProcTexKind procTexKind = GlXmlProcTexKind::None;
+    int historyOffset = 1;
+    int pack = 1;
+    std::string historySpacingParam;
+    std::string activeWhenParam;
     float scale = 1.0f;
     int width = 0;
     int height = 0;
@@ -63,6 +90,8 @@ struct GlXmlPass {
     std::pair<std::string, std::string> skipIfEqual;
     std::string shaderId;
     std::string shaderBody;
+    std::string analysisSource;
+    std::vector<std::string> analysisParams;
     bool additive = false;
 };
 
@@ -76,10 +105,13 @@ struct GlXmlEffectDef {
     std::map<std::string, Anim> defaults;
     bool needsBackdrop = false;
     bool needsSrcRaw = false;
+    bool needsHistory = false;
+    bool needsState = false;
     bool hasLayerSelfFallback = false;
     bool hasPerPassShaders = false;
     bool hasShutter = false;
     bool shutterFrames = false;
+    int maxHistoryOffset = 0;
     std::string shutterAngleParam;
     std::string shutterShiftParam;
     std::string shutterCompParam;
@@ -87,6 +119,8 @@ struct GlXmlEffectDef {
 };
 
 struct GlXmlFrameInfo {
+    int64_t layerId = 0;
+    int effectIndex = 0;
     float localTimeMs = 0.0f;
     float timeMs = 0.0f;
     float layerStartMs = 0.0f;

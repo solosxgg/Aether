@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NodeVideo/RenderCommand/_time_warp_rgb — o Time Warp RGB do Node Video (classe NodeVideo.Data.DataTimeWarpRGB),
+  portado do il2cpp (05/11/2026).
+
+  O que o Node faz (DataTimeWarpRGB::GetShiftTimes e ::RenderDown, em tools/nodedeslocamento/il2cpp/desmontar.py):
+  - _r_shift, _g_shift, _b_shift: PFloat de -5 a 5, padrões 1, 0 e -1 (o .ctor), em QUADROS;
+  - cada canal é a camada RE-RENDERIZADA no instante t + shift / FPS (três RTs, TimeWarpR/G/B), e a de agora vai
+    para TimeWarpOri;
+  - o programa único do shader monta R de TimeWarpR, G de TimeWarpG, B de TimeWarpB e o alfa de TimeWarpOri (cor
+    pré-multiplicada em luz linear, os RTs do Node).
+
+  No Nova: o motor não renderiza a camada em outro instante — tem o anel de quadros (src="history"), que só guarda o
+  PASSADO. Para o shift positivo (o futuro: o R do padrão), a saída inteira sai ATRASADA pelo maior shift positivo
+  (D quadros): o canal c lê o quadro D - shift_c atrás e o alfa o quadro D atrás. Com os padrões (1, 0, -1), é a
+  imagem do Node um quadro depois. Shift fracionário vai ao quadro mais perto (o Node renderiza o instante exato).
+  Quadro que o anel ainda não tem (logo depois de pular o cursor) usa o mais novo que ele tiver.
+
+  O QUE NÃO ENTROU: o futuro de verdade (a saída atrasa em vez disso), o shift fracionário, e o teto do anel (48 MB por
+  camada, 5 quadros atrás em 1080p): só pesa com mais de 5 quadros entre o canal mais novo e o mais velho. Com o atraso
+  descontado: média 0,001 nível do Node, pior 3,5 (tools/nodetempo/bancada.py).
+-->
+<effect
+    id="nv.effect.nodevideo-rendercommand-time-warp-rgb"
+    name="Time Warp RGB (NV)"
+    name-en="Time Warp RGB (NV)"
+    desc="Shifts Red, Green, and Blue color channels to different frames in time (NodeVideo)."
+    desc-en="Shifts Red, Green, and Blue color channels to different frames in time (NodeVideo)."
+    category="nodevideo"
+    stage="screen"
+    tags="nodevideo,nv,unity,tempo,time,rgb,warp,canais,channels,glitch">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="h1" src="history" offset="1" />
+        <texture id="h2" src="history" offset="2" />
+        <texture id="h3" src="history" offset="3" />
+        <texture id="h4" src="history" offset="4" />
+        <texture id="h5" src="history" offset="5" />
+        <texture id="h6" src="history" offset="6" />
+        <texture id="h7" src="history" offset="7" />
+        <texture id="h8" src="history" offset="8" />
+        <texture id="h9" src="history" offset="9" />
+        <texture id="h10" src="history" offset="10" />
+        <slider id="_r_shift" label="R Shift" default="1" min="-5" max="5" step="1" />
+        <slider id="_g_shift" label="G Shift" default="0" min="-5" max="5" step="1" />
+        <slider id="_b_shift" label="B Shift" default="-1" min="-5" max="5" step="1" />
+    </params>
+
+    <!-- O desvio só aparece no que se mexe: a figura solta anda na miniatura. -->
+    <preview amostra="figura" />
+
+    <shader><![CDATA[
+// Os RTs do Node: luz linear, cor pré-multiplicada.
+vec3 nvLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+vec3 nvGama(vec3 l) { return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
+vec4 nvNode(vec4 c) { return vec4(nvLinear(c.rgb) * c.a, c.a); }
+vec4 nvNova(vec4 p) {
+    if (p.a <= 0.0) return vec4(0.0);
+    return vec4(nvGama(clamp(p.rgb / p.a, 0.0, 1.0)), p.a);
+}
+
+// O quadro que o anel não tem chega 1x1 (a textura transparente do FrameHistory).
+bool nvTem(ivec2 tamanho) { return tamanho.x > 1 || tamanho.y > 1; }
+
+// A camada `atras` quadros atrás; sem ele no anel, o mais novo que houver (até o de agora).
+vec4 nvQuadro(int atras, vec2 uv) {
+    if (atras >= 10 && nvTem(textureSize(h10, 0))) return texture(h10, uv);
+    if (atras >= 9 && nvTem(textureSize(h9, 0))) return texture(h9, uv);
+    if (atras >= 8 && nvTem(textureSize(h8, 0))) return texture(h8, uv);
+    if (atras >= 7 && nvTem(textureSize(h7, 0))) return texture(h7, uv);
+    if (atras >= 6 && nvTem(textureSize(h6, 0))) return texture(h6, uv);
+    if (atras >= 5 && nvTem(textureSize(h5, 0))) return texture(h5, uv);
+    if (atras >= 4 && nvTem(textureSize(h4, 0))) return texture(h4, uv);
+    if (atras >= 3 && nvTem(textureSize(h3, 0))) return texture(h3, uv);
+    if (atras >= 2 && nvTem(textureSize(h2, 0))) return texture(h2, uv);
+    if (atras >= 1 && nvTem(textureSize(h1, 0))) return texture(h1, uv);
+    return texture(inputImg, uv);
+}
+
+void main()
+{
+    vec2 uv = acScreenNorm;
+    int r = int(floor(_r_shift + 0.5));
+    int g = int(floor(_g_shift + 0.5));
+    int b = int(floor(_b_shift + 0.5));
+    int atraso = max(max(r, g), max(b, 0));   // o futuro que o anel não tem vira atraso da saída
+
+    vec4 TimeWarpR = nvNode(nvQuadro(atraso - r, uv));
+    vec4 TimeWarpG = nvNode(nvQuadro(atraso - g, uv));
+    vec4 TimeWarpB = nvNode(nvQuadro(atraso - b, uv));
+    vec4 TimeWarpOri = nvNode(nvQuadro(atraso, uv));
+
+    // O programa do Node, conta por conta.
+    vec4 saida;
+    saida.x = TimeWarpR.x;
+    saida.y = TimeWarpG.y;
+    saida.z = TimeWarpB.z;
+    saida.w = TimeWarpOri.w;
+    fragColor = nvNova(clamp(saida, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>
