@@ -182,14 +182,30 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     val qualityMode = state.settings.previewQuality
     val moving = state.playing || scrubbing || gesture != IDLE
     var autoStep by remember { mutableIntStateOf(0) }
+    val heavyXml = remember(state.scene) { state.scene.node.hasEffect(setOf("nova.effect.aeelement")) }
     LaunchedEffect(qualityMode, moving, state.scene.fps) {
-        if (qualityMode != PreviewQuality.Auto || !moving) {
+        if (qualityMode != PreviewQuality.Auto) {
+            autoStep = 0
+            return@LaunchedEffect
+        }
+        if (!moving) {
+            // Debounce the crisp 100% re-render: a new touch cancels this delay
+            // (LaunchedEffect restarts on `moving`) so repeated drags stay instant.
+            delay(120)
             autoStep = 0
             return@LaunchedEffect
         }
         val budget = 1000.0 / state.scene.fps.coerceIn(1, 120)
-        // Heavy XML/CC stacks start scrubbing immediately at 50% instead of stalling on full-res frames.
-        autoStep = if (state.engine.lastRenderMs > budget * 1.1) 2 else 0
+        // Drop to the interactive scale the moment interaction starts; never spend
+        // the first scrub/drag frames at 100% (any provisional full-res view is
+        // coalesced away in EngineThread before it paints).
+        val lastMs = state.engine.lastRenderMs
+        autoStep = when {
+            lastMs > budget * 2.2 -> 3
+            lastMs > budget * 1.1 -> 2
+            heavyXml -> 3
+            else -> 2
+        }
         var slow = 0
         var fast = 0
         var seen = state.engine.renders
@@ -212,7 +228,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
             }
         }
     }
-    val autoScale = if (qualityMode == PreviewQuality.Auto && moving) AutoScaleSteps[autoStep] else 1f
+    val autoScale = if (qualityMode == PreviewQuality.Auto && (moving || autoStep > 0)) AutoScaleSteps[autoStep] else 1f
     val divisor = when {
         state.settings.quickerWhileMoving && moving -> PreviewQuality.Quarter.divisor
         qualityMode == PreviewQuality.Auto -> 1
