@@ -252,6 +252,7 @@ private fun EffectRow(state: EditorState, layer: Layer, instance: XmlNode, defin
         "color" -> key(layer.id, state.effectIndex, param.id) { EffectColor(state, layer.id, state.effectIndex, definition.category == "key", param, raw, enabled, active == param, keyed, { select(param) }) { text, gesture -> set(param, text, gesture) } }
         "choice" -> if (definition.key == "textblips" && param.id == "voice") BlipVoice(state, param, raw, instance["src"] != null, enabled) { set(param, it, false) }
             else EffectChoice(param, raw, enabled, definition.key) { set(param, it, false) }
+        "layer" -> EffectLayerRef(state, layer, param, raw, enabled) { set(param, it, false) }
         "text" -> if (param.palette) EffectPalette(param, raw, enabled, "${layer.id}:${state.effectIndex}") { set(param, it, false) }
             else EffectText(param, raw, enabled, state::endGesture) { set(param, it, true) }
         else -> {
@@ -271,8 +272,10 @@ private val EffectParam.tall: Boolean get() = kind == "float" || kind == "angle"
 
 internal object EffectSections {
     private val open = globalState { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    private val DefaultOpenElement3d = setOf("Environment 360°", "Bevel", "Material", "Light")
 
-    fun isOpen(effect: String, section: String?): Boolean = section == null || open["$effect/$section"] == true
+    fun isOpen(effect: String, section: String?): Boolean =
+        section == null || (open["$effect/$section"] ?: (effect == "ae-element-3d" && section in DefaultOpenElement3d))
 
     fun toggle(effect: String, section: String) { open["$effect/$section"] = !isOpen(effect, section) }
 }
@@ -579,6 +582,42 @@ private fun BlipVoice(state: EditorState, param: EffectParam, raw: String, picke
     EffectChoice(param, raw, enabled, "textblips") { next ->
         val chosen = next.finiteFloat()?.roundToInt() == custom
         if (!chosen) set(next) else if (picked && raw.finiteFloat()?.roundToInt() != custom) set(next) else picker.launch()
+    }
+}
+
+@Composable
+private fun EffectLayerRef(state: EditorState, ownerLayer: Layer, param: EffectParam, raw: String, enabled: Boolean, set: (String) -> Unit) {
+    val selectedId = raw.trim().toLongOrNull()
+    val candidates = state.scene.layers.filter {
+        it.id != ownerLayer.id && it.kind !in setOf("audio", "camera", "light", "nullobj")
+    }
+    val chosen = candidates.firstOrNull { it.id == selectedId }
+    val noneLabel = stringResource(R.string.none)
+    val chosenLabel = chosen?.let { it.label.ifBlank { it.kind } } ?: noneLabel
+    var open by remember(param.id) { mutableStateOf(false) }
+    val rail = LocalRail.current
+    Row(Modifier.fillMaxWidth().height(if (rail) 46.dp else 38.dp).padding(start = if (rail) 12.dp else 8.dp, end = if (rail) 10.dp else 2.dp).alpha(if (enabled) 1f else 0.35f), verticalAlignment = Alignment.CenterVertically) {
+        Text(param.label, Modifier.width(if (rail) 96.dp else 70.dp).padding(end = 4.dp), color = Am.OnDark, maxLines = 2, lineHeight = if (rail) 16.sp else 13.sp,
+            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(9.sp, if (rail) 14.sp else 12.sp, 0.5.sp))
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.weight(1f).height(if (rail) 34.dp else 30.dp)) {
+            Row(Modifier.fillMaxSize().clip(PanelShape).background(Color(0x33000000)).clickable(enabled = enabled, role = Role.DropdownList) { open = true }
+                .padding(start = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(chosenLabel, Modifier.weight(1f), color = Am.Accent, fontSize = if (rail) 15.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                Icon(app.absentmotion.ui.editor.ChromeIcons.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp), tint = Am.Accent)
+            }
+            Presence(open) {
+                MenuPopup(DropOrRise, { open = false }) {
+                    Column(Modifier.heightIn(max = 360.dp).deskVerticalScroll()) {
+                        MenuRow(noneLabel) { set(""); open = false }
+                        candidates.forEach { cand ->
+                            val label = cand.label.ifBlank { cand.kind }
+                            MenuRow(label) { set(cand.id.toString()); open = false }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

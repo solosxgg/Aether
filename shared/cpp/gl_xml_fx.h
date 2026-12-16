@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class GrDirectContext;
@@ -171,6 +172,7 @@ struct GlXmlChainItem {
     const GlXmlEffectDef* def = nullptr;
     const LayerEffect* layerEffect = nullptr;
     int effectIndex = 0;
+    std::unordered_map<std::string, sk_sp<SkImage>> layerTextures;
 };
 
 // Runs a multi-pass GLSL ES 3.00 XML effect on a premultiplied Skia Ganesh GL source image.

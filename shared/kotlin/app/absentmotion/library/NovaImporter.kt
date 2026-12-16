@@ -315,7 +315,7 @@ internal object NovaImporter {
                         if (hasParent) 0f else sceneH / 2f,
                     )
 
-                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog, layersByUuid) { obj -> extractLut(obj) }
+                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog, layersByUuid, uuidToId) { obj -> extractLut(obj) }
 
                     val attrs = linkedMapOf(
                         "id" to "$layerId",
@@ -862,6 +862,7 @@ internal object NovaImporter {
         durUs: Long,
         catalog: app.absentmotion.effects.EffectCatalog?,
         layersByUuid: Map<String, JSONObject> = emptyMap(),
+        uuidToId: Map<String, Long> = emptyMap(),
         extractLut: (JSONObject) -> String? = { null },
     ): List<XmlNode> {
         if (arr == null || arr.length() == 0) return emptyList()
@@ -912,7 +913,7 @@ internal object NovaImporter {
             }
 
             if (mappedId == "nova.effect.aeelement") {
-                appendElement3dSceneProps(ef, layersByUuid, props)
+                appendElement3dSceneProps(ef, layersByUuid, uuidToId, props)
             }
 
             out += XmlNode("effect", attrs, props)
@@ -937,8 +938,11 @@ internal object NovaImporter {
     private fun appendElement3dSceneProps(
         ef: JSONObject,
         layersByUuid: Map<String, JSONObject>,
+        uuidToId: Map<String, Long>,
         props: MutableList<XmlNode>,
     ) {
+        fun hasValKeys(name: String): Boolean =
+            ef.optJSONObject("values")?.optJSONObject(name)?.optJSONArray("keys")?.let { it.length() > 0 } == true
         fun setProp(name: String, type: String, value: String, overrideExisting: Boolean = false) {
             val idx = props.indexOfFirst { it["name"] == name }
             if (idx >= 0) {
@@ -1091,11 +1095,11 @@ internal object NovaImporter {
                         }
                     }
 
-                    bevel0Extrude?.let { setProp("extrude", "float", formatFloats(floatArrayOf(it))) }
-                    bevel0Size?.let { setProp("bevelSize", "float", formatFloats(floatArrayOf(it))) }
-                    bevel0Depth?.let { setProp("bevelDepth", "float", formatFloats(floatArrayOf(it))) }
-                    bevel0Curve?.let { setProp("bevelCurve", "float", formatFloats(floatArrayOf(it))) }
-                    bevel0Segments?.let { setProp("bevelSegments", "float", formatFloats(floatArrayOf(it))) }
+                    bevel0Extrude?.let { setProp("extrude", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("extrude")) }
+                    bevel0Size?.let { setProp("bevelSize", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("bevelSize")) }
+                    bevel0Depth?.let { setProp("bevelDepth", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("bevelDepth")) }
+                    bevel0Curve?.let { setProp("bevelCurve", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("bevelCurve")) }
+                    bevel0Segments?.let { setProp("bevelSegments", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("bevelSegments")) }
                 }
             }
 
@@ -1139,12 +1143,14 @@ internal object NovaImporter {
         headerEnvExposure?.let { setProp("envExposure", "float", formatFloats(floatArrayOf(it))) }
 
         val ambRefUuid = ef.optJSONObject("layerRefs")?.optStr("ambiente").orEmpty()
+        val ambLayerId = ambRefUuid.takeIf { it.isNotEmpty() }?.let { uuidToId[it] }
+        ambLayerId?.let { setProp("ambiente", "string", "$it", overrideExisting = true) }
         val ambLayer = ambRefUuid.takeIf { it.isNotEmpty() }?.let { layersByUuid[it] }
         val ambColorHex = ambLayer?.optJSONObject("content")?.let { c ->
             novaColorHex(c.optJSONObject("color")?.optJSONArray("staticValue") ?: c.optJSONArray("color"))
                 ?: novaColorHex(c.optJSONObject("fill")?.optJSONArray("staticValue") ?: c.optJSONArray("fill"))
         }
-        (ambColorHex ?: headerEnvTintHex)?.let { setProp("envTint", "color", it) }
+        (ambColorHex ?: headerEnvTintHex)?.let { setProp("envTint", "color", it, overrideExisting = true) }
     }
 
     private fun convertLegacyPuddleParam(key: String, paramObj: JSONObject, durUs: Long): XmlNode? = when (key) {

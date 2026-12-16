@@ -35,7 +35,7 @@ data class EffectParam(
     val drag: Float = 0f,
     val hidden: Boolean = false,
 ) {
-    val type: String get() = when (kind) { "point" -> "vec2"; "wheel", "xyz" -> "vec3"; "color" -> "color"; "switch" -> "bool"; "text" -> "string"; else -> "float" }
+    val type: String get() = when (kind) { "point" -> "vec2"; "wheel", "xyz" -> "vec3"; "color" -> "color"; "switch" -> "bool"; "text", "layer" -> "string"; else -> "float" }
     val missingDefault: String get() = legacyDefault ?: default
     val rulerStep: Float get() = when {
         drag > 0f -> drag
@@ -46,7 +46,7 @@ data class EffectParam(
     fun format(value: Any?): String = format(id, kind, value)
 
     companion object {
-        val Kinds = setOf("float", "angle", "point", "wheel", "xyz", "color", "switch", "choice", "text")
+        val Kinds = setOf("float", "angle", "point", "wheel", "xyz", "color", "switch", "choice", "text", "layer")
 
         fun format(id: String, kind: String, d: Any?): String = when (kind) {
             "point" -> (d as JSONArray).let { formatFloats(floatArrayOf(it.getDouble(0).toFloat(), it.getDouble(1).toFloat())) }
@@ -55,7 +55,7 @@ data class EffectParam(
             "color" -> (d as String).lowercase(Locale.US).let { if (it.length == 7) "#ff" + it.drop(1) else it }
                 .also { require(Regex("#[0-9a-f]{8}").matches(it)) { "$id: colour $d" } }
             "switch" -> (d == true || (d as? Number)?.toInt() == 1).toString()
-            "text" -> d as String
+            "text", "layer" -> d as String
             else -> formatFloats(floatArrayOf((d as Number).toFloat()))
         }
 
@@ -429,6 +429,20 @@ data class EffectDefinition(
                             currentSection = (attr("text-en") ?: attr("text"))?.takeIf { it.isNotBlank() }
                         }
                         "tip" -> { /* metadata tip, ignored cleanly */ }
+                        "texture" -> if (inParams) {
+                            val pid = attr("id").orEmpty()
+                            val src = attr("src") ?: attr("srcType")
+                            if (pid.isNotEmpty() && (src == "layer" || src == "camada")) {
+                                params += EffectParam(
+                                    id = pid,
+                                    label = labelOf(pid),
+                                    kind = "layer",
+                                    default = "",
+                                    section = sectionOf(),
+                                    hidden = attr("hidden") == "true",
+                                )
+                            }
+                        }
                         "slider", "spinner" -> if (inParams) {
                             val pid = attr("id").orEmpty()
                             if (pid.isNotEmpty()) {

@@ -314,6 +314,30 @@ private:
         }
         fx.upload = [this](const sk_sp<SkImage>& image, bool mipmapped) { return this->upload(image, mipmapped); };
         fx.past = [this](const std::string& uri, int64_t id, int copy, float gain) { return fTrails.at(uri, id, copy, gain); };
+        fx.renderLayer = [this](int64_t layerId, double time, int maxW, int maxH) -> sk_sp<SkImage> {
+            if (!fGanesh) return nullptr;
+            const Layer* target = nullptr;
+            for (const Layer& candidate : fScene.layers) {
+                if (candidate.id == layerId) {
+                    target = &candidate;
+                    break;
+                }
+            }
+            if (!target) return nullptr;
+            const int sw = std::max(1, fScene.width);
+            const int sh = std::max(1, fScene.height);
+            const float fit = std::min(1.0f, std::min(static_cast<float>(maxW) / sw, static_cast<float>(maxH) / sh));
+            const int w = std::max(1, static_cast<int>(std::lround(sw * fit)));
+            const int h = std::max(1, static_cast<int>(std::lround(sh * fit)));
+            const SkImageInfo info = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
+            sk_sp<SkSurface> surf = SkSurfaces::RenderTarget(fGanesh.get(), skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr);
+            if (!surf) return nullptr;
+            SkCanvas* c = surf->getCanvas();
+            c->clear(SK_ColorTRANSPARENT);
+            c->scale(static_cast<float>(w) / sw, static_cast<float>(h) / sh);
+            DrawLayerForced(c, fScene, *target, time, this->pictures());
+            return surf->makeImageSnapshot();
+        };
         fx.draw = [this](SkCanvas* canvas, const Scene& scene, const Layer& layer, double time, const SkRect& area, const SkMatrix& placed,
                          const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const std::function<void(SkCanvas*)>& over) {
             return fEffects.draw(canvas, scene, layer, time, area, placed, source, below,

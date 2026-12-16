@@ -2903,6 +2903,27 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                     break;
                                 }
                             }
+                            thread_local int gLayerRefDepth = 0;
+                            if (gLayerRefDepth < 2) {
+                                if (const LayerEffects* fx = CurrentLayerEffects(); fx && fx->renderLayer) {
+                                    ++gLayerRefDepth;
+                                    for (GlXmlChainItem& item : xmlChain) {
+                                        if (!item.def || !item.layerEffect) continue;
+                                        for (const GlXmlTexture& tex : item.def->textures) {
+                                            if (tex.srcKind != GlXmlTexSrc::Layer) continue;
+                                            const Property* refProp = item.layerEffect->prop(tex.id.c_str());
+                                            if (!refProp || refProp->text.empty()) continue;
+                                            char* end = nullptr;
+                                            const int64_t targetId = std::strtoll(refProp->text.c_str(), &end, 10);
+                                            if (end == refProp->text.c_str() || targetId <= 0 || targetId == layer.id) continue;
+                                            if (sk_sp<SkImage> refImg = fx->renderLayer(targetId, timeMs, 512, 512)) {
+                                                item.layerTextures[tex.id] = std::move(refImg);
+                                            }
+                                        }
+                                    }
+                                    --gLayerRefDepth;
+                                }
+                            }
                             if (sk_sp<SkImage> outImg = RunGlXmlEffectChain(direct, xmlChain, currentImg, bImg, frameInfo)) {
                                 currentImg = std::move(outImg);
                             }

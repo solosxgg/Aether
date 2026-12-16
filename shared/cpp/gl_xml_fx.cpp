@@ -4393,6 +4393,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         bool itemAllocOk = true;
         bool contentAliased = false;
         bool backdropAliased = false;
+        bool hasOtherLayerTex = false;
         for (const auto& t : def.textures) {
             if (t.srcKind == GlXmlTexSrc::Mask || t.srcKind == GlXmlTexSrc::ColoristaKey) {
                 fallbackTexIds[t.id] = st.whiteFallbackTex;
@@ -4416,9 +4417,31 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 fallbackTexIds[t.id] = st.transparentFallbackTex;
                 continue;
             }
-            if (t.srcKind == GlXmlTexSrc::Layer && t.emptyTransparent) {
-                fallbackTexIds[t.id] = st.transparentFallbackTex;
-                continue;
+            if (t.srcKind == GlXmlTexSrc::Layer) {
+                auto ltIt = item.layerTextures.find(t.id);
+                if (ltIt != item.layerTextures.end() && ltIt->second) {
+                    GrBackendTexture layerBackendTex;
+                    GrGLTextureInfo layerGlInfo{};
+                    if (SkImages::GetBackendTextureFromImage(ltIt->second, &layerBackendTex, false) &&
+                        GrBackendTextures::GetGLTextureInfo(layerBackendTex, &layerGlInfo) &&
+                        layerGlInfo.fID != 0) {
+                        const int lw = std::max(1, ltIt->second->width());
+                        const int lh = std::max(1, ltIt->second->height());
+                        TexBuffer* layerBuf = AcquireBuffer(st, lw, lh, t.filter, t.wrap, GL_RGBA8);
+                        if (!layerBuf) {
+                            itemAllocOk = false;
+                            break;
+                        }
+                        unpremulInto(layerGlInfo.fID, layerBuf);
+                        texMap[t.id] = layerBuf;
+                        hasOtherLayerTex = true;
+                        continue;
+                    }
+                }
+                if (t.emptyTransparent) {
+                    fallbackTexIds[t.id] = st.transparentFallbackTex;
+                    continue;
+                }
             }
             if (t.srcKind == GlXmlTexSrc::Original || t.srcKind == GlXmlTexSrc::Layer ||
                 t.srcKind == GlXmlTexSrc::Video || t.srcKind == GlXmlTexSrc::ColoristaRegions ||
@@ -4663,7 +4686,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             if (prog->locAcCamadaOrigem >= 0) glUniform2f(prog->locAcCamadaOrigem, origX, origY);
             if (prog->locAcCamadaParaTela >= 0) glUniformMatrix3fv(prog->locAcCamadaParaTela, 1, GL_FALSE, kIdentMat3);
             if (prog->locAcParaTela >= 0) glUniformMatrix3fv(prog->locAcParaTela, 1, GL_FALSE, kIdentMat3);
-            if (prog->locAcCamadaPropria >= 0) glUniform1i(prog->locAcCamadaPropria, def.hasLayerSelfFallback ? 1 : 0);
+            if (prog->locAcCamadaPropria >= 0) glUniform1i(prog->locAcCamadaPropria, (!hasOtherLayerTex && def.hasLayerSelfFallback) ? 1 : 0);
             if (prog->locAcFolgaDaCamada >= 0) glUniform2f(prog->locAcFolgaDaCamada, 1.0f, 1.0f);
             if (prog->locAcAlemDaTela >= 0) glUniform2f(prog->locAcAlemDaTela, 1.0f, 1.0f);
             if (prog->locAcEntradaAlemDaTela >= 0) glUniform2f(prog->locAcEntradaAlemDaTela, 1.0f, 1.0f);
@@ -4673,7 +4696,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             if (prog->locAcPivoDoAm >= 0) glUniform2f(prog->locAcPivoDoAm, 0.0f, 0.0f);
             if (prog->locAcStateFresh >= 0) glUniform1i(prog->locAcStateFresh, 1);
             if (prog->locAcAmostras >= 0) glUniform1i(prog->locAcAmostras, shutterAmostras);
-            if (prog->locAcMapaDeOutraCamada >= 0) glUniform1i(prog->locAcMapaDeOutraCamada, 0);
+            if (prog->locAcMapaDeOutraCamada >= 0) glUniform1i(prog->locAcMapaDeOutraCamada, hasOtherLayerTex ? 1 : 0);
             if (prog->locAcCaixaDoTexto >= 0) glUniform4f(prog->locAcCaixaDoTexto, frame.textBox[0], frame.textBox[1], frame.textBox[2], frame.textBox[3]);
             if (prog->locAcTamanhoDoTexto >= 0) glUniform1f(prog->locAcTamanhoDoTexto, frame.textSize);
             if (prog->locAcCamera3D >= 0) glUniform1i(prog->locAcCamera3D, frame.hasCamera3D ? 1 : 0);

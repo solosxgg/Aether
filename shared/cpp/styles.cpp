@@ -2184,6 +2184,28 @@ void SetLayerEffects(const LayerEffects* effects, const Scene* scene, bool world
     gWorld = world;
 }
 
+const LayerEffects* CurrentLayerEffects() { return gEffects; }
+
+void DrawLayerForced(SkCanvas* canvas, const Scene& scene, const Layer& l, double timeMs, const MediaPictures& pictures) {
+    const std::vector<Layer>* const outerList = gEffectList;
+    const LayerEffects* const outerFx = gEffects;
+    const Scene* const outerScene = gScene;
+    const bool outerWorld = gWorld;
+    gEffectList = &scene.layers;
+    gScene = &scene;
+    gWorld = false;
+    Layer copy = l;
+    copy.hidden = false;
+    const double clampedMs = (copy.endTime > copy.startTime)
+        ? std::clamp(timeMs, static_cast<double>(copy.startTime), static_cast<double>(copy.endTime) - 0.5)
+        : timeMs;
+    DrawOne(canvas, scene.layers, copy, clampedMs, pictures, Override());
+    gEffectList = outerList;
+    gEffects = outerFx;
+    gScene = outerScene;
+    gWorld = outerWorld;
+}
+
 bool WorldView() { return gWorld; }
 
 bool InsideGroup() { return gGroupDepth > 0; }

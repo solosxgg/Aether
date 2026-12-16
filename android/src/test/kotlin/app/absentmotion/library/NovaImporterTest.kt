@@ -517,9 +517,11 @@ class NovaImporterTest {
         val importer = Importer(store, exists = { true }, canRun = { it in supported }, hasFont = { true })
         val report = importer.import { ByteArrayInputStream(archive) }.single()
         val scene = store.load(report.id)!!.node
+        val envNode = scene.children.first { it["label"] == "EnvSolid" }
         val txtNode = scene.children.first { it["label"] == "Text3D" }
         val e3d = txtNode.children.first { it.name == "effect" && it["id"] == "nova.effect.aeelement" }
         fun prop(name: String): String? = e3d.children.firstOrNull { it["name"] == name }?.get("value")
+        assertEquals(envNode["id"], prop("ambiente"))
         assertEquals("#ff366ab1", prop("diffuseColor"))
         assertEquals("#ff0083ff", prop("specularColor"))
         assertEquals("#ff000000", prop("bevelColor"))
