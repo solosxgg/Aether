@@ -346,7 +346,7 @@ void lightRig(int id, out vec3 dir1, out vec3 col1, out vec3 dir2, out vec3 col2
     col2 = vec3(0.28, 0.34, 0.44);
     amb = vec3(0.22, 0.23, 0.26);
     if (id == 0) { col1 *= 0.85; col2 *= 0.5; amb = vec3(0.28); }
-    else if (id == 2) { col1 = vec3(0.75, 0.95, 1.25); col2 = vec3(0.22, 0.52, 0.98); amb = vec3(0.14, 0.24, 0.38); }
+    else if (id == 2) { col1 = vec3(0.88, 0.94, 1.15); col2 = vec3(0.24, 0.46, 0.98); amb = vec3(0.14, 0.22, 0.36); }
     else if (id == 3) { col1 = vec3(1.15, 0.90, 0.62); col2 = vec3(0.55, 0.32, 0.16); amb = vec3(0.28, 0.20, 0.14); }
     else if (id == 4) { dir1 = normalize(vec3(0.0, 0.45, 1.0)); col1 = vec3(1.2, 1.18, 1.12); col2 = vec3(0.15); amb = vec3(0.10); }
     else if (id == 5) { dir1 = normalize(vec3(0.1, 0.5, 1.0)); col1 = vec3(0.70, 0.92, 1.25); col2 = vec3(0.12, 0.22, 0.40); amb = vec3(0.10, 0.14, 0.24); }
@@ -454,28 +454,47 @@ vec3 shadeSurface(vec3 baseCol, vec3 normal, vec3 viewDir, float specAmt, float 
     float sp1 = pow(max(dot(n, h1), 1e-6), effPow) * specAmt;
     float sp2 = pow(max(dot(n, h2), 1e-6), effPow) * specAmt * 0.55;
     float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
-    float fresnelScalar = pow(max(1.0 - ndv, 1e-5), 3.4);
-    vec3 baseMetalTint = mix(baseCol, specTint, 0.45);
-    vec3 F0 = mix(vec3(0.04) * specTint, baseMetalTint, met);
+    float fresnelScalar = pow(max(1.0 - ndv, 1e-5), 4.0);
+
+    // Keep metallic F0 faithful to royal-blue/base albedo with silver-steel sheen rather than squaring specTint into neon cyan
+    float specLuma = dot(specTint, vec3(0.2126, 0.7152, 0.0722));
+    vec3 balancedSpec = mix(specTint, vec3(specLuma * 0.85 + 0.15), 0.40 + 0.40 * met);
+    vec3 baseMetalTint = mix(baseCol, balancedSpec * max(baseCol, vec3(0.35)), 0.15);
+    vec3 silverSteel = vec3(0.86, 0.90, 0.98);
+    vec3 metalF0 = mix(baseMetalTint, silverSteel * (0.52 + 0.48 * baseCol), 0.35);
+    vec3 F0 = mix(vec3(0.04) * balancedSpec, metalF0, met);
     vec3 fresnel = F0 + (vec3(1.0) - F0) * fresnelScalar;
 
     vec3 refl = reflect(-viewDir, n);
     vec3 envSample = sampleEnv(refl, rough);
-    vec3 reflTint = mix(baseMetalTint, vec3(1.0), fresnelScalar * 0.72);
-    vec3 envCol = envSample * mix(vec3(1.0), reflTint, met) * fresnel * envAmt * reflGain * mix(0.65, 1.90, met);
+    float envLuma = dot(envSample, vec3(0.2126, 0.7152, 0.0722));
+    float envMax = max(envSample.r, max(envSample.g, envSample.b));
+    vec3 envSilver = mix(envSample, vec3(envLuma * 0.85 + envMax * 0.15), 0.22 * met);
+    vec3 envCol = envSilver * fresnel * envAmt * reflGain * mix(0.75, 1.45, met);
+
+    vec3 directSpecCol = mix(balancedSpec, vec3(0.96, 0.98, 1.0), 0.50 + 0.40 * met);
+    vec3 specContrib = (c1 * sp1 + c2 * sp2) * directSpecCol * bright * mix(0.75, 1.35, met);
 
     vec3 compRim = compLights
-        ? (c1 * 0.22 + vec3(0.14, 0.22, 0.34)) * pow(max(1.0 - ndv, 1e-5), 2.8) * (1.0 - met * 0.78)
+        ? (c1 * 0.18 + vec3(0.14, 0.20, 0.30)) * pow(max(1.0 - ndv, 1e-5), 3.2) * (1.0 - met * 0.82)
         : vec3(0.0);
 
     float diffWeight = 1.0 - met;
     vec3 lit = baseCol * diffWeight * (amb + (c1 * ndl1 + c2 * ndl2) * bright)
-             + (c1 * sp1 + c2 * sp2) * mix(specTint, vec3(1.0), 0.35 * met) * bright * mix(0.75, 1.45, met)
+             + specContrib
              + envCol * max(bright, 0.45)
              + compRim * bright
              + baseCol * max(illumination, 0.0);
     lit = max(lit, vec3(0.0));
-    return lit / (vec3(1.0) + lit * 0.16);
+
+    float luma = dot(lit, vec3(0.2126, 0.7152, 0.0722));
+    float maxC = max(lit.r, max(lit.g, lit.b));
+    float hdr = max(luma, maxC * 0.72);
+    float comp = 1.0 / (1.0 + hdr * 0.32);
+    vec3 mapped = lit * comp;
+    float tSilver = smoothstep(0.48, 1.05, hdr * comp) * met * 0.62;
+    vec3 sCol = vec3(min(max(luma * comp * 1.12, hdr * comp * 0.92), 1.0)) * vec3(0.94, 0.96, 1.0);
+    return mix(mapped, sCol, tSilver);
 }
 
 vec2 applyDeform(vec2 p) {
@@ -521,6 +540,60 @@ float easeProgress(float t, int mode) {
     if (mode == 2) return t * t;
     if (mode == 3) return 1.0 - (1.0 - t) * (1.0 - t);
     return t;
+}
+
+vec4 shadeBevelFront(vec2 uv, vec2 reliefXY, mat3 R, vec3 viewDir, float bevelAmt,
+                     float specAmt, float shinPow, float envAmt, out float outSdfR) {
+    vec4 texC = texture(inputImg, uv);
+    vec4 sdfC = texture(sdfBuf, uv);
+    outSdfR = sdfC.r;
+    float frontA = max(texC.a, sdfC.r);
+    if (frontA <= 0.01) return vec4(0.0);
+
+    float edge = clamp(sdfC.g, 0.0, 1.0);
+    float segs = max(bevelSegments, 1.0);
+    float qEdge = segs < 8.0 ? floor(edge * segs + 0.5) / segs : edge;
+    float curved = bevelCurve >= 0.0
+        ? mix(qEdge, sqrt(max(qEdge, 0.0)), bevelCurve)
+        : mix(qEdge, qEdge * qEdge, -bevelCurve);
+    float rimSlope = clamp((1.0 - curved) * bevelAmt * clamp(max(bevelSize, 0.22), 0.0, 3.0), -2.5, 2.5);
+    vec2 n2 = (sdfC.ba * 2.0 - 1.0);
+    vec3 localN = normalize(vec3(n2 * (rimSlope * 1.85) + reliefXY, 1.0));
+    vec3 worldN = normalize(R * localN);
+
+    vec3 texBase = texC.a > 0.01 ? texC.rgb : vec3(1.0);
+    vec3 albedo = texBase * diffuseColor.rgb;
+    if (bevelColor.a > 0.01 && edge < 0.42) {
+        float rimW = (1.0 - smoothstep(0.06, 0.42, edge)) * bevelColor.a;
+        albedo = mix(albedo, bevelColor.rgb, rimW);
+    }
+    vec3 shaded = shadeSurface(albedo, worldN, viewDir, specAmt, shinPow, envAmt);
+    return vec4(shaded, frontA);
+}
+
+vec3 shadeSideSlice(vec2 uv, vec2 fallbackN2, float frac, mat3 R, vec3 viewDir,
+                    float specAmt, float shinPow, float envAmt, out float outSdfR) {
+    vec2 suv = clamp(uv, vec2(0.0), vec2(1.0));
+    vec4 sdfHit = texture(sdfBuf, suv);
+    vec4 texHit = texture(inputImg, suv);
+    outSdfR = sdfHit.r;
+
+    vec2 n2 = sdfHit.ba * 2.0 - 1.0;
+    float nLen = length(n2);
+    if (nLen <= 0.05) {
+        n2 = fallbackN2;
+        nLen = length(n2);
+    }
+    vec3 sideLocalN = nLen > 0.05 ? normalize(vec3(n2 / nLen, 0.22)) : vec3(0.0, 0.0, 1.0);
+    vec3 sideWorldN = normalize(R * sideLocalN);
+
+    vec3 sideBase = texHit.a > 0.01 ? texHit.rgb : vec3(1.0);
+    vec3 sideAlbedo = sideBase * diffuseColor.rgb;
+    if (bevelColor.a > 0.01) {
+        sideAlbedo = mix(sideAlbedo, bevelColor.rgb, bevelColor.a * 0.85);
+    }
+    float depthAO = mix(0.92, 0.24, frac);
+    return shadeSurface(sideAlbedo * depthAO, sideWorldN, viewDir, specAmt * 0.85, shinPow * 0.75, envAmt * 0.75);
 }
 
 void main() {
@@ -585,6 +658,7 @@ void main() {
     float shinPow = shininess > 2.0 ? clamp(shininess, 2.0, 128.0) : mix(20.0, 110.0, clamp(shininess, 0.0, 1.0));
     float envAmt = clamp(max(specAmt, 0.65) * 1.15, 0.0, 2.0);
     mat3 worldR = rotZ(radians(worldRotZ)) * rotY(radians(worldRotY)) * rotX(radians(worldRotX));
+    float lodScale = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
 
     bool hasMultiTransform = moEnable && (
         abs(moSize - 1.0) > 1e-3 || moSizeRandom > 1e-3 ||
@@ -609,66 +683,58 @@ void main() {
         vec2 uvFront = vec2(hitFront.x / aspect, hitFront.y) + center;
 
         vec4 frontColor = vec4(0.0);
+        float frontSdfR = 0.0;
         if (uvFront.x >= 0.0 && uvFront.x <= 1.0 && uvFront.y >= 0.0 && uvFront.y <= 1.0) {
-            vec4 texC = texture(inputImg, uvFront);
-            vec4 sdfC = texture(sdfBuf, uvFront);
-            float frontA = max(texC.a, sdfC.r);
-            if (frontA > 0.01) {
-                float edge = clamp(sdfC.g, 0.0, 1.0);
-                float segs = max(bevelSegments, 1.0);
-                float qEdge = segs < 8.0 ? floor(edge * segs + 0.5) / segs : edge;
-                float curved = bevelCurve >= 0.0
-                    ? mix(qEdge, sqrt(max(qEdge, 0.0)), bevelCurve)
-                    : mix(qEdge, qEdge * qEdge, -bevelCurve);
-                float rimSlope = clamp((1.0 - curved) * bevelAmt * clamp(max(bevelSize, 0.22), 0.0, 3.0), -2.5, 2.5);
-                vec2 n2 = (sdfC.ba * 2.0 - 1.0);
-                vec2 faceRelief = clamp(hitFront.xy * 0.26, vec2(-0.22), vec2(0.22));
-                vec3 localN = normalize(vec3(n2 * (rimSlope * 1.85) + faceRelief, 1.0));
-                vec3 worldN = normalize(worldR * localN);
-
-                vec3 texBase = texC.a > 0.01 ? texC.rgb : vec3(1.0);
-                vec3 albedo = texBase * diffuseColor.rgb;
-                if (bevelColor.a > 0.01 && edge < 0.42) {
-                    float rimW = (1.0 - smoothstep(0.06, 0.42, edge)) * bevelColor.a;
-                    albedo = mix(albedo, bevelColor.rgb, rimW);
-                }
-                vec3 shaded = shadeSurface(albedo, worldN, viewDir, specAmt, shinPow, envAmt);
-                frontColor = vec4(shaded, frontA);
-            }
+            vec2 faceRelief = clamp(hitFront.xy * 0.26, vec2(-0.22), vec2(0.22));
+            frontColor = shadeBevelFront(uvFront, faceRelief, worldR, viewDir, bevelAmt,
+                                         specAmt, shinPow, envAmt, frontSdfR);
         }
 
         vec4 sideColor = vec4(0.0);
-        if (extrudeZ > 1e-5) {
+        if (extrudeZ > 1e-5 && frontColor.a < 0.99) {
             vec2 autoShift = (abs(worldRotX) + abs(worldRotY) < 0.5)
                 ? vec2(-0.18, -0.45) * (extrudePx * px.y * 0.55)
                 : vec2(0.0);
-            const int STEPS = 24;
+            const int STEPS = 28;
+            int activeSteps = lodScale < 0.7 ? 14 : STEPS;
+            float prevR = frontSdfR;
+            float prevFrac = 0.0;
+            vec3 sideRgbAcc = vec3(0.0);
+            float sideAAcc = 0.0;
             for (int s = 1; s <= STEPS; s++) {
-                float frac = float(s) / float(STEPS);
+                if (s > activeSteps) break;
+                float frac = float(s) / float(activeSteps);
                 float zTarget = frac * extrudeZ;
                 float tHit = (zTarget - rayO.z) / rayD.z;
                 vec3 hitP = rayO + rayD * tHit;
                 vec2 uvS = vec2(hitP.x / aspect, hitP.y) + center + autoShift * frac;
-                if (uvS.x < 0.0 || uvS.x > 1.0 || uvS.y < 0.0 || uvS.y > 1.0) continue;
+                if (uvS.x < 0.0 || uvS.x > 1.0 || uvS.y < 0.0 || uvS.y > 1.0) {
+                    prevR = 0.0;
+                    prevFrac = frac;
+                    continue;
+                }
 
                 vec4 sdfS = texture(sdfBuf, uvS);
-                if (sdfS.r > 0.25) {
-                    vec4 texS = texture(inputImg, uvS);
-                    vec2 n2 = sdfS.ba * 2.0 - 1.0;
-                    float nLen = length(n2);
-                    vec3 sideLocalN = nLen > 0.05 ? normalize(vec3(n2 / nLen, 0.22)) : vec3(0.0, 0.0, 1.0);
-                    vec3 sideWorldN = normalize(worldR * sideLocalN);
-
-                    vec3 sideBase = texS.a > 0.01 ? texS.rgb : vec3(1.0);
-                    vec3 sideAlbedo = sideBase * diffuseColor.rgb;
-                    if (bevelColor.a > 0.01) {
-                        sideAlbedo = mix(sideAlbedo, bevelColor.rgb, bevelColor.a * 0.85);
-                    }
-                    float depthAO = mix(0.92, 0.24, frac);
-                    vec3 shadedSide = shadeSurface(sideAlbedo * depthAO, sideWorldN, viewDir, specAmt * 0.85, shinPow * 0.75, envAmt * 0.75);
-                    sideColor = vec4(shadedSide, sdfS.r);
-                    break;
+                if (sdfS.r > 0.22) {
+                    float crossT = clamp((0.40 - prevR) / max(sdfS.r - prevR, 0.05), 0.0, 1.0);
+                    float hitFrac = mix(prevFrac, frac, crossT);
+                    float tHitR = (hitFrac * extrudeZ - rayO.z) / rayD.z;
+                    vec3 hitPR = rayO + rayD * tHitR;
+                    vec2 uvHit = vec2(hitPR.x / aspect, hitPR.y) + center + autoShift * hitFrac;
+                    float hitSdfR = 0.0;
+                    vec3 shadedSide = shadeSideSlice(uvHit, sdfS.ba * 2.0 - 1.0, hitFrac, worldR, viewDir,
+                                                     specAmt, shinPow, envAmt, hitSdfR);
+                    float sliceA = smoothstep(0.08, 0.52, max(hitSdfR, sdfS.r * 0.85));
+                    float w = (1.0 - sideAAcc) * sliceA;
+                    sideRgbAcc += shadedSide * w;
+                    sideAAcc += w;
+                    if (sideAAcc >= 0.96) break;
                 }
+                prevR = sdfS.r;
+                prevFrac = frac;
+            }
+            if (sideAAcc > 1e-4) {
+                sideColor = vec4(sideRgbAcc / sideAAcc, clamp(sideAAcc, 0.0, 1.0));
             }
         }
 
@@ -682,6 +748,7 @@ void main() {
             : vec4(0.15, 0.15, 0.85, 0.85);
 
         vec2 wordCenterUv = vec2(0.0);
+        vec3 meanHash = vec3(0.0);
         for (int gi = 0; gi < 24; gi++) {
             if (gi >= count) break;
             vec4 b = acGlyphCount > 0 ? acGlyphBoxes[gi] : vec4(
@@ -691,8 +758,16 @@ void main() {
                 fallbackBox.w
             );
             wordCenterUv += 0.5 * (b.xy + b.zw);
+            meanHash += vec3(
+                hash11(float(gi) * 1.37 + aeSeed * 0.013),
+                hash11(float(gi) * 2.71 + aeSeed * 0.029 + 11.7),
+                hash11(float(gi) * 3.93 + aeSeed * 0.041 + 3.1)
+            );
         }
         wordCenterUv /= float(max(count, 1));
+        meanHash /= float(max(count, 1));
+        vec3 hashBias = count > 1 ? (meanHash - vec3(0.5)) * 0.85 : vec3(0.0);
+
         vec2 wordCenterLocal = vec2((wordCenterUv.x - center.x) * aspect, wordCenterUv.y - center.y);
         vec2 uvPad = max(vec2(abs(expand) * pxScale), vec2(2.0)) * px;
         vec2 autoShift = (abs(worldRotX) + abs(worldRotY) + abs(moRotX) + abs(moRotY) + abs(moRotRandom) < 0.5)
@@ -717,6 +792,7 @@ void main() {
             float h1 = hash11(float(gi) * 1.37 + aeSeed * 0.013);
             float h2 = hash11(float(gi) * 2.71 + aeSeed * 0.029 + 11.7);
             float h3 = hash11(float(gi) * 3.93 + aeSeed * 0.041 + 3.1);
+            vec3 hOff = vec3(h1, h2, h3) - vec3(0.5) - hashBias;
 
             float gScale = moEnable ? max(moSize * (1.0 + (h1 - 0.5) * clamp(moSizeRandom / 100.0, 0.0, 1.5)), 0.05) : 1.0;
             float aeFade = 1.0;
@@ -744,8 +820,10 @@ void main() {
             if (moEnable) {
                 vec2 rel = cLocal - wordCenterLocal;
                 vec2 radDir = length(rel) > 1e-4 ? normalize(rel) : normalize(vec2(cos(h2 * 6.28318), sin(h2 * 6.28318)) + vec2(1e-4));
-                dispXY = rel * clamp(moDisplace, -1.0, 2.0) * 0.65
-                       + radDir * (moDisplace * 0.04 + (h3 - 0.5) * moDisplaceRandom * 0.004)
+                float dispAmt = clamp(moDisplace, -1.0, 2.0);
+                float dispCurve = dispAmt < 0.0 ? -pow(-dispAmt, 1.35) : dispAmt;
+                dispXY = rel * dispCurve * 0.50
+                       + radDir * (dispCurve * 0.020 + (h3 - 0.5) * moDisplaceRandom * 0.004)
                        + vec2(h1 - 0.5, h2 - 0.5) * (moScatter * 0.0012);
                 if (abs(moNoise) > 0.01) {
                     float ns = max(moNoiseScale, 0.05);
@@ -756,9 +834,9 @@ void main() {
                     );
                     dispXY += nv * clamp(moNoise * 0.0015, -0.6, 0.6);
                 }
-                dispZ = (h2 - 0.5) * (abs(moDisplace) * 0.05 + moScatter * 0.0008 + abs(moRotRandom) * 0.00012);
+                dispZ = hOff.y * (abs(dispCurve) * 0.045 + moScatter * 0.0008 + abs(moRotRandom) * 0.00004);
                 vec3 moRad = vec3(radians(moRotX), radians(moRotY), radians(moRotZ))
-                           + vec3(h1 - 0.5, h2 - 0.5, h3 - 0.5) * radians(moRotRandom) * 1.15;
+                           + hOff * vec3(0.32, 0.28, 0.36) * radians(moRotRandom);
                 moR = eulerMat(moRad, moRotOrder);
             }
 
@@ -778,34 +856,13 @@ void main() {
             vec2 uvF = gUvC + vec2(hitLocal_i.x / aspect, hitLocal_i.y);
 
             vec4 frontColor = vec4(0.0);
+            float frontSdfR = 0.0;
             if (uvF.x >= gBox.x - uvPad.x && uvF.x <= gBox.z + uvPad.x &&
                 uvF.y >= gBox.y - uvPad.y && uvF.y <= gBox.w + uvPad.y &&
                 uvF.x >= 0.0 && uvF.x <= 1.0 && uvF.y >= 0.0 && uvF.y <= 1.0) {
-                vec4 texC = texture(inputImg, uvF);
-                vec4 sdfC = texture(sdfBuf, uvF);
-                float frontA = max(texC.a, sdfC.r);
-                if (frontA > 0.01) {
-                    float edge = clamp(sdfC.g, 0.0, 1.0);
-                    float segs = max(bevelSegments, 1.0);
-                    float qEdge = segs < 8.0 ? floor(edge * segs + 0.5) / segs : edge;
-                    float curved = bevelCurve >= 0.0
-                        ? mix(qEdge, sqrt(max(qEdge, 0.0)), bevelCurve)
-                        : mix(qEdge, qEdge * qEdge, -bevelCurve);
-                    float rimSlope = clamp((1.0 - curved) * bevelAmt * clamp(max(bevelSize, 0.22), 0.0, 3.0), -2.5, 2.5);
-                    vec2 n2 = (sdfC.ba * 2.0 - 1.0);
-                    vec2 faceRelief = clamp(hitLocal_i * 1.15, vec2(-0.24), vec2(0.24));
-                    vec3 localN = normalize(vec3(n2 * (rimSlope * 1.85) + faceRelief, 1.0));
-                    vec3 worldN = normalize(R_i * localN);
-
-                    vec3 texBase = texC.a > 0.01 ? texC.rgb : vec3(1.0);
-                    vec3 albedo = texBase * diffuseColor.rgb;
-                    if (bevelColor.a > 0.01 && edge < 0.42) {
-                        float rimW = (1.0 - smoothstep(0.06, 0.42, edge)) * bevelColor.a;
-                        albedo = mix(albedo, bevelColor.rgb, rimW);
-                    }
-                    vec3 shaded = shadeSurface(albedo, worldN, viewDir_i, specAmt, shinPow, envAmt);
-                    frontColor = vec4(shaded, frontA);
-                }
+                vec2 faceRelief = clamp(hitLocal_i * 1.15, vec2(-0.24), vec2(0.24));
+                frontColor = shadeBevelFront(uvF, faceRelief, R_i, viewDir_i, bevelAmt,
+                                             specAmt, shinPow, envAmt, frontSdfR);
             }
 
             vec4 sideColor = vec4(0.0);
@@ -814,38 +871,57 @@ void main() {
             if (extrudeZ > 1e-5 && frontColor.a < 0.99 &&
                 uvF.x >= gBox.x - sideSlabPad && uvF.x <= gBox.z + sideSlabPad &&
                 uvF.y >= gBox.y - sideSlabPad && uvF.y <= gBox.w + sideSlabPad) {
-                const int GSTEPS = 12;
+                const int GSTEPS = 16;
+                int activeSteps = lodScale < 0.7 ? 9 : GSTEPS;
+                float prevR = frontSdfR;
+                float prevFrac = 0.0;
+                vec3 sideRgbAcc = vec3(0.0);
+                float sideAAcc = 0.0;
                 for (int s = 1; s <= GSTEPS; s++) {
-                    float frac = float(s) / float(GSTEPS);
+                    if (s > activeSteps) break;
+                    float frac = float(s) / float(activeSteps);
                     float zTarget = frac * extrudeZ;
                     float tHit = (zTarget - rayO_i.z) / rayD_i.z;
-                    if (tHit <= 0.05) continue;
+                    if (tHit <= 0.05) {
+                        prevR = 0.0;
+                        prevFrac = frac;
+                        continue;
+                    }
                     vec3 hitP = rayO_i + rayD_i * tHit;
                     vec2 hitSideLocal = hitP.xy / max(gScale, 0.02);
                     vec2 uvS = gUvC + vec2(hitSideLocal.x / aspect, hitSideLocal.y) + autoShift * frac;
                     if (uvS.x < gBox.x - uvPad.x || uvS.x > gBox.z + uvPad.x ||
                         uvS.y < gBox.y - uvPad.y || uvS.y > gBox.w + uvPad.y ||
-                        uvS.x < 0.0 || uvS.x > 1.0 || uvS.y < 0.0 || uvS.y > 1.0) continue;
+                        uvS.x < 0.0 || uvS.x > 1.0 || uvS.y < 0.0 || uvS.y > 1.0) {
+                        prevR = 0.0;
+                        prevFrac = frac;
+                        continue;
+                    }
 
                     vec4 sdfS = texture(sdfBuf, uvS);
-                    if (sdfS.r > 0.25) {
-                        vec4 texS = texture(inputImg, uvS);
-                        vec2 n2 = sdfS.ba * 2.0 - 1.0;
-                        float nLen = length(n2);
-                        vec3 sideLocalN = nLen > 0.05 ? normalize(vec3(n2 / nLen, 0.22)) : vec3(0.0, 0.0, 1.0);
-                        vec3 sideWorldN = normalize(R_i * sideLocalN);
-
-                        vec3 sideBase = texS.a > 0.01 ? texS.rgb : vec3(1.0);
-                        vec3 sideAlbedo = sideBase * diffuseColor.rgb;
-                        if (bevelColor.a > 0.01) {
-                            sideAlbedo = mix(sideAlbedo, bevelColor.rgb, bevelColor.a * 0.85);
-                        }
-                        float depthAO = mix(0.92, 0.24, frac);
-                        vec3 shadedSide = shadeSurface(sideAlbedo * depthAO, sideWorldN, viewDir_i, specAmt * 0.85, shinPow * 0.75, envAmt * 0.75);
-                        sideColor = vec4(shadedSide, sdfS.r);
-                        tSideHit = tHit;
-                        break;
+                    if (sdfS.r > 0.22) {
+                        float crossT = clamp((0.40 - prevR) / max(sdfS.r - prevR, 0.05), 0.0, 1.0);
+                        float hitFrac = mix(prevFrac, frac, crossT);
+                        float tHitR = (hitFrac * extrudeZ - rayO_i.z) / rayD_i.z;
+                        vec3 hitPR = rayO_i + rayD_i * tHitR;
+                        vec2 hitSideLocalR = hitPR.xy / max(gScale, 0.02);
+                        vec2 uvHit = gUvC + vec2(hitSideLocalR.x / aspect, hitSideLocalR.y) + autoShift * hitFrac;
+                        uvHit = clamp(uvHit, vec2(gBox.x - uvPad.x, gBox.y - uvPad.y), vec2(gBox.z + uvPad.x, gBox.w + uvPad.y));
+                        float hitSdfR = 0.0;
+                        vec3 shadedSide = shadeSideSlice(uvHit, sdfS.ba * 2.0 - 1.0, hitFrac, R_i, viewDir_i,
+                                                         specAmt, shinPow, envAmt, hitSdfR);
+                        float sliceA = smoothstep(0.08, 0.52, max(hitSdfR, sdfS.r * 0.85));
+                        if (tSideHit > 1e8) tSideHit = max(tHitR, tHit);
+                        float w = (1.0 - sideAAcc) * sliceA;
+                        sideRgbAcc += shadedSide * w;
+                        sideAAcc += w;
+                        if (sideAAcc >= 0.96) break;
                     }
+                    prevR = sdfS.r;
+                    prevFrac = frac;
+                }
+                if (sideAAcc > 1e-4) {
+                    sideColor = vec4(sideRgbAcc / sideAAcc, clamp(sideAAcc, 0.0, 1.0));
                 }
             }
 
