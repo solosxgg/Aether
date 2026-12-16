@@ -1384,6 +1384,34 @@ SkRect TextInkBounds(const Layer& layer) {
     layout(text);
     return InkBounds(text);
 }
+std::vector<SkRect> TextGlyphBounds(const Layer& layer, float t, int fps) {
+    std::vector<SkRect> out;
+    if (!layer.text) return out;
+    auto& text = *layer.text;
+    layout(text);
+    if (TextAnimated(layer)) {
+        for (const Glyph& g : Animate(layer, t, fps)) {
+            if (!(g.alpha > 0.002f)) continue;
+            SkRect b = g.bounds;
+            if (!b.isFinite() || b.isEmpty()) continue;
+            if (!g.matrix.isIdentity()) {
+                SkMatrix m = SkMatrix::Translate(g.at.fX, g.at.fY);
+                m.postConcat(g.matrix);
+                m.postTranslate(-g.at.fX, -g.at.fY);
+                b = m.mapRect(b);
+            }
+            if (b.isFinite() && !b.isEmpty()) out.push_back(b);
+        }
+        return out;
+    }
+    EachGlyph(text, [&](const SkFont& font, SkGlyphID glyph, float x, float y) {
+        SkRect bounds;
+        font.getBounds({&glyph, 1}, {&bounds, 1}, nullptr);
+        bounds.offset(x, y);
+        if (bounds.isFinite() && !bounds.isEmpty()) out.push_back(bounds);
+    });
+    return out;
+}
 bool FontOpens(const void* data, size_t size, int faces) {
     const sk_sp<SkData> bytes = SkData::MakeWithCopy(data, size);
     for (int i = 0; i < faces; i++) {

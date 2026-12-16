@@ -206,10 +206,12 @@ public:
     std::string timing(Target* target) override;
     bool setScene(const std::string& xml, std::string* error, bool keepHeld) override {
         if (!keepHeld) fEffects.forgetHeld();
+        fLayerRefCache.clear();
         return ParseScene(xml, &fScene, error, &fSceneKeys);
     }
     bool setScene(std::istream& source, std::string* error, bool keepHeld) override {
         if (!keepHeld) fEffects.forgetHeld();
+        fLayerRefCache.clear();
         fSceneKeys.layers.clear();
         return ParseScene(source, &fScene, error);
     }
@@ -316,19 +318,26 @@ private:
         fx.past = [this](const std::string& uri, int64_t id, int copy, float gain) { return fTrails.at(uri, id, copy, gain); };
         fx.renderLayer = [this](int64_t layerId, double time, int maxW, int maxH) -> sk_sp<SkImage> {
             if (!fGanesh) return nullptr;
-            const Layer* target = nullptr;
-            for (const Layer& candidate : fScene.layers) {
-                if (candidate.id == layerId) {
-                    target = &candidate;
-                    break;
+            const auto findLayer = [](const auto& self, const std::vector<Layer>& list, int64_t id) -> const Layer* {
+                for (const Layer& candidate : list) {
+                    if (candidate.id == id) return &candidate;
+                    if (const Layer* nested = self(self, candidate.inner(), id)) return nested;
                 }
-            }
+                return nullptr;
+            };
+            const Layer* target = findLayer(findLayer, fScene.layers, layerId);
             if (!target) return nullptr;
             const int sw = std::max(1, fScene.width);
             const int sh = std::max(1, fScene.height);
             const float fit = std::min(1.0f, std::min(static_cast<float>(maxW) / sw, static_cast<float>(maxH) / sh));
             const int w = std::max(1, static_cast<int>(std::lround(sw * fit)));
             const int h = std::max(1, static_cast<int>(std::lround(sh * fit)));
+            const int64_t qTime = static_cast<int64_t>(std::llround(time * 10.0));
+            for (const auto& entry : fLayerRefCache) {
+                if (entry.layerId == layerId && entry.qTime == qTime && entry.w == w && entry.h == h && entry.image) {
+                    return entry.image;
+                }
+            }
             const SkImageInfo info = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
             sk_sp<SkSurface> surf = SkSurfaces::RenderTarget(fGanesh.get(), skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr);
             if (!surf) return nullptr;
@@ -336,7 +345,14 @@ private:
             c->clear(SK_ColorTRANSPARENT);
             c->scale(static_cast<float>(w) / sw, static_cast<float>(h) / sh);
             DrawLayerForced(c, fScene, *target, time, this->pictures());
-            return surf->makeImageSnapshot();
+            sk_sp<SkImage> snap = surf->makeImageSnapshot();
+            if (snap) {
+                if (fLayerRefCache.size() >= kMaxLayerRefCache) {
+                    fLayerRefCache.erase(fLayerRefCache.begin());
+                }
+                fLayerRefCache.push_back({layerId, qTime, w, h, snap});
+            }
+            return snap;
         };
         fx.draw = [this](SkCanvas* canvas, const Scene& scene, const Layer& layer, double time, const SkRect& area, const SkMatrix& placed,
                          const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const std::function<void(SkCanvas*)>& over) {
@@ -430,6 +446,15 @@ private:
     std::map<std::pair<uint32_t, bool>, Uploaded> fUploads;
     uint64_t fDraws = 0;
     sk_sp<SkImage> upload(const sk_sp<SkImage>& image, bool mipmapped);
+    static constexpr size_t kMaxLayerRefCache = 2;
+    struct LayerRefCacheEntry {
+        int64_t layerId = 0;
+        int64_t qTime = 0;
+        int w = 0;
+        int h = 0;
+        sk_sp<SkImage> image;
+    };
+    std::vector<LayerRefCacheEntry> fLayerRefCache;
     std::map<uint64_t, sk_sp<SkSurface>> fBufferSurfaces;
     SkSurface* bufferSurface(AHardwareBuffer* buffer);
     bool fLoggedFrame = false;
@@ -1545,6 +1570,7 @@ void EngineImpl::waitGpu() {
 }
 
 void EngineImpl::releaseBuffers() {
+    fLayerRefCache.clear();
     if (fBufferSurfaces.empty()) return;
     this->syncGpu();
     fBufferSurfaces.clear();
@@ -1582,6 +1608,7 @@ void EngineImpl::syncPipelines() {
 void EngineImpl::trim(bool purgePrograms) {
     fTrails.clear();
     fEffects.forgetHeld();
+    fLayerRefCache.clear();
     fUploads.clear();
     fUploadBytes = 0;
     for (auto& [key, video] : fVideoFrames) video.flows.clear();

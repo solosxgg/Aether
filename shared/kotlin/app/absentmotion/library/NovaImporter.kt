@@ -1146,11 +1146,16 @@ internal object NovaImporter {
         val ambLayerId = ambRefUuid.takeIf { it.isNotEmpty() }?.let { uuidToId[it] }
         ambLayerId?.let { setProp("ambiente", "string", "$it", overrideExisting = true) }
         val ambLayer = ambRefUuid.takeIf { it.isNotEmpty() }?.let { layersByUuid[it] }
+        val ambHasEffects = (ambLayer?.optJSONArray("effects")?.length() ?: 0) > 0
         val ambColorHex = ambLayer?.optJSONObject("content")?.let { c ->
             novaColorHex(c.optJSONObject("color")?.optJSONArray("staticValue") ?: c.optJSONArray("color"))
                 ?: novaColorHex(c.optJSONObject("fill")?.optJSONArray("staticValue") ?: c.optJSONArray("fill"))
         }
-        (ambColorHex ?: headerEnvTintHex)?.let { setProp("envTint", "color", it, overrideExisting = true) }
+        val resolvedEnvTint = when {
+            ambLayerId != null && ambHasEffects -> headerEnvTintHex ?: "#ffffffff"
+            else -> headerEnvTintHex ?: ambColorHex
+        }
+        resolvedEnvTint?.let { setProp("envTint", "color", it, overrideExisting = true) }
     }
 
     private fun convertLegacyPuddleParam(key: String, paramObj: JSONObject, durUs: Long): XmlNode? = when (key) {

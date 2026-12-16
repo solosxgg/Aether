@@ -219,6 +219,8 @@ struct CachedProgram {
     GLint locAcMapaDeOutraCamada = -1;
     GLint locAcCaixaDoTexto = -1;
     GLint locAcTamanhoDoTexto = -1;
+    GLint locAcGlyphCount = -1;
+    GLint locAcGlyphBoxes = -1;
     GLint locAcCamera3D = -1;
     GLint locAcCameraInvVP = -1;
     GLint locAcCameraOlho = -1;
@@ -2006,7 +2008,12 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         "uniform int acCamera3D;\n"
         "uniform mat4 acCameraInvVP;\n"
         "uniform vec3 acCameraOlho;\n"
-        "uniform vec3 acCameraOlhoNova;\n"
+        "uniform vec3 acCameraOlhoNova;\n";
+    if (bodySrc.find("acGlyphBoxes") != std::string::npos || bodySrc.find("acGlyphCount") != std::string::npos) {
+        hdr += "uniform int acGlyphCount;\n"
+               "uniform vec4 acGlyphBoxes[24];\n";
+    }
+    hdr +=
         "vec2 acTela(vec2 uv) {\n"
         "    vec3 c = acParaTela * vec3(uv, 1.0);\n"
         "    return c.xy / c.z;\n"
@@ -2236,6 +2243,8 @@ CachedProgram* GetOrCompileProgram(
     cp->locAcMapaDeOutraCamada = glGetUniformLocation(cp->program, "acMapaDeOutraCamada");
     cp->locAcCaixaDoTexto = glGetUniformLocation(cp->program, "acCaixaDoTexto");
     cp->locAcTamanhoDoTexto = glGetUniformLocation(cp->program, "acTamanhoDoTexto");
+    cp->locAcGlyphCount = glGetUniformLocation(cp->program, "acGlyphCount");
+    cp->locAcGlyphBoxes = glGetUniformLocation(cp->program, "acGlyphBoxes");
     cp->locAcCamera3D = glGetUniformLocation(cp->program, "acCamera3D");
     cp->locAcCameraInvVP = glGetUniformLocation(cp->program, "acCameraInvVP");
     cp->locAcCameraOlho = glGetUniformLocation(cp->program, "acCameraOlho");
@@ -4232,6 +4241,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         float shutterEndMs = frame.localTimeMs;
         if (def.hasShutter) {
             const float frameMs = frame.fps > 0.0f ? (1000.0f / frame.fps) : (1000.0f / 30.0f);
+            const float normScale = frame.hasElapsedMs ? (1.0f / durMs) : 1.0f;
             if (def.shutterFrames) {
                 const float durFrames = def.shutterAngleParam.empty()
                     ? 1.0f
@@ -4239,8 +4249,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 const float shiftFrames = def.shutterShiftParam.empty()
                     ? 0.0f
                     : evalParamAt(def.shutterShiftParam, 0, 0.0f, frame.localTimeMs);
-                shutterStartMs = frame.localTimeMs + (shiftFrames - 0.5f * durFrames) * frameMs;
-                shutterEndMs = frame.localTimeMs + (shiftFrames + 0.5f * durFrames) * frameMs;
+                shutterStartMs = frame.localTimeMs + (shiftFrames - 0.5f * durFrames) * frameMs * normScale;
+                shutterEndMs = frame.localTimeMs + (shiftFrames + 0.5f * durFrames) * frameMs * normScale;
             } else {
                 const bool useComp = !def.shutterCompParam.empty() &&
                                      evalParamAt(def.shutterCompParam, 0, 0.0f, frame.localTimeMs) > 0.5f;
@@ -4250,8 +4260,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                         ? 0.0f
                         : std::max(0.0f, evalParamAt(def.shutterAngleParam, 0, 0.0f, frame.localTimeMs)));
                 const float durFrames = angleDeg / 360.0f;
-                shutterStartMs = frame.localTimeMs - 0.5f * durFrames * frameMs;
-                shutterEndMs = frame.localTimeMs + 0.5f * durFrames * frameMs;
+                shutterStartMs = frame.localTimeMs - 0.5f * durFrames * frameMs * normScale;
+                shutterEndMs = frame.localTimeMs + 0.5f * durFrames * frameMs * normScale;
             }
         }
 
@@ -4574,7 +4584,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             }
         };
 
-        const float timeSec = frame.localTimeMs / 1000.0f;
+        const float elapsedMs = frame.hasElapsedMs ? frame.elapsedMs : frame.localTimeMs;
+        const float timeSec = elapsedMs / 1000.0f;
         for (const auto& t : def.textures) {
             if (t.srcKind == GlXmlTexSrc::Audio) {
                 if (TexBuffer* b = GenerateAudioTex(st, timeSec)) {
@@ -4666,7 +4677,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         auto bindProgramUniforms = [&](const CachedProgram* prog, int iterIdx, int curIterCount) {
             if (prog->locAcZero >= 0) glUniform1i(prog->locAcZero, 0);
             if (prog->locAcEscalaDePixel >= 0) glUniform1f(prog->locAcEscalaDePixel, pixelScale);
-            if (prog->locAcTime >= 0) glUniform1f(prog->locAcTime, frame.localTimeMs / 1000.0f);
+            if (prog->locAcTime >= 0) glUniform1f(prog->locAcTime, timeSec);
             if (prog->locAcAspect >= 0) glUniform1f(prog->locAcAspect, static_cast<float>(baseW) / static_cast<float>(baseH));
             if (prog->locAcScreenSize >= 0) glUniform2f(prog->locAcScreenSize, screenW, screenH);
             if (prog->locAcTamanhoDaTela >= 0) glUniform2f(prog->locAcTamanhoDaTela, screenW, screenH);
@@ -4699,6 +4710,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             if (prog->locAcMapaDeOutraCamada >= 0) glUniform1i(prog->locAcMapaDeOutraCamada, hasOtherLayerTex ? 1 : 0);
             if (prog->locAcCaixaDoTexto >= 0) glUniform4f(prog->locAcCaixaDoTexto, frame.textBox[0], frame.textBox[1], frame.textBox[2], frame.textBox[3]);
             if (prog->locAcTamanhoDoTexto >= 0) glUniform1f(prog->locAcTamanhoDoTexto, frame.textSize);
+            if (prog->locAcGlyphCount >= 0) glUniform1i(prog->locAcGlyphCount, std::clamp(frame.glyphCount, 0, GlXmlFrameInfo::kMaxGlyphBoxes));
+            if (prog->locAcGlyphBoxes >= 0) glUniform4fv(prog->locAcGlyphBoxes, GlXmlFrameInfo::kMaxGlyphBoxes, frame.glyphBoxes);
             if (prog->locAcCamera3D >= 0) glUniform1i(prog->locAcCamera3D, frame.hasCamera3D ? 1 : 0);
             if (prog->locAcCameraInvVP >= 0) glUniformMatrix4fv(prog->locAcCameraInvVP, 1, GL_FALSE, frame.hasCamera3D ? frame.cameraInvVP : defaultInvVP);
             if (prog->locAcCameraOlho >= 0) {

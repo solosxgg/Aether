@@ -2836,6 +2836,8 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         GlXmlFrameInfo frameInfo;
                         frameInfo.layerId = layer.id;
                         frameInfo.localTimeMs = layer.localTime(timeMs);
+                        frameInfo.elapsedMs = static_cast<float>(std::max(0.0, layer.steppedMs(timeMs) - layer.startTime));
+                        frameInfo.hasElapsedMs = true;
                         frameInfo.timeMs = static_cast<float>(timeMs);
                         frameInfo.layerStartMs = static_cast<float>(layer.startTime);
                         frameInfo.layerEndMs = static_cast<float>(layer.endTime);
@@ -2890,6 +2892,20 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                 frameInfo.textBox[2] = tb.width() / workRect.width();
                                 frameInfo.textBox[3] = tb.height() / workRect.height();
                                 frameInfo.textSize = layer.value("size", 0, frameInfo.localTimeMs, tb.height() * 0.85f);
+                            }
+                            const std::vector<SkRect> glyphs = TextGlyphBounds(layer, frameInfo.localTimeMs, scene.fps);
+                            const int nGlyphs = std::min(static_cast<int>(glyphs.size()), GlXmlFrameInfo::kMaxGlyphBoxes);
+                            frameInfo.glyphCount = nGlyphs;
+                            for (int gi = 0; gi < nGlyphs; ++gi) {
+                                const SkRect gb = placed.mapRect(glyphs[static_cast<size_t>(gi)]);
+                                const float x0 = (gb.left() - workRect.left()) / workRect.width();
+                                const float x1 = (gb.right() - workRect.left()) / workRect.width();
+                                const float y0 = 1.0f - (gb.bottom() - workRect.top()) / workRect.height();
+                                const float y1 = 1.0f - (gb.top() - workRect.top()) / workRect.height();
+                                frameInfo.glyphBoxes[gi * 4 + 0] = std::min(x0, x1);
+                                frameInfo.glyphBoxes[gi * 4 + 1] = std::min(y0, y1);
+                                frameInfo.glyphBoxes[gi * 4 + 2] = std::max(x0, x1);
+                                frameInfo.glyphBoxes[gi * 4 + 3] = std::max(y0, y1);
                             }
                         }
 

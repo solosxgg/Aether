@@ -15,6 +15,7 @@ SkPath TextGlyphPath(const Layer& layer, float t = 0, int fps = 30);
 void DrawText(SkCanvas* canvas, const Layer& layer, float t, const SkPaint& paint, int fps = 30, TextPart part = TextPart::kAll);
 bool TextAnimated(const Layer& layer);
 SkRect TextInkBounds(const Layer& layer);
+std::vector<SkRect> TextGlyphBounds(const Layer& layer, float t = 0, int fps = 30);
 sk_sp<SkTypeface> MonoFace(int32_t character);
 bool FontOpens(const void* data, size_t size, int faces);
 }

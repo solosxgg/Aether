@@ -134,6 +134,8 @@ struct GlXmlFrameInfo {
     int64_t layerId = 0;
     int effectIndex = 0;
     float localTimeMs = 0.0f;
+    float elapsedMs = 0.0f;
+    bool hasElapsedMs = false;
     float timeMs = 0.0f;
     float layerStartMs = 0.0f;
     float layerEndMs = 0.0f;
@@ -162,6 +164,9 @@ struct GlXmlFrameInfo {
     float cameraOlhoNova[3] = {0.0f, 0.0f, 0.0f};
     float textBox[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     float textSize = 0.0f;
+    static constexpr int kMaxGlyphBoxes = 24;
+    int glyphCount = 0;
+    float glyphBoxes[kMaxGlyphBoxes * 4] = {};
 };
 
 // Parses an XML effect definition (<effect> with <params>, <passes>, <shader>).

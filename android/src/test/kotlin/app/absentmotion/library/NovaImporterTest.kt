@@ -501,7 +501,32 @@ class NovaImporterTest {
                     "extrude": {"kind": "FLOAT", "staticValue": [1.0], "keys": []},
                     "bevelSize": {"kind": "FLOAT", "staticValue": [0.29], "keys": []},
                     "lighting": {"kind": "INT", "staticValue": [0.0], "keys": []},
-                    "diffuseColor": {"kind": "COLOR", "staticValue": [1.0, 0.0, 0.0, 1.0], "keys": []}
+                    "diffuseColor": {"kind": "COLOR", "staticValue": [1.0, 0.0, 0.0, 1.0], "keys": []},
+                    "moEnable": {"kind": "BOOL", "staticValue": [1.0], "keys": []},
+                    "moSize": {
+                      "kind": "FLOAT",
+                      "staticValue": [0.5],
+                      "keys": [
+                        {"timeUs": 0, "value": [0.5]},
+                        {"timeUs": 1000000, "value": [1.0]}
+                      ]
+                    },
+                    "moDisplace": {
+                      "kind": "FLOAT",
+                      "staticValue": [-0.9945818],
+                      "keys": [
+                        {"timeUs": 0, "value": [-0.9945818]},
+                        {"timeUs": 1000000, "value": [0.1]}
+                      ]
+                    },
+                    "moRotRandom": {
+                      "kind": "FLOAT",
+                      "staticValue": [-189.0],
+                      "keys": [
+                        {"timeUs": 0, "value": [-189.0]},
+                        {"timeUs": 1000000, "value": [38.0]}
+                      ]
+                    }
                   },
                   "layerRefs": {"ambiente": "env1"},
                   "cenas": {"scene": "$sceneB64", "parametros": "$paramsB64"}
@@ -521,6 +546,7 @@ class NovaImporterTest {
         val txtNode = scene.children.first { it["label"] == "Text3D" }
         val e3d = txtNode.children.first { it.name == "effect" && it["id"] == "nova.effect.aeelement" }
         fun prop(name: String): String? = e3d.children.firstOrNull { it["name"] == name }?.get("value")
+        fun propKeys(name: String): List<String> = e3d.children.firstOrNull { it["name"] == name }?.children?.mapNotNull { it["v"] }.orEmpty()
         assertEquals(envNode["id"], prop("ambiente"))
         assertEquals("#ff366ab1", prop("diffuseColor"))
         assertEquals("#ff0083ff", prop("specularColor"))
@@ -535,5 +561,8 @@ class NovaImporterTest {
         assertEquals("12.500000", prop("worldPosX"))
         assertEquals("-8.000000", prop("worldPosY"))
         assertEquals("40.000000", prop("worldPosZ"))
+        assertEquals(listOf("0.500000", "1.000000"), propKeys("moSize"))
+        assertEquals(listOf("-0.994582", "0.100000"), propKeys("moDisplace"))
+        assertEquals(listOf("-189.000000", "38.000000"), propKeys("moRotRandom"))
     }
 }
