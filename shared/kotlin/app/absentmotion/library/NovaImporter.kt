@@ -30,6 +30,8 @@ import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
 import java.net.URLDecoder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
@@ -211,10 +213,14 @@ internal object NovaImporter {
             val allLayers = (0 until rawLayers.length()).mapNotNull { rawLayers.optJSONObject(it) }
             val uuidToId = HashMap<String, Long>(allLayers.size * 2)
             val takenIds = HashSet<Long>(allLayers.size * 2)
+            val layersByUuid = HashMap<String, JSONObject>(allLayers.size * 2)
             for (layer in allLayers) {
                 val uuid = layer.optStr("id")
                 val nid = generateSequence { Layer.newId() }.first { takenIds.add(it) }
-                if (uuid.isNotEmpty()) uuidToId[uuid] = nid
+                if (uuid.isNotEmpty()) {
+                    uuidToId[uuid] = nid
+                    layersByUuid[uuid] = layer
+                }
             }
             val groupUuids = allLayers.filter { it.optJSONObject("content")?.optStr("kind") == "group" }
                 .mapNotNull { it.optStr("id").takeIf(String::isNotEmpty) }
@@ -309,7 +315,7 @@ internal object NovaImporter {
                         if (hasParent) 0f else sceneH / 2f,
                     )
 
-                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog) { obj -> extractLut(obj) }
+                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog, layersByUuid) { obj -> extractLut(obj) }
 
                     val attrs = linkedMapOf(
                         "id" to "$layerId",
@@ -855,6 +861,7 @@ internal object NovaImporter {
         arr: JSONArray?,
         durUs: Long,
         catalog: app.absentmotion.effects.EffectCatalog?,
+        layersByUuid: Map<String, JSONObject> = emptyMap(),
         extractLut: (JSONObject) -> String? = { null },
     ): List<XmlNode> {
         if (arr == null || arr.length() == 0) return emptyList()
@@ -904,9 +911,240 @@ internal object NovaImporter {
                 appendNovaCurveProps(curvesObj, props)
             }
 
+            if (mappedId == "nova.effect.aeelement") {
+                appendElement3dSceneProps(ef, layersByUuid, props)
+            }
+
             out += XmlNode("effect", attrs, props)
         }
         return out
+    }
+
+    private data class EmsMaterial(
+        var stdDiffuseHex: String? = null,
+        var stdSpecular: Float? = null,
+        var stdShininess: Float? = null,
+        var illumination: Float? = null,
+        var physActive: Boolean = false,
+        var physDiffuseHex: String? = null,
+        var physSpecHex: String? = null,
+        var physRoughness: Float? = null,
+        var physReflectivity: Float? = null,
+        var physMetallic: Float? = null,
+        var physTintHex: String? = null,
+    )
+
+    private fun appendElement3dSceneProps(
+        ef: JSONObject,
+        layersByUuid: Map<String, JSONObject>,
+        props: MutableList<XmlNode>,
+    ) {
+        fun setProp(name: String, type: String, value: String, overrideExisting: Boolean = false) {
+            val idx = props.indexOfFirst { it["name"] == name }
+            if (idx >= 0) {
+                if (!overrideExisting) return
+                props[idx] = XmlNode("property", linkedMapOf("name" to name, "type" to type, "value" to value))
+            } else {
+                props += XmlNode("property", linkedMapOf("name" to name, "type" to type, "value" to value))
+            }
+        }
+
+        fun floatVal(name: String): Float? =
+            props.firstOrNull { it["name"] == name }?.get("value")?.toFloatOrNull()
+
+        fun rgbaBytesToHex(bytes: ByteArray, offset: Int = 0): String? {
+            if (offset + 4 > bytes.size) return null
+            val r = bytes[offset].toInt() and 0xFF
+            val g = bytes[offset + 1].toInt() and 0xFF
+            val b = bytes[offset + 2].toInt() and 0xFF
+            val a = bytes[offset + 3].toInt() and 0xFF
+            return formatColor((a shl 24) or (r shl 16) or (g shl 8) or b)
+        }
+
+        var headerEnvExposure: Float? = null
+        var headerEnvTintHex: String? = null
+
+        val cenas = ef.optJSONObject("cenas")
+        if (cenas != null) {
+            val sceneB64 = cenas.optStr("scene")
+            if (sceneB64.isNotEmpty()) {
+                val raw = runCatching { Base64.getDecoder().decode(sceneB64) }.getOrNull()
+                if (raw != null && raw.size >= 8 &&
+                    raw[0] == 'E'.code.toByte() && raw[1] == 'M'.code.toByte() &&
+                    raw[2] == 'S'.code.toByte() && raw[3] == 4.toByte()
+                ) {
+                    val bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+                    var pos = 4
+                    val materials = ArrayList<EmsMaterial>()
+                    var curMat: EmsMaterial? = null
+                    var inObjects = false
+                    var curObjIsExtrusion = false
+                    var curBevelLayer = -1
+                    var slot0MatIdx: Int? = null
+                    var slot1MatIdx: Int? = null
+                    var bevel0Extrude: Float? = null
+                    var bevel0Depth: Float? = null
+                    var bevel0Size: Float? = null
+                    var bevel0Curve: Float? = null
+                    var bevel0Segments: Float? = null
+
+                    while (pos + 4 <= raw.size) {
+                        val tag = bb.getShort(pos).toInt() and 0xFFFF
+                        val len = bb.getShort(pos + 2).toInt() and 0xFFFF
+                        pos += 4
+                        if (pos + len > raw.size) break
+                        when {
+                            tag == 500 -> {
+                                curMat = EmsMaterial()
+                                materials += curMat
+                                inObjects = false
+                            }
+                            tag == 100 -> {
+                                inObjects = true
+                                curMat = null
+                                curObjIsExtrusion = false
+                                curBevelLayer = -1
+                            }
+                            !inObjects && curMat == null -> {
+                                if (tag == 52 && len == 4) {
+                                    val v = bb.getFloat(pos)
+                                    if (v.isFinite()) headerEnvExposure = v.coerceIn(0f, 5f)
+                                } else if (tag == 63 && len == 12) {
+                                    val r = (bb.getFloat(pos).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+                                    val g = (bb.getFloat(pos + 4).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+                                    val b = (bb.getFloat(pos + 8).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+                                    headerEnvTintHex = formatColor((0xFF shl 24) or (r shl 16) or (g shl 8) or b)
+                                }
+                            }
+                            curMat != null -> {
+                                when (tag) {
+                                    510 -> if (len == 4) curMat.stdDiffuseHex = rgbaBytesToHex(raw, pos)
+                                    513 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdSpecular = it }
+                                    514 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdShininess = it }
+                                    516 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.illumination = it }
+                                    650 -> if (len == 4) curMat.physActive = bb.getFloat(pos) > 0.5f
+                                    652 -> if (len == 4) curMat.physDiffuseHex = rgbaBytesToHex(raw, pos)
+                                    653 -> if (len == 4) curMat.physSpecHex = rgbaBytesToHex(raw, pos)
+                                    654 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.physRoughness = it }
+                                    655 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.physReflectivity = it }
+                                    656 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.physMetallic = it }
+                                    658 -> if (len == 4) curMat.physTintHex = rgbaBytesToHex(raw, pos)
+                                }
+                            }
+                            inObjects -> {
+                                if ((tag == 101 || tag == 102) && len > 0) {
+                                    val end = (pos + len).let { if (raw[it - 1] == 0.toByte()) it - 1 else it }
+                                    val name = String(raw, pos, (end - pos).coerceAtLeast(0), Charsets.US_ASCII)
+                                    if (name.startsWith("Extrusion Model")) curObjIsExtrusion = true
+                                } else if (curObjIsExtrusion) {
+                                    when (tag) {
+                                        160 -> if (len == 4) curBevelLayer = bb.getInt(pos)
+                                        161 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Extrude = it }
+                                        163 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Depth = it }
+                                        164 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Size = it }
+                                        165 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Curve = it }
+                                        167 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Segments = it }
+                                        200 -> if (len == 4) {
+                                            val matIdx = bb.getInt(pos)
+                                            if (slot0MatIdx == null) slot0MatIdx = matIdx
+                                            else if (slot1MatIdx == null) slot1MatIdx = matIdx
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        pos += len
+                    }
+
+                    slot0MatIdx?.let { materials.getOrNull(it) }?.let { m ->
+                        val resolvedDiffuse = if (m.physActive) {
+                            when {
+                                m.physTintHex != null && m.physTintHex != "#ffffffff" -> m.physTintHex
+                                m.physDiffuseHex != null && m.physDiffuseHex != "#ff000000" -> m.physDiffuseHex
+                                m.physSpecHex != null -> m.physSpecHex
+                                else -> m.stdDiffuseHex
+                            }
+                        } else {
+                            m.stdDiffuseHex
+                        }
+                        if (resolvedDiffuse != null) {
+                            setProp("diffuseColor", "color", resolvedDiffuse, overrideExisting = true)
+                        }
+                        m.physSpecHex?.let { setProp("specularColor", "color", it, overrideExisting = true) }
+                        m.stdSpecular?.let { setProp("specular", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 10f)))) }
+                        m.stdShininess?.let { setProp("shininess", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 10f)))) }
+                        m.illumination?.let { setProp("illumination", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 5f)))) }
+                        if (m.physActive) {
+                            m.physMetallic?.let { setProp("metallic", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 1f))), overrideExisting = true) }
+                            m.physRoughness?.let { setProp("roughness", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 1f))), overrideExisting = true) }
+                            m.physReflectivity?.let { setProp("reflectivity", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 2f))), overrideExisting = true) }
+                        }
+                    }
+                    slot1MatIdx?.takeIf { it != slot0MatIdx }?.let { materials.getOrNull(it) }?.let { m1 ->
+                        val trimHex = when {
+                            m1.physActive && m1.physDiffuseHex != null -> m1.physDiffuseHex
+                            m1.physActive && m1.physTintHex != null && m1.physTintHex != "#ffffffff" -> m1.physTintHex
+                            else -> m1.stdDiffuseHex
+                        }
+                        if (trimHex != null) {
+                            setProp("bevelColor", "color", trimHex, overrideExisting = true)
+                        }
+                    }
+
+                    bevel0Extrude?.let { setProp("extrude", "float", formatFloats(floatArrayOf(it))) }
+                    bevel0Size?.let { setProp("bevelSize", "float", formatFloats(floatArrayOf(it))) }
+                    bevel0Depth?.let { setProp("bevelDepth", "float", formatFloats(floatArrayOf(it))) }
+                    bevel0Curve?.let { setProp("bevelCurve", "float", formatFloats(floatArrayOf(it))) }
+                    bevel0Segments?.let { setProp("bevelSegments", "float", formatFloats(floatArrayOf(it))) }
+                }
+            }
+
+            val paramsB64 = cenas.optStr("parametros")
+            if (paramsB64.isNotEmpty()) {
+                val paramsText = runCatching { Base64.getDecoder().decode(paramsB64).toString(Charsets.UTF_8) }.getOrNull()
+                if (!paramsText.isNullOrEmpty()) {
+                    for (rawLine in paramsText.lineSequence()) {
+                        val line = rawLine.trim()
+                        if (line.isEmpty()) continue
+                        val parts = line.split(' ')
+                        if (parts.size < 3) continue
+                        val tag = parts[0].toIntOrNull() ?: continue
+                        val v0 = parts[2].toFloatOrNull()?.takeIf { it.isFinite() } ?: continue
+                        when (tag) {
+                            185 -> setProp("groupSize", "float", formatFloats(floatArrayOf(v0)))
+                            1702 -> {
+                                val v1 = parts.getOrNull(3)?.toFloatOrNull()?.takeIf { it.isFinite() }
+                                if (abs(v0) > 1e-4f) setProp("worldPosX", "float", formatFloats(floatArrayOf(v0)))
+                                if (v1 != null && abs(v1) > 1e-4f) setProp("worldPosY", "float", formatFloats(floatArrayOf(v1)))
+                            }
+                            1703 -> if (abs(v0) > 1e-4f) setProp("worldPosZ", "float", formatFloats(floatArrayOf(v0)))
+                            1706 -> setProp("worldRotX", "float", formatFloats(floatArrayOf(v0)))
+                            1707 -> setProp("worldRotY", "float", formatFloats(floatArrayOf(v0)))
+                            1708 -> setProp("worldRotZ", "float", formatFloats(floatArrayOf(v0)))
+                            1709 -> setProp("worldScale", "float", formatFloats(floatArrayOf(v0)))
+                            1254 -> {
+                                val cur = floatVal("lighting")?.roundToInt() ?: 0
+                                val parsed = v0.roundToInt().coerceIn(0, 20)
+                                if (cur == 0 && parsed > 0) setProp("lighting", "float", "$parsed", overrideExisting = true)
+                            }
+                            1257 -> setProp("lightBrightness", "float", formatFloats(floatArrayOf(v0)))
+                            1268 -> setProp("compLights", "bool", (v0 >= 0.5f).toString())
+                            1277 -> setProp("gamma", "float", formatFloats(floatArrayOf(v0)))
+                        }
+                    }
+                }
+            }
+        }
+
+        headerEnvExposure?.let { setProp("envExposure", "float", formatFloats(floatArrayOf(it))) }
+
+        val ambRefUuid = ef.optJSONObject("layerRefs")?.optStr("ambiente").orEmpty()
+        val ambLayer = ambRefUuid.takeIf { it.isNotEmpty() }?.let { layersByUuid[it] }
+        val ambColorHex = ambLayer?.optJSONObject("content")?.let { c ->
+            novaColorHex(c.optJSONObject("color")?.optJSONArray("staticValue") ?: c.optJSONArray("color"))
+                ?: novaColorHex(c.optJSONObject("fill")?.optJSONArray("staticValue") ?: c.optJSONArray("fill"))
+        }
+        (ambColorHex ?: headerEnvTintHex)?.let { setProp("envTint", "color", it) }
     }
 
     private fun convertLegacyPuddleParam(key: String, paramObj: JSONObject, durUs: Long): XmlNode? = when (key) {

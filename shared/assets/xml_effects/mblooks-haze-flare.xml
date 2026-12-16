@@ -52,53 +52,63 @@
     <shader><![CDATA[
 vec3 toLin(vec3 c) {
     c = max(c, vec3(0.0));
-    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)), step(vec3(0.04045), c));
 }
 vec3 toSrgb(vec3 c) {
     c = max(c, vec3(0.0));
-    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+    return clamp(mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
 }
 
 void main() {
     vec4 src = texture(inputImg, acScreenNorm);
     vec3 lin = toLin(src.rgb);
-    float spill = clamp(spillage * 0.01, 0.01, 1.0);
-    float reachW = clamp(reach * 0.0033, 0.0, 0.35);
-    float softR = clamp(softness * 0.0015, 0.002, 0.15);
+    float spill = clamp(spillage * 0.01, 0.0, 1.0) * 0.5;
+    if (spill <= 1e-4) {
+        fragColor = src;
+        return;
+    }
+    float reachW = max(reach * 0.0033, 0.02);
+    float softR = clamp(softness * 0.0012, 0.002, 0.12);
 
     vec3 hazeSum = vec3(0.0);
     vec3 reflSum = vec3(0.0);
-    float wSum = 0.0;
-    for (int i = 0; i < 10; i++) {
-        float fi = (float(i) + 0.5) / 10.0;
-        // Sample bright side-spillage regions from left/right edges
-        float xL = mix(0.0, spill * 0.45, fi);
-        float xR = mix(1.0, 1.0 - spill * 0.45, fi);
-        float dy = (fi - 0.5) * softR * 2.0;
-        float y = clamp(acScreenNorm.y + dy, 0.0, 1.0);
-        vec3 sL = toLin(texture(inputImg, vec2(xL, y)).rgb);
-        vec3 sR = toLin(texture(inputImg, vec2(xR, y)).rgb);
-        float wL = exp(-max(0.0, acScreenNorm.x - xL) / max(reachW, 0.04));
-        float wR = exp(-max(0.0, xR - acScreenNorm.x) / max(reachW, 0.04));
-        hazeSum += sL * wL + sR * wR;
-        if (reflection) {
-            float rx = 1.0 - acScreenNorm.x;
-            float wRefL = exp(-max(0.0, rx - xL) / max(reachW, 0.04));
-            float wRefR = exp(-max(0.0, xR - rx) / max(reachW, 0.04));
-            reflSum += sL * wRefL + sR * wRefR;
+    float normSum = 0.0;
+    for (int ix = 0; ix < 6; ix++) {
+        float fx = (float(ix) + 0.5) / 6.0;
+        // Side-strip matte tapers smoothly from 1 at frame edge to 0 at spill width
+        float sideMatte = 1.0 - smoothstep(0.0, 1.0, fx);
+        float xL = fx * spill;
+        float xR = 1.0 - fx * spill;
+        float wL = exp(-abs(acScreenNorm.x - xL) / reachW);
+        float wR = exp(-abs(xR - acScreenNorm.x) / reachW);
+        for (int iy = -1; iy <= 1; iy++) {
+            float dy = float(iy) * softR;
+            float wy = (iy == 0) ? 0.5 : 0.25;
+            float y = clamp(acScreenNorm.y + dy, 0.0, 1.0);
+            vec3 sL = toLin(texture(inputImg, vec2(xL, y)).rgb) * sideMatte;
+            vec3 sR = toLin(texture(inputImg, vec2(xR, y)).rgb) * sideMatte;
+            hazeSum += (sL * wL + sR * wR) * wy;
+            if (reflection) {
+                float rx = 1.0 - acScreenNorm.x;
+                float wRefL = exp(-abs(rx - xL) / reachW);
+                float wRefR = exp(-abs(xR - rx) / reachW);
+                reflSum += (sL * wRefL + sR * wRefR) * wy;
+            }
+            normSum += wy;
         }
-        wSum += 1.0;
     }
-    vec3 haze = (hazeSum / max(wSum, 1.0)) * 1.1 * exp2(exposure) * vec3(tintRed, tintGreen, tintBlue);
+    float invNorm = (spill / 0.5) / max(normSum, 1.0) * 0.35;
+    vec3 tint = vec3(tintRed, tintGreen, tintBlue);
+    vec3 haze = hazeSum * invNorm * 1.1 * exp2(exposure) * tint;
     if (reflection) {
-        haze += (reflSum / max(wSum, 1.0)) * exp2(reflectionExposure) * vec3(tintRed, tintGreen, tintBlue) * 0.6;
+        haze += reflSum * invNorm * exp2(reflectionExposure) * tint;
     }
     // Matte box attenuation outside rounded central rectangle
     vec2 boxHalf = vec2(max(matteBoxSize * 0.0048, 0.02));
     vec2 q = abs(acScreenNorm - vec2(0.5)) - boxHalf;
     float boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
     float outside = smoothstep(-0.08, 0.12, boxDist);
-    float shade = 1.0 - outside * clamp(matteBoxShade * 0.01, 0.0, 1.0) * 0.75;
+    float shade = 1.0 - outside * clamp(matteBoxShade * 0.01, 0.0, 1.0);
     vec3 outLin = lin + haze * shade;
     fragColor = vec4(toSrgb(outLin), src.a);
 }

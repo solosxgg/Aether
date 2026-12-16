@@ -62,7 +62,8 @@ void main() {
     vec2 p = acBufferNoPonto(acScreenNorm);
     vec2 ctr = vec2(0.5 + centerX * 0.01, 0.5 + centerY * 0.01);
     vec2 d = (p - ctr) * vec2(acAspect / max(aspect, 0.05), 1.0);
-    float dist = length(d) / max(radius * 0.5, 1e-4);
+    float halfDiag = length(vec2(0.5 * acAspect, 0.5));
+    float dist = length(d) / max(radius * halfDiag, 1e-4);
     float mask = smoothstep(1.0 - clamp(spread, 0.01, 1.0), 1.0, dist);
     if (mask <= 0.001) {
         fragColor = src;

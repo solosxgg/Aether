@@ -4201,7 +4201,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             continue;
         }
 
-        if (inLooksBlock && def.id.compare(0, 19, "nova.effect.mblooks.") != 0) {
+        if (inLooksBlock && def.id.rfind("nova.effect.mblooks.", 0) != 0) {
             flushLooksBlock();
         }
 
@@ -5264,7 +5264,23 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 }
 
                 for (const auto& sw : targetSwaps) {
+                    TexBuffer* oldBuf = texMap[sw.first];
                     texMap[sw.first] = sw.second;
+                    if (oldBuf && oldBuf != sw.second &&
+                        oldBuf != chainInBuf && oldBuf != chainBackdropBuf &&
+                        oldBuf != looksEntryBuf && oldBuf != srcRawBuf &&
+                        oldBuf != finalRawBuf) {
+                        bool stillReferenced = false;
+                        for (const auto& kv : texMap) {
+                            if (kv.second == oldBuf) {
+                                stillReferenced = true;
+                                break;
+                            }
+                        }
+                        if (!stillReferenced) {
+                            oldBuf->inUse = false;
+                        }
+                    }
                 }
             }
 

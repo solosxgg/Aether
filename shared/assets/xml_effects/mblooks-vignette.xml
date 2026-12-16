@@ -71,7 +71,8 @@ void main() {
     vec2 p = acBufferNoPonto(acScreenNorm);
     vec2 ctr = vec2(0.5) + vec2(centerX, centerY) * 0.01;
     vec2 d = (p - ctr) * vec2(acAspect / max(aspect, 0.05), 1.0);
-    float rNorm = length(d) / max(radius * 0.5, 1e-4);
+    float halfDiag = length(vec2(0.5 * acAspect, 0.5));
+    float rNorm = length(d) / max(radius * halfDiag, 1e-4);
     float t = (1.0 - rNorm) / max(spread, 1e-3);
     float m = sCurveMask(t, falloff);
     vec3 g = mix(vec3(red, green, blue), vec3(1.0), m);

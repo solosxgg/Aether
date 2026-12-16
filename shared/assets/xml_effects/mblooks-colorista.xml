@@ -299,15 +299,21 @@ vec3 hsv2rgb(vec3 c) {
 float zoneW(float l, float c, float w) {
     return max(0.0, 1.0 - abs(l - c) / w);
 }
+float catmullRom4(float pm1, float p0, float p1, float p2, float t) {
+    float t2 = t * t;
+    float t3 = t2 * t;
+    return 0.5 * ((2.0 * p0) + (-pm1 + p1) * t + (2.0 * pm1 - 5.0 * p0 + 4.0 * p1 - p2) * t2 + (-pm1 + 3.0 * p0 - 3.0 * p1 + p2) * t3);
+}
 float evalCurve(float x, float cCon, float cSh, float cMi, float cHi,
                 float o1, float o2, float o3, float o4, float o5) {
     float y = clamp(x, 0.0, 1.0);
-    // Offset control points at 0, 0.25, 0.5, 0.75, 1.0 (smooth piecewise linear/Hermite)
     float p0 = o1, p1 = 0.25 + o2, p2 = 0.5 + o3, p3 = 0.75 + o4, p4 = 1.0 + o5;
-    if (y < 0.25) y = mix(p0, p1, smoothstep(0.0, 0.25, y));
-    else if (y < 0.5) y = mix(p1, p2, smoothstep(0.25, 0.5, y));
-    else if (y < 0.75) y = mix(p2, p3, smoothstep(0.5, 0.75, y));
-    else y = mix(p3, p4, smoothstep(0.75, 1.0, y));
+    float pm1 = 2.0 * p0 - p1;
+    float p5 = 2.0 * p4 - p3;
+    if (y < 0.25) y = catmullRom4(pm1, p0, p1, p2, y * 4.0);
+    else if (y < 0.5) y = catmullRom4(p0, p1, p2, p3, (y - 0.25) * 4.0);
+    else if (y < 0.75) y = catmullRom4(p1, p2, p3, p4, (y - 0.5) * 4.0);
+    else y = catmullRom4(p2, p3, p4, p5, (y - 0.75) * 4.0);
 
     float omx = 1.0 - clamp(x, 0.0, 1.0);
     float cx = clamp(x, 0.0, 1.0);
@@ -345,12 +351,12 @@ float evalMasterPoints(float x) {
         float px = clamp(xs[i], prevX + 1e-4, 1.0);
         float py = clamp(px + ys[i], 0.0, 1.0);
         if (cx <= px) {
-            return mix(prevY, py, smoothstep(prevX, px, cx));
+            return mix(prevY, py, clamp((cx - prevX) / max(px - prevX, 1e-4), 0.0, 1.0));
         }
         prevX = px;
         prevY = py;
     }
-    return mix(prevY, 1.0, smoothstep(prevX, 1.0, cx));
+    return mix(prevY, 1.0, clamp((cx - prevX) / max(1.0 - prevX, 1e-4), 0.0, 1.0));
 }
 void main() {
     vec4 src = texture(inputImg, acScreenNorm);

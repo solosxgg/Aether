@@ -47,7 +47,12 @@
           reflexo e a luz indireta do material Physical. Sem camada, o ambiente fica apagado, como no Element com o
           mapa faltando. Os mapas da Video Copilot não vão no app: quem tem os arquivos importa a imagem como camada.
         -->
-        <texture id="ambiente" src="layer" group="Ambiente 360°" label="Mapa de ambiente (360°)" empty="transparent" />
+        <texture id="ambiente" src="layer" group="Environment 360°" label="Environment Map (360°)" empty="transparent" />
+        <color id="envTint" group="Environment 360°" label="Environment Tint" default="#FFFFFFFF" />
+        <slider id="envExposure" group="Environment 360°" label="Environment Exposure"
+                default="1.0" min="0.0" max="5.0" step="0.05" snap="1.0" />
+        <slider id="envRotation" group="Environment 360°" label="Environment Rotation" type="angle"
+                default="0.0" min="-360.0" max="360.0" step="1.0" snap="0.0" />
 
         <!--
           ======================= A extrusão =======================
@@ -72,15 +77,21 @@
 
           O Particle Size do Group 1 (185) e o World Transform (1706 a 1709): o tamanho e o giro do objeto inteiro.
         -->
-        <slider id="groupSize" group="Transformação" label="Tamanho"
+        <slider id="groupSize" group="Transform" label="Size"
                 default="10.0" min="0.0" max="1000.0" step="0.1" snap="10.0" />
-        <slider id="worldScale" group="Transformação" label="Escala"
+        <slider id="worldScale" group="Transform" label="Scale"
                 default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
-        <slider id="worldRotX" group="Transformação" label="Rotação X" type="angle"
+        <slider id="worldPosX" group="Transform" label="Position X"
+                default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="worldPosY" group="Transform" label="Position Y"
+                default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="worldPosZ" group="Transform" label="Position Z"
+                default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="worldRotX" group="Transform" label="Rotation X" type="angle"
                 default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <slider id="worldRotY" group="Transformação" label="Rotação Y" type="angle"
+        <slider id="worldRotY" group="Transform" label="Rotation Y" type="angle"
                 default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <slider id="worldRotZ" group="Transformação" label="Rotação Z" type="angle"
+        <slider id="worldRotZ" group="Transform" label="Rotation Z" type="angle"
                 default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
 
         <!--
@@ -89,12 +100,22 @@
           A cor entra na etiqueta 510 da cena (o `diffuseColor` do Standard Shader); a conversão em bloco
           do shader é a do plugin (`BlocoDoMaterial`, igual à função dele em 322 casos).
         -->
-        <color id="diffuseColor" group="Material" label="Cor" default="#FFFFFF" />
+        <color id="diffuseColor" group="Material" label="Color" default="#FFFFFFFF" />
+        <color id="specularColor" group="Material" label="Specular Color" default="#FFFFFFFF" />
         <!-- na unidade da cena (o importador copia o valor do preset cru): o "3D Text 1" usa 1 e 0,5 -->
-        <slider id="specular" group="Material" label="Especular"
+        <slider id="specular" group="Material" label="Specular"
                 default="1.0" min="0.0" max="10.0" step="0.05" snap="1.0" />
-        <slider id="shininess" group="Material" label="Brilho especular"
+        <slider id="shininess" group="Material" label="Glossiness"
                 default="0.5" min="0.0" max="10.0" step="0.05" snap="0.5" />
+        <slider id="metallic" group="Material" label="Metallic"
+                default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="roughness" group="Material" label="Roughness"
+                default="0.25" min="0.0" max="1.0" step="0.01" snap="0.25" />
+        <slider id="reflectivity" group="Material" label="Reflectivity"
+                default="0.5" min="0.0" max="2.0" step="0.01" snap="0.5,1.0" />
+        <slider id="illumination" group="Material" label="Illumination"
+                default="0.0" min="0.0" max="5.0" step="0.05" snap="0.0" />
+        <color id="bevelColor" group="Material" label="Bevel Trim Color" default="#00000000" />
 
         <!--
           ======================= A luz =======================
@@ -103,11 +124,16 @@
           para `assets/element3d/luzes.bin`; os nomes são os dele. "Nenhuma" com as luzes da composição
           desligadas deixa o Element com a luz padrão dele.
         -->
-        <selector id="lighting" group="Luz" label="Iluminação" default="1"
-                  options="Nenhuma|Single Light|Clean Blue|Warm|Spot|Spot Blue|Sun|Sun Set|Basic|Dramatic|Cinema|Stylized|360|Product|Aqua|Underwater|Natural|Dark|Red|100 Ambient|SSS" />
-        <slider id="lightBrightness" group="Luz" label="Brilho da luz"
+        <selector id="lighting" group="Light" label="Lighting" default="1"
+                  options="None|Single Light|Clean Blue|Warm|Spot|Spot Blue|Sun|Sun Set|Basic|Dramatic|Cinema|Stylized|360|Product|Aqua|Underwater|Natural|Dark|Red|100 Ambient|SSS" />
+        <slider id="lightBrightness" group="Light" label="Light Brightness"
                 default="100.0" min="0.0" max="1000.0" step="1.0" snap="100.0" />
-        <switch id="compLights" group="Luz" label="Usar as luzes da composição" default="true" />
+        <color id="lightColor" group="Light" label="Light Tint" default="#FFFFFFFF" />
+        <slider id="lightAngle" group="Light" label="Light Angle" type="angle"
+                default="0.0" min="-360.0" max="360.0" step="1.0" snap="0.0" />
+        <slider id="ambientLevel" group="Light" label="Ambient Light"
+                default="1.0" min="0.0" max="4.0" step="0.05" snap="1.0" />
+        <switch id="compLights" group="Light" label="Use Comp Lights" default="true" />
 
         <!--
           ======================= A saída =======================
@@ -320,33 +346,57 @@ void lightRig(int id, out vec3 dir1, out vec3 col1, out vec3 dir2, out vec3 col2
 }
 
 vec3 sampleEnv(vec3 r) {
-    vec2 envUv = vec2(atan(r.z, r.x) / (2.0 * PI) + 0.5, acos(clamp(r.y, -1.0, 1.0)) / PI);
+    vec3 rr = rotY(radians(envRotation)) * r;
+    vec2 rxz = (abs(rr.x) + abs(rr.z) > 1e-5) ? vec2(rr.z, rr.x) : vec2(0.0, 1.0);
+    vec2 envUv = vec2(atan(rxz.x, rxz.y) / (2.0 * PI) + 0.5, acos(clamp(rr.y, -1.0, 1.0)) / PI);
     vec4 env = texture(ambiente, envUv);
-    if (env.a > 0.01) return env.rgb;
-    float sky = clamp(r.y * 0.5 + 0.5, 0.0, 1.0);
-    return mix(vec3(0.10, 0.12, 0.16), vec3(0.75, 0.82, 0.92), pow(sky, 1.8));
+    vec3 tint = max(envTint.rgb, vec3(0.0));
+    float expScale = max(envExposure, 0.0);
+    if (env.a > 0.01) return env.rgb * tint * expScale;
+    float sky = clamp(rr.y * 0.5 + 0.5, 0.0, 1.0);
+    float band = smoothstep(0.42, 0.55, sky) - smoothstep(0.55, 0.72, sky);
+    vec3 studio = mix(vec3(0.05, 0.07, 0.11), vec3(0.70, 0.80, 0.94), pow(max(sky, 1e-6), 1.8))
+                + vec3(0.32, 0.36, 0.42) * band;
+    return studio * tint * expScale;
 }
 
 vec3 shadeSurface(vec3 baseCol, vec3 normal, vec3 viewDir, float specAmt, float shinPow, float envAmt) {
     vec3 d1, c1, d2, c2, amb;
     lightRig(lighting, d1, c1, d2, c2, amb);
+    mat3 lRot = rotY(radians(lightAngle));
+    d1 = normalize(lRot * d1);
+    d2 = normalize(lRot * d2);
     float bright = clamp(lightBrightness / 100.0, 0.0, 4.0);
+    vec3 lTint = max(lightColor.rgb, vec3(0.0));
+    c1 *= lTint;
+    c2 *= lTint;
+    amb *= max(ambientLevel, 0.0);
     vec3 n = normalize(normal);
+
+    float rough = clamp(roughness, 0.02, 1.0);
+    float effPow = max(mix(160.0, 6.0, rough) * clamp(shinPow / 48.0, 0.25, 2.5), 2.0);
+    float met = clamp(metallic, 0.0, 1.0);
+    float reflGain = clamp(reflectivity, 0.0, 2.0);
+    vec3 specTint = max(specularColor.rgb, vec3(0.0));
 
     float ndl1 = max(dot(n, d1), 0.0);
     float ndl2 = max(dot(n, d2), 0.0);
     vec3 h1 = normalize(d1 + viewDir);
     vec3 h2 = normalize(d2 + viewDir);
-    float sp1 = pow(max(dot(n, h1), 0.0), shinPow) * specAmt;
-    float sp2 = pow(max(dot(n, h2), 0.0), shinPow) * specAmt * 0.5;
-    float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+    float sp1 = pow(max(dot(n, h1), 1e-6), effPow) * specAmt;
+    float sp2 = pow(max(dot(n, h2), 1e-6), effPow) * specAmt * 0.5;
+    float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
+    float fresnel = pow(max(1.0 - ndv, 1e-6), 3.0);
 
     vec3 refl = reflect(-viewDir, n);
-    vec3 envCol = sampleEnv(refl) * mix(0.18, 0.65, fresnel) * envAmt;
+    vec3 envTintMix = mix(specTint, mix(baseCol, specTint, 0.55), met);
+    vec3 envCol = sampleEnv(refl) * envTintMix * mix(0.14, 0.85, fresnel) * envAmt * reflGain;
 
-    vec3 lit = baseCol * (amb + (c1 * ndl1 + c2 * ndl2) * bright)
-             + (c1 * sp1 + c2 * sp2) * bright * 0.65
-             + envCol * bright;
+    float diffWeight = mix(1.0, 0.22, met);
+    vec3 lit = baseCol * diffWeight * (amb + (c1 * ndl1 + c2 * ndl2) * bright)
+             + (c1 * sp1 + c2 * sp2) * specTint * bright * mix(0.65, 1.15, met)
+             + envCol * max(bright, 0.35)
+             + baseCol * max(illumination, 0.0);
     return max(lit, vec3(0.0));
 }
 
@@ -366,7 +416,7 @@ vec2 applyDeform(vec2 p) {
     }
     if (taper && abs(taperAmount) > 0.001) {
         float t = taperSymmetrical ? abs(q.y) : (q.y + 0.5);
-        float f = max(0.25, 1.0 + taperAmount * pow(clamp(t, 0.0, 2.0), max(0.25, 1.0 + taperCurve * 0.25)));
+        float f = max(0.25, 1.0 + taperAmount * pow(max(clamp(t, 0.0, 2.0), 1e-6), max(0.25, 1.0 + taperCurve * 0.25)));
         q.x /= f;
     }
     if (noise && abs(noiseIntensity) > 0.001) {
@@ -411,13 +461,14 @@ void main() {
 
     // Pass 1: 3D bevel + perspective extrusion + lighting
     vec2 center = acPontoNoBuffer(vec2(0.5, 0.5));
-    float scale = max((groupSize / 10.0) * worldScale, 0.05);
+    vec2 posShift = vec2(worldPosX, -worldPosY) * px;
+    float scale = max((groupSize / 10.0) * worldScale * exp(-worldPosZ * 0.0005), 0.05);
     float aspect = acResolution.x / max(acResolution.y, 1.0);
 
     mat3 R = rotZ(radians(worldRotZ)) * rotY(radians(worldRotY)) * rotX(radians(worldRotX));
     mat3 invR = transpose(R);
 
-    vec2 pScreen = (acScreenNorm - center) / scale;
+    vec2 pScreen = (acScreenNorm - (center + posShift)) / scale;
     pScreen.x *= aspect;
     pScreen = applyDeform(pScreen);
 
@@ -458,6 +509,10 @@ void main() {
             vec3 worldN = normalize(R * localN);
 
             vec3 albedo = mix(max(texC.rgb, vec3(0.14)) * diffuseColor.rgb, diffuseColor.rgb, 0.35);
+            if (bevelColor.a > 0.01 && edge < 0.32) {
+                float rimW = (1.0 - smoothstep(0.08, 0.32, edge)) * bevelColor.a;
+                albedo = mix(albedo, bevelColor.rgb, rimW);
+            }
             vec3 shaded = shadeSurface(albedo, worldN, viewDir, specAmt, shinPow, envAmt);
             frontColor = vec4(shaded, texC.a);
         }
@@ -488,6 +543,9 @@ void main() {
                 vec3 sideWorldN = normalize(R * sideLocalN);
 
                 vec3 sideAlbedo = mix(max(texS.rgb, vec3(0.14)) * diffuseColor.rgb, diffuseColor.rgb, 0.40);
+                if (bevelColor.a > 0.01) {
+                    sideAlbedo = mix(sideAlbedo, bevelColor.rgb, bevelColor.a * 0.35);
+                }
                 float depthAO = mix(0.88, 0.26, frac);
                 vec3 shadedSide = shadeSurface(sideAlbedo * depthAO, sideWorldN, viewDir, specAmt * 0.8, shinPow * 0.7, envAmt * 0.6);
                 sideColor = vec4(shadedSide, sdfS.r);

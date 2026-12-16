@@ -415,4 +415,123 @@ class NovaImporterTest {
         assertEquals(null, report.sections.firstOrNull { it.first == txt(R.string.library_report_unknown) })
         assertEquals(null, report.sections.firstOrNull { it.first == txt(R.string.library_report_cannot_run) })
     }
+
+    @Test fun decodesElement3dCenasAndEnvironmentLayerRef() {
+        val buf = ByteArrayOutputStream()
+        fun writeTagBytes(tag: Int, bytes: ByteArray) {
+            val hdr = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            hdr.putShort(tag.toShort())
+            hdr.putShort(bytes.size.toShort())
+            buf.write(hdr.array())
+            buf.write(bytes)
+        }
+        fun writeTagFloat(tag: Int, v: Float) {
+            val b = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putFloat(v).array()
+            writeTagBytes(tag, b)
+        }
+        fun writeTagInt(tag: Int, v: Int) {
+            val b = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(v).array()
+            writeTagBytes(tag, b)
+        }
+
+        buf.write(byteArrayOf('E'.code.toByte(), 'M'.code.toByte(), 'S'.code.toByte(), 4))
+        writeTagFloat(52, 1.35f)
+        // Material 0: blue_glass (Physical PBR)
+        writeTagBytes(500, byteArrayOf(0))
+        writeTagBytes(501, "blue_glass\u0000".toByteArray(Charsets.US_ASCII))
+        writeTagFloat(650, 1.0f)
+        writeTagBytes(652, byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))
+        writeTagBytes(653, byteArrayOf(0x00, 0x83.toByte(), 0xFF.toByte(), 0xFF.toByte()))
+        writeTagFloat(654, 0.04f)
+        writeTagFloat(655, 1.0f)
+        writeTagFloat(656, 1.0f)
+        writeTagBytes(658, byteArrayOf(0x36, 0x6A, 0xB1.toByte(), 0xFF.toByte()))
+        // Material 1: black bevel trim
+        writeTagBytes(500, byteArrayOf(0))
+        writeTagBytes(501, "Gold\u0000".toByteArray(Charsets.US_ASCII))
+        writeTagFloat(650, 1.0f)
+        writeTagBytes(652, byteArrayOf(0x00, 0x00, 0x00, 0xFF.toByte()))
+        // Extrusion Model object referencing material 0 and 1
+        writeTagBytes(100, byteArrayOf(0))
+        writeTagBytes(101, "Extrusion Model.extrusion\u0000".toByteArray(Charsets.US_ASCII))
+        writeTagInt(200, 0)
+        writeTagInt(200, 1)
+
+        val sceneB64 = java.util.Base64.getEncoder().encodeToString(buf.toByteArray())
+        val paramsB64 = java.util.Base64.getEncoder().encodeToString(
+            "185 s 20.9\n1254 s 2.0\n1702 px 12.5 -8.0\n1703 s 40.0\n".toByteArray(Charsets.UTF_8),
+        )
+        val projectJson = """
+        {
+          "name": "E3dTest",
+          "width": 1080,
+          "height": 1920,
+          "fpsNumerator": 30,
+          "fpsDenominator": 1,
+          "durationUs": 1000000,
+          "background": [0.0, 0.0, 0.0, 1.0],
+          "layers": [
+            {
+              "id": "env1",
+              "name": "EnvSolid",
+              "startUs": 0,
+              "endUs": 1000000,
+              "visible": false,
+              "locked": false,
+              "blendMode": 0,
+              "content": {"kind": "solid", "color": {"kind": "COLOR", "staticValue": [0.2, 0.5, 0.95, 1.0], "keys": []}},
+              "transform": {},
+              "effects": []
+            },
+            {
+              "id": "txt1",
+              "name": "Text3D",
+              "startUs": 0,
+              "endUs": 1000000,
+              "visible": true,
+              "locked": false,
+              "blendMode": 0,
+              "content": {"kind": "text", "text": "Text", "fontSize": {"kind": "FLOAT", "staticValue": [96.0], "keys": []}, "color": {"kind": "COLOR", "staticValue": [1.0, 1.0, 1.0, 1.0], "keys": []}},
+              "transform": {},
+              "effects": [
+                {
+                  "manifestId": "nova.effect.aeelement",
+                  "enabled": true,
+                  "values": {
+                    "extrude": {"kind": "FLOAT", "staticValue": [1.0], "keys": []},
+                    "bevelSize": {"kind": "FLOAT", "staticValue": [0.29], "keys": []},
+                    "lighting": {"kind": "INT", "staticValue": [0.0], "keys": []},
+                    "diffuseColor": {"kind": "COLOR", "staticValue": [1.0, 0.0, 0.0, 1.0], "keys": []}
+                  },
+                  "layerRefs": {"ambiente": "env1"},
+                  "cenas": {"scene": "$sceneB64", "parametros": "$paramsB64"}
+                }
+              ]
+            }
+          ]
+        }
+        """.trimIndent()
+        val archive = zip(listOf("nova-project" to ByteArray(0), "projeto.json" to projectJson.toByteArray()))
+        val store = ProjectStore(tmp.newFolder())
+        val supported = setOf("nova.effect.aeelement")
+        val importer = Importer(store, exists = { true }, canRun = { it in supported }, hasFont = { true })
+        val report = importer.import { ByteArrayInputStream(archive) }.single()
+        val scene = store.load(report.id)!!.node
+        val txtNode = scene.children.first { it["label"] == "Text3D" }
+        val e3d = txtNode.children.first { it.name == "effect" && it["id"] == "nova.effect.aeelement" }
+        fun prop(name: String): String? = e3d.children.firstOrNull { it["name"] == name }?.get("value")
+        assertEquals("#ff366ab1", prop("diffuseColor"))
+        assertEquals("#ff0083ff", prop("specularColor"))
+        assertEquals("#ff000000", prop("bevelColor"))
+        assertEquals("1.000000", prop("metallic"))
+        assertEquals("0.040000", prop("roughness"))
+        assertEquals("1.000000", prop("reflectivity"))
+        assertEquals("20.900000", prop("groupSize"))
+        assertEquals("2", prop("lighting"))
+        assertEquals("1.350000", prop("envExposure"))
+        assertEquals("#ff3380f2", prop("envTint"))
+        assertEquals("12.500000", prop("worldPosX"))
+        assertEquals("-8.000000", prop("worldPosY"))
+        assertEquals("40.000000", prop("worldPosZ"))
+    }
 }

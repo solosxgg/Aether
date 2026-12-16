@@ -202,15 +202,22 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+float catmullRom4(float pm1, float p0, float p1, float p2, float t) {
+    float t2 = t * t;
+    float t3 = t2 * t;
+    return 0.5 * ((2.0 * p0) + (-pm1 + p1) * t + (2.0 * pm1 - 5.0 * p0 + 4.0 * p1 - p2) * t2 + (-pm1 + 3.0 * p0 - 3.0 * p1 + p2) * t3);
+}
 float evalCurve(float x, float cCon, float cSh, float cMi, float cHi,
                 float p1, float p2, float p3, float p4, float p5) {
     float cx = clamp(x, 0.0, 1.0);
     float k0 = p1, k1 = 0.25 + p2, k2 = 0.5 + p3, k3 = 0.75 + p4, k4 = 1.0 + p5;
+    float km1 = 2.0 * k0 - k1;
+    float k5 = 2.0 * k4 - k3;
     float y;
-    if (cx < 0.25) y = mix(k0, k1, smoothstep(0.0, 0.25, cx));
-    else if (cx < 0.5) y = mix(k1, k2, smoothstep(0.25, 0.5, cx));
-    else if (cx < 0.75) y = mix(k2, k3, smoothstep(0.5, 0.75, cx));
-    else y = mix(k3, k4, smoothstep(0.75, 1.0, cx));
+    if (cx < 0.25) y = catmullRom4(km1, k0, k1, k2, cx * 4.0);
+    else if (cx < 0.5) y = catmullRom4(k0, k1, k2, k3, (cx - 0.25) * 4.0);
+    else if (cx < 0.75) y = catmullRom4(k1, k2, k3, k4, (cx - 0.5) * 4.0);
+    else y = catmullRom4(k2, k3, k4, k5, (cx - 0.75) * 4.0);
 
     float omx = 1.0 - cx;
     float shW = omx * omx;
@@ -244,13 +251,13 @@ float evalMasterPoints(float x) {
         float px = clamp(xs[i], prevX + 1e-4, 1.0);
         float py = clamp(px + ys[i], 0.0, 1.0);
         if (cx <= px) {
-            float u = smoothstep(prevX, px, cx);
+            float u = clamp((cx - prevX) / max(px - prevX, 1e-4), 0.0, 1.0);
             return mix(prevY, py, u) + (x > 1.0 ? (x - 1.0) : 0.0);
         }
         prevX = px;
         prevY = py;
     }
-    float u = smoothstep(prevX, 1.0, cx);
+    float u = clamp((cx - prevX) / max(1.0 - prevX, 1e-4), 0.0, 1.0);
     return mix(prevY, 1.0, u) + (x > 1.0 ? (x - 1.0) : 0.0);
 }
 

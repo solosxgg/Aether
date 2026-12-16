@@ -111,7 +111,7 @@ void main() {
     hsv.y = clamp(hsv.y * (1.0 + (ds + masterSat * 0.5) * 0.01), 0.0, 1.0);
     float lScale = 1.0 + (dl + masterLum * 0.5) * 0.005 * hsv.y;
     hsv.z = clamp(pow(max(hsv.z, 0.0), 2.2) * max(lScale, 0.0), 0.0, 1.0);
-    hsv.z = pow(hsv.z, 1.0 / 2.2);
+    hsv.z = pow(max(hsv.z, 1e-6), 1.0 / 2.2);
     fragColor = vec4(hsv2rgb(hsv), src.a);
 }
     ]]></shader>
