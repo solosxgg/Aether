@@ -13,7 +13,7 @@
     desc="The layer&#x27;s opacity flickers over time, keyframeless (Signal preset)."
     desc-en="The layer's opacity flickers over time, keyframeless (Signal preset)."
     category="distort"
-    stage="transform"
+    stage="screen"
     tags="piscada,piscar,flicker,opacidade,sumir,blink,strobe,estroboscópico,signal,sinal,automático">
 
     <params>
@@ -27,10 +27,14 @@
     </params>
 
     <shader><![CDATA[
-
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    float t = max(0.0, acTime - delay);
+    float u = t * freq + phase;
+    float w = (wave == 0) ? (fract(u) < 0.5 ? 1.0 : 0.0) : (0.5 + 0.5 * sin(u * 6.28318530718));
+    float op = mix(1.0, w, clamp(strength, 0.0, 1.0));
+    vec4 col = texture(inputImg, acScreenNorm);
+    col.a *= clamp(op, 0.0, 1.0);
+    fragColor = col;
 }
-
     ]]></shader>
 </effect>

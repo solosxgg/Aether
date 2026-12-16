@@ -35,7 +35,7 @@
     desc="Trims the start and end of the layer&#x27;s vector outline so it is drawn only partially (Alight Motion&#x27;s Drawing Progress)."
     desc-en="Trims the start and end of the layer's vector outline so it is drawn only partially (Alight Motion's Drawing Progress)."
     category="stylize"
-    stage="vector"
+    stage="screen"
     tags="avanço do desenho,desenho,desenhar,traço,contorno,linha,progresso,aparar,trim paths,drawing progress,stroke,vetor,forma,texto,escrever,alight motion">
 
     <params>
@@ -46,10 +46,34 @@
     </params>
 
     <shader><![CDATA[
-
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 col = texture(inputImg, acScreenNorm);
+    float s = clamp(start * 0.01, 0.0, 1.0);
+    float e = clamp(end * 0.01, 0.0, 1.0);
+    if (e <= s + 1e-4) {
+        fragColor = vec4(0.0);
+        return;
+    }
+    if (s <= 1e-4 && e >= 0.9999) {
+        fragColor = col;
+        return;
+    }
+    float asp = max(acAspect, 1e-4);
+    vec2 p = (acScreenNorm - 0.5) * vec2(asp, 1.0);
+    float ang = (abs(p.x) + abs(p.y) < 1e-5) ? 0.0 : atan(p.x, p.y);
+    float tPos = fract(ang / 6.28318530718 + 0.125);
+    vec2 px = max(acTexelSize, vec2(1e-5));
+    float aR = texture(inputImg, clamp(acScreenNorm + vec2(px.x, 0.0), 0.0, 1.0)).a;
+    float aL = texture(inputImg, clamp(acScreenNorm - vec2(px.x, 0.0), 0.0, 1.0)).a;
+    float aU = texture(inputImg, clamp(acScreenNorm + vec2(0.0, px.y), 0.0, 1.0)).a;
+    float aD = texture(inputImg, clamp(acScreenNorm - vec2(0.0, px.y), 0.0, 1.0)).a;
+    float edgeA = clamp(abs(aR - aL) + abs(aU - aD), 0.0, 1.0);
+    float prog = clamp(tPos - edgeA * 0.015, 0.0, 1.0);
+    float f = 0.012;
+    float maskStart = (s <= 1e-4) ? 1.0 : smoothstep(s - f, s + f, prog);
+    float maskEnd = (e >= 0.9999) ? 1.0 : (1.0 - smoothstep(e - f, e + f, prog));
+    col.a *= maskStart * maskEnd;
+    fragColor = col;
 }
-
     ]]></shader>
 </effect>

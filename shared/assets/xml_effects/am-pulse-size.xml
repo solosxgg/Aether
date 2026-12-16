@@ -44,7 +44,7 @@
     desc="Automatically grows and shrinks the layer repeatedly over time, based on a sine wave or triangular wave (Alight Motion&#x27;s Pulse Size)."
     desc-en="Automatically grows and shrinks the layer repeatedly over time, based on a sine wave or triangular wave (Alight Motion's Pulse Size)."
     category="distort"
-    stage="transform"
+    stage="screen"
     tags="pulso,pulsar,tamanho,escala,crescer,encolher,ampliar,batida,respirar,automático,transformação,pulse,pulse size,alight motion">
 
     <params>
@@ -58,10 +58,25 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float triWave(float x) {
+    return 1.0 - 4.0 * abs(fract(x + 0.25) - 0.5);
 }
 
+vec4 sampleLayer(vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(inputImg, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
+}
+
+void main() {
+    float c = (acTime * freq + phase) * 0.5;
+    float m = (type == 0) ? sin(c * 6.28318530718) : triWave(c);
+    float sc = max(mix(minsize, maxsize, (m + 1.0) * 0.5), 1e-4);
+    vec2 uv = (acScreenNorm - 0.5) / sc + 0.5;
+    fragColor = sampleLayer(uv);
+}
     ]]></shader>
 </effect>

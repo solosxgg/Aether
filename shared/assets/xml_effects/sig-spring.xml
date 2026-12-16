@@ -12,7 +12,7 @@
     desc="The layer&#x27;s scale overshoots elastically and settles, keyframeless (Signal preset)."
     desc-en="The layer's scale overshoots elastically and settles, keyframeless (Signal preset)."
     category="distort"
-    stage="transform"
+    stage="screen"
     tags="mola,spring,elástico,elastic,overshoot,escala,assentar,signal,sinal,automático">
 
     <params>
@@ -25,10 +25,21 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+vec4 sampleLayer(vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(inputImg, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
 }
 
+void main() {
+    float t = max(0.0, acTime - delay);
+    float env = exp(-decay * t);
+    float sc = max(1.0 + (amp * 0.01) * cos(t * freq * 6.28318530718) * env, 0.05);
+    vec2 uv = (acScreenNorm - 0.5) / sc + 0.5;
+    fragColor = sampleLayer(uv);
+}
     ]]></shader>
 </effect>

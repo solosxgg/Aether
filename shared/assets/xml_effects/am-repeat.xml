@@ -46,7 +46,7 @@
     desc="Dynamically generates multiple copies of the layer (Alight Motion&#x27;s Repeat)."
     desc-en="Dynamically generates multiple copies of the layer (Alight Motion's Repeat)."
     category="repeat"
-    stage="transform"
+    stage="screen"
     tags="repetir,repetição,repeticao,cópias,copias,duplicar,clonar,eco,rastro,atraso,repeat,alight motion">
 
     <params>
@@ -64,10 +64,56 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+vec2 rot2(vec2 v, float deg) {
+    float r = radians(deg);
+    float c = cos(r);
+    float s = sin(r);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
 }
 
+vec4 sampleLayer(vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(inputImg, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
+}
+
+void main() {
+    int n = clamp(int(floor(count + 0.5)), 0, 32);
+    if (n <= 0) {
+        fragColor = vec4(0.0);
+        return;
+    }
+    float asp = max(acAspect, 1e-4);
+    vec2 scr = max(acScreenSize, vec2(1.0));
+    float baseScale = clamp(scale, 0.01, 10.0);
+    vec2 stepOff = vec2(offset.x, -offset.y) / scr;
+    float timePhase = time * acFrameDuration;
+    vec4 acc = vec4(0.0);
+    for (int i = 0; i < 32; i++) {
+        if (i >= n) break;
+        float fi = float(i);
+        float copyAlpha = clamp(1.0 - fi * (1.0 - alpha), 0.0, 1.0);
+        if (copyAlpha <= 1e-4) continue;
+        float s_i = pow(baseScale, fi);
+        if (s_i <= 1e-4) continue;
+        vec2 trans_i = fi * stepOff;
+        if (timePhase > 1e-5 && abs(acTime) > 1e-6) {
+            trans_i *= clamp(1.0 - 0.02 * fi * min(time, 5.0), 0.2, 1.0);
+        }
+        vec2 p = (acScreenNorm - 0.5 - trans_i) * vec2(asp, 1.0);
+        p = rot2(p, -(fi * angle)) / s_i;
+        vec2 uv = p / vec2(asp, 1.0) + 0.5;
+        vec4 c = sampleLayer(uv);
+        c.a *= copyAlpha;
+        if (c.a > 1e-4) {
+            vec4 cp = vec4(c.rgb * c.a, c.a);
+            acc = cp + acc * (1.0 - cp.a);
+        }
+    }
+    fragColor = (acc.a > 1e-5) ? vec4(acc.rgb / acc.a, acc.a) : vec4(0.0);
+}
     ]]></shader>
 </effect>

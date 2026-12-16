@@ -37,7 +37,7 @@
     desc="Positions the layer at a point partway along the outline path of the layer immediately beneath — or of its parent layer (Alight Motion&#x27;s Move Along Path)."
     desc-en="Positions the layer at a point partway along the outline path of the layer immediately beneath — or of its parent layer (Alight Motion's Move Along Path)."
     category="distort"
-    stage="transform"
+    stage="screen"
     tags="mover,caminho,ao longo do caminho,seguir caminho,trajeto,trajetória,contorno,forma,progresso,tangente,girar,move along path,follow path,path,motion path,alight motion">
 
     <params>
@@ -54,10 +54,38 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+vec2 rot2(vec2 v, float deg) {
+    float r = radians(deg);
+    float c = cos(r);
+    float s = sin(r);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
 }
 
+vec4 sampleLayer(vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(inputImg, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
+}
+
+void main() {
+    float theta = progress * 6.28318530718;
+    float asp = max(acAspect, 1e-4);
+    vec2 scr = max(acScreenSize, vec2(1.0));
+    float minDim = max(min(scr.x, scr.y), 1.0);
+    vec2 basePos = vec2(sin(theta), -(1.0 - cos(theta))) * 0.22;
+    vec2 normDir = vec2(sin(theta), cos(theta));
+    float tangDeg = tangent ? -degrees(theta) : 0.0;
+    float totDeg = tangDeg + angle;
+    vec2 insetUv = normDir * (inset / minDim);
+    vec2 offUv = vec2(offset.x, -offset.y) / scr;
+    vec2 shiftUv = basePos / vec2(asp, 1.0) + insetUv + offUv;
+    vec2 p = (acScreenNorm - 0.5 - shiftUv) * vec2(asp, 1.0);
+    p = rot2(p, -totDeg);
+    vec2 uv = p / vec2(asp, 1.0) + 0.5;
+    fragColor = sampleLayer(uv);
+}
     ]]></shader>
 </effect>

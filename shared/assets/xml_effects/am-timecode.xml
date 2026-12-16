@@ -37,7 +37,7 @@
     desc-en="Replaces the text in the layer with a running timecode (Alight Motion's Timecode)."
     category="text"
     layer="text"
-    stage="text"
+    stage="screen"
     tags="código temporal,codigo temporal,timecode,tempo,relógio,relogio,cronômetro,cronometro,contador,quadros,frames,minutos,segundos,texto,text,time,clock,counter,alight motion">
 
     <params>
@@ -48,10 +48,123 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float sdSegBox(vec2 p, vec2 a, vec2 b, float r) {
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float denom = dot(ba, ba);
+    float h = denom > 1e-6 ? clamp(dot(pa, ba) / denom, 0.0, 1.0) : 0.0;
+    return length(pa - ba * h) - r;
 }
 
+int segMask(int d) {
+    if (d == 0) return 63;
+    if (d == 1) return 6;
+    if (d == 2) return 91;
+    if (d == 3) return 79;
+    if (d == 4) return 102;
+    if (d == 5) return 109;
+    if (d == 6) return 125;
+    if (d == 7) return 7;
+    if (d == 8) return 127;
+    if (d == 9) return 111;
+    return 0;
+}
+
+float drawSevenSeg(int ch, vec2 uv, float pxSmooth) {
+    if (ch == 10) {
+        float dTop = length(uv - vec2(0.5, 0.68)) - 0.075;
+        float dBot = length(uv - vec2(0.5, 0.32)) - 0.075;
+        return 1.0 - smoothstep(-pxSmooth, pxSmooth, min(dTop, dBot));
+    }
+    if (ch == 11) {
+        float dDot = length(uv - vec2(0.5, 0.14)) - 0.085;
+        return 1.0 - smoothstep(-pxSmooth, pxSmooth, dDot);
+    }
+    int mask = segMask(ch);
+    float d = 1e5;
+    float r = 0.068;
+    if ((mask & 1) != 0)  d = min(d, sdSegBox(uv, vec2(0.24, 0.86), vec2(0.76, 0.86), r));
+    if ((mask & 2) != 0)  d = min(d, sdSegBox(uv, vec2(0.80, 0.53), vec2(0.80, 0.83), r));
+    if ((mask & 4) != 0)  d = min(d, sdSegBox(uv, vec2(0.80, 0.17), vec2(0.80, 0.47), r));
+    if ((mask & 8) != 0)  d = min(d, sdSegBox(uv, vec2(0.24, 0.14), vec2(0.76, 0.14), r));
+    if ((mask & 16) != 0) d = min(d, sdSegBox(uv, vec2(0.20, 0.17), vec2(0.20, 0.47), r));
+    if ((mask & 32) != 0) d = min(d, sdSegBox(uv, vec2(0.20, 0.53), vec2(0.20, 0.83), r));
+    if ((mask & 64) != 0) d = min(d, sdSegBox(uv, vec2(0.24, 0.50), vec2(0.76, 0.50), r));
+    return 1.0 - smoothstep(-pxSmooth, pxSmooth, d);
+}
+
+int charAtSlot(int slot, int h, int m, int s, int sub, bool showH, bool useFrames) {
+    int sep = useFrames ? 10 : 11;
+    if (showH) {
+        if (slot == 0) return h / 10;
+        if (slot == 1) return h - (h / 10) * 10;
+        if (slot == 2) return 10;
+        if (slot == 3) return m / 10;
+        if (slot == 4) return m - (m / 10) * 10;
+        if (slot == 5) return 10;
+        if (slot == 6) return s / 10;
+        if (slot == 7) return s - (s / 10) * 10;
+        if (slot == 8) return sep;
+        if (slot == 9) return sub / 10;
+        return sub - (sub / 10) * 10;
+    }
+    if (slot == 0) return m / 10;
+    if (slot == 1) return m - (m / 10) * 10;
+    if (slot == 2) return 10;
+    if (slot == 3) return s / 10;
+    if (slot == 4) return s - (s / 10) * 10;
+    if (slot == 5) return sep;
+    if (slot == 6) return sub / 10;
+    return sub - (sub / 10) * 10;
+}
+
+void main() {
+    vec4 bg = texture(inputImg, acScreenNorm);
+    float sceneEst = acDuracaoDaCamada > 0.02 ? acProgress * acDuracaoDaCamada : acTime;
+    float t = rel ? max(acTime, 0.0) : max(sceneEst, 0.0);
+    float fps = (acFrameDuration > 1e-5) ? clamp(floor(1.0 / acFrameDuration + 0.5), 1.0, 240.0) : 30.0;
+    int totalSec = int(floor(t));
+    int hours = (totalSec / 3600) % 100;
+    int mins = (totalSec / 60) % 60;
+    int secs = totalSec % 60;
+    float frac = t - float(totalSec);
+    int sub = frames ? clamp(int(floor(frac * fps)), 0, max(int(fps) - 1, 0)) : clamp(int(floor(frac * 100.0)), 0, 99);
+    bool showH = hours > 0;
+    int numChars = showH ? 11 : 8;
+
+    float asp = max(acAspect, 1e-4);
+    vec2 p = (acScreenNorm - 0.5) * vec2(asp, 1.0);
+    float charH = 0.14;
+    float charW = charH * 0.62;
+    float totalW = float(numChars) * charW;
+    float maxW = asp * 0.82;
+    if (totalW > maxW) {
+        float k = maxW / totalW;
+        charH *= k;
+        charW *= k;
+        totalW = maxW;
+    }
+    vec2 pad = vec2(charW * 0.45, charH * 0.35);
+    vec2 halfBox = vec2(totalW * 0.5, charH * 0.5) + pad;
+    vec2 dBox = abs(p) - (halfBox - 0.02);
+    float boxDist = length(max(dBox, 0.0)) + min(max(dBox.x, dBox.y), 0.0) - 0.02;
+    float pxAa = max(1.5 / max(min(acResolution.x, acResolution.y), 1.0), 0.002);
+    float pillAlpha = 1.0 - smoothstep(-pxAa, pxAa, boxDist);
+
+    float glyphAlpha = 0.0;
+    vec2 textCoord = vec2((p.x + totalW * 0.5) / charW, (p.y + charH * 0.5) / charH);
+    if (textCoord.x >= 0.0 && textCoord.x < float(numChars) && textCoord.y >= 0.0 && textCoord.y <= 1.0) {
+        int slot = clamp(int(floor(textCoord.x)), 0, numChars - 1);
+        int ch = charAtSlot(slot, hours, mins, secs, sub, showH, frames);
+        vec2 cellUv = vec2(fract(textCoord.x), textCoord.y);
+        glyphAlpha = drawSevenSeg(ch, cellUv, max(pxAa / charH, 0.015));
+    }
+
+    vec4 overlay = vec4(mix(vec3(0.05, 0.06, 0.08), vec3(0.98, 0.99, 1.0), glyphAlpha), clamp(max(pillAlpha * 0.78, glyphAlpha), 0.0, 1.0));
+    vec4 bgP = vec4(bg.rgb * bg.a, bg.a);
+    vec4 ovP = vec4(overlay.rgb * overlay.a, overlay.a);
+    vec4 comp = ovP + bgP * (1.0 - ovP.a);
+    fragColor = (comp.a > 1e-5) ? vec4(comp.rgb / comp.a, comp.a) : vec4(0.0);
+}
     ]]></shader>
 </effect>

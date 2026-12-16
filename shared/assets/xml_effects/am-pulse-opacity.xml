@@ -32,7 +32,7 @@
     desc="Automatically pulses the layer opacity over time, based on a sine wave or triangular wave (Alight Motion&#x27;s Pulse Opacity)."
     desc-en="Automatically pulses the layer opacity over time, based on a sine wave or triangular wave (Alight Motion's Pulse Opacity)."
     category="opacity"
-    stage="transform"
+    stage="screen"
     tags="pulso,pulsar,opacidade,visibilidade,aparecer,sumir,piscar,respirar,batida,automático,pulse,pulse opacity,alight motion">
 
     <params>
@@ -45,10 +45,17 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float triWave(float x) {
+    return 1.0 - 4.0 * abs(fract(x + 0.25) - 0.5);
 }
 
+void main() {
+    float c = (acTime * freq + phase) * 0.5;
+    float m = (type == 0) ? sin(c * 6.28318530718) : triWave(c);
+    float op = 1.0 - clamp(strength, 0.0, 1.0) * (1.0 - (m + 1.0) * 0.5);
+    vec4 col = texture(inputImg, acScreenNorm);
+    col.a *= clamp(op, 0.0, 1.0);
+    fragColor = col;
+}
     ]]></shader>
 </effect>

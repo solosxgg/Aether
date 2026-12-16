@@ -43,7 +43,7 @@
     desc="Automatically adjusts the opacity of the layer, alternating between its normal value and zero over time (Alight Motion&#x27;s Blink)."
     desc-en="Automatically adjusts the opacity of the layer, alternating between its normal value and zero over time (Alight Motion's Blink)."
     category="opacity"
-    stage="transform"
+    stage="screen"
     tags="piscar,pisca,piscando,pisca-pisca,blink,flash,aparecer,sumir,opacidade,visibilidade,automático,alight motion">
 
     <params>
@@ -53,10 +53,13 @@
     </params>
 
     <shader><![CDATA[
-
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 col = texture(inputImg, acScreenNorm);
+    float cycles = acTime * max(freq, 0.0);
+    if (fract(cycles) > 0.5) {
+        col.a = 0.0;
+    }
+    fragColor = col;
 }
-
     ]]></shader>
 </effect>

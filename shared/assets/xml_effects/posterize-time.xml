@@ -58,11 +58,13 @@
     desc="Runs the layer at a lower frame rate — 12 fps cartoon, 8 fps stop motion."
     desc-en="Runs the layer at a lower frame rate — 12 fps cartoon, 8 fps stop motion."
     category="stylize"
-    stage="time"
+    stage="screen"
     tags="posterize time,tempo,quadros,fps,stop motion,animacao,travado,choppy">
 
     <params>
         <texture id="inputImg" src="content" />
+        <texture id="heldFrame" src="state" />
+        <texture id="heldMeta" src="state" width="4" height="1" filter="nearest" />
 
         <!--
           De 1 a 60 no controle (o AE vai de 0,01 a 999, e o preset entra com
@@ -87,11 +89,49 @@
                 default="0" min="-36000" max="36000" step="0.001" type="number" />
     </params>
 
-    <shader><![CDATA[
+    <passes>
+        <pass target="heldFrame" />
+        <pass target="heldMeta" />
+        <pass />
+    </passes>
 
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    <shader><![CDATA[
+float decodeMetaStep(vec4 m) {
+    return floor(m.r * 255.0 + 0.5) * 65536.0
+         + floor(m.g * 255.0 + 0.5) * 256.0
+         + floor(m.b * 255.0 + 0.5);
 }
 
+vec4 encodeMetaStep(float stepVal) {
+    float v = clamp(floor(stepVal + 0.5), 0.0, 16777215.0);
+    float b2 = floor(v / 65536.0);
+    float rem = v - b2 * 65536.0;
+    float b1 = floor(rem / 256.0);
+    float b0 = rem - b1 * 256.0;
+    return vec4(b2 / 255.0, b1 / 255.0, b0 / 255.0, 1.0);
+}
+
+void main() {
+    float rate = max(fps, 0.1);
+    float curStep = floor((acTime + origem) * rate + 1e-4) + 8388608.0;
+    vec4 m = texelFetch(heldMeta, ivec2(0, 0), 0);
+    float prevStep = decodeMetaStep(m);
+    bool noState = (acStateFresh != 0) || (m.a < 0.5) || (textureSize(heldFrame, 0).x <= 1);
+    bool needCapture = noState || (abs(curStep - prevStep) > 0.5);
+
+    if (acPass == 0) {
+        fragColor = needCapture ? texture(inputImg, acScreenNorm) : texture(heldFrame, acScreenNorm);
+        return;
+    }
+    if (acPass == 1) {
+        fragColor = needCapture ? encodeMetaStep(curStep) : m;
+        return;
+    }
+    if (textureSize(heldFrame, 0).x <= 1) {
+        fragColor = texture(inputImg, acScreenNorm);
+        return;
+    }
+    fragColor = texture(heldFrame, acScreenNorm);
+}
     ]]></shader>
 </effect>

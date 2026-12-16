@@ -37,7 +37,7 @@
     desc="Automatically animates the layer opacity to fade the layer in at its beginning, and out again at its end (Alight Motion&#x27;s Fade In/Out)."
     desc-en="Automatically animates the layer opacity to fade the layer in at its beginning, and out again at its end (Alight Motion's Fade In/Out)."
     category="opacity"
-    stage="transform"
+    stage="screen"
     tags="fade,fade in,fade out,fade in/out,aparecer,sumir,desaparecer,surgir,esmaecer,transição,entrada,saída,opacidade,visibilidade,automático,alight motion">
 
     <params>
@@ -48,10 +48,22 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float easeInOutQuad(float x) {
+    float t = clamp(x, 0.0, 1.0);
+    return t < 0.5 ? 2.0 * t * t : 1.0 - 2.0 * (1.0 - t) * (1.0 - t);
 }
 
+void main() {
+    vec4 col = texture(inputImg, acScreenNorm);
+    float op = 1.0;
+    if (inTime > 1e-4 && acTime < inTime) {
+        op *= easeInOutQuad(acTime / inTime);
+    }
+    if (outTime > 1e-4 && acDuracaoDaCamada > 0.02 && acTime > acDuracaoDaCamada - outTime) {
+        op *= easeInOutQuad((acDuracaoDaCamada - acTime) / outTime);
+    }
+    col.a *= clamp(op, 0.0, 1.0);
+    fragColor = col;
+}
     ]]></shader>
 </effect>

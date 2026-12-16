@@ -43,7 +43,7 @@
     desc="Moves the layer back and forth repeatedly, along an angle, in depth or in orbit (Alight Motion&#x27;s Oscillate)."
     desc-en="Moves the layer back and forth repeatedly, along an angle, in depth or in orbit (Alight Motion's Oscillate)."
     category="distort"
-    stage="transform"
+    stage="screen"
     tags="oscilar,oscillate,vaivém,vaivem,balançar,tremer,wiggle,mover,movimento,automático,transformação,órbita,orbita,orbit,profundidade,depth,alight motion">
 
     <params>
@@ -61,10 +61,38 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float triWave(float x) {
+    return 1.0 - 4.0 * abs(fract(x + 0.25) - 0.5);
 }
 
+vec4 sampleLayer(vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(inputImg, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
+}
+
+void main() {
+    float c = acTime * freq + phase;
+    float m = (type == 0) ? sin(c * 6.28318530718) : triWave(c);
+    float mOrb = (type == 0) ? sin((c + 0.25) * 6.28318530718) : triWave(c + 0.25);
+    float a = radians(angle);
+    vec2 dirVec = vec2(cos(a), -sin(a));
+    vec2 scr = max(acScreenSize, vec2(1.0));
+    float minDim = max(min(scr.x, scr.y), 1.0);
+    vec2 uv = acScreenNorm;
+    if (direction == 0) {
+        uv -= dirVec * (mag * m) / scr;
+    } else if (direction == 1) {
+        float sc = max(0.15, 1.0 + (mag * m) / minDim);
+        uv = (uv - 0.5) / sc + 0.5;
+    } else {
+        float sc = max(0.15, 1.0 + (mag * mOrb) / minDim);
+        uv = (uv - 0.5) / sc + 0.5 - dirVec * (mag * m) / scr;
+    }
+    fragColor = sampleLayer(uv);
+}
     ]]></shader>
 </effect>
