@@ -128,42 +128,114 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
     }
     val mix = definition.key in PieceEffects && (definition.key != "particles" || instance.effectProperty("depth")?.valueAt(layer.t) == "true")
     if (mix && !deskLayout) MixPiecesRow(state, layer, enabled)
-    fun raw(param: EffectParam): String =
-        instance.effectProperty(param.id)?.valueAt(layer.t) ?: param.missingDefault
-    fun set(param: EffectParam, text: String, gesture: Boolean = false) {
-        if (state.selectedId != layer.id || state.effectIndex != index || state.selected?.effects?.getOrNull(index)?.get("id") != instance["id"]) return
-        select(param)
-        state.editSelected(if (gesture) "effect-$index-${param.id}" else null) { current ->
-            current.withEffect(index) { it.withEffectProperty(param.id, param.type, text, current.t, current.snap) }
-        }
-    }
-    val visible = definition.params.filter { definition.shown(it, instance, layer.t) }
-    val shown = visible.filter { p -> !p.header && (p.section == null || EffectSections.isOpen(definition.key, p.section)) }
-    val cut = rowCut(scroll, "${layer.id}:$index:${definition.id}", shown.count { it.tall })
+    val entries = settingEntries(definition, instance, layer)
+    val cut = rowCut(scroll, "${layer.id}:$index:${definition.id}", entries.filterIsInstance<SettingEntry.Param>().count { it.param.tall })
     CompositionLocalProvider(LocalRowCut provides cut) {
-        val drawn = mutableSetOf<String>()
-        visible.forEach { param ->
-            val section = param.section
-            if (section == null) {
-                key(param.id) { EffectRow(state, layer, instance, definition, param, raw(param), enabled, active, select, ::set) }
-                return@forEach
-            }
-            if (!drawn.add(section)) return@forEach
-            val members = visible.filter { it.section == section }
-            val toggle = members.firstOrNull { it.header }
-            val open = EffectSections.isOpen(definition.key, section)
-            key("section:$section") {
-                SectionBar(toggle?.label ?: sectionTitle(section), open, toggle?.let { raw(it) == "true" }, enabled, { on -> toggle?.let { set(it, on.toString()) } }) {
-                    EffectSections.toggle(definition.key, section)
-                    if (open && active?.section == section) select(null)
+        entries.forEach { entry ->
+            when (entry) {
+                is SettingEntry.Param -> key(entry.param.id) {
+                    EffectRow(state, layer, instance, definition, entry.param, effectParamRaw(instance, layer, entry.param), enabled, active, select) { text, gesture ->
+                        applyEffectParam(state, layer, index, instance, select, entry.param, text, gesture)
+                    }
                 }
-            }
-            if (open) members.filterNot { it.header }.forEach { member ->
-                key(member.id) { EffectRow(state, layer, instance, definition, member, raw(member), enabled, active, select, ::set) }
+                is SettingEntry.Section -> key("section:${entry.name}") {
+                    val open = EffectSections.isOpen(definition.key, entry.name)
+                    SectionBar(entry.toggle?.label ?: sectionTitle(entry.name), open, entry.toggle?.let { effectParamRaw(instance, layer, it) == "true" }, enabled, { on ->
+                        entry.toggle?.let { applyEffectParam(state, layer, index, instance, select, it, on.toString(), false) }
+                    }) {
+                        EffectSections.toggle(definition.key, entry.name)
+                        if (open && active?.section == entry.name) select(null)
+                    }
+                }
             }
         }
     }
     if (mix && deskLayout) MixPiecesRow(state, layer, enabled)
+}
+
+/** Same rows as [EffectSettings], as keyed lazy items so large panels (e. 75-param Element 3D) only compose visible rows. */
+internal fun androidx.compose.foundation.lazy.LazyListScope.effectSettingsItems(
+    state: EditorState, layer: Layer, instance: XmlNode, definition: EffectDefinition,
+    active: EffectParam?, select: (EffectParam?) -> Unit,
+) {
+    val index = state.effectIndex
+    val enabled = definition.available
+    if (definition.key == "facetrack" || definition.key == "objecttrack") {
+        item(key = "track") { FaceTrackRow(state, layer, instance, enabled, objects = definition.key == "objecttrack") }
+    }
+    if (definition.key == "stabilizer") {
+        item(key = "stabilizer") { StabilizerRow(state, layer, instance, enabled) }
+    }
+    if (definition.key == "spritecontroller") {
+        item(key = "spritecontroller") {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+                app.absentmotion.ui.home.AccentPill(stringResource(R.string.sprite_open_controller), Modifier.fillMaxWidth(), enabled) { state.playing = false; state.panel = app.absentmotion.editor.EditorPanel.SpriteController }
+            }
+        }
+    }
+    val mix = definition.key in PieceEffects && (definition.key != "particles" || instance.effectProperty("depth")?.valueAt(layer.t) == "true")
+    if (mix && !deskLayout) {
+        item(key = "mix") { MixPiecesRow(state, layer, enabled) }
+    }
+    settingEntries(definition, instance, layer).forEach { entry ->
+        when (entry) {
+            is SettingEntry.Param -> item(key = entry.param.id) {
+                CompositionLocalProvider(LocalRowCut provides 0.dp) {
+                    EffectRow(state, layer, instance, definition, entry.param, effectParamRaw(instance, layer, entry.param), enabled, active, select) { text, gesture ->
+                        applyEffectParam(state, layer, index, instance, select, entry.param, text, gesture)
+                    }
+                }
+            }
+            is SettingEntry.Section -> item(key = "section:${entry.name}") {
+                val open = EffectSections.isOpen(definition.key, entry.name)
+                SectionBar(entry.toggle?.label ?: sectionTitle(entry.name), open, entry.toggle?.let { effectParamRaw(instance, layer, it) == "true" }, enabled, { on ->
+                    entry.toggle?.let { applyEffectParam(state, layer, index, instance, select, it, on.toString(), false) }
+                }) {
+                    EffectSections.toggle(definition.key, entry.name)
+                    if (open && active?.section == entry.name) select(null)
+                }
+            }
+        }
+    }
+    if (mix && deskLayout) {
+        item(key = "mix") { MixPiecesRow(state, layer, enabled) }
+    }
+}
+
+private sealed interface SettingEntry {
+    data class Param(val param: EffectParam) : SettingEntry
+    data class Section(val name: String, val toggle: EffectParam?) : SettingEntry
+}
+
+private fun settingEntries(definition: EffectDefinition, instance: XmlNode, layer: Layer): List<SettingEntry> {
+    val visible = definition.params.filter { definition.shown(it, instance, layer.t) }
+    val out = ArrayList<SettingEntry>()
+    val drawn = HashSet<String>()
+    for (param in visible) {
+        val section = param.section
+        if (section == null) {
+            out += SettingEntry.Param(param)
+            continue
+        }
+        if (!drawn.add(section)) continue
+        val members = visible.filter { it.section == section }
+        out += SettingEntry.Section(section, members.firstOrNull { it.header })
+        if (EffectSections.isOpen(definition.key, section)) {
+            members.filterNot { it.header }.forEach { out += SettingEntry.Param(it) }
+        }
+    }
+    return out
+}
+
+private fun effectParamRaw(instance: XmlNode, layer: Layer, param: EffectParam): String =
+    instance.effectProperty(param.id)?.valueAt(layer.t) ?: param.missingDefault
+
+private fun applyEffectParam(state: EditorState, layer: Layer, index: Int, instance: XmlNode, select: (EffectParam?) -> Unit, param: EffectParam, text: String, gesture: Boolean) {
+    if (state.selectedId != layer.id || state.effectIndex != index || state.selected?.effects?.getOrNull(index)?.get("id") != instance["id"]) return
+    select(param)
+    state.editSelected(if (gesture) "effect-$index-${param.id}" else null) { current ->
+        current.withEffect(index) { it.withEffectProperty(param.id, param.type, text, current.t, current.snap) }
+    }
 }
 
 @Composable

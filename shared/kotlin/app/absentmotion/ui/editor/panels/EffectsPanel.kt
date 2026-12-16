@@ -25,6 +25,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -256,12 +258,12 @@ internal fun EffectsPanel(state: EditorState, modifier: Modifier) {
                 val shownDefinition = if (current) definition else catalog.find(shown["id"] ?: "")
                 Column(Modifier.fillMaxSize().padding(6.5.dp).cardBounds(cards, cardKey(at, shown)).clip(RowShape).background(Am.Field)) {
                     EffectHeader(state, at, shown, shownDefinition)
-                    val settingsScroll = androidx.compose.foundation.rememberScrollState()
-                    Column(Modifier.weight(1f).fillMaxWidth().tutorialTarget("effect_adjust".takeIf { deskLayout && current }).tutorialGuard(any = true).deskVerticalScroll(settingsScroll)) {
-                        if (shownDefinition != null) EffectSettings(state, layer, shown, shownDefinition, if (current) active else null, { active = it; pin = null }, settingsScroll)
-                        else Text(shown["id"] ?: "", Modifier.padding(12.dp).dimmed(), color = Am.OnDark, fontSize = 12.sp)
-                        if (current && puppet) PuppetSection(state, layer, index, shown, pin, pinField, { pinField = it }, adding, { pin = it; pinField = "position"; if (it != null) active = null }) { adding = it }
-                        if (current && pathText) TextPathHint(state, layer, shown)
+                    val settingsList = rememberLazyListState()
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth().tutorialTarget("effect_adjust".takeIf { deskLayout && current }).tutorialGuard(any = true), state = settingsList) {
+                        if (shownDefinition != null) effectSettingsItems(state, layer, shown, shownDefinition, if (current) active else null) { active = it; pin = null }
+                        else item(key = "missing") { Text(shown["id"] ?: "", Modifier.padding(12.dp).dimmed(), color = Am.OnDark, fontSize = 12.sp) }
+                        if (current && puppet) item(key = "puppet") { PuppetSection(state, layer, index, shown, pin, pinField, { pinField = it }, adding, { pin = it; pinField = "position"; if (it != null) active = null }) { adding = it } }
+                        if (current && pathText) item(key = "textpath") { TextPathHint(state, layer, shown) }
                     }
                 }
             }
