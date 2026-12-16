@@ -134,8 +134,8 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
         entries.forEach { entry ->
             when (entry) {
                 is SettingEntry.Param -> key(entry.param.id) {
-                    EffectRow(state, layer, instance, definition, entry.param, effectParamRaw(instance, layer, entry.param), enabled, active, select) { text, gesture ->
-                        applyEffectParam(state, layer, index, instance, select, entry.param, text, gesture)
+                    EffectRow(state, layer, instance, definition, entry.param, effectParamRaw(instance, layer, entry.param), enabled, active, select) { param, text, gesture ->
+                        applyEffectParam(state, layer, index, instance, select, param, text, gesture)
                     }
                 }
                 is SettingEntry.Section -> key("section:${entry.name}") {
@@ -181,8 +181,8 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.effectSettingsItems(
         when (entry) {
             is SettingEntry.Param -> item(key = entry.param.id) {
                 CompositionLocalProvider(LocalRowCut provides 0.dp) {
-                    EffectRow(state, layer, instance, definition, entry.param, effectParamRaw(instance, layer, entry.param), enabled, active, select) { text, gesture ->
-                        applyEffectParam(state, layer, index, instance, select, entry.param, text, gesture)
+                    EffectRow(state, layer, instance, definition, entry.param, effectParamRaw(instance, layer, entry.param), enabled, active, select) { param, text, gesture ->
+                        applyEffectParam(state, layer, index, instance, select, param, text, gesture)
                     }
                 }
             }
