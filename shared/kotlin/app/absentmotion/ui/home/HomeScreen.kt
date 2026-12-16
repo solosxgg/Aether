@@ -308,6 +308,7 @@ fun HomeScreen(
                     ProjectsPane(
                         fill.then(drop), shown, loaded, tab, { tab = it }, settings, version + changes, onOpen, onExport, query,
                         onUpload = { pickerAssets = assets; picker.launch(HomeProjectFileTypes) },
+                        onImportNova = { pickerAssets = false; picker.launch(HomeProjectFileTypes) },
                         onImportLink = onImportLink,
                         onDuplicate = { id -> duplicate(listOf(id)) },
                         onDelete = { id -> delete(setOf(id)) },
@@ -524,6 +525,7 @@ private fun ProjectsPane(
     onExport: (String) -> Unit,
     query: String,
     onUpload: () -> Unit,
+    onImportNova: () -> Unit,
     onImportLink: (() -> Unit)?,
     onDuplicate: (String) -> Unit,
     onDelete: (String) -> Unit,
@@ -588,7 +590,7 @@ private fun ProjectsPane(
             }
             if (settings.xmlUpload || (tab == 0 && onImportLink != null)) HomeImportRow(
                 tab == 1, onUpload.takeIf { settings.xmlUpload }, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).then(if (wide) WideCard else Modifier), onImportLink,
-                onImportNova = { pickerAssets = false; picker.launch(HomeProjectFileTypes) },
+                onImportNova = onImportNova,
             )
             if (shown.isNotEmpty()) {
                 if (wide) ProjectGrid(rows, gridState, card) else LazyColumn(
