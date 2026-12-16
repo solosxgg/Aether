@@ -550,14 +550,14 @@ private fun decodeStaticEffectThumb(bytes: ByteArray, maxSize: Int): Bitmap? = r
             }
         }
     } else {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val longest = maxOf(bounds.outWidth, bounds.outHeight)
         var sample = 1
         if (maxSize > 0 && longest > maxSize) {
             while (longest / (sample * 2) >= maxSize) sample *= 2
         }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 }.getOrNull()
