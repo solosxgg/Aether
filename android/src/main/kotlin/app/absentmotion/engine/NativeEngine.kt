@@ -35,6 +35,8 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
 
     fun loadEffect(xml: String): String = nativeLoadEffect(handle, xml.toByteArray())
 
+    fun testXmlEffect(id: String, xml: String): String = nativeTestXmlEffect(handle, id, xml)
+
     fun forgetHeld() = nativeForgetHeld(handle)
 
     val maxPictureSize: Int get() = nativeMaxPictureSize(handle)
@@ -169,6 +171,7 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
         @JvmStatic private external fun nativeSetScene(engine: Long, xml: ByteArray, keepHeld: Boolean): String?
         @JvmStatic private external fun nativeSetSceneFile(engine: Long, path: ByteArray, keepHeld: Boolean): String?
         @JvmStatic private external fun nativeLoadEffect(engine: Long, xml: ByteArray): String
+        @JvmStatic private external fun nativeTestXmlEffect(engineHandle: Long, id: String, xml: String): String
         @JvmStatic private external fun nativeForgetHeld(engine: Long)
         @JvmStatic private external fun nativeMaxPictureSize(engine: Long): Int
         @JvmStatic private external fun nativeSetPicture(engine: Long, uri: ByteArray, layerId: Long,

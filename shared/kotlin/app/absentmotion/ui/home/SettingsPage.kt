@@ -1,7 +1,12 @@
 package app.absentmotion.ui.home
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.annotation.StringRes
+import app.absentmotion.engine.EngineThread
 import app.absentmotion.ui.AppDialog
+import app.absentmotion.ui.LocalDialogButtonFill
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -39,12 +44,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,11 +67,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import app.absentmotion.R
 import app.absentmotion.i18n.currentLanguage
 import app.absentmotion.library.AppSettings
@@ -71,7 +83,14 @@ import app.absentmotion.platform.LocalContext
 import app.absentmotion.ui.adaptive.AppLogo
 import app.absentmotion.ui.theme.Am
 import app.absentmotion.ui.theme.presence
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 
 private val iconPaths = mapOf(
     "palette" to "M12.5,6.5a1.0,1.0 0 1,0 2.0,0a1.0,1.0 0 1,0 -2.0,0 M16.5,10.5a1.0,1.0 0 1,0 2.0,0a1.0,1.0 0 1,0 -2.0,0 M7.5,7.5a1.0,1.0 0 1,0 2.0,0a1.0,1.0 0 1,0 -2.0,0 M5.5,12.5a1.0,1.0 0 1,0 2.0,0a1.0,1.0 0 1,0 -2.0,0 M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4a4.6 4.6 0 0 0 4.6-4.6C22 6 17.5 2 12 2z",
@@ -117,7 +136,12 @@ internal enum class SettingsSection(@StringRes val title: Int, @StringRes val su
 private val Ease = tween<Float>(280, easing = FastOutSlowInEasing)
 
 @Composable
-internal fun SettingsPage(settings: AppSettings, onRestored: () -> Unit, onClose: () -> Unit) {
+internal fun SettingsPage(
+    settings: AppSettings,
+    onRestored: () -> Unit,
+    engine: (() -> EngineThread)? = null,
+    onClose: () -> Unit,
+) {
     var open by remember { mutableStateOf<SettingsSection?>(HomeChrome.settingsSection) }
     LaunchedEffect(HomeChrome.settingsSection) {
         HomeChrome.settingsSection?.let { open = it; HomeChrome.settingsSection = null }
@@ -129,6 +153,7 @@ internal fun SettingsPage(settings: AppSettings, onRestored: () -> Unit, onClose
     var demoNote by remember { mutableStateOf(false) }
     var whatsNew by remember { mutableStateOf(false) }
     var tools by remember { mutableStateOf(false) }
+    var xmlFxScanner by remember { mutableStateOf(false) }
     val mainScroll = rememberScrollState()
     BackHandler { if (open != null) open = null else onClose() }
     fun choose(section: SettingsSection) {
@@ -140,14 +165,14 @@ internal fun SettingsPage(settings: AppSettings, onRestored: () -> Unit, onClose
     }
     app.absentmotion.ui.editor.panels.NativeOverlayLayer {
         Box(Modifier.fillMaxSize().presence(slideX = 0.22f).background(Am.HomeBg).clickable(interactionSource = null, indication = null) {}.systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
-            androidx.compose.runtime.CompositionLocalProvider(LocalSettingsBubble provides true) {
+            CompositionLocalProvider(LocalSettingsBubble provides true) {
                 Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
                     AnimatedContent(open, transitionSpec = {
                         val forward = targetState != null
                         (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { if (forward) it / 5 else -it / 5 } + fadeIn(tween(240, 60))) togetherWith
                             (slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { if (forward) -it / 5 else it / 5 } + fadeOut(tween(160)))
                     }, label = "settings") { page ->
-                        if (page == null) Main(settings, mainScroll, ::choose, { whatsNew = true }, { about = true }, { crashLogs = true }, onClose)
+                        if (page == null) Main(settings, mainScroll, ::choose, { whatsNew = true }, { about = true }, { crashLogs = true }, { xmlFxScanner = true }, onClose)
                         else Page(page, settings, onRestored, { help = true }, { demoNote = it }) { open = null }
                     }
                 }
@@ -159,6 +184,9 @@ internal fun SettingsPage(settings: AppSettings, onRestored: () -> Unit, onClose
         if (about) app.absentmotion.ui.editor.panels.NativeOverlayLayer { AboutScreen(settings) { about = false } }
         if (crashLogs) app.absentmotion.ui.editor.panels.NativeOverlayLayer { CrashLogsScreen { crashLogs = false } }
         if (whatsNew) CurrentWhatsNew(settings) { whatsNew = false }
+        if (app.absentmotion.BuildConfig.DEBUG && xmlFxScanner) {
+            XmlFxScannerDialog(engine = engine, onClose = { xmlFxScanner = false })
+        }
         if (demoNote) AppDialog(
             onDismissRequest = { demoNote = false },
             title = { Text(stringResource(R.string.demo_mode_is_on), color = Am.Navy) },
@@ -229,7 +257,7 @@ private fun BubbleDivider() {
 @Composable
 private fun Main(
     settings: AppSettings, scroll: ScrollState, onOpen: (SettingsSection) -> Unit, onWhatsNew: () -> Unit,
-    onAbout: () -> Unit, onCrashLogs: () -> Unit, onClose: () -> Unit,
+    onAbout: () -> Unit, onCrashLogs: () -> Unit, onScanXmlEffects: () -> Unit, onClose: () -> Unit,
 ) {
     val primarySections = listOf(
         SettingsSection.Editor, SettingsSection.Playback, SettingsSection.Projects, SettingsSection.Ai,
@@ -251,6 +279,24 @@ private fun Main(
             }
             Appear(3) { Text(stringResource(R.string.settings_section_support), Modifier.padding(start = 8.dp, top = 4.dp), color = Am.HomeDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
             Appear(4) { SupportCard(onCrashLogs, onAbout) }
+            if (app.absentmotion.BuildConfig.DEBUG) {
+                Appear(5) {
+                    SettingsBubble {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(onClick = onScanXmlEffects).padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Badge("tools", Am.Accent, 34)
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Scan XML Effects (Debug)", color = Am.HomeInk, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text("Test all XML shaders on GPU with crash checkpointing", color = Am.HomeDim, fontSize = 12.sp)
+                            }
+                            Icon(icon("chev"), null, Modifier.size(18.dp), tint = Am.HomeMid)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -440,3 +486,518 @@ private fun Page(
 @Composable
 internal fun String.keptLeftToRight(): String =
     if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) "\u2066$this\u2069" else this
+
+private const val XML_FX_STATE_FILE = "xml_fx_scan_state.json"
+private const val XML_FX_REPORT_FILE = "xml_fx_report.txt"
+
+private data class XmlFxScanEntry(val id: String, val fileName: String, val name: String)
+
+private data class XmlFxScanResult(val id: String, val fileName: String, val status: String, val error: String = "")
+
+private data class XmlFxScanState(
+    val inProgressId: String? = null,
+    val results: LinkedHashMap<String, XmlFxScanResult> = LinkedHashMap(),
+)
+
+private fun loadXmlFxEntries(context: Context): List<XmlFxScanEntry> {
+    val entries = ArrayList<XmlFxScanEntry>(1200)
+    val seenFiles = HashSet<String>(1200)
+    val seenIds = HashSet<String>(1200)
+
+    runCatching {
+        context.assets.open("xml_effects/index.json").bufferedReader().use { reader ->
+            val arr = JSONArray(reader.readText())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").trim()
+                val file = obj.optString("file").trim()
+                if (id.isEmpty() || file.isEmpty()) continue
+                val name = obj.optString("name-en")
+                    .ifBlank { obj.optString("name") }
+                    .ifBlank { file.removeSuffix(".xml") }
+                seenFiles.add(file)
+                if (seenIds.add(id)) {
+                    entries.add(XmlFxScanEntry(id = id, fileName = file, name = name))
+                }
+            }
+        }
+    }
+
+    val files = runCatching { context.assets.list("xml_effects").orEmpty().sorted() }.getOrDefault(emptyList())
+    if (files.any { it.endsWith(".xml", ignoreCase = true) && it !in seenFiles }) {
+        val factory = org.xmlpull.v1.XmlPullParserFactory.newInstance()
+        for (file in files) {
+            if (!file.endsWith(".xml", ignoreCase = true) || !seenFiles.add(file)) continue
+            var id = file.removeSuffix(".xml")
+            var name = id
+            runCatching {
+                context.assets.open("xml_effects/$file").bufferedReader().use { reader ->
+                    val parser = factory.newPullParser()
+                    parser.setInput(reader)
+                    var event = parser.eventType
+                    while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                        if (event == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "effect") {
+                            id = parser.getAttributeValue(null, "id")?.trim().orEmpty().ifEmpty { id }
+                            name = (parser.getAttributeValue(null, "name-en")
+                                ?: parser.getAttributeValue(null, "name"))?.trim().orEmpty().ifEmpty { name }
+                            break
+                        }
+                        event = parser.next()
+                    }
+                }
+            }
+            if (seenIds.add(id)) {
+                entries.add(XmlFxScanEntry(id = id, fileName = file, name = name))
+            }
+        }
+    }
+    return entries
+}
+
+private fun xmlFxStateFile(context: Context): File = File(context.filesDir, XML_FX_STATE_FILE)
+
+private fun xmlFxReportFile(context: Context): File? = context.getExternalFilesDir(null)?.let { File(it, XML_FX_REPORT_FILE) }
+
+private fun writeXmlFxStateSync(context: Context, state: XmlFxScanState) {
+    val target = xmlFxStateFile(context)
+    val tmp = File(context.filesDir, "$XML_FX_STATE_FILE.tmp")
+    val root = JSONObject()
+    root.put("inProgressId", state.inProgressId ?: JSONObject.NULL)
+    val resObj = JSONObject()
+    for ((id, r) in state.results) {
+        resObj.put(
+            id,
+            JSONObject()
+                .put("file", r.fileName)
+                .put("status", r.status)
+                .put("error", r.error),
+        )
+    }
+    root.put("results", resObj)
+    val bytes = root.toString().toByteArray(Charsets.UTF_8)
+    FileOutputStream(tmp).use { out ->
+        out.write(bytes)
+        out.flush()
+        out.fd.sync()
+    }
+    if (!tmp.renameTo(target)) {
+        FileOutputStream(target).use { out ->
+            out.write(bytes)
+            out.flush()
+            out.fd.sync()
+        }
+        tmp.delete()
+    }
+}
+
+private fun loadAndRecoverXmlFxState(context: Context, entries: List<XmlFxScanEntry>): Pair<XmlFxScanState, String?> {
+    val file = xmlFxStateFile(context)
+    if (!file.isFile) return XmlFxScanState() to null
+    val parsed = runCatching {
+        val root = JSONObject(file.readText(Charsets.UTF_8))
+        val inProg = if (root.isNull("inProgressId")) null else root.optString("inProgressId").takeIf { it.isNotBlank() }
+        val resultsObj = root.optJSONObject("results")
+        val results = LinkedHashMap<String, XmlFxScanResult>()
+        if (resultsObj != null) {
+            val keys = resultsObj.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val obj = resultsObj.optJSONObject(id) ?: continue
+                results[id] = XmlFxScanResult(
+                    id = id,
+                    fileName = obj.optString("file"),
+                    status = obj.optString("status"),
+                    error = obj.optString("error"),
+                )
+            }
+        }
+        XmlFxScanState(inProgressId = inProg, results = results)
+    }.getOrElse { XmlFxScanState() }
+
+    val crashedId = parsed.inProgressId
+    if (crashedId != null) {
+        val entryFile = entries.firstOrNull { it.id == crashedId }?.fileName.orEmpty()
+        val updatedResults = LinkedHashMap(parsed.results)
+        updatedResults[crashedId] = XmlFxScanResult(
+            id = crashedId,
+            fileName = entryFile,
+            status = "CRASHED",
+            error = "Native crash during previous test",
+        )
+        val recovered = XmlFxScanState(inProgressId = null, results = updatedResults)
+        runCatching { writeXmlFxStateSync(context, recovered) }
+        saveXmlFxReport(context, entries, updatedResults)
+        return recovered to crashedId
+    }
+    return parsed to null
+}
+
+private fun classifyXmlFxResult(entry: XmlFxScanEntry, raw: String): XmlFxScanResult = when {
+    raw == "OK" -> XmlFxScanResult(entry.id, entry.fileName, "OK")
+    raw == "NO_OP" -> XmlFxScanResult(entry.id, entry.fileName, "NO_OP")
+    raw == "BLACK_OR_EMPTY" -> XmlFxScanResult(entry.id, entry.fileName, "BLACK_OR_EMPTY")
+    raw.startsWith("PARSE_ERR:") -> XmlFxScanResult(entry.id, entry.fileName, "PARSE_ERR", raw.removePrefix("PARSE_ERR:").trim())
+    raw.startsWith("RENDER_ERR:") -> XmlFxScanResult(entry.id, entry.fileName, "RENDER_ERR", raw.removePrefix("RENDER_ERR:").trim())
+    else -> XmlFxScanResult(entry.id, entry.fileName, "RENDER_ERR", raw)
+}
+
+private fun buildXmlFxReport(entries: List<XmlFxScanEntry>, results: Map<String, XmlFxScanResult>): String {
+    val ordered = ArrayList<XmlFxScanResult>(results.size)
+    val seen = HashSet<String>(results.size)
+    for (entry in entries) {
+        results[entry.id]?.let {
+            ordered.add(it)
+            seen.add(entry.id)
+        }
+    }
+    for ((id, r) in results) {
+        if (seen.add(id)) ordered.add(r)
+    }
+
+    val crashed = ordered.filter { it.status == "CRASHED" }
+    val parseErr = ordered.filter { it.status == "PARSE_ERR" }
+    val renderErr = ordered.filter { it.status == "RENDER_ERR" }
+    val black = ordered.filter { it.status == "BLACK_OR_EMPTY" }
+    val noOp = ordered.filter { it.status == "NO_OP" }
+    val okCount = ordered.count { it.status == "OK" }
+
+    return buildString {
+        appendLine("=== Aether Motion XML Effects Self-Test Report ===")
+        appendLine("Total: ${entries.size} | Tested: ${ordered.size}")
+        appendLine("OK: $okCount")
+        appendLine("NO_OP: ${noOp.size}")
+        appendLine("BLACK_OR_EMPTY: ${black.size}")
+        appendLine("PARSE_ERR: ${parseErr.size}")
+        appendLine("RENDER_ERR: ${renderErr.size}")
+        appendLine("CRASHED: ${crashed.size}")
+
+        fun appendGroup(title: String, items: List<XmlFxScanResult>, withError: Boolean) {
+            appendLine()
+            appendLine("--- $title (${items.size}) ---")
+            if (items.isEmpty()) {
+                appendLine("(none)")
+                return
+            }
+            for (item in items) {
+                val fn = item.fileName.ifEmpty { "?" }
+                if (withError && item.error.isNotEmpty()) {
+                    appendLine("${item.id} ($fn): ${item.error}")
+                } else {
+                    appendLine("${item.id} ($fn)")
+                }
+            }
+        }
+
+        appendGroup("CRASHED", crashed, withError = true)
+        appendGroup("PARSE_ERR", parseErr, withError = true)
+        appendGroup("RENDER_ERR", renderErr, withError = true)
+        appendGroup("BLACK_OR_EMPTY", black, withError = false)
+
+        appendLine()
+        appendLine("--- NO_OP (${noOp.size}; note: some effects default to 0 until adjusted) ---")
+        if (noOp.isEmpty()) {
+            appendLine("(none)")
+        } else {
+            appendLine(noOp.joinToString(", ") { it.id })
+        }
+    }
+}
+
+private fun saveXmlFxReport(context: Context, entries: List<XmlFxScanEntry>, results: Map<String, XmlFxScanResult>): File? {
+    val file = xmlFxReportFile(context) ?: return null
+    runCatching {
+        file.parentFile?.mkdirs()
+        file.writeText(buildXmlFxReport(entries, results), Charsets.UTF_8)
+    }
+    return file
+}
+
+@Composable
+private fun XmlFxScannerDialog(engine: (() -> EngineThread)?, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    var entries by remember { mutableStateOf<List<XmlFxScanEntry>>(emptyList()) }
+    var scanState by remember { mutableStateOf(XmlFxScanState()) }
+    var loading by remember { mutableStateOf(true) }
+    var running by remember { mutableStateOf(false) }
+    var stopRequested by remember { mutableStateOf(false) }
+    var currentEntry by remember { mutableStateOf<XmlFxScanEntry?>(null) }
+    var recoveredCrashId by remember { mutableStateOf<String?>(null) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(running) {
+        view.keepScreenOn = running
+        onDispose { view.keepScreenOn = false }
+    }
+
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            val list = loadXmlFxEntries(context)
+            val (state, crashId) = loadAndRecoverXmlFxState(context, list)
+            Triple(list, state, crashId)
+        }
+        entries = loaded.first
+        scanState = loaded.second
+        recoveredCrashId = loaded.third
+        loading = false
+    }
+
+    val total = entries.size
+    val results = scanState.results
+    val done = results.size
+    var okCount = 0
+    var errCount = 0
+    var noOpCount = 0
+    var blackCount = 0
+    var crashedCount = 0
+    for (r in results.values) {
+        when (r.status) {
+            "OK" -> okCount++
+            "PARSE_ERR", "RENDER_ERR" -> errCount++
+            "NO_OP" -> noOpCount++
+            "BLACK_OR_EMPTY" -> blackCount++
+            "CRASHED" -> crashedCount++
+        }
+    }
+    val issuePreview = remember(results) {
+        results.values
+            .filter { it.status == "CRASHED" || it.status == "PARSE_ERR" || it.status == "RENDER_ERR" || it.status == "BLACK_OR_EMPTY" }
+            .toList()
+            .takeLast(8)
+            .reversed()
+    }
+
+    fun startScan() {
+        if (running || loading) return
+        val thread = engine?.invoke()
+        if (thread == null) {
+            statusMessage = "Engine is unavailable from this screen"
+            return
+        }
+        running = true
+        stopRequested = false
+        statusMessage = null
+        scope.launch {
+            var mutableResults = LinkedHashMap(scanState.results)
+            var countSinceReport = 0
+            try {
+                for (entry in entries) {
+                    if (stopRequested) break
+                    if (entry.id in mutableResults) continue
+                    currentEntry = entry
+
+                    val xml = withContext(Dispatchers.IO) {
+                        val inProgState = XmlFxScanState(inProgressId = entry.id, results = mutableResults)
+                        writeXmlFxStateSync(context, inProgState)
+                        runCatching {
+                            context.assets.open("xml_effects/${entry.fileName}").bufferedReader().use { it.readText() }
+                        }.getOrNull()
+                    }
+
+                    val res = if (xml == null) {
+                        XmlFxScanResult(entry.id, entry.fileName, "PARSE_ERR", "Missing asset xml_effects/${entry.fileName}")
+                    } else {
+                        val raw = thread.testXmlEffect(entry.id, xml)
+                        classifyXmlFxResult(entry, raw)
+                    }
+
+                    mutableResults = LinkedHashMap(mutableResults).apply { put(entry.id, res) }
+                    val nextState = XmlFxScanState(inProgressId = null, results = mutableResults)
+                    countSinceReport++
+                    withContext(Dispatchers.IO) {
+                        writeXmlFxStateSync(context, nextState)
+                        if (countSinceReport % 25 == 0) {
+                            saveXmlFxReport(context, entries, mutableResults)
+                        }
+                    }
+                    scanState = nextState
+                }
+                val savedFile = withContext(Dispatchers.IO) {
+                    saveXmlFxReport(context, entries, mutableResults)
+                }
+                statusMessage = when {
+                    stopRequested -> "Stopped (${mutableResults.size}/$total)"
+                    savedFile != null -> "Saved report to ${savedFile.absolutePath}"
+                    else -> "Scan complete"
+                }
+            } finally {
+                currentEntry = null
+                running = false
+                stopRequested = false
+            }
+        }
+    }
+
+    fun resetScan() {
+        if (running || loading) return
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                xmlFxStateFile(context).delete()
+                xmlFxReportFile(context)?.delete()
+            }
+            scanState = XmlFxScanState()
+            recoveredCrashId = null
+            statusMessage = "Checkpoint cleared"
+        }
+    }
+
+    fun copyReport() {
+        if (loading || results.isEmpty()) return
+        scope.launch {
+            val (report, savedFile) = withContext(Dispatchers.IO) {
+                val text = buildXmlFxReport(entries, scanState.results)
+                val file = saveXmlFxReport(context, entries, scanState.results)
+                text to file
+            }
+            context.getSystemService(ClipboardManager::class.java)
+                ?.setPrimaryClip(ClipData.newPlainText("Aether XML FX Report", report))
+            statusMessage = if (savedFile != null) {
+                "Copied to clipboard & saved to ${savedFile.name}"
+            } else {
+                "Copied to clipboard"
+            }
+        }
+    }
+
+    AppDialog(
+        onDismissRequest = { if (!running) onClose() },
+        onClose = { if (!running) onClose() },
+        properties = DialogProperties(dismissOnBackPress = !running, dismissOnClickOutside = !running),
+        title = { Text("XML Effects Self-Test", color = Am.Navy) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (loading) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(22.dp), color = Am.Accent, strokeWidth = 2.5.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Loading XML effects...", color = Am.HomeInk, fontSize = 14.sp)
+                    }
+                } else {
+                    recoveredCrashId?.let { crashId ->
+                        Box(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFE5484D).copy(alpha = 0.14f)).padding(10.dp),
+                        ) {
+                            Text(
+                                "Crash recovered: $crashId marked CRASHED. Tap Resume to continue.",
+                                color = Color(0xFFB91C1C),
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                            )
+                        }
+                    }
+
+                    val fraction = if (total > 0) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        color = Am.Accent,
+                        trackColor = Am.HomeLine,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("$done / $total", color = Am.HomeInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${(fraction * 100f).toInt()}%", color = Am.HomeDim, fontSize = 13.sp)
+                    }
+
+                    val activeLabel = when {
+                        running && currentEntry != null -> "Testing: ${currentEntry?.name} (${currentEntry?.fileName})"
+                        done >= total && total > 0 -> "All $total effects tested"
+                        done > 0 -> "Paused at $done / $total"
+                        else -> "Ready to scan $total XML effects"
+                    }
+                    Text(activeLabel, color = Am.HomeDim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ScanCountChip("OK", okCount, Color(0xFF16A34A), Modifier.weight(1f))
+                        ScanCountChip("Errors", errCount, Color(0xFFE5484D), Modifier.weight(1f))
+                        ScanCountChip("No-Op", noOpCount, Color(0xFFD98A0B), Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ScanCountChip("Black", blackCount, Color(0xFF64748B), Modifier.weight(1f))
+                        ScanCountChip("Crashed", crashedCount, Color(0xFFB91C1C), Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
+                    }
+
+                    if (issuePreview.isNotEmpty()) {
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(max = 140.dp).clip(RoundedCornerShape(12.dp))
+                                .background(Am.HomeBg).padding(8.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            for (item in issuePreview) {
+                                val detail = if (item.error.isNotEmpty()) " - ${item.error}" else ""
+                                Text(
+                                    "[${item.status}] ${item.id}$detail",
+                                    color = Am.HomeInk,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    statusMessage?.let { msg ->
+                        Text(msg, color = Am.Accent, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            CompositionLocalProvider(LocalDialogButtonFill provides false) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DialogPill(
+                            text = if (done > 0) "Resume" else "Start",
+                            modifier = Modifier.weight(1f),
+                            primary = true,
+                            enabled = !loading && !running && done < total,
+                            onClick = ::startScan,
+                        )
+                        DialogPill(
+                            text = "Stop",
+                            modifier = Modifier.weight(1f),
+                            primary = false,
+                            enabled = running,
+                            onClick = { stopRequested = true; statusMessage = "Stopping after current effect..." },
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DialogPill(
+                            text = "Reset",
+                            modifier = Modifier.weight(1f),
+                            primary = false,
+                            enabled = !loading && !running && done > 0,
+                            onClick = ::resetScan,
+                        )
+                        DialogPill(
+                            text = "Copy Report",
+                            modifier = Modifier.weight(1f),
+                            primary = false,
+                            enabled = !loading && done > 0,
+                            onClick = ::copyReport,
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ScanCountChip(label: String, count: Int, tint: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(count.toString(), color = Am.HomeInk, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}

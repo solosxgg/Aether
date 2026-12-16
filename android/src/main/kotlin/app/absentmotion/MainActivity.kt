@@ -493,7 +493,7 @@ class MainActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun DeskSheetHost(sheet: DeskSheet, onClose: () -> Unit) {
         when (sheet) {
-            DeskSheet.Settings -> app.absentmotion.ui.home.SettingsPage(settings, onRestored = { projectsChanged++ }, onClose = onClose)
+            DeskSheet.Settings -> app.absentmotion.ui.home.SettingsPage(settings, onRestored = { projectsChanged++ }, engine = { engine }, onClose = onClose)
             DeskSheet.Help -> app.absentmotion.ui.home.HelpScreen(onClose = onClose)
             DeskSheet.Shortcuts -> app.absentmotion.ui.home.HelpScreen("keyboard-shortcuts.html", onClose = onClose)
             DeskSheet.About -> app.absentmotion.ui.home.AboutScreen(settings, onClose)

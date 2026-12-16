@@ -213,6 +213,7 @@ public:
         return ParseScene(source, &fScene, error);
     }
     std::string loadEffect(const std::string& xml) override { return fEffects.load(xml); }
+    std::string testXmlEffect(const std::string& id, const std::string& xml) override;
     void forgetHeld() override { fEffects.forgetHeld(); }
     int maxPictureSize() const override { return fGraphite ? fGraphite->maxTextureSize() : fGanesh->maxTextureSize(); }
     bool setPicture(const std::string& uri, int64_t layerId, AHardwareBuffer* buffer,
@@ -1959,6 +1960,17 @@ std::string EngineImpl::timing(Target* target) {
              gaps.empty() ? 0 : gaps.front(), gaps.empty() ? 0 : gaps.back(), missed);
     v.clear();
     return buf;
+}
+
+std::string EngineImpl::testXmlEffect(const std::string& id, const std::string& xml) {
+    if (fGpuFailed) return "RENDER_ERR: GPU failed";
+    if (fBackend != Backend::kGaneshGL || !fGanesh) return "RENDER_ERR: OpenGL backend is not active";
+    if (fDisplay != EGL_NO_DISPLAY && fContext != EGL_NO_CONTEXT && eglGetCurrentContext() != fContext) {
+        if (!eglMakeCurrent(fDisplay, fPbuffer, fPbuffer, fContext)) {
+            return "RENDER_ERR: eglMakeCurrent failed";
+        }
+    }
+    return fEffects.testXmlEffect(fGanesh.get(), id, xml);
 }
 
 }

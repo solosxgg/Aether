@@ -492,4 +492,17 @@ JNIEXPORT jstring JNICALL JNI_FN(nativePopXmlFxError)(JNIEnv* env, jclass) {
     return err.empty() ? nullptr : env->NewStringUTF(err.c_str());
 }
 
+JNIEXPORT jstring JNICALL JNI_FN(nativeTestXmlEffect)(JNIEnv* env, jclass, jlong engine, jstring id, jstring xml) {
+    am::Engine* eng = engineOf(engine);
+    if (!eng) return env->NewStringUTF("RENDER_ERR: null engine handle");
+    const char* idChars = id ? env->GetStringUTFChars(id, nullptr) : nullptr;
+    const char* xmlChars = xml ? env->GetStringUTFChars(xml, nullptr) : nullptr;
+    const std::string idStr = idChars ? idChars : "";
+    const std::string xmlStr = xmlChars ? xmlChars : "";
+    if (idChars) env->ReleaseStringUTFChars(id, idChars);
+    if (xmlChars) env->ReleaseStringUTFChars(xml, xmlChars);
+    const std::string result = eng->testXmlEffect(idStr, xmlStr);
+    return env->NewStringUTF(result.c_str());
+}
+
 }

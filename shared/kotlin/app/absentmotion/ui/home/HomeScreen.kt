@@ -364,7 +364,7 @@ fun HomeScreen(
                     if (up != null) scope.launch { drawer.close() }
                 }
             })
-            Presence(settingsOpen) { SettingsPage(settings, onRestored = { version++ }) { settingsOpen = false } }
+            Presence(settingsOpen) { SettingsPage(settings, onRestored = { version++ }, engine = engine) { settingsOpen = false } }
         }
     }
 }

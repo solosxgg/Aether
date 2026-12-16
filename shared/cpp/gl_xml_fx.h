@@ -118,4 +118,8 @@ sk_sp<SkImage> RunGlXmlEffect(
 void SetXmlFxError(const std::string& msg);
 std::string PopXmlFxError();
 
+// Tests a single GLSL XML effect on an offscreen 128x128 Ganesh GL surface
+// and immediately deletes its compiled GL programs and temporary buffers.
+std::string TestGlXmlEffect(GrDirectContext* grContext, const std::string& id, const std::string& xml);
+
 } // namespace am

@@ -3610,4 +3610,8 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
     return true;
 }
 
+std::string EffectRuntime::testXmlEffect(GrDirectContext* direct, const std::string& id, const std::string& xml) const {
+    return TestGlXmlEffect(direct, id, xml);
+}
+
 }

@@ -81,6 +81,8 @@ public:
 
     virtual std::string loadEffect(const std::string& xml) = 0;
 
+    virtual std::string testXmlEffect(const std::string& id, const std::string& xml) = 0;
+
     virtual void forgetHeld() = 0;
 
     virtual int maxPictureSize() const = 0;

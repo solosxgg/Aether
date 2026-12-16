@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+class GrDirectContext;
 class SkImage;
 class SkImageFilter;
 
@@ -28,6 +29,7 @@ using Upload = std::function<sk_sp<SkImage>(const sk_sp<SkImage>&)>;
 class EffectRuntime {
 public:
     std::string load(const std::string& xml);
+    std::string testXmlEffect(GrDirectContext* direct, const std::string& id, const std::string& xml) const;
     bool active(const Layer& layer) const;
     bool lifted(const Layer& layer) const;
     bool spills(const Layer& layer, double timeMs) const;

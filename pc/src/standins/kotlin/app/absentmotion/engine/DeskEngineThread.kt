@@ -860,6 +860,8 @@ class EngineThread(private val background: Int, private val context: Context? = 
         videos.values.forEach { it.close() }; videos.clear(); proxies.values.forEach { it.second.close() }; proxies.clear()
     }
 
+    suspend fun testXmlEffect(id: String, xml: String): String = "RENDER_ERR: OpenGL XML self-test is Android-only"
+
     @Synchronized fun close() {
         if (closed) return
         closed = true

@@ -177,6 +177,15 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         }
     }
 
+    suspend fun testXmlEffect(id: String, xml: String): String = captureLock.withLock {
+        withContext(dispatcher) {
+            if (closed) return@withContext "RENDER_ERR: engine closed"
+            val native = engine()
+            if (!native.openGl) return@withContext "RENDER_ERR: OpenGL backend is not active"
+            native.testXmlEffect(id, xml)
+        }
+    }
+
     @Volatile private var closed = false
     @Volatile private var mediaJob: Job? = null
     @Volatile private var mediaScene: Scene? = null

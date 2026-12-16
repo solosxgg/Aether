@@ -3,12 +3,21 @@
 #include "xml.h"
 
 #include "include/core/SkAlphaType.h"
+#include "include/core/SkBlendMode.h"
+#include "include/core/SkCanvas.h"
+#include "include/core/SkColor.h"
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkColorType.h"
 #include "include/core/SkImage.h"
+#include "include/core/SkPaint.h"
+#include "include/core/SkRect.h"
+#include "include/core/SkSamplingOptions.h"
+#include "include/core/SkSurface.h"
+#include "include/effects/SkGradient.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/SkImageGanesh.h"
+#include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "include/gpu/ganesh/gl/GrGLBackendSurface.h"
 #include "include/gpu/ganesh/gl/GrGLTypes.h"
 
@@ -226,6 +235,50 @@ std::string& LastError() {
 std::unordered_set<std::string>& ReportedErrors() {
     static std::unordered_set<std::string> s;
     return s;
+}
+
+bool& TestErrorMode() {
+    static bool active = false;
+    return active;
+}
+
+struct TestErrorGuard {
+    TestErrorGuard() {
+        std::lock_guard<std::mutex> lock(ErrorMutex());
+        TestErrorMode() = true;
+        LastError().clear();
+    }
+    ~TestErrorGuard() {
+        std::lock_guard<std::mutex> lock(ErrorMutex());
+        TestErrorMode() = false;
+        LastError().clear();
+    }
+};
+
+void PurgeGlXmlEffectResources(const std::string& defId) {
+    GlRunnerState& st = GetState();
+    std::lock_guard<std::mutex> lock(st.mutex);
+    const std::string prefix = defId + "#p";
+    for (auto it = st.programs.begin(); it != st.programs.end();) {
+        if (it->first == defId || it->first.compare(0, prefix.size(), prefix) == 0) {
+            if (it->second.program != 0) {
+                glDeleteProgram(it->second.program);
+            }
+            it = st.programs.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = st.pool.begin(); it != st.pool.end();) {
+        if (!it->inUse) {
+            if (it->fbo != 0) glDeleteFramebuffers(1, &it->fbo);
+            if (it->tex != 0) glDeleteTextures(1, &it->tex);
+            it = st.pool.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    glReleaseShaderCompiler();
 }
 
 const char* kFullscreenVert = R"(#version 300 es
@@ -2026,7 +2079,7 @@ sk_sp<SkImage> RunGlXmlEffect(
 void SetXmlFxError(const std::string& msg) {
     if (msg.empty()) return;
     std::lock_guard<std::mutex> lock(ErrorMutex());
-    if (ReportedErrors().insert(msg).second) {
+    if (TestErrorMode() || ReportedErrors().insert(msg).second) {
         if (LastError().empty()) {
             LastError() = msg;
         } else if (LastError().size() < 360) {
@@ -2040,6 +2093,175 @@ std::string PopXmlFxError() {
     std::string out = std::move(LastError());
     LastError().clear();
     return out;
+}
+
+std::string SanitizeSingleLine(std::string s) {
+    for (char& ch : s) {
+        const unsigned char u = static_cast<unsigned char>(ch);
+        if (u < 0x20 || u >= 0x7F) {
+            ch = ' ';
+        }
+    }
+    return TrimStr(s.c_str(), s.size());
+}
+
+std::string TestGlXmlEffect(GrDirectContext* grContext, const std::string& id, const std::string& xml) {
+    if (!grContext) {
+        return "RENDER_ERR: null GrDirectContext";
+    }
+    std::string parseError;
+    auto root = ParseXml(xml, &parseError);
+    if (!root || root->name != "effect") {
+        return "PARSE_ERR: " + (parseError.empty() ? "invalid <effect> XML" : SanitizeSingleLine(parseError));
+    }
+    std::shared_ptr<GlXmlEffectDef> glDef = ParseGlXmlEffect(*root, &parseError);
+    if (!glDef) {
+        return "PARSE_ERR: " + (parseError.empty() ? "not a GLSL XML effect" : SanitizeSingleLine(parseError));
+    }
+
+    constexpr int kSize = 128;
+    constexpr size_t kByteCount = static_cast<size_t>(kSize) * kSize * 4;
+    const SkImageInfo info = SkImageInfo::Make(
+        kSize, kSize, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
+
+    sk_sp<SkSurface> inSurf = SkSurfaces::RenderTarget(
+        grContext, skgpu::Budgeted::kNo, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr);
+    if (!inSurf) {
+        return "RENDER_ERR: failed to create input SkSurface";
+    }
+
+    {
+        SkCanvas* c = inSurf->getCanvas();
+        c->clear(SK_ColorTRANSPARENT);
+
+        // Semi-transparent margin leaving a 4px transparent outer border
+        SkPaint marginPaint;
+        marginPaint.setColor4f({0.25f, 0.50f, 0.90f, 0.45f});
+        c->drawRect(SkRect::MakeLTRB(4.0f, 4.0f, 124.0f, 124.0f), marginPaint);
+
+        // Colorful RGB gradient inside the center region
+        const SkPoint ends[2] = {{12.0f, 12.0f}, {116.0f, 116.0f}};
+        const SkColor4f gradColors[] = {
+            {1.0f, 0.15f, 0.25f, 1.0f},
+            {0.15f, 0.95f, 0.35f, 1.0f},
+            {0.20f, 0.45f, 1.0f, 1.0f},
+            {1.0f, 0.85f, 0.15f, 1.0f},
+        };
+        const float gradStops[] = {0.0f, 0.35f, 0.70f, 1.0f};
+        SkPaint gradPaint;
+        gradPaint.setShader(SkShaders::LinearGradient(
+            ends, SkGradient(SkGradient::Colors(gradColors, gradStops, SkTileMode::kClamp), {})));
+        c->drawRect(SkRect::MakeLTRB(12.0f, 12.0f, 116.0f, 116.0f), gradPaint);
+
+        // Bright white shapes and lines for glow/blur/distortion visibility
+        SkPaint whitePaint;
+        whitePaint.setAntiAlias(true);
+        whitePaint.setColor4f({1.0f, 1.0f, 1.0f, 1.0f});
+        c->drawCircle(44.0f, 48.0f, 15.0f, whitePaint);
+        c->drawRect(SkRect::MakeLTRB(72.0f, 32.0f, 102.0f, 62.0f), whitePaint);
+
+        SkPaint linePaint;
+        linePaint.setAntiAlias(true);
+        linePaint.setStyle(SkPaint::kStroke_Style);
+        linePaint.setStrokeWidth(3.0f);
+        linePaint.setColor4f({1.0f, 1.0f, 1.0f, 1.0f});
+        c->drawLine(20.0f, 104.0f, 108.0f, 24.0f, linePaint);
+        c->drawLine(20.0f, 24.0f, 108.0f, 104.0f, linePaint);
+    }
+
+    std::vector<uint8_t> inPixels(kByteCount);
+    if (!inSurf->readPixels(info, inPixels.data(), static_cast<size_t>(kSize) * 4, 0, 0)) {
+        return "RENDER_ERR: failed to read input pixels";
+    }
+
+    sk_sp<SkImage> srcImg = inSurf->makeImageSnapshot();
+    if (!srcImg) {
+        return "RENDER_ERR: makeImageSnapshot failed";
+    }
+
+    LayerEffect layerEffect;
+    layerEffect.id = !glDef->id.empty() ? glDef->id : id;
+
+    GlXmlFrameInfo frameInfo;
+    frameInfo.localTimeMs = 1000.0f;
+    frameInfo.timeMs = 1000.0f;
+    frameInfo.layerStartMs = 0.0f;
+    frameInfo.layerEndMs = 3000.0f;
+    frameInfo.fps = 30.0f;
+    frameInfo.sceneW = kSize;
+    frameInfo.sceneH = kSize;
+    frameInfo.workLeft = 0.0f;
+    frameInfo.workTop = 0.0f;
+    frameInfo.workW = static_cast<float>(kSize);
+    frameInfo.workH = static_cast<float>(kSize);
+    frameInfo.areaLeft = 0.0f;
+    frameInfo.areaTop = 0.0f;
+    frameInfo.areaW = static_cast<float>(kSize);
+    frameInfo.areaH = static_cast<float>(kSize);
+    frameInfo.baseW = kSize;
+    frameInfo.baseH = kSize;
+
+    TestErrorGuard errorGuard;
+    sk_sp<SkImage> outImg = RunGlXmlEffect(grContext, *glDef, srcImg, srcImg, layerEffect, frameInfo);
+    if (!outImg) {
+        std::string err = SanitizeSingleLine(PopXmlFxError());
+        srcImg.reset();
+        inSurf.reset();
+        grContext->flushAndSubmit(GrSyncCpu::kYes);
+        PurgeGlXmlEffectResources(glDef->id);
+        grContext->freeGpuResources();
+        grContext->resetContext();
+        return "RENDER_ERR: " + (err.empty() ? "RunGlXmlEffect returned null" : err);
+    }
+
+    sk_sp<SkSurface> outSurf = SkSurfaces::RenderTarget(
+        grContext, skgpu::Budgeted::kNo, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr);
+    std::vector<uint8_t> outPixels(kByteCount);
+    bool readOk = false;
+    if (outSurf) {
+        outSurf->getCanvas()->clear(SK_ColorTRANSPARENT);
+        SkPaint copyPaint;
+        copyPaint.setBlendMode(SkBlendMode::kSrc);
+        outSurf->getCanvas()->drawImage(outImg, 0.0f, 0.0f, SkSamplingOptions(), &copyPaint);
+        readOk = outSurf->readPixels(info, outPixels.data(), static_cast<size_t>(kSize) * 4, 0, 0);
+    }
+
+    outImg.reset();
+    srcImg.reset();
+    inSurf.reset();
+    outSurf.reset();
+    grContext->flushAndSubmit(GrSyncCpu::kYes);
+    PurgeGlXmlEffectResources(glDef->id);
+    grContext->freeGpuResources();
+    grContext->resetContext();
+
+    if (!readOk) {
+        return "RENDER_ERR: failed to read output pixels";
+    }
+
+    bool anyAlpha = false;
+    bool anyRgb = false;
+    int maxDiff = 0;
+    for (size_t i = 0; i < kByteCount; i += 4) {
+        const uint8_t r = outPixels[i];
+        const uint8_t g = outPixels[i + 1];
+        const uint8_t b = outPixels[i + 2];
+        const uint8_t a = outPixels[i + 3];
+        if (a != 0) anyAlpha = true;
+        if (r != 0 || g != 0 || b != 0) anyRgb = true;
+        for (int ch = 0; ch < 4; ++ch) {
+            const int diff = std::abs(static_cast<int>(outPixels[i + ch]) - static_cast<int>(inPixels[i + ch]));
+            if (diff > maxDiff) maxDiff = diff;
+        }
+    }
+
+    if (!anyAlpha || !anyRgb) {
+        return "BLACK_OR_EMPTY";
+    }
+    if (maxDiff <= 1) {
+        return "NO_OP";
+    }
+    return "OK";
 }
 
 } // namespace am
