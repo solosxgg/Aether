@@ -1,0 +1,886 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   BCC CROSS GLITCH (Boris Continuum 2024, `BCC Cross Glitch`) — a conta do plugin (18/11/2026)
+  ============================================================================
+
+  Pedido do snow: "bcc cross glitch 100% igual after effects". A conta saiu do código do plugin decompilado no Ghidra
+  (`Continuum_AE_8Bit.dll`, renderer do Video Glitch 180d39450 + agenda 18083a610) e foi conferida pixel a pixel
+  contra os renders do AE com `tools/bcccrossglitch/modelo.py` (o modelo em Python) e `gpu.py` (este shader na GPU
+  do PC). O LEIAME da pasta tem o mapa das funções e o que ficou de fora.
+
+  O que é igual ao AE (este shader na GPU do PC × renders do AE, 8 bpc, rodadas 1 e 2: pixel a pixel em 381 de 383
+  quadros; os dois restos são o Glitch Intensity 100, 2 linhas a ±2, e a borda do Shake no Edge 1, 0,09% a ±1):
+    - A transição: Animation 1 pela duração da camada (p = quadro / (N − 1)), Animation 2 pelo Percent Done; a
+      dissolução linear em volta de 50% com largura Dissolve Duration; a curva de intensidade × progresso (Bézier
+      Ease In / Ease Mid / Ease Out).
+    - A agenda de cada grupo (Glitch Interval, Interval Randomness, Start at 0, Glitch Duration, Duration Randomness,
+      Duration Mode, as sementes), o Philox4x32-10 do Continuum (aqui em uint, com o 32×32→64 em pedaços de 16 bits).
+    - Block Damage: a máscara de blocos por corrida (Block Run Length), os níveis de sub-blocos com os 64 padrões
+      do plugin (`bcccrossglitch/padroes.png`), opacidade e cor sorteadas, Block Saturation e as 7 mesclagens.
+      Os blocos saem da camada de cima SEM a mistura (medido nos quadros da dissolução).
+    - Shift: corridas de linhas, deslocamento, Skew, Jitter, Line Duplication, Line Drop, Edge Handling.
+    - Flicker: ganho de brilho e saturação sorteados por quadro.
+    - Shake: uma matriz por canal (RGB Split) + a do alfa, Skew, Rotate, Edge Handling.
+    - O que fica transparente mostra a Layer to Reveal por baixo.
+
+  O que NÃO é igual / não foi medido:
+    - Trigger Mode "Threshold" (cai no Standard), Freeze Source desligado e o rastro do Shake: não lidos.
+    - Use Background Color: ligado, o fundo entra no lugar da camada revelada (sem render do AE para conferir).
+    - Só a GPU do PC foi conferida (nada rodou em celular): o log() de outra GPU pode errar o último bit do C e uma
+      corrida de linhas sair 1 px diferente de vez em quando.
+    - Na prévia reduzida a geometria é a do tamanho cheio (blocos e linhas em px da composição); a cor vem do
+      buffer reduzido, então é aproximada.
+    - Block Size 1 (4 px) em 4K pesa: a máscara anda em corrida (passes 1 e 2).
+-->
+<effect
+    id="nova.effect.bcccrossglitch"
+    name="BCC Cross Glitch"
+    name-en="BCC Cross Glitch"
+    desc="Boris Continuum's Cross Glitch with the plugin's own math: blocks, line shifts, shake and flicker drawn like in After Effects, and the transition to the revealed layer."
+    desc-en="Boris Continuum's Cross Glitch with the plugin's own math: blocks, line shifts, shake and flicker drawn like in After Effects, and the transition to the revealed layer."
+    category="stylize"
+    tags="bcc,boris,continuum,cross glitch,glitch,falha,transicao,transition,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="revelar" src="layer" label="Layer to Reveal" empty="transparent" />
+        <texture id="padroes" src="image" files="bcccrossglitch/padroes.png" filter="nearest" />
+        <texture id="consts" src="buffer" width="128" height="1" filter="nearest" />
+        <texture id="trechos" src="buffer" width="1024" height="1" filter="nearest" />
+        <texture id="mascara" src="buffer" width="1024" height="1024" filter="nearest" />
+        <texture id="blocoCor" src="buffer" width="1024" height="1024" filter="nearest" />
+        <texture id="blocoPat" src="buffer" width="1024" height="1024" filter="nearest" />
+        <texture id="linhas" src="buffer" width="64" height="64" filter="nearest" />
+        <texture id="imgA" src="buffer" filter="nearest" />
+        <texture id="imgB" src="buffer" filter="nearest" />
+
+        <selector id="animation" label="Animation" default="0" options="Auto|Percent Done" />
+        <slider id="percentDone" label="Percent Done" default="50.0" min="0.0" max="100.0" step="0.1" snap="0.0,50.0,100.0" />
+        <selector id="triggerMode" label="Trigger Mode" default="0" options="Standard|Threshold" />
+        <slider id="glitchIntensity" label="Glitch Intensity" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="intensityRandomness" label="Intensity Randomness" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="intensitySeed" label="Intensity Seed" default="0.0" min="0.0" max="100.0" step="1.0" />
+        <slider id="glitchInterval" label="Glitch Interval" default="10.0" min="1.0" max="100.0" step="1.0" snap="10.0" />
+        <slider id="intervalRandomness" label="Interval Randomness" default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
+        <slider id="intervalSeed" label="Interval Seed" default="0.0" min="0.0" max="100.0" step="1.0" />
+        <switch id="startAt0" label="Start at 0" default="true" />
+        <slider id="glitchDuration" label="Glitch Duration" default="95.0" min="0.0" max="100.0" step="0.1" snap="95.0" />
+        <slider id="durationRandomness" label="Duration Randomness" default="15.0" min="0.0" max="100.0" step="0.1" snap="15.0" />
+        <selector id="durationMode" label="Duration Mode" default="1" options="Until Next Glitch|Glitch Duration" />
+        <selector id="edgeHandling" label="Edge Handling" default="2" options="None|Tile|Reflect" />
+
+        <switch id="enBlock" group="Block Damage" label="Enable Block Damage" default="true" />
+        <slider id="blockIntensity" group="Block Damage" label="Block Damage Intensity" default="70.0" min="0.0" max="100.0" step="0.1" snap="70.0" />
+        <slider id="blockPeak" group="Block Damage" label="Peak Position" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="blockMin" group="Block Damage" label="Minimum Intensity" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="blockIrand" group="Block Damage" label="Intensity Randomness" default="15.0" min="0.0" max="100.0" step="0.1" snap="15.0" />
+        <slider id="blockRunLength" group="Block Damage" label="Block Run Length" default="80.0" min="0.0" max="100.0" step="0.1" snap="80.0" />
+        <slider id="blockSize" group="Block Damage" label="Block Size" default="5.0" min="1.0" max="7.0" step="1.0" />
+        <slider id="blockSaturation" group="Block Damage" label="Block Saturation" default="125.0" min="0.0" max="1000.0" step="0.1" snap="100.0,125.0" />
+        <selector id="blockBlend" group="Block Damage" label="Block Blend Mode" default="0" options="Normal|Add|Difference|Multiply|Screen|Color|Luminosity" />
+        <slider id="patternAmount" group="Block Damage" label="Pattern Amount" default="40.0" min="0.0" max="100.0" step="0.1" snap="40.0" />
+        <slider id="patternComplexity" group="Block Damage" label="Pattern Complexity" default="30.0" min="0.0" max="100.0" step="0.1" snap="30.0" />
+        <slider id="patternOpacity" group="Block Damage" label="Pattern Opacity" default="25.0" min="0.0" max="100.0" step="0.1" snap="25.0" />
+        <slider id="varyPatternOpacity" group="Block Damage" label="Vary Pattern Opacity" default="20.0" min="0.0" max="100.0" step="0.1" snap="20.0" />
+        <slider id="varyPatternColor" group="Block Damage" label="Vary Pattern Color" default="65.0" min="0.0" max="100.0" step="0.1" snap="65.0" />
+        <slider id="blockSeed" group="Block Damage" label="Block Seed" default="8.0" min="0.0" max="100.0" step="1.0" />
+        <slider id="blockIntervalSeed" group="Block Damage" label="Block Interval Seed" default="0.0" min="0.0" max="100.0" step="1.0" />
+
+        <switch id="enShift" group="Shift" label="Enable Shift" default="true" />
+        <slider id="shiftGroup" group="Shift" label="Shift Group Intensity" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="shiftPeak" group="Shift" label="Peak Position" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="shiftMin" group="Shift" label="Minimum Intensity" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="shiftIrand" group="Shift" label="Intensity Randomness" default="80.0" min="0.0" max="100.0" step="0.1" snap="80.0" />
+        <slider id="lineDuplication" group="Shift" label="Line Duplication" default="20.0" min="0.0" max="100.0" step="0.1" snap="20.0" />
+        <slider id="shiftAmount" group="Shift" label="Shift Amount" default="800.0" min="0.0" max="2000.0" step="1.0" snap="800.0" />
+        <slider id="density" group="Shift" label="Density" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
+        <slider id="runLength" group="Shift" label="Run Length" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="shiftSkew" group="Shift" label="Skew" default="25.0" min="0.0" max="100.0" step="0.1" snap="25.0" />
+        <slider id="jitter" group="Shift" label="Jitter" default="20.0" min="0.0" max="100.0" step="0.1" snap="20.0" />
+        <slider id="lineDrop" group="Shift" label="Line Drop" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="lineDropDensity" group="Shift" label="Line Drop Density" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="shiftSeed" group="Shift" label="Intensity Seed" default="0.0" min="0.0" max="100.0" step="1.0" />
+        <slider id="shiftIntervalSeed" group="Shift" label="Shift Interval Seed" default="0.0" min="0.0" max="100.0" step="1.0" />
+
+        <switch id="enShake" group="Shake" label="Enable Shake" default="true" />
+        <slider id="shakeGroup" group="Shake" label="Shake Group Intensity" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="shakePeak" group="Shake" label="Peak Position" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="shakeMin" group="Shake" label="Minimum Intensity" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="shakeIrand" group="Shake" label="Intensity Randomness" default="60.0" min="0.0" max="100.0" step="0.1" snap="60.0" />
+        <slider id="shakeAmount" group="Shake" label="Shake Amount" default="800.0" min="0.0" max="2000.0" step="1.0" snap="800.0" />
+        <slider id="shakeX" group="Shake" label="Shake X" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="shakeY" group="Shake" label="Shake Y" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="rgbSplit" group="Shake" label="RGB Split" default="45.0" min="0.0" max="100.0" step="0.1" snap="45.0" />
+        <slider id="shakeSkew" group="Shake" label="Skew" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="shakeRotate" group="Shake" label="Rotate" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="shakeSeed" group="Shake" label="Shake Intensity Seed" default="0.0" min="0.0" max="100.0" step="1.0" />
+        <slider id="shakeIntervalSeed" group="Shake" label="Shake Interval Seed" default="0.0" min="0.0" max="100.0" step="1.0" />
+
+        <switch id="enFlicker" group="Flicker" label="Enable Flicker" default="true" />
+        <slider id="flickerGroup" group="Flicker" label="Flicker Group Intensity" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="flickerPeak" group="Flicker" label="Peak Position" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="flickerMin" group="Flicker" label="Minimum Intensity" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="flickerIrand" group="Flicker" label="Intensity Randomness" default="26.0" min="0.0" max="100.0" step="0.1" snap="26.0" />
+        <slider id="brightness" group="Flicker" label="Brightness" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="brightnessRandomness" group="Flicker" label="Brightness Randomness" default="12.0" min="0.0" max="100.0" step="0.1" snap="12.0" />
+        <slider id="brightnessOffset" group="Flicker" label="Brightness Offset" default="100.0" min="-100.0" max="100.0" step="0.1" snap="0.0,100.0" />
+        <slider id="saturation" group="Flicker" label="Saturation" default="43.0" min="0.0" max="100.0" step="0.1" snap="43.0" />
+        <slider id="saturationRandomness" group="Flicker" label="Saturation Randomness" default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
+        <slider id="saturationOffset" group="Flicker" label="Saturation Offset" default="-29.9999847412109" min="-100.0" max="100.0" step="0.1" snap="0.0,-30.0" />
+        <slider id="flickerSeed" group="Flicker" label="Intensity Seed" default="0.0" min="0.0" max="100.0" step="1.0" />
+        <slider id="flickerIntervalSeed" group="Flicker" label="Flicker Interval Seed" default="0.0" min="0.0" max="100.0" step="1.0" />
+
+        <switch id="useBackground" label="Use Background Color" default="false" />
+        <color id="backgroundColor" label="Background Color" default="#000000" />
+
+        <slider id="easeIn" group="Animation Tuning" label="Ease In" default="80.0" min="-100.0" max="100.0" step="0.1" snap="80.0" />
+        <slider id="easeMid" group="Animation Tuning" label="Ease Mid" default="50.0" min="-100.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="easeOut" group="Animation Tuning" label="Ease Out" default="80.0" min="-100.0" max="100.0" step="0.1" snap="80.0" />
+        <slider id="dissolveDuration" group="Animation Tuning" label="Dissolve Duration" default="16.0" min="0.0" max="100.0" step="0.1" snap="16.0" />
+    </params>
+
+    <!-- Na vitrine, o meio da transição (Percent Done 50) com o glitch cheio. -->
+    <preview>
+        <set param="animation" value="1" />
+        <set param="percentDone" value="45.0" />
+        <set param="glitchIntensity" value="80.0" />
+    </preview>
+
+    <passes>
+        <pass target="consts" />                                     <!-- 0: os números do quadro (agenda, intensidades, matrizes) -->
+        <pass target="trechos" skipIfZero="enBlock" />               <!-- 1: a máscara dos blocos em trechos (a função de cada trecho) -->
+        <pass target="mascara" skipIfZero="enBlock" />               <!-- 2: cada bloco ligado ou não -->
+        <pass target="blocoCor,blocoPat" skipIfZero="enBlock" />     <!-- 3: os sub-blocos: cor, opacidade, padrão -->
+        <pass target="imgA" />                                       <!-- 4: a dissolução + Block Damage -->
+        <pass target="linhas" skipIfZero="enShift" />                <!-- 5: a tabela de linhas do Shift -->
+        <pass target="imgB" />                                       <!-- 6: Shift -->
+        <pass />                                                     <!-- 7: Flicker + Shake + a camada revelada -->
+    </passes>
+
+    <shader><![CDATA[
+// ============================================================================ o sorteio do Continuum
+// Philox4x32-10 sobre uma chave de 64 bits (lo, hi). `tools/bcccrossglitch/philox.py`.
+uint mulhi(uint a, uint b) {
+    uint a0 = a & 0xFFFFu, a1 = a >> 16u, b0 = b & 0xFFFFu, b1 = b >> 16u;
+    uint p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    uint meio = (p00 >> 16u) + (p01 & 0xFFFFu) + (p10 & 0xFFFFu);
+    return p11 + (p01 >> 16u) + (p10 >> 16u) + (meio >> 16u);
+}
+
+uvec4 philox4(uint lo, uint hi) {
+    uint c0 = lo, c1 = hi + 0x10000000u, c2 = lo + 0x20000000u, c3 = hi + 0x30000000u;
+    uint k0 = lo + 0xDEADBEEFu, k1 = hi + 0x12345678u;
+    for (int r = 0; r < 10; r++) {
+        uint p0l = c0 * 0xD2511F53u, p0h = mulhi(c0, 0xD2511F53u);
+        uint p1l = c2 * 0xCD9E8D57u, p1h = mulhi(c2, 0xCD9E8D57u);
+        uint n0 = p1h ^ c1 ^ k0, n2 = p0h ^ c3 ^ k1;
+        c0 = n0; c1 = p1l; c2 = n2; c3 = p0l;
+        k0 += 0x9E3779B9u; k1 += 0xBB67AE85u;
+    }
+    return uvec4(c0, c1, c2, c3);
+}
+
+uint philox(uint lo, uint hi) { return philox4(lo, hi).x; }
+float rf(uint lo, uint hi) { return float(philox(lo, hi)) * 2.32830616e-10; }
+float rb(uint lo, uint hi) { float x = float(philox(lo, hi)) * 2.32830644e-10; return (x + x) - 1.0; }
+
+// A parte alta da chave: `180d36b70(a, b, c, d)` = (((a·256 + b)·256 + c) << 32) + d.
+uint K(int a, int b, int c) { return (uint(a) << 16u) + (uint(b & 255) << 8u) + uint(c); }
+// A chave L dos grupos: ((início·256 + semente) << 40) + (n << 32).
+uint KL(int s, int seed, int n) { return (((uint(s) << 8u) + uint(seed & 255)) << 8u) + uint(n); }
+
+int rnd(float x) { return int(floor(x + 0.5)); }
+int asr8(int v) { return v >= 0 ? (v >> 8) : -((-v + 255) >> 8); }   // floor(v / 256)
+int mul8(int a, int b) { int t = a * b + 0x80; return ((t >> 8) + t) >> 8; }
+
+// A trava de bits: o compilador da GPU funde a·b + c (FMA) e reassocia por cima de `·1`; o XOR por um zero que só
+// existe na hora de rodar segura cada operação no float32 do plugin. A divisão da GPU erra o último bit: `div` acha o
+// quociente IEEE pelo resto exato (Dekker), como o cc-lens.
+uint zeroDeTrava;
+float fixa(float x) { return uintBitsToFloat(floatBitsToUint(x) ^ zeroDeTrava); }
+float mulF(float a, float b) { return fixa(a * b); }
+float somaF(float a, float b) { return fixa(a + b); }
+float subF(float a, float b) { return fixa(a - b); }
+vec2 produtoExato(float a, float b) {
+    float p = mulF(a, b);
+    float t = mulF(4097.0, a);
+    float ah = t - fixa(t - a);
+    float al = a - ah;
+    t = mulF(4097.0, b);
+    float bh = t - fixa(t - b);
+    float bl = b - bh;
+    float e = fixa(fixa(fixa(mulF(ah, bh) - p) + mulF(ah, bl)) + mulF(al, bh)) + mulF(al, bl);
+    return vec2(p, e);
+}
+float restoDaDivisao(float a, float b, float q) {
+    vec2 p = produtoExato(q, b);
+    return fixa(a - p.x) - p.y;
+}
+float div(float a, float b) {
+    if (a == 0.0) return 0.0;
+    float sa = (a < 0.0) != (b < 0.0) ? -1.0 : 1.0;
+    a = abs(a); b = abs(b);
+    float q = fixa(a / b);
+    float e = restoDaDivisao(a, b, q);
+    for (int i = 0; i < 4; i++) {
+        float q2 = uintBitsToFloat(floatBitsToUint(q) + (e > 0.0 ? 1u : 0xFFFFFFFFu));
+        float e2 = restoDaDivisao(a, b, q2);
+        if (abs(e2) < abs(e)) { q = q2; e = e2; } else break;
+    }
+    return sa * q;
+}
+
+// ============================================================================ os números do quadro (passe 0)
+// Índices do `consts`: ver `lerC`. Cada número vai em 4 bytes (o buffer de 8 bits guarda o float inteiro).
+const int C_T = 0, C_GI = 1, C_W = 2, C_H = 3;
+const int C_GRUPO = 4;          // + 4·g: ativo, início, duração, intensidade (g: 0 Block, 1 Shift, 2 Shake, 3 Flicker)
+const int C_BS = 20, C_COLS = 21, C_ROWS = 22, C_N = 23, C_INI = 24, C_PON = 25, C_POFF = 26, C_NIV = 27,
+          C_KT = 28, C_BLOCO = 29, C_NTR = 30;
+const int C_ASH = 32, C_ASK = 33, C_DENS = 34, C_RON = 35, C_ROFF = 36, C_QUEDA = 37, C_PQ = 38, C_JIT = 39,
+          C_ON0 = 40, C_COMP0 = 41;
+const int C_BR = 44, C_SA = 45, C_FLICK = 46;
+const int C_M = 48;             // + 6·k: a matriz do canal k (R, G, B, A), (M00, M01, M10, M11, M20, M21)
+
+float lerC(int i) {
+    uvec4 b = uvec4(floor(texelFetch(consts, ivec2(i, 0), 0) * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u));
+}
+int lerCi(int i) { return int(floor(lerC(i) + 0.5)); }
+
+vec4 empacota(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8u) & 255u), float((u >> 16u) & 255u), float(u >> 24u)) / 255.0;
+}
+
+float duracaoDoQuadro() { return acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0; }
+int quadroAtual() { return int(floor(acTime / duracaoDoQuadro() + 0.5)); }
+
+// A composição em px (a prévia reduzida amostra o resultado do tamanho cheio).
+float escala() { return clamp(acEscalaDePixel, 1e-3, 1.0); }
+// (o tamanho da ENTRADA: no passe 0 o alvo é o buffer dos números)
+ivec2 tamanhoCheio() { return max(ivec2(floor(vec2(textureSize(inputImg, 0)) / escala() + 0.5)), ivec2(1)); }
+
+// 180839d20, modo Standard: o intervalo se um glitch começa no quadro f; −1 se não.
+int inicioEm(int S, int f) {
+    float iv = max(glitchInterval, 1.0);
+    float rnd_ = intervalRandomness * 0.01;
+    int n = int(iv);
+    int r = f % n;
+    float base, m;
+    if (r == 0) { base = 1.0 - rnd_; m = base; } else { base = 0.0; m = 1.0 - rnd_; }
+    float q = div(float(2 * r), iv) - 1.0;
+    q = abs(q) - 1.0;
+    float pr = div((q * m) + 1.0, iv) * rnd_ + base;
+    if (startAt0 && f == 0) return n;
+    if (rf(1u, K(f, S, 0)) < pr) return n;
+    return -1;
+}
+
+// 18083b5c0: (ativo, início, duração) do grupo de semente S no quadro f.
+vec3 agenda(int S, int f) {
+    int v = 0, g = f;
+    for (int i = 0; i < 4000 && g >= 0; i++) {
+        v = inicioEm(S, g);
+        g--;
+        if (v > 0) break;
+    }
+    if (v <= 0) return vec3(0.0);
+    int s = g + 1;
+    int iv9 = v;
+    if (durationMode == 0 || triggerMode == 1) {
+        for (int k = 1; k <= 100; k++) {
+            if (inicioEm(S, s + k) > 0) { iv9 = k - 1; break; }
+        }
+    }
+    float D = glitchDuration * 0.01;
+    float DR = durationRandomness * 0.01;
+    float r = rf(2u, K(s, 0, 0));
+    float E = -(log(r) * (float(iv9 - 1) * D));
+    float media = float(v) * D;
+    int d = max(rnd(((E + 1.0) - media) * DR + media), 1);
+    return vec3(f <= s + d ? 1.0 : 0.0, float(s), float(d));
+}
+
+// 180d36ba0: a intensidade do grupo no quadro.
+float intensidadeGrupo(vec3 ag, int f, float peak, float minimo, float I0, float rnd_, uint khi) {
+    if (ag.x < 0.5 || I0 < 9.999999747378752e-06) return 0.0;
+    float t = div(float(f - int(ag.y)), ag.z);
+    if (t > 1.0) return 0.0;
+    float a;
+    if (t < peak) a = div(t, peak);
+    else if (t > peak) a = 1.0 - div(t - peak, 1.0 - peak);
+    else a = 1.0;
+    float I = (((1.0 - minimo) * a) + minimo) * I0;
+    float v = rb(0u, khi) * (I * rnd_) + I;
+    if (v < 0.0) return 0.0;
+    return min(v, 1.0);
+}
+
+// Intensidade × progresso: Bézier de (0, 0) a (1, 1) com alças (Ease In, 0) e (Ease Mid, 1), espelhada no Ease Out.
+float curva(float prog) {
+    float x, e1;
+    if (prog <= 0.5) { x = prog / 0.5; e1 = easeIn / 100.0; }
+    else { x = (1.0 - prog) / 0.5; e1 = easeOut / 100.0; }
+    x = clamp(x, 0.0, 1.0);
+    float e2 = easeMid / 100.0;
+    float lo = 0.0, hi = 1.0;
+    for (int i = 0; i < 40; i++) {
+        float t = (lo + hi) * 0.5;
+        float bx = 3.0 * (1.0 - t) * (1.0 - t) * t * e1 + 3.0 * (1.0 - t) * t * t * e2 + t * t * t;
+        if (bx < x) lo = t; else hi = t;
+    }
+    float t = (lo + hi) * 0.5;
+    return 3.0 * (1.0 - t) * t * t + t * t * t;
+}
+
+// A matriz do Shake (vetor-linha (y, x, 1) · M), `shake_modelo.matriz`. m[linha·3 + coluna].
+void mmul(in float a[9], in float b[9], out float o[9]) {
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++)
+        o[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+}
+void mT(float dx, float dy, out float m[9]) { m = float[9](1.0, 0.0, 0.0, 0.0, 1.0, 0.0, dy, dx, 1.0); }
+void matrizShake(float W, float H, float cis, float rot, float dx, float dy, out float m[9]) {
+    float a[9], b[9], c[9];
+    mT(-0.5 * H, -0.5 * W, a);
+    b = float[9](1.0, 0.0, 0.0, tan(cis), 1.0, 0.0, 0.0, 0.0, 1.0);
+    mmul(a, b, c);
+    float s = sin(rot), co = cos(rot);
+    b = float[9](co, -s, 0.0, s, co, 0.0, 0.0, 0.0, 1.0);
+    mmul(c, b, a);
+    mT(dx, dy, b);
+    mmul(a, b, c);
+    mT(0.5 * H, 0.5 * W, b);
+    mmul(c, b, m);
+}
+
+float valorDoQuadro(int idx) {
+    ivec2 T = tamanhoCheio();
+    int W = T.x, H = T.y;
+    int f = quadroAtual();
+    float prog;
+    if (animation == 0) {
+        int N = max(int(floor(acDuracaoDaCamada / duracaoDoQuadro() + 0.5)), 1);
+        prog = div(float(f), float(max(N - 1, 1)));
+    } else prog = div(percentDone, 100.0);
+    if (idx == C_W) return float(W);
+    if (idx == C_H) return float(H);
+    if (idx == C_T) {
+        float dd = max(div(dissolveDuration, 100.0), 1e-6) * 1.001054;
+        // O empurrão do meio exato, medido: Auto = 0,50000453; Percent Done 50 = 0,5 + 2^-23 (o desempate do AE).
+        return clamp(0.5 + div(prog - 0.5, dd) + (animation == 0 ? 4.529953e-6 : 1.1920929e-7), 0.0, 1.0);
+    }
+    float gI = (glitchIntensity * 0.01) * curva(prog);
+    int iseed = int(intensitySeed);
+    gI = clamp((gI * (intensityRandomness * 0.01)) * rb(0u, K(f, iseed, 1)) + gI, 0.0, 1.0);
+    if (idx == C_GI) return gI;
+    int S0 = int(intervalSeed);
+
+    if (idx >= C_GRUPO && idx < C_GRUPO + 16) {
+        int g = (idx - C_GRUPO) / 4, campo = (idx - C_GRUPO) % 4;
+        int semInt = g == 0 ? int(blockIntervalSeed) : g == 1 ? int(shiftIntervalSeed) : g == 2 ? int(shakeIntervalSeed) : int(flickerIntervalSeed);
+        bool liga = g == 0 ? enBlock : g == 1 ? enShift : g == 2 ? enShake : enFlicker;
+        vec3 ag = agenda((semInt + S0) & 255, f);
+        if (!liga) ag.x = 0.0;
+        if (campo == 0) return ag.x;
+        if (campo == 1) return ag.y;
+        if (campo == 2) return ag.z;
+        if (g == 0) return intensidadeGrupo(ag, f, blockPeak * 0.01, blockMin * 0.01, (blockIntensity * 0.01) * gI,
+                                            blockIrand * 0.01, K(f, int(blockSeed), 3));
+        if (g == 1) return intensidadeGrupo(ag, f, shiftPeak * 0.01, shiftMin * 0.01, (shiftGroup * 0.01) * gI,
+                                            shiftIrand * 0.01, K(f, int(shiftSeed) + iseed, 6));
+        if (g == 2) return intensidadeGrupo(ag, f, shakePeak * 0.01, shakeMin * 0.01, (shakeGroup * 0.01) * gI,
+                                            shakeIrand * 0.01, K(f, iseed + int(shakeSeed), 0xE));
+        return intensidadeGrupo(ag, f, flickerPeak * 0.01, flickerMin * 0.01, (flickerGroup * 0.01) * gI,
+                                flickerIrand * 0.01, K(f, int(flickerSeed) + iseed, 0x17));
+    }
+
+    if (idx >= C_BS && idx <= C_NTR) {
+        // 180d38e20: o tamanho do bloco, a grade e a corrida da máscara.
+        int bs = 1 << (int(blockSize) + 1);
+        if (idx == C_BS) return float(bs);
+        int cols0 = (W + bs - 1) / bs, rows0 = (H + bs - 1) / bs, n = rows0 * cols0;
+        if (idx == C_COLS) return float(cols0);
+        if (idx == C_ROWS) return float(rows0);
+        if (idx == C_N) return float(n);
+        if (idx == C_NIV) { int niv = 1, v = bs; while (v > 4) { v >>= 1; niv++; } return float(niv); }
+        int kt = clamp(int(ceil(sqrt(float(n)))), 64, 1024);
+        kt = max(kt, (n + 1023) / 1024);
+        if (idx == C_KT) return float(kt);
+        if (idx == C_NTR) return float((max(n - 1, 0) + kt - 1) / kt);
+        vec3 ag = agenda((int(blockIntervalSeed) + S0) & 255, f);
+        if (!enBlock) ag.x = 0.0;
+        int seedb = int(blockSeed) & 255;
+        float I = intensidadeGrupo(ag, f, blockPeak * 0.01, blockMin * 0.01, (blockIntensity * 0.01) * gI,
+                                   blockIrand * 0.01, K(f, seedb, 3));
+        float alvo = float(n) * I;
+        float a = max(1.0, (alvo * (blockRunLength * 0.01)) * 0.25);
+        float pon = div(1.0, a);
+        float m = pon * alvo;
+        float b = max(1.0, div(float(n) - alvo, max(m, 1e-6)));
+        if (idx == C_PON) return pon;
+        if (idx == C_POFF) return div(1.0, b);
+        if (idx == C_BLOCO) return (ag.x > 0.5 && alvo >= 0.5 && m >= 1.0) ? 1.0 : 0.0;
+        if (idx == C_INI) return float(min(int(floor(rf(0u, KL(int(ag.y), seedb, 4)) * float(n))), n - 1));
+        return 0.0;
+    }
+
+    if (idx >= C_ASH && idx <= C_COMP0) {
+        // 180d3a070: o Shift.
+        int seedb = (int(shiftSeed) + iseed) & 255;
+        vec3 ag = agenda((int(shiftIntervalSeed) + S0) & 255, f);
+        float I = intensidadeGrupo(ag, f, shiftPeak * 0.01, shiftMin * 0.01, (shiftGroup * 0.01) * gI,
+                                   shiftIrand * 0.01, K(f, seedb, 6));
+        int s = int(ag.y);
+        float amp = (float(W) * I) * 0.25;
+        if (idx == C_ASH) return amp * (shiftAmount * 0.01);
+        if (idx == C_ASK) return amp * (shiftSkew * 0.01);
+        float dens = ((density * 0.01) * 0.99000001) + 0.01;
+        float ron = (((runLength * 0.01) * 0.2475) + 0.0025) * float(H);
+        float roff = div(ron, dens) - ron;
+        if (idx == C_DENS) return dens;
+        if (idx == C_RON) return ron;
+        if (idx == C_ROFF) return roff;
+        if (idx == C_QUEDA) return float(clamp(rnd((1.0 - lineDrop * 0.01) * 255.0), 0, 255));
+        if (idx == C_PQ) return I * (lineDropDensity * 0.01);
+        if (idx == C_JIT) return ((float(W) * (jitter * 0.01)) * I) * 0.25;
+        if (idx == C_ON0) return rf(0u, KL(s, seedb, 7)) < dens ? 1.0 : 0.0;
+        return floor(0.5 - log(rf(0u, KL(s, seedb, 8))) * roff);
+    }
+
+    if (idx >= C_BR && idx <= C_FLICK) {
+        // 180d396d0: o Flicker.
+        int seedb = (int(flickerSeed) + iseed) & 255;
+        vec3 ag = agenda((int(flickerIntervalSeed) + S0) & 255, f);
+        if (!enFlicker) ag.x = 0.0;
+        float G = intensidadeGrupo(ag, f, flickerPeak * 0.01, flickerMin * 0.01, (flickerGroup * 0.01) * gI,
+                                   flickerIrand * 0.01, K(f, seedb, 0x17));
+        float xb = G * (brightness * 0.01), xs = G * (saturation * 0.01);
+        float v = clamp(((rb(0u, K(f, seedb, 0x18)) * (brightnessRandomness * 0.01)) + brightnessOffset * 0.01) * (xb * G), -1.0, 1.0);
+        int br = rnd(v * 255.0);
+        v = clamp(((rb(0u, K(f, seedb, 0x19)) * (saturationRandomness * 0.01)) + saturationOffset * 0.01) * (xs * G), -1.0, 1.0);
+        int sa = rnd(v * 255.0);
+        if (idx == C_BR) return float(br);
+        if (idx == C_SA) return float(sa);
+        bool liga = ag.x > 0.5 && !(xb < 9.999999747378752e-05 && xs < 9.999999747378752e-05) && (abs(br) >= 1 || abs(sa) >= 1);
+        return liga ? 1.0 : 0.0;
+    }
+
+    if (idx >= C_M && idx < C_M + 24) {
+        // 180d399a0 + 180d37c30: as quatro matrizes do Shake.
+        int seedb = (iseed + int(shakeSeed)) & 255;
+        vec3 ag = agenda((int(shakeIntervalSeed) + S0) & 255, f);
+        float I = intensidadeGrupo(ag, f, shakePeak * 0.01, shakeMin * 0.01, (shakeGroup * 0.01) * gI,
+                                   shakeIrand * 0.01, K(f, seedb, 0xE));
+        uint kh = KL(int(ag.y), seedb, 0xD);
+        const float PI4 = 0.7853981852531433;
+        float frot = ((shakeRotate * 0.01) * PI4) * I;
+        float fcis = ((shakeSkew * 0.01) * PI4) * I;
+        float A = ((float(H) * (shakeAmount * 0.01)) * 0.5) * I;
+        float fy = (A * (shakeY * 0.01)) * I, fx = (A * (shakeX * 0.01)) * I;
+        int k = (idx - C_M) / 6, campo = (idx - C_M) % 6;
+        float cis3 = (rb(0x70u, kh) * I) * fcis, rot3 = (rb(0x50u, kh) * I) * frot;
+        float tx3 = fx * rb(0x10u, kh), ty3 = fy * rb(0x20u, kh);
+        float split = rgbSplit * 0.01;
+        float cis, rot, dx, dy;
+        if (k < 3) {
+            uint c = uint(k);
+            float cisc = (rb(0x80u + c, kh) * I) * fcis, rotc = (rb(0x60u + c, kh) * I) * frot;
+            float txc = fx * rb(0x30u + c, kh), tyc = fy * rb(0x40u + c, kh);
+            cis = (cisc - cis3) * split + cis3;
+            rot = (rotc - rot3) * split + rot3;
+            dx = (tyc - ty3) * split + ty3;      // o par entra trocado, como no plugin (shake_modelo)
+            dy = (txc - tx3) * split + tx3;
+        } else {
+            float kk = 1.0 - split;
+            cis = cis3 * kk; rot = rot3 * kk; dx = ty3 * kk; dy = tx3 * kk;
+        }
+        float M[9];
+        matrizShake(float(W), float(H), cis, rot, dx, dy, M);
+        if (campo == 0) return M[0];
+        if (campo == 1) return M[1];
+        if (campo == 2) return M[3];
+        if (campo == 3) return M[4];
+        if (campo == 4) return M[6];
+        return M[7];
+    }
+    return 0.0;
+}
+
+// ============================================================================ Block Damage (passes 1 a 4)
+// A máscara anda numa corrida: do bloco `ini` em diante, cada passo troca de estado com a chance do estado atual.
+bool passoDaCorrida(int i, bool on, int n, int ini, uint lh, float pon, float poff) {
+    int idx = (i + ini) % n;
+    return rf(uint(idx), lh) < (on ? pon : poff) ? !on : on;
+}
+
+// O sub-bloco j (todos os níveis enfileirados): nível, u, total, colunas do nível.
+ivec4 subBloco(int j, int n, int cols0, int niv) {
+    int off = 0, tot = n;
+    for (int lv = 0; lv < 8; lv++) {
+        if (lv >= niv) break;
+        if (j < off + tot) return ivec4(lv, j - off, tot, cols0 << lv);
+        off += tot;
+        tot *= 4;
+    }
+    return ivec4(-1);
+}
+
+int deslocamentoDoNivel(int lv, int n) {
+    int off = 0, tot = n;
+    for (int k = 0; k < 8; k++) { if (k >= lv) break; off += tot; tot *= 4; }
+    return off;
+}
+
+ivec2 indiceEmTextura(int j) { return ivec2(j % 1024, j / 1024); }
+
+int pegaByte(float v) { return int(floor(v * 255.0 + 0.5)); }
+ivec4 bytes(vec4 c) { return ivec4(floor(c * 255.0 + 0.5)); }
+
+// A saturação do HSV (180d37f20: soma k/255; Block: ganho, mín(s·k, 1)), em float como o plugin.
+ivec3 saturar(ivec3 rgb, float k, bool soma) {
+    vec3 c = vec3(mulF(float(rgb.r), 1.0 / 255.0), mulF(float(rgb.g), 1.0 / 255.0), mulF(float(rgb.b), 1.0 / 255.0));
+    vec3 o = c;
+    int i0 = 0, i1 = 1, i2 = 2;      // ordem estável pelo valor (o `sorted` do modelo)
+    if (c[i0] > c[i1]) { int t = i0; i0 = i1; i1 = t; }
+    if (c[i1] > c[i2]) { int t = i1; i1 = i2; i2 = t; }
+    if (c[i0] > c[i1]) { int t = i0; i0 = i1; i1 = t; }
+    float V = c[i2];
+    if (V > 9.999999747378752e-06) {
+        float S = div(subF(V, c[i0]), V);
+        if (S > 9.999999747378752e-06) {
+            float h = div(subF(c[i1], c[i0]), subF(V, c[i0]));
+            float S2 = soma ? clamp(somaF(S, mulF(k, 1.0 / 255.0)), 0.0, 1.0) : min(mulF(S, k), 1.0);
+            float lo = subF(V, mulF(S2, V));
+            o[i0] = lo;
+            o[i1] = subF(mulF(h, V), mulF(subF(h, 1.0), lo));
+            o[i2] = V;
+        }
+    }
+    ivec3 r;
+    for (int k = 0; k < 3; k++) r[k] = int(floor(somaF(mulF(o[k], 255.0), 0.5)));
+    return clamp(r, ivec3(0), ivec3(255));
+}
+
+// 1809d2340: o croma de `croma` com a luma de `luma` (mesclagens Color e Luminosity).
+ivec3 corLuma(ivec3 luma, ivec3 croma) {
+    int yl = (luma.r * 0x4d + luma.g * 0x96 + luma.b * 0x1d) >> 8;
+    int u1 = min(yl, 255);
+    int yc = (croma.r * 0x4d + croma.g * 0x96 + croma.b * 0x1d) >> 8;
+    ivec3 d = croma - ivec3(yc);
+    vec3 fat;
+    for (int k = 0; k < 3; k++) {
+        int s = d[k] + u1;
+        fat[k] = s >= 256 ? div(float(255 - u1), float(d[k])) : s < 0 ? div(float(-u1), float(d[k])) : 1.0;
+    }
+    float mgb = fat.g <= fat.b ? fat.g : fat.b;
+    float m = fat.r <= mgb ? fat.r : mgb;
+    if (m < 1.0) for (int k = 0; k < 3; k++) d[k] = int(mulF(m, float(d[k])));   // trunca, como o (int) do C
+    int off = yl - asr8(d.g * 0x96 + d.r * 0x4d + d.b * 0x1d);
+    return clamp(d + ivec3(off), ivec3(0), ivec3(255));
+}
+
+// 1809cad80 & cia: `b` = imagem, `s` = camada dos blocos (cor reta, 0..255).
+ivec4 mesclar(ivec4 b, ivec4 s, int modo) {
+    if (s.a == 0) return b;
+    if (b.a == 0) return s;
+    int ambos = mul8(b.a, s.a), soS = mul8(255 - b.a, s.a), soB = mul8(255 - s.a, b.a);
+    ivec3 B;
+    if (modo == 5) B = corLuma(b.rgb, s.rgb);
+    else if (modo == 6) B = corLuma(s.rgb, b.rgb);
+    else for (int c = 0; c < 3; c++) {
+        int x = s[c], y = b[c];
+        B[c] = modo == 0 ? x : modo == 1 ? min(y + x, 255) : modo == 2 ? (abs(y - x) & 255)
+             : modo == 3 ? min(mul8(x, y), 255) : ((y - mul8(y, x) + x) & 255);
+    }
+    int a = clamp(soB + s.a, 0, 255);
+    ivec4 o;
+    for (int c = 0; c < 3; c++) {
+        int v = clamp(mul8(s[c], soS) + mul8(b[c], soB) + mul8(B[c], ambos), 0, 255);
+        o[c] = a > 0 ? (v * 255) / a : 0;
+    }
+    o.a = a;
+    return o;
+}
+
+// ============================================================================ px da composição ↔ do buffer
+ivec2 pxCheio(ivec2 p) { return ivec2(floor((vec2(p) + 0.5) / escala())); }
+ivec2 pxDoBuffer(ivec2 c) {
+    ivec2 T = textureSize(inputImg, 0);
+    return clamp(ivec2(floor((vec2(c) + 0.5) * escala())), ivec2(0), T - 1);
+}
+ivec4 lerBuf(sampler2D t, ivec2 c) {
+    ivec2 T = textureSize(t, 0);
+    return bytes(texelFetch(t, clamp(ivec2(floor((vec2(c) + 0.5) * escala())), ivec2(0), T - 1), 0));
+}
+ivec4 entrada(ivec2 c) { return bytes(texelFetch(inputImg, pxDoBuffer(c), 0)); }
+ivec4 revelada(ivec2 c, ivec2 T) {
+    vec4 v = texture(revelar, (vec2(c) + 0.5) / vec2(T));
+    if (useBackground) v = backgroundColor;
+    return bytes(v);
+}
+
+// A dissolução: camada de cima × (1 − t) + camada revelada × t, arredondada.
+ivec4 misturar(ivec4 a, ivec4 b, float t) {
+    if (t <= 0.0) return a;
+    if (a.a == 255 && b.a == 255) {
+        float u = subF(1.0, t);
+        ivec4 r;
+        for (int k = 0; k < 4; k++) r[k] = int(floor(somaF(somaF(mulF(float(a[k]), u), mulF(float(b[k]), t)), 0.5)));
+        return r;
+    }
+    // Sem a camada revelada (ou com transparência): a mistura pré-multiplicada (não medida no AE).
+    vec4 pa = vec4(vec3(a.rgb) * float(a.a) / 255.0, float(a.a));
+    vec4 pb = vec4(vec3(b.rgb) * float(b.a) / 255.0, float(b.a));
+    vec4 m = pa * (1.0 - t) + pb * t;
+    if (m.a < 0.5) return ivec4(0);
+    return ivec4(clamp(floor(vec4(m.rgb * 255.0 / m.a, m.a) + 0.5), 0.0, 255.0));
+}
+
+// ============================================================================ Shift (passes 5 e 6)
+// Na linha y: (ligada, deslocamento, linha de origem, alfa derrubado) — a corrida de linhas até y.
+vec4 linhaDoShift(int y) {
+    int f = quadroAtual();
+    int seedb = (int(shiftSeed) + int(intensitySeed)) & 255;
+    int s = int(lerC(C_GRUPO + 4 + 1));
+    float I = lerC(C_GRUPO + 4 + 3);
+    float ron = lerC(C_RON), roff = lerC(C_ROFF);
+    bool on = lerC(C_ON0) > 0.5;
+    int comp = int(lerC(C_COMP0));
+    int ini = 0;
+    for (int i = 0; i < 4096; i++) {
+        int b = comp + ini;
+        if (b > y) break;
+        float media = on ? roff : ron;
+        on = !on;
+        comp = max(int(floor(0.5 - log(rf(uint(b), KL(s, seedb, 8))) * media)), 1);
+        ini = b;
+    }
+    if (!on) return vec4(0.0);
+    float a = rb(uint(ini), KL(s, seedb, 5));
+    float bk = rb(uint(ini), KL(s, seedb, 0xA)) * lerC(C_ASK);
+    float incl = -div(bk, float(comp));
+    float off0 = a * lerC(C_ASH) + bk * 0.5;
+    bool dup = rf(uint(ini), KL(s, seedb, 0xC)) < lineDuplication * 0.01;
+    if (I <= div(float(y - ini), float(comp))) dup = false;
+    float sh = float(y - ini) * incl + off0;
+    if (jitter * 0.01 > 0.0) sh = sh + rb(uint(y), KL(s, seedb, 9)) * lerC(C_JIT);
+    int d = rnd(sh);
+    int queda = int(lerC(C_QUEDA));
+    bool cai = (y & 1) == 0 && queda != 255 && rf(uint(y), KL(s, seedb, 0xB)) < lerC(C_PQ);
+    return vec4(1.0, float(d), float(dup ? ini : y), cai ? 1.0 : 0.0);
+}
+
+vec4 empacotaLinha(vec4 l) {
+    int d = int(l.y) + 32768;
+    int o = int(l.z) | (int(l.x) << 13) | (int(l.w) << 14);
+    return vec4(float(d & 255), float(d >> 8), float(o & 255), float(o >> 8)) / 255.0;
+}
+vec4 lerLinha(int y) {
+    ivec4 b = bytes(texelFetch(linhas, ivec2(y % 64, y / 64), 0));
+    int d = (b.x | (b.y << 8)) - 32768;
+    int o = b.z | (b.w << 8);
+    return vec4(float((o >> 13) & 1), float(d), float(o & 8191), float((o >> 14) & 1));
+}
+
+int pmod(int a, int m) { int r = a % m; return r < 0 ? r + m : r; }
+
+// ============================================================================ Flicker e Shake (passe 7)
+ivec4 flickerPx(ivec4 c) {
+    if (lerC(C_FLICK) < 0.5) return c;
+    int br = int(lerC(C_BR)), sa = int(lerC(C_SA));
+    if (abs(br) >= 1) {
+        float bb = div(float(br), 255.0);
+        float g = div(somaF(bb, 1.01), subF(1.01, bb));
+        for (int k = 0; k < 3; k++) c[k] = int(clamp(mulF(float(c[k]), g), 0.0, 255.0));   // (char)(int): trunca
+    }
+    if (abs(sa) >= 1) c.rgb = saturar(c.rgb, float(sa), true);
+    return c;
+}
+
+void main() {
+    zeroDeTrava = uint(max(acIterationCount, 1) - 1);
+    ivec2 p = ivec2(gl_FragCoord.xy);
+
+    if (acPass == 0) { fragColor = empacota(valorDoQuadro(p.x)); return; }
+
+    if (acPass == 1) {
+        // A função de cada trecho da corrida: (aonde vai quem entra ligado, aonde vai quem entra desligado).
+        fragColor = vec4(0.0);
+        if (lerC(C_BLOCO) < 0.5 || p.x >= int(lerC(C_NTR))) return;
+        int n = int(lerC(C_N)), ini = int(lerC(C_INI)), kt = int(lerC(C_KT));
+        uint lh = KL(int(lerC(C_GRUPO + 1)), int(blockSeed), 2);
+        float pon = lerC(C_PON), poff = lerC(C_POFF);
+        bool a = true, b = false;
+        int i0 = 1 + p.x * kt, i1 = min(n, i0 + kt);
+        for (int i = i0; i < i1; i++) {
+            a = passoDaCorrida(i, a, n, ini, lh, pon, poff);
+            b = passoDaCorrida(i, b, n, ini, lh, pon, poff);
+        }
+        fragColor = vec4(a ? 1.0 : 0.0, b ? 1.0 : 0.0, 0.0, 1.0);
+        return;
+    }
+
+    if (acPass == 2) {
+        // Cada bloco: os trechos inteiros antes dele pela função, o resto passo a passo.
+        fragColor = vec4(0.0);
+        int idx = p.y * 1024 + p.x;
+        int n = int(lerC(C_N));
+        if (lerC(C_BLOCO) < 0.5 || idx >= n) return;
+        int ini = int(lerC(C_INI)), kt = int(lerC(C_KT));
+        int i = pmod(idx - ini, n);
+        bool on = true;
+        if (i > 0) {
+            int tr = (i - 1) / kt;
+            for (int c = 0; c < 1024; c++) {
+                if (c >= tr) break;
+                vec4 fn = texelFetch(trechos, ivec2(c, 0), 0);
+                on = (on ? fn.r : fn.g) > 0.5;
+            }
+            uint lh = KL(int(lerC(C_GRUPO + 1)), int(blockSeed), 2);
+            float pon = lerC(C_PON), poff = lerC(C_POFF);
+            for (int j = 1 + tr * kt; j <= i; j++) on = passoDaCorrida(j, on, n, ini, lh, pon, poff);
+        }
+        fragColor = vec4(on ? 1.0 : 0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    if (acPass == 3) {
+        // 180d38110: cada sub-bloco — se desenha, o padrão, a opacidade e a cor.
+        fragColor = vec4(0.0); fragColor1 = vec4(0.0);
+        if (lerC(C_BLOCO) < 0.5) return;
+        int j = p.y * 1024 + p.x;
+        int n = int(lerC(C_N)), cols0 = int(lerC(C_COLS)), niv = int(lerC(C_NIV));
+        ivec4 sb = subBloco(j, n, cols0, niv);
+        if (sb.x < 0) return;
+        int lv = sb.x, u = sb.y, total = sb.z, colsl = sb.w;
+        int baseI = ((u / colsl) >> lv) * cols0 + ((u % colsl) >> lv);
+        if (texelFetch(mascara, indiceEmTextura(baseI), 0).r < 0.5) return;
+        int s = int(lerC(C_GRUPO + 1));
+        int seedb = int(blockSeed) & 255;
+        float prob = lv == 0 ? 1.0 : div(patternComplexity * 0.01, float((1 << lv) >> 1));
+        int pat = 0;
+        if (rf(uint(baseI), KL(s, seedb, 0x10)) < patternAmount * 0.01) {
+            if (lv == 0 || rf(uint(u + total), KL(s, seedb, 0x14)) < prob)
+                pat = int(philox(uint(total + u), KL(s, seedb, 0xF)) & 63u);
+        }
+        if (lv != 0 && pat == 0) return;
+        int k = u + total;
+        float op = clamp(rb(uint(k), KL(s, seedb, 0x11)) * (varyPatternOpacity * 0.01) + patternOpacity * 0.01, 0.0, 1.0);
+        int opi = rnd(op * 128.0);
+        ivec3 cor = ivec3(0);
+        if (rf(uint(k), KL(s, seedb, 0x13)) <= varyPatternColor * 0.01) {
+            uvec4 q = philox4(uint(k), KL(s, seedb, 0x12));
+            vec3 qf = vec3(q.xyz) * 2.32830616e-10;
+            cor = clamp(ivec3(floor(qf * 255.0 + 0.5)), ivec3(0), ivec3(255));
+        }
+        fragColor = vec4(vec3(cor), float(opi)) / 255.0;
+        fragColor1 = vec4(float(pat), 1.0, 0.0, 255.0) / 255.0;
+        return;
+    }
+
+    ivec2 T = ivec2(int(lerC(C_W)), int(lerC(C_H)));
+    ivec2 c = pxCheio(p);
+    c = min(c, T - 1);
+
+    if (acPass == 4) {
+        // A dissolução e o Block Damage.
+        ivec4 topo = entrada(c);
+        ivec4 img = misturar(topo, revelada(c, T), lerC(C_T));
+        if (lerC(C_BLOCO) > 0.5) {
+            int bs = int(lerC(C_BS)), n = int(lerC(C_N)), niv = int(lerC(C_NIV));
+            int cols0 = int(lerC(C_COLS)), rows0 = int(lerC(C_ROWS));
+            for (int lv = 7; lv >= 0; lv--) {
+                if (lv >= niv) continue;
+                int bsl = bs >> lv, colsl = cols0 << lv;
+                ivec2 cb = c / bsl;
+                int j = deslocamentoDoNivel(lv, n) + cb.y * colsl + cb.x;
+                if (j >= 1024 * 1024) continue;
+                ivec4 bp = bytes(texelFetch(blocoPat, indiceEmTextura(j), 0));
+                if (bp.y == 0) continue;
+                ivec4 bc = bytes(texelFetch(blocoCor, indiceEmTextura(j), 0));
+                ivec4 bloco = topo;
+                if (bc.a >= 1) {
+                    int passo = 256 / bsl;
+                    ivec2 dentro = (c - cb * bsl) * passo;
+                    int pat = bp.x;
+                    ivec2 tp = ivec2((pat % 8) * 256 + dentro.x % 256, (pat / 8) * 256 + dentro.y % 256);
+                    int pb = pegaByte(texelFetch(padroes, tp, 0).r);
+                    int t = ((0x80 - pb) * bc.a) >> 7;
+                    bloco.rgb = ((bc.rgb * t + bloco.rgb * (0x80 - t)) >> 7) & 255;
+                }
+                if (blockSaturation * 0.01 != 1.0) bloco.rgb = saturar(bloco.rgb, blockSaturation * 0.01, false);
+                img = mesclar(img, bloco, blockBlend);
+                break;
+            }
+        }
+        fragColor = vec4(img) / 255.0;
+        return;
+    }
+
+    if (acPass == 5) {
+        fragColor = vec4(0.0);
+        int y = p.y * 64 + p.x;                       // a linha y no buffer 64×64
+        if (y >= T.y || lerC(C_GRUPO + 4) < 0.5) return;
+        fragColor = empacotaLinha(linhaDoShift(y));
+        return;
+    }
+
+    if (acPass == 6) {
+        // O Shift no lugar: a linha desliza com a borda do Edge Handling; quem passa da borda no Tile/Reflect pega
+        // o pixel que JÁ andou (a cópia no lugar do plugin), e o Line Drop derruba o alfa a cada passada.
+        if (lerC(C_GRUPO + 4) < 0.5 || c.y >= 4096) { fragColor = vec4(lerBuf(imgA, c)) / 255.0; return; }
+        vec4 L = lerLinha(c.y);
+        if (L.x < 0.5) { fragColor = vec4(lerBuf(imgA, c)) / 255.0; return; }
+        int d = int(L.y), src = int(L.z);
+        bool cai = L.w > 0.5;
+        int W = T.x, passo = d >= 0 ? 1 : -1;
+        int cur = c.x, voltas = 0;
+        ivec4 px = ivec4(0);
+        for (int i = 0; i < 64; i++) {
+            int sx = cur + d;
+            if (sx >= 0 && sx < W) { px = lerBuf(imgA, ivec2(sx, src)); break; }
+            if (edgeHandling == 0) { px = ivec4(0); break; }
+            int k;
+            if (edgeHandling == 2) { int m = max(W - 1, 1); k = abs(pmod(sx + m, 2 * m) - m); }
+            else k = pmod(sx, W);
+            if ((k - cur) * passo < 0) { cur = k; voltas++; continue; }
+            px = lerBuf(imgA, ivec2(k, src));
+            break;
+        }
+        if (cai) {
+            int q = int(lerC(C_QUEDA));
+            for (int i = 0; i <= voltas; i++) px.a = mul8(px.a, q);
+        }
+        fragColor = vec4(px) / 255.0;
+        return;
+    }
+
+    // Passe 7: Flicker, Shake e o que ficou transparente mostra a camada revelada.
+    ivec4 o;
+    if (lerC(C_GRUPO + 8) > 0.5) {
+        for (int k = 0; k < 4; k++) {
+            int b = C_M + 6 * k;
+            vec2 xy = vec2(c);
+            int sx = int(floor(somaF(somaF(somaF(mulF(xy.x, lerC(b)), mulF(xy.y, lerC(b + 2))), lerC(b + 4)), 0.5)));
+            int sy = int(floor(somaF(somaF(somaF(mulF(xy.x, lerC(b + 1)), mulF(xy.y, lerC(b + 3))), lerC(b + 5)), 0.5)));
+            ivec2 q;
+            if (edgeHandling == 0) {
+                if (sx < 0 || sx >= T.x || sy < 0 || sy >= T.y) { o[k] = 0; continue; }
+                q = ivec2(sx, sy);
+            } else if (edgeHandling == 2) {
+                int mx = max(T.x - 1, 1), my = max(T.y - 1, 1);
+                q = ivec2(abs(pmod(sx + mx, 2 * mx) - mx), abs(pmod(sy + my, 2 * my) - my));
+            } else q = ivec2(pmod(sx, T.x), pmod(sy, T.y));
+            o[k] = flickerPx(lerBuf(imgB, q))[k];
+        }
+    } else o = flickerPx(lerBuf(imgB, c));
+    if (o.a < 255) {
+        ivec4 rv = revelada(c, T);
+        if (o.a == 0) o = ivec4(rv.rgb, max(o.a, rv.a));
+        else o = ivec4((o.rgb * o.a + rv.rgb * (255 - o.a) + 127) / 255, max(o.a, rv.a));
+    }
+    fragColor = vec4(o) / 255.0;
+}
+    ]]></shader>
+</effect>

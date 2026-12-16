@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DISPLACEMENT MAP (estilo BCC) — implementação própria do Nova, escrita do zero.
+
+  Inspirado no comportamento público do BCC Displacement Map (Boris FX Continuum): uma camada
+  da composição empurra os pixels desta — um canal decide o empurrão na horizontal e outro na
+  vertical, em pixels, em volta de um ponto neutro do mapa. Não usa nada do plugin: é a ideia,
+  não a conta.
+
+  Sem camada escolhida, o mapa é a própria camada (é o que o motor entrega a um `src="layer"`):
+  o efeito faz algo plausível no instante em que é aplicado. Os Amount são em pixels da
+  COMPOSIÇÃO e passam pelo `acEscalaDePixel`.
+  O conversor do .aep liga o `BCC3Displacement Map` a este efeito com os padrões; a camada do
+  mapa fica para escolher no painel.
+-->
+<effect
+    id="nova.effect.bccdisplacementmap"
+    name="Displacement Map (BCC style)"
+    name-en="Displacement Map (BCC style)"
+    desc="Another layer pushes this one's pixels: one channel per direction, in pixels."
+    desc-en="Another layer pushes this one's pixels: one channel per direction, in pixels."
+    category="distort"
+    tags="bcc,boris,continuum,displacement,deslocamento,mapa,distorção,distort,warp">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="mapImg" src="layer" label="Map Layer" />
+
+        <selector id="horizontalChannel" label="Horizontal Channel" default="4"
+                  options="Red|Green|Blue|Alpha|Luminance|None" />
+        <slider id="horizontalAmount" label="Horizontal Amount" default="20.0" min="-1000.0" max="1000.0" step="0.5" snap="0.0" />
+        <selector id="verticalChannel" label="Vertical Channel" default="4"
+                  options="Red|Green|Blue|Alpha|Luminance|None" />
+        <slider id="verticalAmount" label="Vertical Amount" default="20.0" min="-1000.0" max="1000.0" step="0.5" snap="0.0" />
+        <slider id="neutralValue" label="Neutral Value" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <selector id="edgeHandling" label="Edges" default="0" options="Repeat Edge Pixels|Wrap|Transparent" />
+    </params>
+
+    <shader><![CDATA[
+float dmCanal(vec4 m, int qual) {
+    if (qual == 0) return m.r;
+    if (qual == 1) return m.g;
+    if (qual == 2) return m.b;
+    if (qual == 3) return m.a;
+    if (qual == 4) return dot(m.rgb, vec3(0.2126, 0.7152, 0.0722));
+    return -1.0; // "None": sem deslocamento nesse eixo
+}
+
+// A camada escolhida chega como CENA de pé (a linha 0 é a base, `SceneRenderer.renderLayerAlone`); o conteúdo de uma
+// camada comum tem a linha 0 no topo (`acEntradaDePe` = 0). Sem virar, o mapa saía de cabeça para baixo — só dava
+// certo com a camada dentro de um grupo (relato do Set Matte, Discord 11/12/2026).
+vec2 uvDoMapaDeCamada(vec2 uv) { return (acMapaDeOutraCamada == 1 && acEntradaDePe == 0) ? vec2(uv.x, 1.0 - uv.y) : uv; }
+
+void main() {
+    vec4 m = texture(mapImg, uvDoMapaDeCamada(acScreenNorm));
+
+    float vx = dmCanal(m, horizontalChannel);
+    float vy = dmCanal(m, verticalChannel);
+    // Valor do mapa em volta do neutro, de -1 a 1 (o neutro não empurra).
+    float dx = vx < 0.0 ? 0.0 : (vx - neutralValue) * 2.0;
+    float dy = vy < 0.0 ? 0.0 : (vy - neutralValue) * 2.0;
+
+    // Pixels da composição -> UV do buffer. Aqui, como no AE, o Y cresce para baixo
+    // (`acScreenNorm.y` 0 é o topo: ver `edge-fade.xml`), então os dois eixos têm o mesmo sinal.
+    vec2 desloc = vec2(dx * horizontalAmount, dy * verticalAmount) * acTexelSize * acEscalaDePixel;
+    vec2 uv = acScreenNorm - desloc;
+
+    if (edgeHandling == 1) {
+        uv = fract(uv);
+    } else if (edgeHandling == 2) {
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            fragColor = vec4(0.0);
+            return;
+        }
+    }
+    uv = clamp(uv, vec2(0.0), vec2(1.0));
+
+    fragColor = texture(inputImg, uv);
+}
+]]></shader>
+</effect>

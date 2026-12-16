@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_DISSOLVELUMA — o DissolveLuma do Sapphire (Boris FX), lido do plugin
+  ============================================================================
+
+  Pedido da comunidade (26/11/2026, "100% igual"): a transição S_DissolveLuma.
+
+  DE ONDE VEIO (tools/sdissolveluma): a conta INTEIRA está em texto na sapphire_ae.dll (`Dissolve_Luma`) e foi
+  conferida no After Effects:
+
+      (from, to) = Transition Dir "On from Bg" ? (Background, camada) : (camada, Background)
+      amount = Auto Trans ? tempo / (duração − 1 quadro) : Dissolve Percent / 100
+      s  = max(Softness, 0,001)
+      g0 = clamp(L, 0, 1)   Use Luma Of: Difference |mono(to − from)|, Subtract mono(to − from)·0,5 + 0,5,
+                            Mult mono(from·to), Screen mono(screen(from, to)), Foreground mono(from), Background mono(to)
+      g1 = Difference e Foreground: Invert ? g0 : 1 − g0;   os outros: Invert ? 1 − g0 : g0
+      g2 = blur(g1, Smooth Pattern, as três caixas do S_Glow, largura quebrada = mistura entre ⌊w⌋ e ⌊w⌋ + 1)
+      w  = clamp((g2 − (1 − (1 + s) · amount)) / s, 0, 1)
+      saída = from + (to − from) · w        (RGBA; sem Background = preto transparente)
+
+  monochrome = (0,3125 R + 0,5 G) + 0,1875 B. Opacity (medido): Normal faz a conta na cor pré-multiplicada e volta
+  dela; All Opaque usa a cor reta e sai opaco; As Premult usa a cor reta e devolve a conta como cor reta (sem
+  dividir pelo alfa), com o alfa misturado. Os sliders chegam em 16.16 (o Softness padrão é 0,0999908).
+
+  Medido (tools/sdissolveluma/benchmark, 75 quadros de 16 bpc): o modelo dessa conta bate com o AE a ≤ 0,07 nível
+  em todos os casos, menos Softness 0 (s = 0,001: um pixel isolado de empate em float32).
+-->
+<effect
+    id="nova.effect.sdissolveluma"
+    name="S_DissolveLuma"
+    name-en="S_DissolveLuma"
+    desc="Sapphire's DissolveLuma: a transition driven by luminance — one clip emerges through the other, as in After Effects."
+    desc-en="Sapphire's DissolveLuma: a transition driven by luminance — one clip emerges through the other, as in After Effects."
+    category="transition"
+    tags="s_dissolveluma,dissolve luma,dissolve,luma,luminância,luminancia,transição,transicao,transition,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="bX" src="buffer" />
+
+        <texture id="bgImg" src="layer" label="Background" empty="transparent" />
+        <selector id="transitionDir" label="Transition Dir" default="0" options="Dissolve Off to Bg|Dissolve On from Bg" />
+        <selector id="autoTrans" label="Auto Trans" default="0" options="No: use Dissolve%|Yes: ignore Dissolve%" />
+        <slider id="dissolvePercent" label="Dissolve Percent" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0,50.0,100.0" showIf="autoTrans=0" />
+        <slider id="softness" label="Softness" default="0.1" min="0.0" max="1.0" step="0.001" snap="0.1" />
+        <selector id="useLumaOf" label="Use Luma Of" default="0" options="Difference|Subtract|Mult|Screen|Foreground|Background" />
+        <switch id="invertPattern" label="Invert Pattern" default="false" />
+        <slider id="smoothPattern" label="Smooth Pattern" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+    </params>
+
+    <passes>
+        <pass target="bX" skipIfZero="smoothPattern" />   <!-- 0: o padrão g1 desfocado em x -->
+        <pass />                                          <!-- 1: o desfoque em y e a mistura -->
+    </passes>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;     // a maior largura do desfoque, em px do buffer
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (Smooth Pattern é em px da composição)
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+}
+
+/** Espelha o índice na camada repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+ivec2 naCamada(ivec2 q) {
+    return gInicio + ivec2(espelhar(q.x, gN.x), espelhar(q.y, gN.y));
+}
+
+// ---- o núcleo das três caixas (o do S_Hotspots) -----------------------------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+// Um valor de 0..1 em 24 bits num texel RGBA8.
+vec4 gravar24(float m) {
+    float a = min(floor(clamp(m, 0.0, 1.0) * 16777215.0 + 0.5), 16777215.0);
+    float b0 = floor(a / 65536.0);
+    float r = a - b0 * 65536.0;
+    float b1 = floor(r / 256.0);
+    return vec4(b0, b1, r - b1 * 256.0, 255.0) / 255.0;
+}
+
+float ler24(vec4 v) {
+    vec3 b = floor(v.rgb * 255.0 + 0.5);
+    return (b.x * 65536.0 + b.y * 256.0 + b.z) / 16777215.0;
+}
+
+// ---- as duas entradas ----------------------------------------------------------------------
+bool temFundo() { return textureSize(bgImg, 0).x > 1; }
+
+/** A entrada na convenção da conta: Normal = pré-multiplicada; All Opaque = reta e opaca; As Premult = reta. */
+vec4 convencao(vec4 s) {
+    if (opacity == 1) return vec4(s.rgb * s.a, s.a);
+    if (opacity == 0) return vec4(s.rgb, 1.0);
+    return s;
+}
+
+vec4 camada(ivec2 p) { return convencao(texelFetch(inputImg, p, 0)); }
+
+vec4 fundo(ivec2 p) {
+    if (!temFundo()) return vec4(0.0);
+    return convencao(texture(bgImg, (vec2(p) + 0.5) / vec2(gT)));
+}
+
+/** (from, to): o Transition Dir troca as duas. */
+void entradas(ivec2 p, out vec4 de, out vec4 para) {
+    vec4 a = camada(p), b = fundo(p);
+    if (transitionDir == 1) { de = b; para = a; } else { de = a; para = b; }
+}
+
+float mono(vec3 c) { return (0.3125 * c.r + 0.5 * c.g) + 0.1875 * c.b; }
+
+/** g1: o padrão de cada Use Luma Of, já com o Invert Pattern. */
+float padrao(ivec2 p) {
+    vec4 f, t;
+    entradas(p, f, t);
+    float L;
+    if (useLumaOf == 0) L = abs(mono(t.rgb - f.rgb));
+    else if (useLumaOf == 1) L = mono(t.rgb - f.rgb) * 0.5 + 0.5;
+    else if (useLumaOf == 2) L = mono(f.rgb * t.rgb);
+    else if (useLumaOf == 3) {
+        vec3 a = max(f.rgb, 0.0), b = max(t.rgb, 0.0);
+        L = mono(a + b - a * b);
+    }
+    else if (useLumaOf == 4) L = mono(f.rgb);
+    else L = mono(t.rgb);
+    float g0 = clamp(L, 0.0, 1.0);
+    // a definição: (mod Use Luma Of 4) ≠ 0 -> Invert ? 1 − g0 : g0; Difference e Foreground ao contrário
+    bool direto = useLumaOf == 1 || useLumaOf == 2 || useLumaOf == 3 || useLumaOf == 5;
+    if (direto) return invertPattern ? 1.0 - g0 : g0;
+    return invertPattern ? g0 : 1.0 - g0;
+}
+
+// ---- o desfoque (filtro 3, subpixel): a largura quebrada mistura os núcleos de ⌊w⌋ e ⌊w⌋ + 1 ------
+float larguraDoPadrao() { return clamp(smoothPattern * gEscala, 0.0, LARGURA_MAX); }
+
+float padraoDesfocado(ivec2 q, bool emX) {
+    float w = larguraDoPadrao();
+    int n = int(floor(w));
+    float f = w - float(n);
+    float soma = 0.0;
+    for (int d = -n - 1; d <= n + 1; d++) {
+        float k = (1.0 - f) * pesoDasCaixas(d, n) + f * pesoDasCaixas(d, n + 1);
+        if (k == 0.0) continue;
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += k * (emX ? padrao(p) : ler24(texelFetch(bX, p, 0)));
+    }
+    return soma;
+}
+
+/** Quanto da transição já passou, de 0 a 1. */
+float passou() {
+    if (autoTrans == 1) {
+        float duracao = acProgress > 1e-6 ? acTime / acProgress : 0.0;
+        return duracao > acFrameDuration ? clamp(acTime / (duracao - acFrameDuration), 0.0, 1.0) : 0.0;
+    }
+    return dissolvePercent / 100.0;
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+
+    if (acPass == 0) {
+        fragColor = fora ? vec4(0.0) : gravar24(padraoDesfocado(q, true));
+        return;
+    }
+
+    if (fora) {
+        fragColor = texelFetch(inputImg, t, 0);
+        return;
+    }
+    float g2 = larguraDoPadrao() > 0.0 ? padraoDesfocado(q, false) : padrao(t);
+    float s = max(softness, 0.001);
+    float w = clamp((g2 - (1.0 + (-s - 1.0) * passou())) / s, 0.0, 1.0);
+    vec4 f, to;
+    entradas(t, f, to);
+    vec4 r = f + (to - f) * w;
+
+    float a = opacity == 0 ? 1.0 : clamp(r.a, 0.0, 1.0);
+    // Medido: só o Normal volta da pré-multiplicada; All Opaque e As Premult devolvem a conta como cor reta.
+    vec3 reta = opacity != 1 ? r.rgb : (a > 0.0 ? r.rgb / a : vec3(0.0));
+    reta = clamp(reta, 0.0, 1.0);
+    // a saída em níveis inteiros, arredondada como o AE de 8 bpc (a da GPU não arredonda igual)
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, a);
+}
+]]></shader>
+</effect>

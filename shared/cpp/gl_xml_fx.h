@@ -15,10 +15,24 @@ namespace am {
 
 struct XmlNode;
 
+enum class GlXmlTexSrc {
+    Buffer,
+    Content,
+    Backdrop,
+    Original,
+    Layer,
+    Mask,
+    Image,
+    Video,
+    Custom,
+};
+
 struct GlXmlTexture {
     std::string id;
+    GlXmlTexSrc srcKind = GlXmlTexSrc::Buffer;
     bool isContent = false;
     bool isBackdrop = false;
+    bool emptyTransparent = false;
     bool isSrgb = false;
     bool isHalf = false;
     float scale = 1.0f;
@@ -60,6 +74,8 @@ struct GlXmlEffectDef {
     std::string iterationsParam;
     std::map<std::string, Anim> defaults;
     bool needsBackdrop = false;
+    bool needsSrcRaw = false;
+    bool hasLayerSelfFallback = false;
     bool hasPerPassShaders = false;
     int maxOutputs = 1;
 };

@@ -1,0 +1,786 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   ESTILOS DE CAMADA — os "Layer Styles" do Photoshop / After Effects / Node Video
+  ============================================================================
+
+  Um efeito só com os nove estilos, cada um com a própria chave: Sombra projetada,
+  Sombra interna, Brilho externo, Brilho interno, Chanfro e entalhe, Traçado e as
+  três sobreposições (cor, gradiente e padrão), mais a Opacidade do preenchimento.
+  O modelo tipado (para presets e importação) é `effects/EstilosDeCamada.kt`; os
+  ids daqui e de lá são conferidos pelo `LayerStylesTest`.
+
+  ## As duas máscaras de onde tudo sai
+
+  Todo estilo é uma máscara tirada do ALFA da camada, e há dois jeitos de tirá-la —
+  os mesmos dois "Técnica" do Photoshop:
+
+  1. **Desfoque** (Mais suave): o alfa borrado. É o que as sombras sempre usam e o
+     brilho no modo Mais suave. Borrão pequeno (σ < 3 px) é feito direto no passe
+     final, com 16 amostras em espiral; o grande, num buffer de 1/4 da camada, com
+     uma gaussiana separável (passes 9–11). Os quatro estilos borrados viajam
+     JUNTOS, um em cada canal do mesmo buffer (R = sombra projetada, G = sombra
+     interna, B = brilho externo, A = brilho interno), cada canal com o seu sigma.
+
+  2. **Distância** (Precisa): a distância de cada pixel até a borda da camada, com
+     sinal (positiva dentro). É o que o Traçado, o Chanfro e o brilho Preciso usam.
+     Sai de um Jump Flooding (passes 0–9): o passe 0 acha as "sementes" (os pixels
+     de dentro que encostam num de fora) e já guarda, em `lsBorda`, o ponto exato da
+     borda perto de cada uma; o passe 1 as marca e os 8 seguintes espalham, de 128
+     em 128 até de 1 em 1 pixel, a semente mais perto. O buffer guarda a COORDENADA da
+     semente (16 bits por eixo, em RG e BA de um RGBA8), e a distância é medida no
+     passe final, no ponto exato que cada estilo pede — inclusive deslocado. O
+     alcance é de 255 px do buffer; passos maiores que o tamanho pedido viram cópia.
+
+  Os passes que só servem a uma dessas máscaras têm `skipIfZero` com as chaves dos
+  estilos que a usam: com só a Sombra projetada ligada (o padrão), o Jump Flooding
+  inteiro nem roda.
+
+  ## A ordem (de baixo para cima), a do Photoshop
+
+  Sombra projetada → Brilho externo → Traçado (a parte de fora) → a camada (com a
+  Opacidade do preenchimento) → Padrão → Gradiente → Cor → Brilho interno → Sombra
+  interna → Traçado (a parte de dentro) → Chanfro e entalhe.
+
+  ## Modos de mesclagem
+
+  Os mesmos 19 da camada (`BlendMode`, fórmulas de `EngineShaders`). Um estilo de
+  FORA (sombra, brilho) mescla com o que está atrás da camada, por isso o efeito
+  lê o fundo (`src="backdrop"`): o pixel sai já mesclado, com o alfa do estilo, e a
+  composição normal da camada por cima do fundo dá a conta certa. O limite é o de
+  todo efeito que lê o fundo: vale com a camada em Normal a 100% (ver
+  `copy-background.xml`). Os de DENTRO mesclam com a camada (e com o fundo, onde o
+  preenchimento é menor que 100%).
+
+  Tamanhos e distâncias em pixels da COMPOSIÇÃO (passam pelo `acEscalaDePixel`);
+  ângulos como no Photoshop (120° = luz vindo de cima à esquerda).
+-->
+<effect
+    id="nova.effect.layerstyles"
+    name="Layer Styles"
+    name-en="Layer Styles"
+    desc="Drop and inner shadow, outer and inner glow, bevel and emboss, stroke and colour, gradient and pattern overlays, as in Photoshop."
+    desc-en="Drop and inner shadow, outer and inner glow, bevel and emboss, stroke and colour, gradient and pattern overlays, as in Photoshop."
+    category="stylize"
+    tags="estilos de camada,layer styles,estilo,sombra,shadow,drop shadow,inner shadow,brilho,glow,outer glow,inner glow,chanfro,bevel,emboss,entalhe,relevo,traçado,stroke,contorno,outline,borda,sobreposição,overlay,gradiente,gradient,padrão,pattern,photoshop,node video">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="lsFundo" src="backdrop" />
+        <!-- O Jump Flooding (vai e vem) e o desfoque de 1/4 (vai e vem). -->
+        <texture id="lsBorda" src="buffer" />
+        <texture id="lsJfaA" src="buffer" />
+        <texture id="lsJfaB" src="buffer" />
+        <texture id="lsBorraoA" src="buffer" scale="0.25" />
+        <texture id="lsBorraoB" src="buffer" scale="0.25" />
+
+        <slider id="fillOpacity" group="General" label="Fill Opacity" default="100.0" min="0.0" max="100.0" step="1.0" snap="0.0,100.0" />
+
+        <!-- 1. Sombra projetada -->
+        <switch id="dsOn" group="Drop Shadow" label="Drop Shadow" default="true" />
+        <selector id="dsBlend" group="Drop Shadow" label="Blend Mode" default="2" showIf="dsOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <color id="dsColor" group="Drop Shadow" label="Color" default="#FF000000" showIf="dsOn=true" />
+        <slider id="dsOpacity" group="Drop Shadow" label="Opacity" default="75.0" min="0.0" max="100.0" step="1.0" showIf="dsOn=true" />
+        <slider id="dsAngle" group="Drop Shadow" label="Angle" default="120.0" min="0.0" max="360.0" step="1.0" snap="0.0,45.0,90.0,120.0,135.0,180.0,225.0,270.0,315.0,360.0" showIf="dsOn=true" />
+        <slider id="dsDistance" group="Drop Shadow" label="Distance" default="5.0" min="0.0" max="1000.0" step="1.0" showIf="dsOn=true" />
+        <slider id="dsSpread" group="Drop Shadow" label="Spread" default="0.0" min="0.0" max="100.0" step="1.0" showIf="dsOn=true" />
+        <slider id="dsSize" group="Drop Shadow" label="Size" default="5.0" min="0.0" max="250.0" step="1.0" showIf="dsOn=true" />
+        <slider id="dsNoise" group="Drop Shadow" label="Noise" default="0.0" min="0.0" max="100.0" step="1.0" showIf="dsOn=true" />
+        <switch id="dsKnockout" group="Drop Shadow" label="Layer Knocks Out Drop Shadow" default="true" showIf="dsOn=true" />
+
+        <!-- 2. Sombra interna -->
+        <switch id="isOn" group="Inner Shadow" label="Inner Shadow" default="false" />
+        <selector id="isBlend" group="Inner Shadow" label="Blend Mode" default="2" showIf="isOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <color id="isColor" group="Inner Shadow" label="Color" default="#FF000000" showIf="isOn=true" />
+        <slider id="isOpacity" group="Inner Shadow" label="Opacity" default="75.0" min="0.0" max="100.0" step="1.0" showIf="isOn=true" />
+        <slider id="isAngle" group="Inner Shadow" label="Angle" default="120.0" min="0.0" max="360.0" step="1.0" snap="0.0,45.0,90.0,120.0,135.0,180.0,225.0,270.0,315.0,360.0" showIf="isOn=true" />
+        <slider id="isDistance" group="Inner Shadow" label="Distance" default="5.0" min="0.0" max="1000.0" step="1.0" showIf="isOn=true" />
+        <slider id="isChoke" group="Inner Shadow" label="Downsample" default="0.0" min="0.0" max="100.0" step="1.0" showIf="isOn=true" />
+        <slider id="isSize" group="Inner Shadow" label="Size" default="5.0" min="0.0" max="250.0" step="1.0" showIf="isOn=true" />
+        <slider id="isNoise" group="Inner Shadow" label="Noise" default="0.0" min="0.0" max="100.0" step="1.0" showIf="isOn=true" />
+
+        <!-- 3. Brilho externo -->
+        <switch id="ogOn" group="Outer Glow" label="Outer Glow" default="false" />
+        <selector id="ogBlend" group="Outer Glow" label="Blend Mode" default="6" showIf="ogOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <slider id="ogOpacity" group="Outer Glow" label="Opacity" default="75.0" min="0.0" max="100.0" step="1.0" showIf="ogOn=true" />
+        <slider id="ogNoise" group="Outer Glow" label="Noise" default="0.0" min="0.0" max="100.0" step="1.0" showIf="ogOn=true" />
+        <selector id="ogFill" group="Outer Glow" label="Fill Type" default="0" options="Color|Gradient" showIf="ogOn=true" />
+        <color id="ogColor" group="Outer Glow" label="Color" default="#FFFFFFBE" showIf="ogOn=true" />
+        <color id="ogColor2" group="Outer Glow" label="Gradient End Color" default="#00FFFFBE" showIf="ogFill=1" />
+        <selector id="ogTechnique" group="Outer Glow" label="Technique" default="0" options="Softer|Precise" showIf="ogOn=true" />
+        <slider id="ogSpread" group="Outer Glow" label="Spread" default="0.0" min="0.0" max="100.0" step="1.0" showIf="ogOn=true" />
+        <slider id="ogSize" group="Outer Glow" label="Size" default="5.0" min="0.0" max="250.0" step="1.0" showIf="ogOn=true" />
+        <slider id="ogRange" group="Outer Glow" label="Band" default="50.0" min="1.0" max="100.0" step="1.0" snap="50.0" showIf="ogOn=true" />
+        <slider id="ogJitter" group="Outer Glow" label="Jitter" default="0.0" min="0.0" max="100.0" step="1.0" showIf="ogOn=true" />
+
+        <!-- 4. Brilho interno -->
+        <switch id="igOn" group="Inner Glow" label="Inner Glow" default="false" />
+        <selector id="igBlend" group="Inner Glow" label="Blend Mode" default="6" showIf="igOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <slider id="igOpacity" group="Inner Glow" label="Opacity" default="75.0" min="0.0" max="100.0" step="1.0" showIf="igOn=true" />
+        <slider id="igNoise" group="Inner Glow" label="Noise" default="0.0" min="0.0" max="100.0" step="1.0" showIf="igOn=true" />
+        <selector id="igFill" group="Inner Glow" label="Fill Type" default="0" options="Color|Gradient" showIf="igOn=true" />
+        <color id="igColor" group="Inner Glow" label="Color" default="#FFFFFFBE" showIf="igOn=true" />
+        <color id="igColor2" group="Inner Glow" label="Gradient End Color" default="#00FFFFBE" showIf="igFill=1" />
+        <selector id="igTechnique" group="Inner Glow" label="Technique" default="0" options="Softer|Precise" showIf="igOn=true" />
+        <selector id="igSource" group="Inner Glow" label="Origin" default="1" options="Center|Edge" showIf="igOn=true" />
+        <slider id="igChoke" group="Inner Glow" label="Downsample" default="0.0" min="0.0" max="100.0" step="1.0" showIf="igOn=true" />
+        <slider id="igSize" group="Inner Glow" label="Size" default="5.0" min="0.0" max="250.0" step="1.0" showIf="igOn=true" />
+        <slider id="igRange" group="Inner Glow" label="Band" default="50.0" min="1.0" max="100.0" step="1.0" snap="50.0" showIf="igOn=true" />
+        <slider id="igJitter" group="Inner Glow" label="Jitter" default="0.0" min="0.0" max="100.0" step="1.0" showIf="igOn=true" />
+
+        <!-- 5. Chanfro e entalhe -->
+        <switch id="bvOn" group="Bevel and Emboss" label="Bevel and Emboss" default="false" />
+        <selector id="bvStyle" group="Bevel and Emboss" label="Style" default="0" options="Inner Bevel|Outer Bevel|Emboss|Pillow Emboss" showIf="bvOn=true" />
+        <selector id="bvTechnique" group="Bevel and Emboss" label="Technique" default="0" options="Smooth|Chisel Hard|Chisel Soft" showIf="bvOn=true" />
+        <slider id="bvDepth" group="Bevel and Emboss" label="Depth" default="100.0" min="1.0" max="1000.0" step="1.0" snap="100.0" showIf="bvOn=true" />
+        <selector id="bvDirection" group="Bevel and Emboss" label="Direction" default="0" options="Up|Down" showIf="bvOn=true" />
+        <slider id="bvSize" group="Bevel and Emboss" label="Size" default="5.0" min="0.0" max="250.0" step="1.0" showIf="bvOn=true" />
+        <slider id="bvSoften" group="Bevel and Emboss" label="Smooth" default="0.0" min="0.0" max="16.0" step="1.0" showIf="bvOn=true" />
+        <slider id="bvAngle" group="Bevel and Emboss" label="Light Angle" default="120.0" min="0.0" max="360.0" step="1.0" snap="0.0,45.0,90.0,120.0,135.0,180.0,225.0,270.0,315.0,360.0" showIf="bvOn=true" />
+        <slider id="bvAltitude" group="Bevel and Emboss" label="Light Altitude" default="30.0" min="0.0" max="90.0" step="1.0" snap="30.0" showIf="bvOn=true" />
+        <selector id="bvHighlightBlend" group="Bevel and Emboss" label="Highlight Mode" default="6" showIf="bvOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <color id="bvHighlightColor" group="Bevel and Emboss" label="Highlight Color" default="#FFFFFFFF" showIf="bvOn=true" />
+        <slider id="bvHighlightOpacity" group="Bevel and Emboss" label="Highlight Opacity" default="75.0" min="0.0" max="100.0" step="1.0" showIf="bvOn=true" />
+        <selector id="bvShadowBlend" group="Bevel and Emboss" label="Shadow Mode" default="2" showIf="bvOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <color id="bvShadowColor" group="Bevel and Emboss" label="Shadow Color" default="#FF000000" showIf="bvOn=true" />
+        <slider id="bvShadowOpacity" group="Bevel and Emboss" label="Shadow Opacity" default="75.0" min="0.0" max="100.0" step="1.0" showIf="bvOn=true" />
+
+        <!-- 6. Traçado -->
+        <switch id="stOn" group="Stroke" label="Stroke" default="false" />
+        <slider id="stSize" group="Stroke" label="Size" default="3.0" min="1.0" max="250.0" step="1.0" showIf="stOn=true" />
+        <selector id="stPosition" group="Stroke" label="Position" default="0" options="Outside|Inside|Center" showIf="stOn=true" />
+        <selector id="stBlend" group="Stroke" label="Blend Mode" default="0" showIf="stOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <slider id="stOpacity" group="Stroke" label="Opacity" default="100.0" min="0.0" max="100.0" step="1.0" showIf="stOn=true" />
+        <selector id="stFill" group="Stroke" label="Fill Type" default="0" options="Color|Gradient|Pattern" showIf="stOn=true" />
+        <color id="stColor" group="Stroke" label="Color" default="#FFFF0000" showIf="stOn=true" />
+        <color id="stColor2" group="Stroke" label="Gradient End Color" default="#FFFFFFFF" showIf="stFill=1" />
+        <selector id="stGradientStyle" group="Stroke" label="Gradient Style" default="0" options="Linear|Radial|Angle|Reflected|Diamond|Shape Burst" showIf="stFill=1" />
+        <slider id="stGradientAngle" group="Stroke" label="Gradient Angle" default="90.0" min="0.0" max="360.0" step="1.0" snap="0.0,90.0,180.0,270.0,360.0" showIf="stFill=1" />
+        <slider id="stGradientScale" group="Stroke" label="Gradient Scale" default="100.0" min="10.0" max="150.0" step="1.0" snap="100.0" showIf="stFill=1" />
+        <texture id="stPattern" src="layer" empty="transparent" group="Stroke" label="Padrão" showIf="stFill=2" />
+        <slider id="stPatternScale" group="Stroke" label="Pattern Scale" default="100.0" min="1.0" max="1000.0" step="1.0" snap="100.0" showIf="stFill=2" />
+
+        <!-- 7. Sobreposição de cor -->
+        <switch id="coOn" group="Color Overlay" label="Color Overlay" default="false" />
+        <selector id="coBlend" group="Color Overlay" label="Blend Mode" default="0" showIf="coOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <color id="coColor" group="Color Overlay" label="Color" default="#FFFF0000" showIf="coOn=true" />
+        <slider id="coOpacity" group="Color Overlay" label="Opacity" default="100.0" min="0.0" max="100.0" step="1.0" showIf="coOn=true" />
+
+        <!-- 8. Sobreposição de gradiente -->
+        <switch id="goOn" group="Gradient Overlay" label="Gradient Overlay" default="false" />
+        <selector id="goBlend" group="Gradient Overlay" label="Blend Mode" default="0" showIf="goOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <slider id="goOpacity" group="Gradient Overlay" label="Opacity" default="100.0" min="0.0" max="100.0" step="1.0" showIf="goOn=true" />
+        <color id="goColor1" group="Gradient Overlay" label="Start Color" default="#FF000000" showIf="goOn=true" />
+        <color id="goColor2" group="Gradient Overlay" label="End Color" default="#FFFFFFFF" showIf="goOn=true" />
+        <switch id="goReverse" group="Gradient Overlay" label="Reverse" default="false" showIf="goOn=true" />
+        <selector id="goStyle" group="Gradient Overlay" label="Style" default="0" options="Linear|Radial|Angle|Reflected|Diamond" showIf="goOn=true" />
+        <slider id="goAngle" group="Gradient Overlay" label="Angle" default="90.0" min="0.0" max="360.0" step="1.0" snap="0.0,90.0,180.0,270.0,360.0" showIf="goOn=true" />
+        <slider id="goScale" group="Gradient Overlay" label="Scale" default="100.0" min="10.0" max="150.0" step="1.0" snap="100.0" showIf="goOn=true" />
+        <point id="goCenter" group="Gradient Overlay" label="Center" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" showIf="goOn=true" />
+
+        <!-- 9. Sobreposição de padrão -->
+        <switch id="poOn" group="Pattern Overlay" label="Pattern Overlay" default="false" />
+        <selector id="poBlend" group="Pattern Overlay" label="Blend Mode" default="0" showIf="poOn=true"
+                  options="Normal|Darken|Multiply|Color Burn|Linear Burn|Lighten|Screen|Color Dodge|Linear Dodge|Overlay|Soft Light|Hard Light|Vivid Light|Linear Light|Pin Light|Difference|Exclusion|Subtract|Divide|Lighter Color|Darker Color|Soft Overlay|Hue|Saturation|Color|Luminosity|Mask|Exclude" />
+        <slider id="poOpacity" group="Pattern Overlay" label="Opacity" default="100.0" min="0.0" max="100.0" step="1.0" showIf="poOn=true" />
+        <texture id="poPattern" src="layer" empty="transparent" group="Pattern Overlay" label="Padrão" showIf="poOn=true" />
+        <slider id="poScale" group="Pattern Overlay" label="Scale" default="100.0" min="1.0" max="1000.0" step="1.0" snap="100.0" showIf="poOn=true" />
+        <point id="poOrigin" group="Pattern Overlay" label="Origin" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" showIf="poOn=true" />
+    </params>
+
+    <passes>
+        <!-- 0: a borda exata de cada semente; 1..9: o campo de distância (Jump Flooding).
+             Só com um estilo que mede distância ligado. -->
+        <pass target="lsBorda" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <pass target="lsJfaA" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <pass target="lsJfaB" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <pass target="lsJfaA" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <pass target="lsJfaB" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <pass target="lsJfaA" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <pass target="lsJfaB" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <pass target="lsJfaA" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <pass target="lsJfaB" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <pass target="lsJfaA" skipIfZero="stOn,ogOn,igOn,bvOn" />
+        <!-- 10..12: o alfa borrado dos quatro estilos de desfoque, em 1/4, um por canal. -->
+        <pass target="lsBorraoA" skipIfZero="dsOn,isOn,ogOn,igOn" />
+        <pass target="lsBorraoB" skipIfZero="dsOn,isOn,ogOn,igOn" />
+        <pass target="lsBorraoA" skipIfZero="dsOn,isOn,ogOn,igOn" />
+        <!-- 13: os nove estilos, na ordem do Photoshop. -->
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+const float LS_PI = 3.14159265;
+const int LS_NENHUMA = 65535;
+
+float lsEsc() { return max(acEscalaDePixel, 0.0001); }
+
+// +1 quando a linha 0 do buffer é o topo (camada comum), -1 numa cena guardada de pé.
+float lsDirY() { return acEntradaDePe == 1 ? -1.0 : 1.0; }
+
+// ---------------------------------------------------------------------------
+//  Coordenada de semente em RGBA8: 16 bits por eixo (RG = x, BA = y).
+//  (65535, 65535) = nenhuma semente alcançou este pixel.
+// ---------------------------------------------------------------------------
+vec4 lsEmpacotar(ivec2 s) {
+    return vec4(float(s.x / 256), float(s.x % 256), float(s.y / 256), float(s.y % 256)) / 255.0;
+}
+
+ivec2 lsDesempacotar(vec4 t) {
+    ivec4 c = ivec4(floor(t * 255.0 + 0.5));
+    return ivec2(c.r * 256 + c.g, c.b * 256 + c.a);
+}
+
+// O maior alcance (px do buffer) que um estilo ligado pede ao campo de distância.
+float lsAlcance() {
+    float r = 0.0;
+    if (stOn) r = max(r, stSize);
+    if (ogOn && ogTechnique == 1) r = max(r, ogSize);
+    if (igOn && igTechnique == 1) r = max(r, igSize);
+    if (bvOn) r = max(r, bvSize + bvSoften + 2.0);
+    return r * lsEsc() + 2.0;
+}
+
+// Um passo do Jump Flooding: fica com a semente mais perto entre as 9 a `passo` px.
+vec4 lsSalto(sampler2D anterior, int passo) {
+    ivec2 T = textureSize(anterior, 0);
+    ivec2 p = ivec2(min(floor(acScreenNorm * vec2(T)), vec2(T) - 1.0));
+    vec4 aqui = texelFetch(anterior, p, 0);
+    if (float(passo) > lsAlcance()) return aqui;
+    ivec2 melhor = lsDesempacotar(aqui);
+    float melhorD = 1e20;
+    if (melhor.x != LS_NENHUMA) { vec2 d0 = vec2(p - melhor); melhorD = dot(d0, d0); }
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            if (i == 0 && j == 0) continue;
+            ivec2 q = p + ivec2(i, j) * passo;
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, T))) continue;
+            ivec2 s = lsDesempacotar(texelFetch(anterior, q, 0));
+            if (s.x == LS_NENHUMA) continue;
+            vec2 d = vec2(p - s);
+            float dd = dot(d, d);
+            if (dd < melhorD) { melhorD = dd; melhor = s; }
+        }
+    }
+    return melhorD < 1e19 ? lsEmpacotar(melhor) : vec4(1.0);
+}
+
+// Os sigmas (em pontos do buffer de 1/4) dos quatro estilos borrados. Abaixo de 0,625 (2,5 px
+// cheios) o passe final borra direto da camada, então o canal fica sem borrão aqui.
+vec4 lsSigmasQ() {
+    vec4 tam = vec4(dsOn ? dsSize : 0.0, isOn ? isSize : 0.0,
+                    (ogOn && ogTechnique == 0) ? ogSize : 0.0, (igOn && igTechnique == 0) ? igSize : 0.0);
+    vec4 s = tam * lsEsc() / 12.0;
+    return s * step(vec4(0.625), s);
+}
+
+// Uma direção da gaussiana separável, com um sigma por canal.
+vec4 lsBorrar(sampler2D fonte, vec2 dir) {
+    vec4 sig = lsSigmasQ();
+    float maior = max(max(sig.x, sig.y), max(sig.z, sig.w));
+    if (maior <= 0.0) return texture(fonte, acScreenNorm);
+    // O passo entre amostras cresce com o MENOR sigma ligado (até σ/2 a gaussiana amostrada com filtro
+    // bilinear não muda): um borrão de 250 px sai com ~25 leituras por direção em vez de 129.
+    float menor = min(min(sig.x > 0.0 ? sig.x : 1e4, sig.y > 0.0 ? sig.y : 1e4),
+                      min(sig.z > 0.0 ? sig.z : 1e4, sig.w > 0.0 ? sig.w : 1e4));
+    float passo = max(1.0, 0.5 * menor);
+    int n = min(int(ceil(maior * 3.0 / passo)), 48);
+    vec4 inv = vec4(1.0) / max(2.0 * sig * sig, vec4(1e-6));
+    vec4 soma = vec4(0.0);
+    vec4 pesos = vec4(0.0);
+    for (int i = -n; i <= n; i++) {
+        float x = float(i) * passo;
+        vec4 w = exp(-x * x * inv);
+        soma += w * texture(fonte, acScreenNorm + dir * acTexelSize * x);
+        pesos += w;
+    }
+    return soma / max(pesos, vec4(1e-6));
+}
+
+// ---------------------------------------------------------------------------
+//  Modos de mesclagem: as fórmulas de `EngineShaders` (os ids de `BlendMode`).
+// ---------------------------------------------------------------------------
+// Os modos em vec3 (uma cópia de cada fórmula, e não uma por canal): o lsMesclar entra em cada estilo,
+// e com as fórmulas repetidas por canal o shader final ficava tão grande que custava o dobro.
+const vec3 LS_PESO_DO_BRILHO = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 lsHsvParaRgb(vec3 c) {
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+vec3 lsRgbParaHsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-10;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+// Os modos 19..25 do `BlendMode`, iguais aos da composição de camadas (`EngineShaders.blendDoAm`).
+vec3 lsMesclarDoAm(int modo, vec3 bot, vec3 top) {
+    if (modo == 19) return length(LS_PESO_DO_BRILHO * top) > length(LS_PESO_DO_BRILHO * bot) ? top : bot;
+    if (modo == 20) return length(LS_PESO_DO_BRILHO * top) > length(LS_PESO_DO_BRILHO * bot) ? bot : top;
+    if (modo == 21) {
+        vec3 t = vec3(greaterThan(bot, vec3(0.5)));
+        return t * (1.0 - (1.0 - bot) * (1.0 - (top - 0.5))) + (1.0 - t) * (bot * (top + 0.5));
+    }
+    if (modo == 22) return lsHsvParaRgb(vec3(lsRgbParaHsv(top).r, lsRgbParaHsv(bot).gb));
+    if (modo == 23) {
+        vec3 bh = lsRgbParaHsv(bot);
+        return lsHsvParaRgb(vec3(bh.r, lsRgbParaHsv(top).g, bh.b));
+    }
+    highp mat3 rgb2yuv = mat3(
+         0.299,     0.587,    0.114,
+        -0.14713,  -0.28886,  0.436,
+         0.615,    -0.51499, -0.10001
+    );
+    highp mat3 yuv2rgb = mat3(
+        1.0,  0.0,      1.13983,
+        1.0, -0.39465, -0.58060,
+        1.0,  2.03211,  0.0
+    );
+    if (modo == 24) return vec3((bot * rgb2yuv).r, (top * rgb2yuv).gb) * yuv2rgb;
+    return vec3((top * rgb2yuv).r, (bot * rgb2yuv).gb) * yuv2rgb;
+}
+
+vec3 lsMesclar(int modo, vec3 cb, vec3 cs) {
+    if (modo == 0) return cs;
+    if (modo == 1) return min(cb, cs);
+    if (modo == 2) return cb * cs;
+    if (modo == 3) return mix(vec3(1.0) - min(vec3(1.0), (vec3(1.0) - cb) / max(cs, vec3(1e-6))), vec3(0.0), vec3(lessThanEqual(cs, vec3(0.0))));
+    if (modo == 4) return max(vec3(0.0), cb + cs - 1.0);
+    if (modo == 5) return max(cb, cs);
+    if (modo == 6) return cb + cs - cb * cs;
+    if (modo == 7) return mix(min(vec3(1.0), cb / max(vec3(1.0) - cs, vec3(1e-6))), vec3(1.0), vec3(greaterThanEqual(cs, vec3(1.0))));
+    if (modo == 8) return min(vec3(1.0), cb + cs);
+    if (modo == 9) return mix(1.0 - 2.0 * (1.0 - cb) * (1.0 - cs), 2.0 * cb * cs, vec3(lessThanEqual(cb, vec3(0.5))));
+    if (modo == 10) {
+        vec3 d = mix(sqrt(cb), ((16.0 * cb - 12.0) * cb + 4.0) * cb, vec3(lessThanEqual(cb, vec3(0.25))));
+        return mix(cb + (2.0 * cs - 1.0) * (d - cb), cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb), vec3(lessThanEqual(cs, vec3(0.5))));
+    }
+    if (modo == 11) return mix(1.0 - 2.0 * (1.0 - cs) * (1.0 - cb), 2.0 * cs * cb, vec3(lessThanEqual(cs, vec3(0.5))));
+    if (modo == 12) {
+        vec3 queima = mix(vec3(1.0) - min(vec3(1.0), (vec3(1.0) - cb) / max(2.0 * cs, vec3(1e-6))), vec3(0.0), vec3(lessThanEqual(cs, vec3(0.0))));
+        vec3 esquiva = mix(min(vec3(1.0), cb / max(2.0 * (vec3(1.0) - cs), vec3(1e-6))), vec3(1.0), vec3(greaterThanEqual(cs, vec3(1.0))));
+        return mix(esquiva, queima, vec3(lessThanEqual(cs, vec3(0.5))));
+    }
+    if (modo == 13) return clamp(cb + 2.0 * cs - 1.0, 0.0, 1.0);
+    if (modo == 14) return mix(max(cb, 2.0 * cs - 1.0), min(cb, 2.0 * cs), vec3(lessThanEqual(cs, vec3(0.5))));
+    if (modo == 15) return abs(cb - cs);
+    if (modo == 16) return cb + cs - 2.0 * cb * cs;
+    if (modo == 17) return max(vec3(0.0), cb - cs);
+    if (modo == 18) return mix(min(vec3(1.0), cb / max(cs, vec3(1e-6))), vec3(1.0), vec3(lessThanEqual(cs, vec3(0.0))));
+    // 19..25: os modos do AM que o `BlendMode` ganhou (as contas de `EngineShaders.blendDoAm`, com o mesmo corte em
+    // 0..1): sem eles o seletor oferecia só 19 dos 28 modos da camada, com nomes que não eram mais os do app.
+    if (modo >= 19 && modo <= 25) return clamp(lsMesclarDoAm(modo, cb, cs), 0.0, 1.0);
+    // 26/27 (Máscara/Excluir) mexem no alfa da camada, não na cor: num estilo, a cor fica a do estilo (Normal).
+    return cs;
+}
+
+// Põe um estilo (cor `cor`, cobertura `k`) sobre `cur` (pré-multiplicado), mesclando com o que fica
+// embaixo dele: o que já foi desenhado nesta camada por cima do fundo. Normal não depende do fundo.
+void lsAplicar(inout vec4 cur, vec3 cor, float k, int modo, vec4 fundo) {
+    k = clamp(k, 0.0, 1.0);
+    if (k <= 0.0) return;
+    vec3 x = cor;
+    if (modo != 0) {
+        vec3 baixoP = cur.rgb + fundo.rgb * fundo.a * (1.0 - cur.a);
+        float baixoA = cur.a + fundo.a * (1.0 - cur.a);
+        vec3 baixo = baixoA > 1e-5 ? baixoP / baixoA : vec3(0.0);
+        x = mix(cor, lsMesclar(modo, baixo, cor), clamp(baixoA, 0.0, 1.0));
+    }
+    cur = vec4(x * k + cur.rgb * (1.0 - k), k + cur.a * (1.0 - k));
+}
+
+// ---------------------------------------------------------------------------
+//  Máscaras
+// ---------------------------------------------------------------------------
+float lsAlfa(vec2 uv) {
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+    return texture(inputImg, uv).a;
+}
+
+// Borrão gaussiano pequeno (sigma em px do buffer), direto da camada: 16 amostras em espiral.
+float lsAlfaBorradoDireto(vec2 uv, float sigma) {
+    if (sigma < 0.3) return lsAlfa(uv);
+    vec2 texel = 1.0 / vec2(textureSize(inputImg, 0));
+    float soma = 0.0;
+    float pesos = 0.0;
+    for (int i = 0; i < 16; i++) {
+        float r = sqrt((float(i) + 0.5) / 16.0) * sigma * 2.5;
+        float ang = float(i) * 2.39996323;
+        float w = exp(-0.5 * r * r / (sigma * sigma));
+        soma += w * lsAlfa(uv + vec2(cos(ang), sin(ang)) * r * texel);
+        pesos += w;
+    }
+    return soma / pesos;
+}
+
+// O alfa (ou o inverso dele) borrado com o Tamanho de um estilo, num canal do buffer de 1/4.
+float lsBorrado(int canal, vec2 uv, float tamanho, bool inverso) {
+    float sigma = tamanho * lsEsc() / 3.0;
+    float t = smoothstep(2.5, 3.5, sigma);
+    float direto = 0.0;
+    float grande = 0.0;
+    if (t < 1.0) {
+        direto = lsAlfaBorradoDireto(uv, sigma);
+        if (inverso) direto = 1.0 - direto;
+    }
+    if (t > 0.0) {
+        vec4 b = texture(lsBorraoA, uv);
+        grande = canal == 0 ? b.r : (canal == 1 ? b.g : (canal == 2 ? b.b : b.a));
+    }
+    return mix(direto, grande, t);
+}
+
+float lsAlfaEm(ivec2 p, ivec2 T) {
+    return texelFetch(inputImg, clamp(p, ivec2(0), T - 1), 0).a;
+}
+
+// A borda de verdade perto de um pixel-semente `s`, calculada UMA vez no passe 0 (antes eram 9 leituras
+// a cada medida de distância, e o chanfro mede 9 vezes por pixel). A semente é o centro de um pixel, e as
+// sementes de uma borda inclinada formam uma escada; medir até elas deixa ondas de meio pixel que o
+// chanfro transforma em listras. Por isso a semente anda, pela normal do alfa, até onde o alfa vale 0,5.
+// No buffer: RG = esse deslocamento (−0,5..0,5 px), B = o ângulo da normal para fora, A = 1 com normal,
+// 0,5 sem (a beira do buffer, um pixel solto), 0 = não é semente.
+vec4 lsCalcularBorda(ivec2 s, ivec2 T) {
+    float a = lsAlfaEm(s, T);
+    if (a < 0.5) return vec4(0.0);
+    bool semente = s.x == 0 || s.y == 0 || s.x == T.x - 1 || s.y == T.y - 1
+        || lsAlfaEm(s + ivec2(1, 0), T) < 0.5 || lsAlfaEm(s - ivec2(1, 0), T) < 0.5
+        || lsAlfaEm(s + ivec2(0, 1), T) < 0.5 || lsAlfaEm(s - ivec2(0, 1), T) < 0.5;
+    if (!semente) return vec4(0.0);
+    // Sobel 3x3: a diferença simples numa borda suavizada de 1 px sai torta de semente para semente.
+    float a00 = lsAlfaEm(s + ivec2(-1, -1), T), a10 = lsAlfaEm(s + ivec2(0, -1), T), a20 = lsAlfaEm(s + ivec2(1, -1), T);
+    float a01 = lsAlfaEm(s + ivec2(-1, 0), T), a21 = lsAlfaEm(s + ivec2(1, 0), T);
+    float a02 = lsAlfaEm(s + ivec2(-1, 1), T), a12 = lsAlfaEm(s + ivec2(0, 1), T), a22 = lsAlfaEm(s + ivec2(1, 1), T);
+    vec2 g = vec2((a20 + 2.0 * a21 + a22) - (a00 + 2.0 * a01 + a02),
+                  (a02 + 2.0 * a12 + a22) - (a00 + 2.0 * a10 + a20));
+    float lg = length(g);
+    if (lg < 1e-4) return vec4(0.5, 0.5, 0.0, 0.5);
+    // -g aponta para fora (para onde o alfa cai); a borda está a (alfa - 0,5) px nessa direção.
+    vec2 n = -g / lg;
+    vec2 o = n * (a - 0.5);
+    return vec4(o + 0.5, fract(atan(n.y, n.x) / (2.0 * LS_PI) + 1.0), 1.0);
+}
+
+// xy = o ponto da borda (px do buffer), zw = a normal para fora (zero se não tem), lidos do passe 0.
+vec4 lsBordaDaSemente(ivec2 s) {
+    vec4 t = texelFetch(lsBorda, s, 0);
+    vec2 c = vec2(s) + 0.5;
+    if (t.a < 0.75) return vec4(c, 0.0, 0.0);
+    float ang = t.b * 2.0 * LS_PI;
+    return vec4(c + t.rg - 0.5, cos(ang), sin(ang));
+}
+
+// Distância com sinal até a borda da camada, em px do buffer (positiva dentro).
+float lsDist(vec2 uv) {
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -1e4;
+    ivec2 T = textureSize(inputImg, 0);
+    vec2 px = uv * vec2(T);
+    ivec2 q = clamp(ivec2(floor(px)), ivec2(0), T - 1);
+    ivec2 s = lsDesempacotar(texelFetch(lsJfaA, q, 0));
+    float a = texture(inputImg, uv).a;
+    if (s.x == LS_NENHUMA) return a >= 0.5 ? 1e4 : -1e4;
+    vec4 b = lsBordaDaSemente(s);
+    vec2 v = px - b.xy;
+    // Ao longo da normal a distância é exata numa borda reta; de lado, só conta o que passa do
+    // espaçamento entre sementes (é o que separa uma quina de verdade de um degrau da escada).
+    float dn = dot(v, b.zw);
+    float dt = dot(v, vec2(-b.w, b.z));
+    float d = dot(b.zw, b.zw) > 0.5 ? sqrt(dn * dn + max(dt * dt - 0.36, 0.0)) : length(v);
+    return a >= 0.5 ? d : -d;
+}
+
+// Ruído fixo por pixel da composição (não muda com a prévia reduzida).
+float lsRuido(vec2 uv, float semente) {
+    vec2 p = floor(uv * acResolution / lsEsc()) + semente;
+    vec3 h = fract(vec3(p.xyx) * 0.1031);
+    h += dot(h, h.yzx + 33.33);
+    return fract((h.x + h.y) * h.z);
+}
+
+// Faixa do brilho: 50% não muda a máscara; menos aperta, mais espalha.
+float lsFaixa(float m, float faixa) {
+    return clamp(m / max(2.0 * faixa / 100.0, 0.01), 0.0, 1.0);
+}
+
+// O deslocamento (em UV) de uma sombra com a luz vindo de `angulo` graus.
+vec2 lsDeslocamento(float angulo, float distancia) {
+    float th = radians(angulo);
+    return vec2(-cos(th), sin(th) * lsDirY()) * distancia * lsEsc() / acResolution;
+}
+
+// ---------------------------------------------------------------------------
+//  Preenchimentos
+// ---------------------------------------------------------------------------
+// Posição (0..1) num gradiente Linear, Radial, Ângulo, Refletido ou Losango, no espaço da camada.
+float lsGradiente(vec2 uv, int estilo, float angulo, float escala, vec2 centro) {
+    vec2 q = (uv - centro) * acResolution;
+    q.y *= -lsDirY();
+    vec2 L = max(acCamada, vec2(1e-3)) * acResolution;
+    float a = radians(angulo);
+    vec2 d = vec2(cos(a), sin(a));
+    float s = max(escala / 100.0, 0.01);
+    float vao = abs(L.x * d.x) + abs(L.y * d.y);
+    float t;
+    if (estilo == 1) {
+        t = length(q) / (0.5 * max(L.x, L.y) * s);
+    } else if (estilo == 2) {
+        t = fract((atan(q.y, q.x) - a) / (2.0 * LS_PI) + 1.0);
+    } else if (estilo == 3) {
+        t = abs(dot(q, d)) / (0.5 * vao * s);
+    } else if (estilo == 4) {
+        t = (abs(dot(q, d)) + abs(dot(q, vec2(-d.y, d.x)))) / (0.5 * max(L.x, L.y) * s);
+    } else {
+        t = dot(q, d) / (vao * s) + 0.5;
+    }
+    return clamp(t, 0.0, 1.0);
+}
+
+// Uma camada como padrão, repetida; sem camada escolhida, um xadrez cinza.
+vec4 lsPadrao(sampler2D img, vec2 uv, float escala, vec2 origem) {
+    float s = max(escala / 100.0, 0.01);
+    vec2 p = (uv - origem) / s + 0.5;
+    if (textureSize(img, 0).x <= 1) {
+        vec2 c = floor(p * vec2(8.0 * acAspect, 8.0));
+        float k = mod(c.x + c.y, 2.0);
+        return vec4(vec3(mix(0.35, 0.65, k)), 1.0);
+    }
+    return texture(img, fract(p));
+}
+
+vec4 lsCorDoTracado(vec2 uv, float tForma) {
+    if (stFill == 1) {
+        float t = stGradientStyle == 5 ? tForma : lsGradiente(uv, stGradientStyle, stGradientAngle, stGradientScale, vec2(0.5));
+        return mix(stColor, stColor2, t);
+    }
+    if (stFill == 2) return lsPadrao(stPattern, uv, stPatternScale, vec2(0.5));
+    return stColor;
+}
+
+// ---------------------------------------------------------------------------
+//  Chanfro e entalhe
+// ---------------------------------------------------------------------------
+float lsPerfil(float t) {
+    t = clamp(t, 0.0, 1.0);
+    return bvTechnique == 0 ? t * t * (3.0 - 2.0 * t) : t;
+}
+
+// A altura (0..1) do relevo a uma distância `s` da borda, para o Estilo escolhido.
+float lsAltura(float s, float tam) {
+    tam = max(tam, 0.5);
+    if (bvStyle == 1) return lsPerfil((s + tam) / tam);
+    if (bvStyle == 2) return lsPerfil((s + 0.5 * tam) / tam);
+    if (bvStyle == 3) return lsPerfil(abs(s) / (0.5 * tam));
+    return lsPerfil(s / tam);
+}
+
+// Realce (x) e sombra (y) do chanfro neste pixel; `s0` é a distância até a borda aqui.
+vec2 lsLuzDoChanfro(vec2 uv, float s0) {
+    float tam = bvSize * lsEsc();
+    // O passo da diferença cresce com o Tamanho: com 1 px, o erro de décimos de pixel do campo de distância
+    // vira listra na luz. Um quinto do tamanho alisa sem apagar o perfil (o Suavizar soma a isto).
+    float passo = max(1.5, 0.2 * tam) + (bvSoften + (bvTechnique == 2 ? 2.0 : 0.0)) * lsEsc();
+    // Longe da borda a altura é constante (plano): sem relevo, e sem as 8 medidas de distância.
+    if (abs(s0) > tam + 1.5 * passo + 1.0) return vec2(0.0);
+    // Sobel 3x3 sobre a altura: além de derivar, alisa na direção da borda.
+    vec2 d = vec2(passo) / acResolution;
+    // Um laço (e não oito chamadas escritas): o lsDist entra UMA vez no código do shader — shader menor é
+    // mais rápido no celular (menos registradores, mais pixels ao mesmo tempo).
+    float hx = 0.0;
+    float hy = 0.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            if (i == 0 && j == 0) continue;
+            float h = lsAltura(lsDist(uv + vec2(float(i), float(j)) * d), tam);
+            // Os pesos do Sobel: 2 no eixo, 1 na diagonal.
+            float w = (i == 0 || j == 0) ? 2.0 : 1.0;
+            hx += float(i) * w * h;
+            hy += float(j) * w * h;
+        }
+    }
+    hx /= 4.0;
+    hy /= 4.0;
+    vec2 g = vec2(hx, hy) / (2.0 * passo) * max(tam, 0.5) * bvDepth / 100.0;
+    if (bvDirection == 1) g = -g;
+    vec2 gCima = vec2(g.x, -g.y * lsDirY());
+    vec3 n = normalize(vec3(-gCima, 1.0));
+    float az = radians(bvAngle);
+    float alt = radians(clamp(bvAltitude, 0.0, 90.0));
+    vec3 L = vec3(cos(alt) * cos(az), cos(alt) * sin(az), sin(alt));
+    float luz = dot(n, L);
+    float plano = sin(alt);
+    return vec2(clamp((luz - plano) / max(1.0 - plano, 0.05), 0.0, 1.0),
+                clamp((plano - luz) / max(plano, 0.05), 0.0, 1.0));
+}
+
+void main() {
+    // ---- 0: a borda exata de cada semente (pixels de dentro que encostam num de fora ou na beira) ----
+    if (acPass == 0) {
+        ivec2 T = textureSize(inputImg, 0);
+        fragColor = lsCalcularBorda(ivec2(min(floor(acScreenNorm * vec2(T)), vec2(T) - 1.0)), T);
+        return;
+    }
+
+    // ---- 1: as sementes, lidas do passe 0 ----
+    if (acPass == 1) {
+        ivec2 T = textureSize(lsBorda, 0);
+        ivec2 p = ivec2(min(floor(acScreenNorm * vec2(T)), vec2(T) - 1.0));
+        fragColor = texelFetch(lsBorda, p, 0).a > 0.25 ? lsEmpacotar(p) : vec4(1.0);
+        return;
+    }
+
+    // ---- 2..9: Jump Flooding, de 128 em 128 até de 1 em 1 ----
+    if (acPass == 2) { fragColor = lsSalto(lsJfaA, 128); return; }
+    if (acPass == 3) { fragColor = lsSalto(lsJfaB, 64); return; }
+    if (acPass == 4) { fragColor = lsSalto(lsJfaA, 32); return; }
+    if (acPass == 5) { fragColor = lsSalto(lsJfaB, 16); return; }
+    if (acPass == 6) { fragColor = lsSalto(lsJfaA, 8); return; }
+    if (acPass == 7) { fragColor = lsSalto(lsJfaB, 4); return; }
+    if (acPass == 8) { fragColor = lsSalto(lsJfaA, 2); return; }
+    if (acPass == 9) { fragColor = lsSalto(lsJfaB, 1); return; }
+
+    // ---- 10: as quatro máscaras de desfoque em 1/4 (média de 4x4 px da camada) ----
+    if (acPass == 10) {
+        vec2 o = acTexelSize * 0.25;
+        float a = 0.25 * (texture(inputImg, acScreenNorm + vec2(-o.x, -o.y)).a
+                        + texture(inputImg, acScreenNorm + vec2(o.x, -o.y)).a
+                        + texture(inputImg, acScreenNorm + vec2(-o.x, o.y)).a
+                        + texture(inputImg, acScreenNorm + vec2(o.x, o.y)).a);
+        fragColor = vec4(a, 1.0 - a, a, igSource == 0 ? a : 1.0 - a);
+        return;
+    }
+
+    // ---- 11..12: a gaussiana separável, um sigma por canal ----
+    if (acPass == 11) { fragColor = lsBorrar(lsBorraoA, vec2(1.0, 0.0)); return; }
+    if (acPass == 12) { fragColor = lsBorrar(lsBorraoB, vec2(0.0, 1.0)); return; }
+
+    // ---- 13: os estilos, de baixo para cima ----
+    vec2 uv = acScreenNorm;
+    vec4 base = texture(inputImg, uv);
+    float a = base.a;
+    vec4 fundo = texture(lsFundo, acTela(uv));
+    float preenche = clamp(fillOpacity / 100.0, 0.0, 1.0);
+    float esc = lsEsc();
+    // Fora da camada um estilo de baixo aparece inteiro; embaixo dela, só o que o preenchimento deixa ver.
+    float vazado = 1.0 - a * (1.0 - preenche);
+    bool medeDistancia = stOn || bvOn || (ogOn && ogTechnique == 1) || (igOn && igTechnique == 1);
+    float s0 = medeDistancia ? lsDist(uv) : (a >= 0.5 ? 1e4 : -1e4);
+    vec4 cur = vec4(0.0);
+
+    // Sombra projetada
+    if (dsOn) {
+        float m = lsBorrado(0, uv - lsDeslocamento(dsAngle, dsDistance), dsSize, false);
+        m = clamp(m / max(1.0 - dsSpread / 100.0, 0.001), 0.0, 1.0);
+        float k = dsOpacity / 100.0 * dsColor.a * m * (1.0 - dsNoise / 100.0 * lsRuido(uv, 0.0));
+        if (dsKnockout) k *= vazado;
+        lsAplicar(cur, dsColor.rgb, k, dsBlend, fundo);
+    }
+
+    // Brilho externo
+    if (ogOn) {
+        float sp = ogSpread / 100.0;
+        float m;
+        if (ogTechnique == 1) {
+            float tam = ogSize * esc;
+            float d = -s0;
+            m = d <= 0.0 ? 1.0 : clamp(1.0 - (d - sp * tam) / max(tam * (1.0 - sp), 0.5), 0.0, 1.0);
+        } else {
+            m = clamp(lsBorrado(2, uv, ogSize, false) / max(1.0 - sp, 0.001), 0.0, 1.0);
+        }
+        m = lsFaixa(m, ogRange);
+        float t = clamp(1.0 - m + (lsRuido(uv, 17.0) - 0.5) * ogJitter / 100.0, 0.0, 1.0);
+        vec4 c = ogFill == 1 ? mix(ogColor, ogColor2, t) : ogColor;
+        float cobre = ogFill == 1 ? smoothstep(0.0, 0.05, m) : m;
+        float k = ogOpacity / 100.0 * c.a * cobre * (1.0 - ogNoise / 100.0 * lsRuido(uv, 3.0)) * vazado;
+        lsAplicar(cur, c.rgb, k, ogBlend, fundo);
+    }
+
+    // Traçado: a parte de fora (embaixo da camada, para a borda casar sem fresta)
+    if (stOn && stPosition != 1) {
+        float fora = (stPosition == 0 ? stSize : 0.5 * stSize) * esc;
+        float cobre = clamp(s0 + fora + 0.5, 0.0, 1.0) * clamp(1.5 - s0, 0.0, 1.0) * vazado;
+        vec4 c = lsCorDoTracado(uv, clamp(-s0 / max(fora, 0.5), 0.0, 1.0));
+        lsAplicar(cur, c.rgb, stOpacity / 100.0 * c.a * cobre, stBlend, fundo);
+    }
+
+    // A camada, com a Opacidade do preenchimento
+    float ap = a * preenche;
+    cur = vec4(base.rgb * ap, ap) + cur * (1.0 - ap);
+
+    // Sobreposições: padrão, gradiente e cor (presas ao alfa da camada)
+    if (poOn) {
+        vec4 c = lsPadrao(poPattern, uv, poScale, poOrigin);
+        lsAplicar(cur, c.rgb, poOpacity / 100.0 * c.a * a, poBlend, fundo);
+    }
+    if (goOn) {
+        float t = lsGradiente(uv, goStyle, goAngle, goScale, goCenter);
+        if (goReverse) t = 1.0 - t;
+        vec4 c = mix(goColor1, goColor2, t);
+        lsAplicar(cur, c.rgb, goOpacity / 100.0 * c.a * a, goBlend, fundo);
+    }
+    if (coOn) {
+        lsAplicar(cur, coColor.rgb, coOpacity / 100.0 * coColor.a * a, coBlend, fundo);
+    }
+
+    // Brilho interno
+    if (igOn) {
+        float ch = igChoke / 100.0;
+        float m;
+        if (igTechnique == 1) {
+            float tam = igSize * esc;
+            float largura = max(tam * (1.0 - ch), 0.5);
+            m = igSource == 0 ? clamp(s0 / largura, 0.0, 1.0)
+                              : 1.0 - clamp((s0 - ch * tam) / largura, 0.0, 1.0);
+        } else {
+            m = clamp(lsBorrado(3, uv, igSize, igSource == 1) / max(1.0 - ch, 0.001), 0.0, 1.0);
+        }
+        m = lsFaixa(m, igRange);
+        float t = clamp(1.0 - m + (lsRuido(uv, 29.0) - 0.5) * igJitter / 100.0, 0.0, 1.0);
+        vec4 c = igFill == 1 ? mix(igColor, igColor2, t) : igColor;
+        float cobre = igFill == 1 ? smoothstep(0.0, 0.05, m) : m;
+        float k = igOpacity / 100.0 * c.a * cobre * a * (1.0 - igNoise / 100.0 * lsRuido(uv, 5.0));
+        lsAplicar(cur, c.rgb, k, igBlend, fundo);
+    }
+
+    // Sombra interna
+    if (isOn) {
+        float m = lsBorrado(1, uv - lsDeslocamento(isAngle, isDistance), isSize, true);
+        m = clamp(m / max(1.0 - isChoke / 100.0, 0.001), 0.0, 1.0);
+        float k = isOpacity / 100.0 * isColor.a * m * a * (1.0 - isNoise / 100.0 * lsRuido(uv, 11.0));
+        lsAplicar(cur, isColor.rgb, k, isBlend, fundo);
+    }
+
+    // Traçado: a parte de dentro
+    if (stOn && stPosition != 0) {
+        float dentro = (stPosition == 1 ? stSize : 0.5 * stSize) * esc;
+        float cobre = a * clamp(dentro - s0 + 0.5, 0.0, 1.0);
+        vec4 c = lsCorDoTracado(uv, clamp(s0 / max(dentro, 0.5), 0.0, 1.0));
+        lsAplicar(cur, c.rgb, stOpacity / 100.0 * c.a * cobre, stBlend, fundo);
+    }
+
+    // Chanfro e entalhe
+    if (bvOn) {
+        vec2 luz = lsLuzDoChanfro(uv, s0);
+        float cobre = bvStyle == 0 ? a : (bvStyle == 1 ? 1.0 - a : 1.0);
+        lsAplicar(cur, bvHighlightColor.rgb, luz.x * bvHighlightOpacity / 100.0 * bvHighlightColor.a * cobre, bvHighlightBlend, fundo);
+        lsAplicar(cur, bvShadowColor.rgb, luz.y * bvShadowOpacity / 100.0 * bvShadowColor.a * cobre, bvShadowBlend, fundo);
+    }
+
+    fragColor = cur.a > 1e-5 ? vec4(clamp(cur.rgb / cur.a, 0.0, 1.0), clamp(cur.a, 0.0, 1.0)) : vec4(0.0);
+}
+    ]]></shader>
+</effect>

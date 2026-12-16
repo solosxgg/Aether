@@ -1,0 +1,858 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_TEXTUREFLUX — o Texture Flux do Sapphire (Boris FX), igual ao do After Effects
+  ============================================================================
+
+  Pedido do snow (11/11/2026): "s_textureflux 100% igual do after effects". Está em 9 presets da pasta dele (os 7
+  Ryan's * Texture Flux, só com ele; TextureFlux (Text) e XENOZ TRIPPY TEXT, com um Glow).
+
+  DE ONDE VEIO (tools/stextureflux): a definição do efeito está em texto na sapphire_ae.dll (`Texture_Flux`,
+  `flux_tex` e `dest_combine_texture_with_bg`) e cada primitiva compilada dela já tinha sido lida ou medida noutro
+  efeito do Sapphire:
+      f2n    = Frequency · (Rel X, 1)             freq_rel = Frequency / 4        f2 = freq_rel · (Rel X, 1)
+      morph1 = (Morph + normalize(Morph) · Morph Speed · tempo) / f2
+      noise  = noise(f2n, Octaves, Shift + morph1, Seed) + noise(f2n, Octaves, Shift − morph1, Seed + 123)
+      blur   = Bubble Smooth / freq_rel                     (Bubble Smooth em px da camada / (W / 8))
+      scale  = min(−0,2 · Bubble Amount · (0,1 + Bubble Smooth) / freq_rel², −0,00025)
+      warp1  = warp_rel(noise, rotate(grad(noise, blur, scale), Rotate / 360), Reflect)
+      warp2  = warp_rel(warp1, rotate(grad(warp1, 1,2 · blur, 1,2 · scale), Rotate / 360), Reflect)
+      tex    = interp(Color0 + Offset0, Color1 · Brightness1, warp2 − 0,55)
+      saída  = Combine(tex, fonte · Bg Brightness)
+  - `noise`: o do S_TexturePlasma (fnoise.c, a pirâmide de B-spline; aqui pixel a pixel, conferido a 1e-7).
+  - `grad`: o do S_EdgeColorize / S_DistortChroma — blur de três caixas com subpixel (borda espelhada) de
+    0,125 · W · blur px, e 0,05 · W · scale · (p[x+1] − p[x−1], p[cima] − p[baixo]), na borda um lado só × 2.
+  - `rotate`, `warp_rel` e `make_mipmap`: os do S_WarpBubble (warp_rel = warp em xy + campo; Reflect; bilinear com
+    1 px de folga; com Filter, o rip-map).
+  - `dest_combine_texture_with_bg` e os Opacity: os do S_TexturePlasma.
+  Medido no After Effects (72 renders: r1_16 em 16 bpc, r3_8 em 8 bpc):
+    * Rotate Warp Dir gira no sentido direto (+1); o y do Morph entra com sinal trocado na convenção do noise;
+    * a cor padrão da definição (0, 0,12, 0,15) chega CORTADA a 8 bits (#001E26); a cor escolhida, arredondada;
+    * o Screen (screen_super_if_needed) toma a textura negativa como 0 (com as cores padrão ela passa de −0,2);
+    * com Filter, o nível do mipmap do warp_rel sai SÓ do campo relativo (sem a identidade; com ela, 3 níveis de erro);
+    * Bubble Smooth é em px da camada (60 = 0,25 · 1920 / 8), mínimo 3,84; os sliders em 16.16.
+  O modelo em numpy fica a ≤ 0,2 nível (de 255) do AE de 16 bpc nos 54 casos (os presets Ryan's Blue/Golden/Purple/
+  Rainbow e o TextureFlux (Text) com os valores do .ffx, o tempo, o Morph, o giro, o Filter, os 6 Combine, os Opacity);
+  o shader do app, contra o AE de 8 bpc, iguala 98,2–100% dos pixels e o resto fica a 1 nível (empates de meio nível).
+
+  COMO É FEITO AQUI (o buffer do motor é RGBA8; os campos vão como float inteiro, 4 bytes):
+    0   nucleos  os núcleos dos dois desfoques (as 3 caixas de ⌊w⌋ e ⌊w⌋ + 1 já misturadas pela fração), um peso por
+                 texel, em fileiras: o 1º a partir da linha 0, o 2º logo depois.
+        (o passe 0 escreve também a grade do hash — `grade` — e a posição e o viés de cada coluna e linha —
+        `eixoX`, `eixoY` —: o ruído caiu de ~64 para ~14 ms em 1080p na GPU do PC)
+    1   ruido    os dois `noise` somados.
+    2   bx       o desfoque em x (do ruído).
+    3   by       o desfoque em y -> o p do 1º grad.
+    4–6 ripX, ripY, ripXY   o rip-map do ruído (só com Filter): os níveis só em x, só em y e nos dois.
+    7   w1       o grad, o giro e a leitura do ruído no lugar torto (warp1).
+    8   bx       o desfoque em x do warp1 (1,2 × mais largo).
+    9   by       em y.
+    10–12        o rip-map do warp1 (só com Filter).
+    13  bx       só no rascunho: o warp2 na camada de metade.
+    14  (saída)  o grad, o giro, a leitura do warp1 (warp2), a cor e a mistura com a fonte (no rascunho, o warp2 do
+                 passe 13 ampliado).
+  RASCUNHO (12/11/2026, "efeitos novos ultra mega pesados"): no play, no arraste e com a GPU lenta parada
+  (`acRascunho`), os passes 1–13 fazem a conta numa camada de METADE do lado, no canto dos mesmos buffers (como a
+  prévia reduzida faria: tudo é medido em fração da camada) — ~1/8 do trabalho (1/4 dos pixels, desfoques com metade
+  do alcance). Parado e na exportação, a conta inteira de sempre.
+  Três caixas com borda espelhada são UMA convolução com o núcleo das três (o sinal espelhado é periódico e
+  simétrico; a caixa simétrica preserva isso): cada eixo é um passe, com o peso lido do `nucleo`.
+
+  O QUE NÃO ENTROU: Mask from Layer, Mask from Path e Mocha (o conversor avisa). 32 bpc, pixel não quadrado e a camada
+  começando depois de 0 no tempo não foram medidos. Custo: ~82 ms por quadro em 1080p na GPU do PC (os quatro
+  desfoques ~62 ms, o ruído ~14 ms). Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.stextureflux"
+    name="S_TextureFlux"
+    name-en="S_TextureFlux"
+    desc="Sapphire's Texture Flux: a liquid, cellular texture that undulates on its own (noise warped twice by its own relief), with two colors and combine modes, as in After Effects."
+    desc-en="Sapphire's Texture Flux: a liquid, cellular texture that undulates on its own (noise warped twice by its own relief), with two colors and combine modes, as in After Effects."
+    category="procedural"
+    pontos="camada"
+    tags="s_textureflux,texture flux,flux,sapphire,ruido,noise,textura,texture,liquido,liquid,celulas,cells,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="tabelas" src="image" files="filmdamage/tabelas.png" />
+        <texture id="nucleos" src="buffer" />
+        <texture id="grade" src="buffer" />
+        <texture id="eixoX" src="buffer" />
+        <texture id="eixoY" src="buffer" />
+        <texture id="ruido" src="buffer" />
+        <texture id="bx" src="buffer" />
+        <texture id="by" src="buffer" />
+        <texture id="w1" src="buffer" />
+        <texture id="ripX" src="buffer" />
+        <texture id="ripY" src="buffer" />
+        <texture id="ripXY" src="buffer" />
+
+        <slider id="frequency" label="Frequency" default="4.0" min="0.01" max="100.0" step="0.01" snap="4.0" />
+        <slider id="frequencyRelX" label="Frequency Rel X" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="octaves" label="Octaves" default="2.0" min="1.0" max="10.0" step="1.0" />
+        <slider id="seed" label="Seed" default="0.234" min="0.0" max="10.0" step="0.001" />
+        <point id="shift" label="Shift XY" defaultX="0.5" defaultY="0.5" />
+        <slider id="bubbleAmount" label="Bubble Amount" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="bubbleSmooth" label="Bubble Smooth" default="60.0" min="3.84" max="480.0" step="0.1" snap="60.0" />
+        <slider id="rotateWarpDir" label="Rotate Warp Dir" default="0.0" min="-180.0" max="180.0" step="0.2" type="angle" snap="0.0" />
+        <slider id="morphSpeed" label="Morph Speed" default="0.3" min="-5.0" max="5.0" step="0.01" snap="0.0,0.3" />
+        <slider id="morphX" label="Morph X" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="morphY" label="Morph Y" default="1.0" min="-1.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="brightness1" label="Brightness1" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <color id="color1" label="Color1" default="#FFFFFF" />
+        <color id="color0" label="Color0" default="#001E26" />
+        <slider id="offset0" label="Offset0" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <switch id="warpFilter" label="Filter" default="false" />
+        <slider id="bgBrightness" label="Bg Brightness" default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
+        <selector id="combine" label="Combine" default="0" options="Texture Only|Mult|Add|Screen|Difference|Overlay" />
+        <selector id="inputOpacity" label="Input Opacity" default="1" options="All Opaque|Normal|As Premult" />
+        <selector id="outputOpacity" label="Output Opacity" default="1" options="All Opaque|Copy From Input" />
+    </params>
+
+    <passes>
+        <pass target="nucleos,grade,eixoX,eixoY" />   <!-- 0: os pesos dos desfoques, a grade do hash, as posições -->
+        <pass target="ruido" />      <!-- 1: os dois noise somados -->
+        <pass target="bx" />         <!-- 2: desfoque em x do ruído -->
+        <pass target="by" />         <!-- 3: em y -->
+        <pass target="ripX" skipIfZero="warpFilter" />    <!-- 4: o rip-map do ruído (só com Filter): níveis em x -->
+        <pass target="ripY" skipIfZero="warpFilter" />    <!-- 5: níveis em y -->
+        <pass target="ripXY" skipIfZero="warpFilter" />   <!-- 6: níveis nos dois -->
+        <pass target="w1" />         <!-- 7: warp1 -->
+        <pass target="bx" />         <!-- 8: desfoque em x do warp1 -->
+        <pass target="by" />         <!-- 9: em y -->
+        <pass target="ripX" skipIfZero="warpFilter" />    <!-- 10: o rip-map do warp1 (só com Filter) -->
+        <pass target="ripY" skipIfZero="warpFilter" />    <!-- 11 -->
+        <pass target="ripXY" skipIfZero="warpFilter" />   <!-- 12 -->
+        <pass target="bx" skipIfZero="acRascunho" />      <!-- 13: só no rascunho: o warp2 na metade -->
+        <pass />                     <!-- 14: warp2, a cor e a mistura -->
+    </passes>
+
+    <shader><![CDATA[
+const float MORPH_Y = -1.0;       // o y do Morph na convenção do noise (que anda com y para baixo) — medido
+const float GIRO = 1.0;             // o sentido do Rotate Warp Dir — medido
+const int RAIO_MAX = 2048;          // o maior alcance de um desfoque (px do buffer)
+
+// Os sliders chegam ao plugin em 16.16 (o 0,234 da Seed vira 0,2339935).
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+// As cores em 8 bits.
+vec3 cor8(vec3 c) { return floor(c * 255.0 + 0.5) / 255.0; }
+// 2^k exato (o exp2 da GPU não garante).
+float pot2(int k) { return intBitsToFloat((127 + k) << 23); }
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gNr;         // a camada do AE dentro dele, em px
+ivec2 gN;          // a camada em que a conta é feita: a própria, ou a METADE no rascunho (ver `emMeia`)
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (Bubble Smooth é em px da composição)
+
+/*
+ * O RASCUNHO (play, arraste, GPU lenta parada — `acRascunho`): a textura inteira é feita numa camada de METADE do
+ * lado, guardada no canto da camada dentro dos mesmos buffers (os texels de fora saem logo, sem conta), como a prévia
+ * reduzida faria — tudo aqui é medido em fração da camada. O ruído e os warps em 1/4 dos pixels e os desfoques com
+ * metade do alcance: ~1/8 da conta. O passe 13 guarda o warp2 da metade no `bx`, e o 14 o amplia (bilinear) e mistura
+ * com a fonte na resolução de verdade. Parado e na exportação (`acRascunho` = 0) nada disto roda: a conta é a inteira.
+ */
+bool emMeia() { return acRascunho == 1; }
+
+void preparar(bool meia) {
+    gT = textureSize(inputImg, 0);
+    gNr = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gNr) / 2;
+    gN = meia ? max((gNr + 1) / 2, ivec2(1)) : gNr;
+    gEscala = (acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0) * (meia ? float(gN.x) / float(gNr.x) : 1.0);
+}
+
+bool naCamada(ivec2 q) { return q.x >= 0 && q.y >= 0 && q.x < gN.x && q.y < gN.y; }
+
+/** O texel do buffer do pixel p da camada (linha 0 em cima; a cena guardada de pé tem a linha 0 embaixo). */
+ivec2 texel(ivec2 p) { return gInicio + (acEntradaDePe == 1 ? ivec2(p.x, gN.y - 1 - p.y) : p); }
+
+// ---- números em buffers de 8 bits: o float inteiro (os 4 bytes; a ida e a volta são exatas) ----
+vec4 gravarFloat(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O `noise` do Sapphire: o mesmo do sapphire-texture-plasma.xml (lá está a explicação de cada peça).
+// ---------------------------------------------------------------------------------------------------------
+uint ler32(int x, int linha) {
+    uvec3 a = uvec3(floor(texelFetch(tabelas, ivec2(x, linha), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabelas, ivec2(x, linha + 1), 0).r * 255.0 + 0.5));
+    return a.x | (a.y << 8) | (a.z << 16) | (b << 24);
+}
+
+uint rodadas(uint c) {
+    for (int i = 0; i < 4; i++) c = (c >> 8) + ler32(int(c & 255u), 6);
+    return c;
+}
+
+// O valor da grade: ((hash & 0x1fff) − 4096) / 4096, com a linha negada (o y do código cresce para baixo).
+float valorDaLinha(uint linha, int coluna) {
+    uint h = rodadas(linha + uint(coluna));
+    return float(int(h & 0x1fffu) - 4096) * (1.0 / 4096.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O núcleo de k subdivisões da B-spline cúbica: K_k(d) = B4_n(d + 2(n − 1)) / n³, n = 2^k, B4_n(m) = de quantos
+// jeitos m é a soma de 4 inteiros em 0..n−1 (simétrico em 2(n − 1); na metade de baixo, C(m+3, 3) − 4·C(m−n+3, 3)).
+// ---------------------------------------------------------------------------------------------------------
+float c3(float x) { return x >= 3.0 ? x * (x - 1.0) * (x - 2.0) * (1.0 / 6.0) : 0.0; }
+
+float nucleo(int d, int k) {
+    int n = 1 << k;
+    int m = d + 2 * (n - 1);
+    int topo = 4 * (n - 1);
+    if (m < 0 || m > topo) return 0.0;
+    m = min(m, topo - m);
+    return (c3(float(m + 3)) - 4.0 * c3(float(m - n + 3))) * pot2(-3 * k);
+}
+
+// O laço do código num eixo: quantas subdivisões cabem (enquanto 2n − 3 ≤ lado) e o lo/hi/X0 do último nível.
+struct Eixo { int L; float lo; float hi; int X0; };
+
+Eixo eixo(int lado, float lo, float hi) {
+    int X0 = int(floor(lo)) - 1;
+    int X1 = int(ceil(hi)) + 1;
+    if (X1 - X0 + 1 > lado) X1 = X0 + lado - 1;
+    bool anda = hi - lo > 0.0;
+    int L = 0;
+    for (int k = 0; k < 30; k++) {
+        if (!anda || 2 * (X1 - X0 + 1) - 3 > lado) break;
+        lo += lo; hi += hi;
+        X0 = int(floor(lo)) - 1;
+        X1 = int(ceil(hi)) + 1;
+        L++;
+    }
+    return Eixo(L, lo, hi, X0);
+}
+
+/**
+ * A posição do pixel i (de n) no último nível: pos = ini + i·passo, SOMADA como no código — os pares acumulam
+ * p += 2·passo em float32 e o ímpar é passo + p. Dentro de uma faixa de expoente o passo arredondado é constante
+ * (no empate de meio ulp, o primeiro passo vai ao par e os outros ficam iguais), então dá para pular a faixa
+ * inteira de uma vez. Devolve o ponto da grade (c) e a fração.
+ */
+void posicao(int i, int n, Eixo e, out int c, out float f) {
+    int r = 2 * e.X0 + 1;
+    float ini = (e.lo + e.lo) - float(r);
+    float fim = (e.hi + e.hi) - float(r);
+    float passo = (fim - ini) / float(n);
+    float d = passo * 2.0;
+    float P = ini;
+    int m = i >> 1;
+    const int TOPO = 1 << 24;
+    for (int k = 0; k < 64 && m > 0; k++) {
+        uint bits = floatBitsToUint(P);
+        int ex = int((bits >> 23) & 255u) - 127;
+        int Pu = int((bits & 0x7fffffu) | 0x800000u);
+        float x = d * pot2(23 - ex);
+        float sf = floor(x);
+        float fr = x - sf;
+        int su = int(sf);
+        if (fr == 0.5) {
+            if ((Pu & 1) == 1) {
+                int Pn = Pu + su + ((Pu + su) & 1);
+                if (Pn >= TOPO) { P = P + d; m--; continue; }
+                Pu = Pn; m--;
+                if (m == 0) { P = float(Pu) * pot2(ex - 23); break; }
+            }
+            su += su & 1;
+        } else if (fr > 0.5) su++;
+        su = max(su, 1);
+        int dentro = max(0, (TOPO - Pu + su - 1) / su - 1);
+        if (m <= dentro) { P = float(Pu + m * su) * pot2(ex - 23); m = 0; }
+        else { P = float(Pu + dentro * su) * pot2(ex - 23); m -= dentro; P = P + d; m--; }
+    }
+    float pos = (i & 1) == 0 ? P : passo + P;
+    float fl = floor(pos);
+    c = r + int(fl);
+    f = pos - fl;
+}
+
+// Os 5 pesos (já interpolados entre c e c + 1) da grade do nível F − k, a partir do índice i0.
+void pesos(int c, float f, int k, out int i0, out float w[5]) {
+    int n = 1 << k;
+    i0 = -((2 * (n - 1) - c) >> k);         // ceil((c − 2(n − 1)) / n)
+    for (int u = 0; u < 5; u++) {
+        int b = n * (i0 + u);
+        w[u] = (1.0 - f) * nucleo(c - b, k) + f * nucleo(c + 1 - b, k);
+    }
+}
+
+// O viés de um eixo: os 2⁻¹⁴ postos nos vértices (pontos pares) de cada nível, levados até o fim; os de antes do
+// 0,5·v + 0,5 valem a metade.
+float vies(int c, float f, int L) {
+    int F = L + 1;
+    float tot = 0.0;
+    for (int l = 1; l <= F; l++) {
+        int k = F - l;
+        int n = 1 << k;
+        float s = 0.0;
+        for (int lado = 0; lado < 2; lado++) {
+            int cc = c + lado;
+            int t0 = -((2 * (n - 1) - cc) >> (k + 1));
+            float soma = 0.0;
+            for (int u = 0; u < 3; u++) soma += nucleo(cc - 2 * n * (t0 + u), k);
+            s += (lado == 0 ? 1.0 - f : f) * soma;
+        }
+        tot += s * (l <= L ? 0.5 : 1.0);
+    }
+    return tot * (1.0 / 16384.0);
+}
+
+// Os dois noise: k = 0 com Shift + morph1 e Seed; k = 1 com Shift − morph1 e Seed + 123.
+struct Fonte { int semente; float ox; float oy; };
+Fonte fonteDoRuido(int k) {
+    float a = float(gN.y) / float(gN.x);
+    float fr = q16(frequency) * 0.25;
+    vec2 m = vec2(q16(morphX), q16(morphY));
+    float n = length(m);
+    vec2 u = n > 0.0 ? m / n : vec2(0.0);
+    vec2 m1 = (m + u * (q16(morphSpeed) * acTime)) / (fr * vec2(q16(frequencyRelX), 1.0));
+    m1.y *= MORPH_Y;
+    // o Shift XY (fração da camada) em unidades do Sapphire: a largura vale 2, y para baixo
+    float ox = (shift.x - 0.5) * 2.0;
+    float oy = (shift.y - 0.5) * 2.0 * a;
+    float s = q16(seed);
+    if (k == 0) return Fonte(int(4096.0 * s), ox + m1.x, oy + m1.y);
+    return Fonte(int(4096.0 * (s + 123.0)), ox - m1.x, oy - m1.y);
+}
+int nOitavas() { return int(clamp(floor(octaves + 0.5), 1.0, 10.0)); }
+float freqX() { int W = gN.x; float fx = (q16(frequency) * q16(frequencyRelX)) * 2.0; return W > 4 ? min(abs(fx), float((W - 4) >> 1)) : 0.0; }
+float freqY() { int H = gN.y; float a = float(H) / float(gN.x); return H > 4 ? min(abs(q16(frequency) * 2.0), float(H - 4) / (2.0 * a)) : 0.0; }
+
+// ---- a grade do hash guardada (buffer `grade`, escrito no passe 0) -------------------------------------------
+// Cada ponto da grade custava ~8 leituras da tabela do hash, e cada pixel lê 30 por oitava. A grade da oitava o do
+// noise k (os índices floor(lo·2^o) − 4 … ceil(hi·2^o) + 4, folga de sobra) fica num bloco do buffer; os blocos são
+// empilhados (k = 0 oitava 0, 1…, depois k = 1) a partir da coluna 0. O que não couber no buffer é feito na hora
+// (o mesmo número: a grade é exata em float).
+struct Bloco { ivec2 A; ivec2 tam; int linha; bool guardado; };
+Bloco blocoDaGrade(int k, int o) {
+    float a = float(gN.y) / float(gN.x);
+    float Nx = freqX(), Ny = freqY();
+    int linha = 0;
+    int no = nOitavas();
+    for (int kk = 0; kk < 2; kk++) {
+        Fonte f = fonteDoRuido(kk);
+        for (int oo = 0; oo < 10; oo++) {
+            if (oo >= no) break;
+            float e = pot2(oo);
+            ivec2 A = ivec2(int(floor((-1.0 - f.ox) * Nx * e)) - 4, int(floor(-(a + f.oy) * Ny * e)) - 4);
+            ivec2 B = ivec2(int(ceil(Nx * (1.0 - f.ox) * e)) + 4, int(ceil(Ny * (a - f.oy) * e)) + 4);
+            ivec2 tam = B - A + 1;
+            if (kk == k && oo == o) return Bloco(A, tam, linha, tam.x <= gT.x && linha + tam.y <= gT.y);
+            linha += tam.y;
+        }
+    }
+    return Bloco(ivec2(0), ivec2(0), 0, false);
+}
+
+/** O passe 0: o ponto da grade no texel t do buffer `grade` (ou 0 fora dos blocos). */
+float pontoDaGrade(ivec2 t) {
+    float a = float(gN.y) / float(gN.x);
+    float Nx = freqX(), Ny = freqY();
+    int linha = 0;
+    int no = nOitavas();
+    for (int k = 0; k < 2; k++) {
+        Fonte f = fonteDoRuido(k);
+        for (int o = 0; o < 10; o++) {
+            if (o >= no) break;
+            float e = pot2(o);
+            ivec2 A = ivec2(int(floor((-1.0 - f.ox) * Nx * e)) - 4, int(floor(-(a + f.oy) * Ny * e)) - 4);
+            ivec2 B = ivec2(int(ceil(Nx * (1.0 - f.ox) * e)) + 4, int(ceil(Ny * (a - f.oy) * e)) + 4);
+            ivec2 tam = B - A + 1;
+            if (t.y < linha) return 0.0;
+            if (t.y < linha + tam.y) {
+                if (tam.x > gT.x || linha + tam.y > gT.y || t.x >= tam.x) return 0.0;
+                ivec2 i = A + ivec2(t.x, t.y - linha);
+                return valorDaLinha(rodadas((uint(-i.y) << 4) ^ uint(f.semente ^ o)), i.x);
+            }
+            linha += tam.y;
+        }
+    }
+    return 0.0;
+}
+
+// ---- a posição e o viés de cada coluna e de cada linha (buffers `eixoX` e `eixoY`, escritos no passe 0) ----------
+// Só dependem da coluna (x) ou da linha (y) e do noise k: em x o texel (x, 2k) guarda o ponto da grade c e a fração,
+// (x, 2k + 1) o viés; em y o mesmo no texel (2k, y) / (2k + 1, y). Duas leituras de 4 bytes: c (int em float, exato
+// até 2^24) e a fração ficam em dois texels — (x, 4 + 2k) / (4 + 2k, y) a fração.
+Eixo eixoDoRuido(int k, bool emX) {
+    float a = float(gN.y) / float(gN.x);
+    Fonte f = fonteDoRuido(k);
+    if (emX) { float Nx = freqX(); return eixo(gN.x, (-1.0 - f.ox) * Nx, Nx * (1.0 - f.ox)); }
+    float Ny = freqY();
+    return eixo(gN.y, -(a + f.oy) * Ny, Ny * (a - f.oy));
+}
+/** O passe 0: o texel t do eixoX (emX) ou do eixoY. */
+float tabelaDoEixo(ivec2 t, bool emX) {
+    int i = emX ? t.x : t.y;          // o pixel (coluna ou linha)
+    int r = emX ? t.y : t.x;          // qual número
+    int n = emX ? gN.x : gN.y;
+    if (i >= n || r >= 6) return 0.0;
+    int k = (r % 4) / 2;
+    if (r >= 4) k = r - 4;
+    Eixo e = eixoDoRuido(k, emX);
+    int c; float fr;
+    posicao(i, n, e, c, fr);
+    if (r < 4 && (r & 1) == 0) return float(c);
+    if (r < 4) return vies(c, fr, e.L);
+    return fr;
+}
+
+/** O `noise` k (0..1) no pixel p da camada. */
+float ruidoDoSapphire(ivec2 p, int k) {
+    int W = gN.x, H = gN.y;
+    float a = float(H) / float(W);
+    Fonte f = fonteDoRuido(k);
+    float Nx = freqX(), Ny = freqY();
+    Eixo ex = eixo(W, (-1.0 - f.ox) * Nx, Nx * (1.0 - f.ox));
+    Eixo ey = eixo(H, -(a + f.oy) * Ny, Ny * (a - f.oy));
+    // a posição e o viés da coluna e da linha, tabelados no passe 0
+    int cx = int(lerFloat(texelFetch(eixoX, ivec2(p.x, 2 * k), 0)));
+    float vx = lerFloat(texelFetch(eixoX, ivec2(p.x, 2 * k + 1), 0));
+    float tx = lerFloat(texelFetch(eixoX, ivec2(p.x, 4 + k), 0));
+    int cy = int(lerFloat(texelFetch(eixoY, ivec2(2 * k, p.y), 0)));
+    float vy = lerFloat(texelFetch(eixoY, ivec2(2 * k + 1, p.y), 0));
+    float ty = lerFloat(texelFetch(eixoY, ivec2(4 + k, p.y), 0));
+
+    float soma = 0.0;
+    int ultima = min(nOitavas() - 1, min(ex.L, ey.L));
+    for (int o = 0; o <= ultima; o++) {
+        int ix, iy;
+        float wx[5], wy[5];
+        pesos(cx, tx, ex.L + 1 - o, ix, wx);
+        pesos(cy, ty, ey.L + 1 - o, iy, wy);
+        uint sem = uint(f.semente ^ o);
+        Bloco b = blocoDaGrade(k, o);
+        ivec2 r = ivec2(ix, iy) - b.A;
+        bool daGrade = b.guardado && r.x >= 0 && r.y >= 0 && r.x + 4 < b.tam.x && r.y + 4 < b.tam.y;
+        float s = 0.0;
+        for (int v = 0; v < 5; v++) {
+            if (wy[v] == 0.0) continue;
+            float sl = 0.0;
+            if (daGrade) {
+                for (int u = 0; u < 5; u++) {
+                    if (wx[u] == 0.0) continue;
+                    sl += wx[u] * lerFloat(texelFetch(grade, ivec2(r.x + u, b.linha + r.y + v), 0));
+                }
+            } else {
+                uint linha = rodadas((uint(-(iy + v)) << 4) ^ sem);
+                for (int u = 0; u < 5; u++) {
+                    if (wx[u] == 0.0) continue;
+                    sl += wx[u] * valorDaLinha(linha, ix + u);
+                }
+            }
+            s += wy[v] * sl;
+        }
+        soma += s * pot2(-o);
+    }
+    return 0.5 * soma + 0.5 + vx + vy;
+}
+
+/** noise(Shift + morph1, Seed) + noise(Shift − morph1, Seed + 123). */
+float doisRuidos(ivec2 p) { return ruidoDoSapphire(p, 0) + ruidoDoSapphire(p, 1); }
+
+// ---------------------------------------------------------------------------------------------------------
+// O grad: o desfoque de 3 caixas (com subpixel) e a diferença central.
+// ---------------------------------------------------------------------------------------------------------
+float bubbleInterno() { return q16(bubbleSmooth) * gEscala * 8.0 / float(gN.x); }   // px -> unidades de dentro
+float freqRel() { return q16(frequency) * 0.25; }
+/** A largura do desfoque do grad `qual` (0 ou 1) em px do buffer: 0,125 · W · blur. */
+float larguraDoDesfoque(int qual) {
+    return 0.125 * float(gN.x) * (bubbleInterno() / freqRel()) * (qual == 0 ? 1.0 : 1.2);
+}
+/** A escala do grad `qual`. */
+float escalaDoGrad(int qual) {
+    float fr = freqRel();
+    float e = min(-0.2 * q16(bubbleAmount) * (0.1 + bubbleInterno()) / (fr * fr), -0.00025);
+    return e * (qual == 0 ? 1.0 : 1.2);
+}
+/** O alcance (raio) do núcleo misturado: as três caixas de ⌊w⌋ + 1 somam ⌊w⌋ + 1. */
+int alcance(int qual) {
+    float w = larguraDoDesfoque(qual);
+    if (w <= 0.0) return 0;
+    float a = floor(w);
+    return min(int(a) + (w - a > 0.0 ? 1 : 0), RAIO_MAX);
+}
+/** Onde começa a fileira do núcleo `qual` no buffer `nucleos` (linha). */
+int linhaDoNucleo(int qual) {
+    return qual == 0 ? 0 : (2 * alcance(0) + 1 + gT.x - 1) / gT.x;
+}
+
+// O núcleo das três caixas (o do S_Hotspots/S_EdgeColorize): largura inteira n -> raios (n + 2 − i) div 3, a soma
+// em inteiros (exata), dividida no fim por (2r0 + 1)(2r1 + 1)(2r2 + 1).
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+/** O peso em d do desfoque `qual`: (1 − f)·K(⌊w⌋) + f·K(⌊w⌋ + 1), como o blur com subpixel (lo + (hi − lo)·f). */
+float pesoMisturado(int d, int qual) {
+    float w = larguraDoDesfoque(qual);
+    int a = int(floor(w));
+    float f = w - float(a);
+    float lo = pesoDasCaixas(d, a);
+    return f > 0.0 ? lo + (pesoDasCaixas(d, a + 1) - lo) * f : lo;
+}
+/** Espelha o índice na camada repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+// Os pesos do núcleo `qual`: a fileira dele no `nucleos` (o índice i = d + R). Lidos de uma vez por fragmento (o
+// alcance e a linha), e o peso de ±d uma vez só (o núcleo é simétrico).
+struct Nucleo { int R; int linha; bool umaFileira; };
+Nucleo nucleoDe(int qual) {
+    int R = alcance(qual);
+    return Nucleo(R, linhaDoNucleo(qual), 2 * R + 1 <= gT.x);
+}
+float pesoEm(Nucleo k, int d) {
+    int i = d + k.R;
+    return lerFloat(texelFetch(nucleos, k.umaFileira ? ivec2(i, k.linha) : ivec2(i % gT.x, k.linha + i / gT.x), 0));
+}
+
+float valorDe(int qual, ivec2 t) {
+    return qual == 0 ? lerFloat(texelFetch(ruido, t, 0)) : lerFloat(texelFetch(w1, t, 0));
+}
+
+float desfocarX(ivec2 p, int qual) {
+    Nucleo k = nucleoDe(qual);
+    int N = gN.x;
+    ivec2 t = texel(p);
+    float s = pesoEm(k, 0) * valorDe(qual, t);
+    if (p.x - k.R >= 0 && p.x + k.R < N) {
+        // no miolo: sem espelhar, x anda igual na camada e no buffer
+        for (int d = 1; d <= k.R; d++) {
+            s += pesoEm(k, d) * (valorDe(qual, t + ivec2(d, 0)) + valorDe(qual, t - ivec2(d, 0)));
+        }
+        return s;
+    }
+    for (int d = 1; d <= k.R; d++) {
+        float a = valorDe(qual, texel(ivec2(espelhar(p.x + d, N), p.y)));
+        float b = valorDe(qual, texel(ivec2(espelhar(p.x - d, N), p.y)));
+        s += pesoEm(k, d) * (a + b);
+    }
+    return s;
+}
+
+float desfocarY(ivec2 p, int qual) {
+    Nucleo k = nucleoDe(qual);
+    int N = gN.y;
+    float s = pesoEm(k, 0) * lerFloat(texelFetch(bx, texel(p), 0));
+    if (p.y - k.R >= 0 && p.y + k.R < N) {
+        // no miolo: a linha do buffer anda ±d (de pé ou não, as duas pontas entram juntas)
+        ivec2 t = texel(p);
+        for (int d = 1; d <= k.R; d++) {
+            s += pesoEm(k, d) * (lerFloat(texelFetch(bx, t + ivec2(0, d), 0)) + lerFloat(texelFetch(bx, t - ivec2(0, d), 0)));
+        }
+        return s;
+    }
+    for (int d = 1; d <= k.R; d++) {
+        float a = lerFloat(texelFetch(bx, texel(ivec2(p.x, espelhar(p.y + d, N))), 0));
+        float b = lerFloat(texelFetch(bx, texel(ivec2(p.x, espelhar(p.y - d, N))), 0));
+        s += pesoEm(k, d) * (a + b);
+    }
+    return s;
+}
+
+float pDe(ivec2 p) { return lerFloat(texelFetch(by, texel(p), 0)); }
+
+/** O grad (unidades do Sapphire: a largura vale 2, y para cima) girado pelo Rotate Warp Dir. */
+vec2 campo(ivec2 p, int qual) {
+    int W = gN.x, H = gN.y;
+    float gx, gy;
+    if (W < 2) gx = 0.0;
+    else if (p.x == 0) gx = (pDe(ivec2(1, p.y)) - pDe(p)) * 2.0;
+    else if (p.x == W - 1) gx = (pDe(p) - pDe(ivec2(W - 2, p.y))) * 2.0;
+    else gx = pDe(ivec2(p.x + 1, p.y)) - pDe(ivec2(p.x - 1, p.y));
+    if (H < 2) gy = 0.0;
+    else if (p.y == 0) gy = (pDe(p) - pDe(ivec2(p.x, 1))) * 2.0;
+    else if (p.y == H - 1) gy = (pDe(ivec2(p.x, H - 2)) - pDe(p)) * 2.0;
+    else gy = pDe(ivec2(p.x, p.y - 1)) - pDe(ivec2(p.x, p.y + 1));
+    vec2 g = vec2(gx, gy) * (0.05 * float(W) * escalaDoGrad(qual));
+    float t = GIRO * q16(rotateWarpDir) * (6.283185307179586 / 360.0);
+    float c = cos(t), s = sin(t);
+    return vec2(g.x * c - g.y * s, g.x * s + g.y * c);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O warp do S_WarpBubble (sem Filter): Reflect e a leitura bilinear com 1 px de folga (a borda repetida).
+// ---------------------------------------------------------------------------------------------------------
+// O fmod e o período do C em INTEIROS: a divisão da GPU não é exata (360,0 / 360,0 dava 0,99999994, o trunc 0 e o
+// espelho não acontecia na última linha).
+float envolver(float f, int n) {
+    float nf = float(n);
+    float af = abs(f);
+    int k = int(af) / n;                       // trunc(|f|) div n
+    float m = af - float(k * n);               // fmod(|f|, n), exato
+    if (f < 0.0) m = nf - m;                   // fmod(f, n) + n
+    bool impar = (k & 1) != 0;                 // o período trunc(trunc(f) / n) tem o sinal de f: a paridade é a de k
+    bool refl = f < 0.0 ? !impar : impar;
+    return refl ? nf - m : m;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O Filter: o rip-map do S_WarpBubble (make_mipmap). O nível (lx, ly) é a imagem reduzida lx vezes em x e ly em y,
+// cada redução a média de 2 em 2 com a borda repetida (Reflect): larguras w ← (w + 1) >> 1, ⌈log2 n⌉ + 2 níveis.
+// O texel i do nível l é a média dos 2^l pixels da "árvore" dele — os do bloco i·2^l… e, no último texel, os índices
+// presos na largura de cada nível do caminho.
+// Guardado em três buffers, com os níveis lado a lado a partir de 0 (x) / empilhados (y), na camada (gInicio + (X, Y),
+// sem virar a cena de pé): ripX = (lx ≥ 1, 0), ripY = (0, ly ≥ 1), ripXY = (lx ≥ 1, ly ≥ 1). Os níveis que não cabem
+// (a soma das larguras passa da camada por uns px: os últimos, de 1 ou 2 texels) saem do último guardado na hora.
+// ---------------------------------------------------------------------------------------------------------
+const int NIVEIS_MAX = 16;
+
+int nNiveis(int n) { int k = 0; while ((1 << k) < n && k < 30) k++; return k + 2; }
+
+int larguraDoNivel(int n, int l) { for (int k = 0; k < l; k++) n = (n + 1) >> 1; return n; }
+
+/** Onde começa o nível l (≥ 1) na fileira: a soma das larguras dos níveis 1 … l − 1. */
+int inicioDoNivel(int n, int l) {
+    int s = 0;
+    for (int k = 1; k < l; k++) { n = (n + 1) >> 1; s += n; }
+    return s;
+}
+
+/** O último nível guardado: o maior l com a soma das larguras 1 … l cabendo em n. */
+int ultimoGuardado(int n) {
+    int L = nNiveis(n), s = 0, w = n, g = 0;
+    for (int k = 1; k < L && k < NIVEIS_MAX; k++) {
+        w = (w + 1) >> 1;
+        if (s + w > n) break;
+        s += w; g = k;
+    }
+    return g;
+}
+
+/** O índice no nível `de` (< l) do ramo b (os l − de bits) do texel i do nível l, preso na largura de cada nível. */
+int indiceDoRamo(int i, int b, int l, int de, int n0) {
+    int idx = i;
+    for (int k = l; k > de; k--) {
+        idx = min(2 * idx + ((b >> (k - de - 1)) & 1), larguraDoNivel(n0, k - 1) - 1);
+    }
+    return idx;
+}
+
+/** A imagem de onde sai o rip-map do passe (0: o ruído; 1: o warp1). */
+float fonteDoRip(int qual, ivec2 q) {
+    return qual == 0 ? lerFloat(texelFetch(ruido, texel(q), 0)) : lerFloat(texelFetch(w1, texel(q), 0));
+}
+
+/** Um texel guardado: (sx, sy) níveis guardados, (a, b) o texel neles. */
+float guardado(int qual, int sx, int sy, int a, int b) {
+    if (sx == 0 && sy == 0) return fonteDoRip(qual, ivec2(a, b));
+    if (sy == 0) return lerFloat(texelFetch(ripX, gInicio + ivec2(inicioDoNivel(gN.x, sx) + a, b), 0));
+    if (sx == 0) return lerFloat(texelFetch(ripY, gInicio + ivec2(a, inicioDoNivel(gN.y, sy) + b), 0));
+    return lerFloat(texelFetch(ripXY, gInicio + ivec2(inicioDoNivel(gN.x, sx) + a, inicioDoNivel(gN.y, sy) + b), 0));
+}
+
+/** O texel (i, j) do nível (lx, ly) do rip-map (já dentro do nível). */
+float texelDoRip(int qual, int lx, int ly, int i, int j) {
+    int sx = min(lx, ultimoGuardado(gN.x)), sy = min(ly, ultimoGuardado(gN.y));
+    int ex = lx - sx, ey = ly - sy;
+    if (ex == 0 && ey == 0) return guardado(qual, sx, sy, i, j);
+    float s = 0.0;
+    for (int by = 0; by < (1 << ey); by++) {
+        int b = indiceDoRamo(j, by, ly, sy, gN.y);
+        for (int bx = 0; bx < (1 << ex); bx++) s += guardado(qual, sx, sy, indiceDoRamo(i, bx, lx, sx, gN.x), b);
+    }
+    return s / float(1 << (ex + ey));
+}
+
+/** Os passes 4–6 e 10–12: o texel (X, Y) da camada no buffer `alvo` (0 ripX, 1 ripY, 2 ripXY). */
+float montarRip(int qual, int alvo, int X, int Y) {
+    int W = gN.x, H = gN.y;
+    int lx = 0, ly = 0, i = X, j = Y;
+    if (alvo != 1) {             // a fileira dos níveis em x
+        int gx = ultimoGuardado(W);
+        if (gx == 0) return 0.0;
+        for (lx = 1; lx < gx && X >= inicioDoNivel(W, lx + 1); lx++) {}
+        i = X - inicioDoNivel(W, lx);
+        if (i >= larguraDoNivel(W, lx)) return 0.0;
+    }
+    if (alvo != 0) {             // a coluna dos níveis em y
+        int gy = ultimoGuardado(H);
+        if (gy == 0) return 0.0;
+        for (ly = 1; ly < gy && Y >= inicioDoNivel(H, ly + 1); ly++) {}
+        j = Y - inicioDoNivel(H, ly);
+        if (j >= larguraDoNivel(H, ly)) return 0.0;
+    }
+    float s = 0.0;
+    if (alvo == 0) {
+        for (int b = 0; b < (1 << lx); b++) s += fonteDoRip(qual, ivec2(indiceDoRamo(i, b, lx, 0, W), j));
+        return s / float(1 << lx);
+    }
+    if (alvo == 1) {
+        for (int b = 0; b < (1 << ly); b++) s += fonteDoRip(qual, ivec2(i, indiceDoRamo(j, b, ly, 0, H)));
+        return s / float(1 << ly);
+    }
+    // ripXY: a redução em y do nível lx já guardado no ripX
+    int x0 = inicioDoNivel(W, lx) + i;
+    for (int b = 0; b < (1 << ly); b++) s += lerFloat(texelFetch(ripX, gInicio + ivec2(x0, indiceDoRamo(j, b, ly, 0, H)), 0));
+    return s / float(1 << ly);
+}
+
+/** A leitura bilinear (1 px de folga, a borda repetida) na posição (fx, fy) de pixel do nível 0. */
+float bilinearNoNivel(int qual, int lx, int ly, float fx, float fy) {
+    int n = larguraDoNivel(gN.x, lx), m = larguraDoNivel(gN.y, ly);
+    float gx = (fx + 0.5) * pot2(-lx) - 0.5;
+    float gy = (fy + 0.5) * pot2(-ly) - 0.5;
+    float ax = gx + 1.0, ay = gy + 1.0;
+    int ix = int(trunc(ax)), iy = int(trunc(ay));
+    float tx = ax - float(ix), ty = ay - float(iy);
+    float txy = tx * ty;
+    float w00 = ((1.0 - tx) - ty) + txy;
+    float w10 = tx - txy;
+    float w01 = ty - txy;
+    int x0 = clamp(ix - 1, 0, n - 1), x1 = clamp(ix, 0, n - 1);
+    int y0 = clamp(iy - 1, 0, m - 1), y1 = clamp(iy, 0, m - 1);
+    if (lx == 0 && ly == 0) {
+        return fonteDoRip(qual, ivec2(x0, y0)) * w00 + fonteDoRip(qual, ivec2(x1, y0)) * w10
+             + fonteDoRip(qual, ivec2(x1, y1)) * txy + fonteDoRip(qual, ivec2(x0, y1)) * w01;
+    }
+    return texelDoRip(qual, lx, ly, x0, y0) * w00 + texelDoRip(qual, lx, ly, x1, y0) * w10
+         + texelDoRip(qual, lx, ly, x1, y1) * txy + texelDoRip(qual, lx, ly, x0, y1) * w01;
+}
+
+/** O log2 por partes do Sapphire: expoente − 1 + mantissa (0 se v ≤ 0). */
+float log2PorPartes(float v) {
+    if (v <= 0.0) return 0.0;
+    uint b = floatBitsToUint(v);
+    int e = int((b >> 23) & 255u) - 128;
+    return float(e) + uintBitsToFloat((b & 0x807FFFFFu) | 0x3F800000u);
+}
+
+/** O nível de um canal do campo (o do warp_rel: SÓ o campo relativo, sem a identidade — medido): as somas |Δ| dos
+ *  dois lados na horizontal e na vertical (na borda um lado só × 2), vezes W/4; maior + 0,5 · menor. */
+float nivelDoCanal(float c, float l, float r, float u, float d, bool temL, bool temR, bool temU, bool temD) {
+    float e = 0.25 * float(gN.x);
+    float h = !temL ? abs((r - c) * (2.0 * e)) : !temR ? abs((c - l) * (2.0 * e)) : abs((r - c) * e) + abs((c - l) * e);
+    float v = !temU ? abs((d - c) * (2.0 * e)) : !temD ? abs((c - u) * (2.0 * e)) : abs((d - c) * e) + abs((c - u) * e);
+    return log2PorPartes(h <= v ? v + 0.5 * h : v * 0.5 + h);
+}
+
+/** A imagem `qual` (0 = noise, 1 = warp1) lida em xy + campo; com Filter, o campo dos vizinhos dá o nível. */
+float entortado(ivec2 p, vec2 g, int qual) {
+    int W = gN.x, H = gN.y;
+    float fx = envolver(float(p.x) + g.x * (0.5 * float(W)), W);
+    float fy = envolver(float(p.y) - g.y * (0.5 * float(W)), H);
+    float plano = bilinearNoNivel(qual, 0, 0, fx, fy);
+    if (!warpFilter) return plano;
+
+    bool temL = p.x > 0, temR = p.x < W - 1, temU = p.y > 0, temD = p.y < H - 1;
+    vec2 l = temL ? campo(p - ivec2(1, 0), qual) : g, r = temR ? campo(p + ivec2(1, 0), qual) : g;
+    vec2 u = temU ? campo(p - ivec2(0, 1), qual) : g, d = temD ? campo(p + ivec2(0, 1), qual) : g;
+    float nx = nivelDoCanal(g.x, l.x, r.x, u.x, d.x, temL, temR, temU, temD);
+    float ny = nivelDoCanal(g.y, l.y, r.y, u.y, d.y, temL, temR, temU, temD);
+    if (!(nx > 0.0 || ny > 0.0)) return plano;
+    float Lx = float(nNiveis(W)), Ly = float(nNiveis(H));
+    float dx = nx >= 0.0 ? min(nx, Lx - 1.01) : 0.0;
+    float dy = ny >= 0.0 ? min(ny, Ly - 1.01) : 0.0;
+    int lx = int(dx), ly = int(dy);
+    float tx = dx - float(lx), ty = dy - float(ly);
+    float A = bilinearNoNivel(qual, lx, ly, fx, fy);
+    float B = bilinearNoNivel(qual, lx + 1, ly + 1, fx, fy);
+    // as três amostras baricêntricas (0x1811e30c0)
+    if (ty < tx) return ((tx - ty) * bilinearNoNivel(qual, lx + 1, ly, fx, fy) + (1.0 - tx) * A) + ty * B;
+    if (ty > tx) return ((ty - tx) * bilinearNoNivel(qual, lx, ly + 1, fx, fy) + (1.0 - ty) * A) + tx * B;
+    return tx * (B - A) + A;
+}
+
+/** O warp2 do rascunho (passe 13, na camada de metade, no `bx`) no pixel p da camada de verdade: bilinear. */
+float lerDaMeia(ivec2 q, ivec2 m) {
+    return lerFloat(texelFetch(bx, gInicio + (acEntradaDePe == 1 ? ivec2(q.x, m.y - 1 - q.y) : q), 0));
+}
+float warp2DaMeia(ivec2 p) {
+    ivec2 m = max((gNr + 1) / 2, ivec2(1));
+    vec2 c = clamp((vec2(p) + 0.5) * vec2(m) / vec2(gNr) - 0.5, vec2(0.0), vec2(m - ivec2(1)));
+    ivec2 a = ivec2(floor(c));
+    ivec2 b = min(a + ivec2(1), m - ivec2(1));
+    vec2 f = c - vec2(a);
+    float em0 = mix(lerDaMeia(a, m), lerDaMeia(ivec2(b.x, a.y), m), f.x);
+    float em1 = mix(lerDaMeia(ivec2(a.x, b.y), m), lerDaMeia(b, m), f.x);
+    return mix(em0, em1, f.y);
+}
+
+void main() {
+    preparar(emMeia() && acPass <= 13);
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = !naCamada(q);
+    ivec2 p = acEntradaDePe == 1 ? ivec2(q.x, gN.y - 1 - q.y) : q;
+
+    if (acPass == 0) {
+        // os núcleos, um peso por texel em fileiras (o texel (x, y) da fileira de `qual` é o índice i = d + R)
+        int qual = t.y >= linhaDoNucleo(1) ? 1 : 0;
+        int i = (t.y - linhaDoNucleo(qual)) * gT.x + t.x;
+        int R = alcance(qual);
+        fragColor = i <= 2 * R ? gravarFloat(pesoMisturado(i - R, qual)) : vec4(0.0);
+        fragColor1 = gravarFloat(pontoDaGrade(t));
+        fragColor2 = gravarFloat(tabelaDoEixo(t, true));
+        fragColor3 = gravarFloat(tabelaDoEixo(t, false));
+        return;
+    }
+    if (fora) { fragColor = vec4(0.0); return; }
+    if (acPass == 1) { fragColor = gravarFloat(doisRuidos(p)); return; }
+    if (acPass == 2 || acPass == 8) { fragColor = gravarFloat(desfocarX(p, acPass == 2 ? 0 : 1)); return; }
+    if (acPass == 3 || acPass == 9) { fragColor = gravarFloat(desfocarY(p, acPass == 3 ? 0 : 1)); return; }
+    if ((acPass >= 4 && acPass <= 6) || (acPass >= 10 && acPass <= 12)) {
+        // o rip-map (só com Filter), no texel da camada SEM virar a cena de pé
+        int qual = acPass <= 6 ? 0 : 1;
+        fragColor = gravarFloat(montarRip(qual, (acPass - 4) % 6, q.x, q.y));
+        return;
+    }
+    if (acPass == 7) { fragColor = gravarFloat(entortado(p, campo(p, 0), 0)); return; }
+    if (acPass == 13) { fragColor = gravarFloat(entortado(p, campo(p, 1), 1)); return; }   // só no rascunho
+
+    // ---- 14: warp2, a cor e a mistura (dest_combine_texture_with_bg; os Opacity do S_TexturePlasma) ----
+    vec4 s = texelFetch(inputImg, t, 0);
+    float w2 = emMeia() ? warp2DaMeia(p) : entortado(p, campo(p, 1), 1);
+    vec3 a0 = cor8(color0.rgb) + q16(offset0);
+    vec3 a1 = cor8(color1.rgb) * q16(brightness1);
+    vec3 tex = a0 + (a1 - a0) * (w2 - 0.55);
+
+    // Input Opacity: Normal (1) mistura com a cor pré-multiplicada; All Opaque e As Premult, com a reta.
+    vec3 b = (inputOpacity == 1 ? s.rgb * s.a : s.rgb) * q16(bgBrightness);
+    vec3 c;
+    if (combine == 1) c = tex * b;
+    else if (combine == 2) c = tex + b;
+    else if (combine == 3) c = 1.0 - (1.0 - max(tex, 0.0)) * (1.0 - b);   // screen_super_if_needed: textura negativa vale 0 (medido)
+    else if (combine == 4) c = abs(tex - b);
+    else if (combine == 5) c = mix(1.0 - 2.0 * (1.0 - tex) * (1.0 - b), 2.0 * tex * b, vec3(lessThan(b, vec3(0.5))));
+    else c = tex;
+    c = clamp(c, 0.0, 1.0);
+
+    // Output Opacity: Copy From Input = a cor é a reta, com o alfa da fonte; All Opaque = opaco. Os níveis
+    // arredondados como o AE de 8 bpc (a GPU não arredonda igual).
+    fragColor = vec4(floor(c * 255.0 + 0.5) / 255.0, outputOpacity == 1 ? s.a : 1.0);
+}
+]]></shader>
+</effect>

@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_HALFTONECOLOR — o Half Tone Color do Sapphire (Boris FX), lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  Item 55 da docs/LISTA-100-EFEITOS-AE.md (2 presets). A receita está em texto na DLL (def_effect Half_Tone_Color +
+  defun half_tone_color_internal, `tools/sapphire/extrair.py Half_Tone_Color`). É o S_HalfTone (sapphire-half-tone.xml)
+  por canal, com a cor da fonte no lugar da luminância e sem as duas cores:
+      in    = blur(Fonte, Smooth Source, 3, 1, 0)          as três caixas, largura arredondada, em cada canal
+      xy2   = xy · (Frequency / max(Rel Width, 0,01), Frequency) − (Dots Shift X, −Dots Shift Y)
+      grad  = 0,707 · |bounce(rotate(xy2 − (Shift X, −Shift Y) <do canal>, Angle), 1)|      Dots RGB: 1 − grad
+      s     = Sharpness + 1
+      peso  = (grad + (−1 + (1/s + 1) · (in + Lighten))) · s, preso em 0..1, por canal
+      saída = sat_scale(peso, Saturation)        sat_scale(c, k) = k·c + (1 − k)·(5R + 8G + 3B)/16
+  `xy`: −1..1 na largura da CAMADA, y para cima, no centro do pixel. O ângulo do AE é o da DLL com o sinal trocado.
+  Opacity como no S_HalfTone: Normal faz a conta na cor pré-multiplicada (limitada ao alfa), All Opaque sai opaco,
+  As Premult leva o alfa da fonte.
+  MEDIDO (tools/flavio100/benchmark, `halftonecolor.py r25` e `halftonecolor_gpu.py r25`, 8 bpc, 22 casos: frequência,
+  ângulos, Rel Width, Sharpness, Lighten ±, Saturation 0/2/−1, CMY e RGB, os Shifts, os três Opacity com alfa, Smooth
+  Source 4 e 11): o modelo ≤ 1 nível do AE em 99,6–100% dos pixels; este shader na GPU do PC, em 100%.
+  O QUE NÃO ENTROU: Mask from Path e Mocha. Nada rodou em aparelho. Substitui a aproximação de 04/12.
+-->
+<effect
+    id="nova.effect.shalftonecolor"
+    name="S_HalfToneColor"
+    name-en="S_HalfToneColor"
+    desc="Sapphire's Half Tone Color: each channel of the image becomes a dot screen, as in After Effects."
+    desc-en="Sapphire's Half Tone Color: each channel of the image becomes a dot screen, as in After Effects."
+    category="stylize"
+    tags="s_halftonecolor,halftone color,half tone color,cmy,rgb,meio-tom,pontos,dots,retícula,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="bR" src="buffer" />
+        <texture id="bG" src="buffer" />
+        <texture id="bB" src="buffer" />
+        <texture id="mH" src="buffer" />
+        <selector id="dots" label="Dots Color" default="0" options="CMY|RGB" />
+        <slider id="dotsFrequency" label="Dots Frequency" default="50.0" min="0.0" max="500.0" step="0.1" snap="50.0" />
+        <slider id="dotsAngle" label="Dots Angle" default="-30.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="-30.0,0.0,30.0" />
+        <slider id="dotsRelWidth" label="Dots Rel Width" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="dotsSharpness" label="Dots Sharpness" default="4.0" min="0.0" max="10.0" step="0.01" snap="4.0" />
+        <slider id="dotsLighten" label="Dots Lighten" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="smoothSource" label="Smooth Source" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="saturation" label="Saturation" default="1.0" min="-2.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="dotsShiftX" label="Dots Shift X" default="0.0" min="-10.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="dotsShiftY" label="Dots Shift Y" default="0.0" min="-10.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="shiftRedX" group="Shifts" label="Shift Red X" default="0.0" min="-2.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="shiftRedY" group="Shifts" label="Shift Red Y" default="0.5" min="-2.0" max="2.0" step="0.01" snap="0.5" />
+        <slider id="shiftGreenX" group="Shifts" label="Shift Green X" default="0.0" min="-2.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="shiftGreenY" group="Shifts" label="Shift Green Y" default="0.0" min="-2.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="shiftBlueX" group="Shifts" label="Shift Blue X" default="0.0" min="-2.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="shiftBlueY" group="Shifts" label="Shift Blue Y" default="-0.5" min="-2.0" max="2.0" step="0.01" snap="-0.5" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+        <texture id="maskImg" src="layer" group="Mask" label="Mask from Layer" empty="transparent" />
+        <selector id="maskUse" group="Mask" label="Mask Use" default="0" options="Luma|Alpha" />
+        <slider id="blurMask" group="Mask" label="Blur Mask" default="12.0" min="0.0" max="200.0" step="0.1" snap="12.0" />
+        <switch id="invertMask" group="Mask" label="Invert Mask" default="false" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="dotsFrequency" value="40.0" />
+    </preview>
+
+    <passes>
+        <pass target="bR" skipIfZero="smoothSource" />   <!-- 0: o vermelho desfocado em x -->
+        <pass target="bG" skipIfZero="smoothSource" />   <!-- 1: o verde desfocado em x -->
+        <pass target="bB" skipIfZero="smoothSource" />   <!-- 2: o azul desfocado em x -->
+        <pass target="mH" skipIfZero="blurMask" />       <!-- 3: a máscara desfocada em x -->
+        <pass />                                         <!-- 4: o resto -->
+    </passes>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;     // a maior largura do desfoque, em px do buffer
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (Smooth Source e Blur Mask são em px da composição)
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+}
+
+/** Espelha o índice na camada repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+ivec2 naCamada(ivec2 q) {
+    return gInicio + ivec2(espelhar(q.x, gN.x), espelhar(q.y, gN.y));
+}
+
+// ---- o núcleo das três caixas (o do S_Hotspots) -----------------------------------------------
+// Largura inteira n -> raios r0 ≥ r1 ≥ r2 que somam n ((n + 2 − i) div 3); a soma das três caixas em d, em
+// inteiros (exata), dividida no fim por (2r0 + 1)(2r1 + 1)(2r2 + 1).
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+// Um valor de 0..1 em 24 bits num texel RGBA8.
+vec4 gravar24(float m) {
+    // o mín: em float32, 16777215 + 0,5 arredonda para 2^24 e o byte de cima estourava (a máscara 1 voltava 254/255)
+    float a = min(floor(clamp(m, 0.0, 1.0) * 16777215.0 + 0.5), 16777215.0);
+    float b0 = floor(a / 65536.0);
+    float r = a - b0 * 65536.0;
+    float b1 = floor(r / 256.0);
+    return vec4(b0, b1, r - b1 * 256.0, 255.0) / 255.0;
+}
+
+float ler24(vec4 v) {
+    vec3 b = floor(v.rgb * 255.0 + 0.5);
+    return (b.x * 65536.0 + b.y * 256.0 + b.z) / 16777215.0;
+}
+
+// ---- a fonte e a máscara --------------------------------------------------------------------
+// Medido no S_HalfTone e no S_HalfToneColor: Normal (1) faz a conta na cor pré-multiplicada; All Opaque (0) e
+// As Premult (2), na cor reta.
+float canal(ivec2 p, int k) {
+    vec4 s = texelFetch(inputImg, p, 0);
+    vec3 c = opacity == 1 ? s.rgb * s.a : s.rgb;
+    return k == 0 ? c.r : (k == 1 ? c.g : c.b);
+}
+
+vec4 doBuffer(ivec2 p, int k) {
+    return k == 0 ? texelFetch(bR, p, 0) : (k == 1 ? texelFetch(bG, p, 0) : texelFetch(bB, p, 0));
+}
+
+bool temMascara() { return textureSize(maskImg, 0).x > 1; }
+
+float mascara(ivec2 p) {
+    vec4 m = texture(maskImg, (vec2(p) + 0.5) / vec2(gT));
+    float v = maskUse == 1 ? m.a : dot(m.rgb * m.a, vec3(0.3125, 0.5, 0.1875));
+    return invertMask ? 1.0 - v : v;
+}
+
+// O subpixel 0 da definição: as larguras arredondam, meio para cima.
+int larguraDaFonte() { return int(clamp(floor(smoothSource * gEscala + 0.5), 0.0, LARGURA_MAX)); }
+int larguraDaMascara() { return int(clamp(floor(blurMask * gEscala + 0.5), 0.0, LARGURA_MAX)); }
+
+float canalDesfocado(ivec2 q, bool emX, int k) {
+    int n = larguraDaFonte();
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) {
+        float w = pesoDasCaixas(d, n);
+        if (w == 0.0) continue;
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += w * (emX ? canal(p, k) : ler24(doBuffer(p, k)));
+    }
+    return soma;
+}
+
+float mascaraDesfocada(ivec2 q, bool emX) {
+    int n = larguraDaMascara();
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += k * (emX ? mascara(p) : ler24(texelFetch(mH, p, 0)));
+    }
+    return soma;
+}
+
+// ---- a grade ------------------------------------------------------------------------------------
+// bounce(v, 1): a dobra em triângulo de período 2 (0..1).
+float dobra(float v) {
+    float m = mod(v, 2.0);
+    return m > 1.0 ? 2.0 - m : m;
+}
+
+float umaGrade(vec2 xy, vec2 desloc) {
+    // a definição prende o Rel Width em 0,01 (o AE deixa 0,0099945)
+    float fx = dotsFrequency / max(dotsRelWidth, 0.01);
+    float fy = dotsFrequency;
+    vec2 p = vec2(xy.x * fx - dotsShiftX - desloc.x, xy.y * fy + dotsShiftY + desloc.y);
+    // rotate(p, Angle / −360) da DLL, com o ângulo do AE (sinal trocado)
+    float t = radians(dotsAngle);
+    float c = cos(t), s = sin(t);
+    vec2 r = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+    return 0.707 * length(vec2(dobra(r.x), dobra(r.y)));
+}
+
+vec3 grade(ivec2 q) {
+    // xy do Sapphire: −1..1 na largura da camada, y para cima, no centro do pixel (a cena de pé tem a linha 0 embaixo)
+    float W = float(gN.x);
+    float linha = acEntradaDePe == 1 ? float(gN.y - 1 - q.y) : float(q.y);
+    vec2 xy = vec2((float(q.x) + 0.5) * 2.0 / W - 1.0, float(gN.y) / W - (linha + 0.5) * 2.0 / W);
+    return vec3(umaGrade(xy, vec2(shiftRedX, shiftRedY)), umaGrade(xy, vec2(shiftGreenX, shiftGreenY)),
+                umaGrade(xy, vec2(shiftBlueX, shiftBlueY)));
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+
+    if (acPass <= 2) {
+        fragColor = fora ? vec4(0.0) : gravar24(canalDesfocado(q, true, acPass));
+        return;
+    }
+    if (acPass == 3) {
+        fragColor = (fora || !temMascara()) ? vec4(0.0) : gravar24(mascaraDesfocada(q, true));
+        return;
+    }
+
+    // ---- 2: o resto ----
+    vec4 s = texelFetch(inputImg, t, 0);
+    if (fora) {
+        fragColor = s;
+        return;
+    }
+    vec3 ent = larguraDaFonte() > 0
+        ? vec3(canalDesfocado(q, false, 0), canalDesfocado(q, false, 1), canalDesfocado(q, false, 2))
+        : vec3(canal(t, 0), canal(t, 1), canal(t, 2));
+    vec3 g = grade(q);
+    if (dots == 1) g = 1.0 - g;
+    float sh = dotsSharpness + 1.0;
+    vec3 peso = clamp((g + (-1.0 + (1.0 / sh + 1.0) * (ent + dotsLighten))) * sh, 0.0, 1.0);
+    // sat_scale: k·c + (1 − k)·monochrome(c)
+    vec3 cor = peso * saturation + (1.0 - saturation) * dot(peso, vec3(0.3125, 0.5, 0.1875));
+
+    // O resultado em pré-multiplicado, com o alfa da saída.
+    float a = s.a;
+    vec3 r;
+    if (opacity == 0) { a = 1.0; r = cor; }        // All Opaque: sai opaco
+    else if (opacity == 1) r = min(cor, vec3(a));  // Normal: a conta já é a pré-multiplicada (o AE a limita ao alfa)
+    else r = cor * a;                              // As Premult: a cor reta com o alfa da fonte
+
+    if (temMascara()) {
+        float m = larguraDaMascara() > 0 ? mascaraDesfocada(q, false) : mascara(t);
+        vec3 sp = s.rgb * s.a;
+        r = sp + (r - sp) * m;
+        a = s.a;
+    }
+
+    vec3 reta = a > 0.0 ? clamp(r / a, 0.0, 1.0) : vec3(0.0);
+    // a saída em níveis inteiros, arredondada como o AE de 8 bpc (a da GPU não arredonda igual)
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, a);
+}
+]]></shader>
+</effect>

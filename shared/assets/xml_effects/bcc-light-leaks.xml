@@ -1,0 +1,651 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   BCC+LIGHT LEAKS (Boris Continuum 2024, ` BCC+Light Leaks`, matchName BCC_LIGHTLEAKS) — a conta do plugin
+  ============================================================================
+  Gerado por tools/lightleaks/benchmark/gerar_xml.py (o shader é luz.glsl): editar lá e rodar de novo.
+
+  Pedido da comunidade: "Light Leaks OBSOLETE". Nenhum efeito instalado tem esse nome; o candidato é o BCC+Light
+  Leaks antigo (o da Digital Film Tools que o Boris manteve, motor BCC_DFT.dll). O LEIAME da bancada explica.
+  A conta saiu do C decompilado (classe LightLeaksOperator) e dos kernels OpenCL em texto que o DLL carrega
+  (lightLeaks.cl, perlinNoise.cl, boxBlur.cl, alphaComposite.cl):
+
+  1. Até 4 geradores. Cada um: ruído Perlin fractal 3D (tabelas embaralhadas por um MT19937 com a semente
+     gerador·0x10000 − 0x35014111 + Random Seed; z = Σ por quadro de Texture Mutation Rate²·10⁻⁴/fps), máscara da
+     forma (Shape 2 parábola, 3 elipse), três cores pela posição do ruído (Threshold, Mid Color Position, Softness),
+     desfoque em pirâmide e soma (Add) no acumulado.
+  2. Glow (o filmGlow do DLL: limiar com a dessaturação cruzada, rescale, 8 bits truncados, pirâmide de raio
+     Glow Radius·2,8·0,001·altura, Screen), desfoque global (pirâmide, raio = Blur·Blur X/Y·altura·0,93), Hue/Saturation, Exposure × cintilação (Philox
+     4x32-10 e Catmull-Rom, como o plugin) e a composição com a camada (os 23 Blend Modes, Blend Mix, Opacity,
+     Use Source Alpha). View Shape desenha a forma em branco.
+
+  COMO FICOU — este shader na GPU do PC (tools/lightleaks/benchmark/gpu.py) × AE 2023 em 8 bpc, 88 casos de
+  640×360 e 360×640 (o padrão em vários quadros, as formas, os 23 Blend Modes, um controle por vez, os 4 geradores,
+  o Glow):
+  99,5% dos pixels a ≤1 nível, máximo 2–3 nos casos íngremes (Softness baixo, Amplitude alta). O AE sai em média
+  0,2 nível mais escuro (uma quantização do BCC que não achei).
+  O QUE NÃO É IGUAL / NÃO FOI FEITO:
+    - Glow: as opções internas do filmGlow que o Light Leaks não expõe ficam nos padrões (como no plugin); com
+      Glow Intensity muito alto (250–400) sobra até 4–6 níveis em parte dos pixels.
+    - Pixel Chooser, Mocha, Beat Reactor, Mix with Original e as máscaras do BCC: fora.
+    - Controle animado: o tempo integra o valor ATUAL (o plugin soma o valor de cada quadro).
+    - Desfoque com raio acima de 160 px: em fatias (aproximado, imagem lisa).
+  Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.bcclightleaks"
+    name="BCC+Light Leaks"
+    name-en="BCC+Light Leaks"
+    desc="Boris Continuum's legacy Light Leaks (BCC+): Perlin-noise light leaks with flicker, as in After Effects."
+    desc-en="Boris Continuum's legacy Light Leaks (BCC+): Perlin-noise light leaks with flicker, as in After Effects."
+    category="stylize"
+    tags="bcc,boris,continuum,light leaks,light leak,vazamento de luz,luz,flicker,cintilação,obsolete,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="tabs" src="buffer" width="256" height="5" filter="nearest" />
+        <texture id="gA0" src="buffer" filter="nearest" precision="highp" />
+        <texture id="gA1" src="buffer" filter="nearest" precision="highp" />
+        <texture id="gB0" src="buffer" filter="nearest" precision="highp" />
+        <texture id="gB1" src="buffer" filter="nearest" precision="highp" />
+        <texture id="acA0" src="buffer" filter="nearest" precision="highp" />
+        <texture id="acA1" src="buffer" filter="nearest" precision="highp" />
+        <texture id="acB0" src="buffer" filter="nearest" precision="highp" />
+        <texture id="acB1" src="buffer" filter="nearest" precision="highp" />
+        <point id="position" label="Position" defaultX="0.5" defaultY="0.5" min="-1.0" max="2.0" unit="px" />
+        <slider id="rotation" label="Rotation" default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="scale" label="Scale" default="300.0" min="0.1" max="1000.0" step="0.1" snap="300.0" />
+        <slider id="scaleX" label="Scale X" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="scaleY" label="Scale Y" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="opacity" label="Opacity" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="exposure" label="Exposure" default="50.0" min="-100.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="hue" label="Hue" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="saturation" label="Saturation" default="0.0" min="-100.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="blur" label="Blur" default="35.0" min="0.0" max="100.0" step="0.1" snap="35.0" />
+        <slider id="blurX" label="Blur X" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="blurY" label="Blur Y" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="glowIntensity" label="Glow Intensity" default="0.0" min="0.0" max="400.0" step="0.1" snap="0.0" />
+        <slider id="glowRadius" label="Glow Radius" default="30.0" min="0.0" max="300.0" step="0.1" snap="30.0" />
+        <slider id="glowThreshold" label="Glow Threshold" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="flickerAmount" label="Flicker Amount" default="30.0" min="0.0" max="100.0" step="0.1" snap="30.0" />
+        <slider id="flickerSpeed" label="Flicker Speed" default="90.0" min="0.0" max="100.0" step="0.1" snap="90.0" />
+        <slider id="flickerRandomness" label="Flicker Randomness" default="80.0" min="0.0" max="100.0" step="0.1" snap="80.0" />
+        <slider id="textureMutationRate" label="Texture Mutation Rate" default="30.0" min="0.0" max="500.0" step="0.1" snap="30.0" />
+        <slider id="randomSeed" label="Random Seed" default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <switch id="useSourceAlpha" label="Use Source Alpha" default="true" />
+        <selector id="blendMode" label="Blend Mode" default="5" options="None|Normal|Lighten|Darken|Multiply|Screen|Difference|Lighter|Darker|Scale Multiply|Scale Screen|Difference X2|Difference X4|Add|Subtract|Overlay|Soft Light|Hard Light|Hue|Saturation|Color|Lightness|Under" />
+        <slider id="blendMix" label="Blend Mix" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <switch id="g1_enable" group="Generator 1" label="Enable Generator" default="true" />
+        <selector id="g1_shape" group="Generator 1" label="Shape" default="0" options="Texture Only|Parabola|Ellipse" />
+        <switch id="g1_viewShape" group="Generator 1" label="View Shape" default="false" />
+        <slider id="g1_shapeWidth" group="Generator 1" label="Shape Width" default="100.0" min="0.01" max="500.0" step="0.1" snap="100.0" />
+        <slider id="g1_shapeHeight" group="Generator 1" label="Shape Height" default="100.0" min="0.01" max="500.0" step="0.1" snap="100.0" />
+        <slider id="g1_fade" group="Generator 1" label="Fade" default="20.0" min="0.0" max="100.0" step="0.1" snap="20.0" />
+        <slider id="g1_posX" group="Generator 1" label="Position X" default="4.0" min="-200.0" max="200.0" step="0.1" snap="4.0" />
+        <slider id="g1_posY" group="Generator 1" label="Position Y" default="-30.0" min="-200.0" max="200.0" step="0.1" snap="-30.0" />
+        <slider id="g1_rotation" group="Generator 1" label="Rotation" default="332.0" min="-3600.0" max="3600.0" step="1.0" snap="332.0" />
+        <slider id="g1_scale" group="Generator 1" label="Scale" default="180.0" min="0.01" max="1000.0" step="0.1" snap="180.0" />
+        <slider id="g1_scaleX" group="Generator 1" label="Scale X" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g1_scaleY" group="Generator 1" label="Scale Y" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g1_threshold" group="Generator 1" label="Threshold" default="65.0" min="0.0" max="100.0" step="0.1" snap="65.0" />
+        <color id="g1_startColor" group="Generator 1" label="Start Color" default="#F71404" />
+        <color id="g1_midColor" group="Generator 1" label="Mid Color" default="#FAB44A" />
+        <color id="g1_endColor" group="Generator 1" label="End Color" default="#FADC66" />
+        <slider id="g1_midColorPos" group="Generator 1" label="Mid Color Position" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
+        <slider id="g1_softness" group="Generator 1" label="Softness" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
+        <slider id="g1_blur" group="Generator 1" label="Blur" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="g1_opacity" group="Generator 1" label="Opacity" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="g1_textureAmplitude" group="Generator 1" label="Texture Amplitude" default="80.0" min="0.0" max="1000.0" step="0.1" snap="80.0" />
+        <slider id="g1_textureOffset" group="Generator 1" label="Texture Offset" default="71.0" min="0.0" max="100.0" step="0.1" snap="71.0" />
+        <slider id="g1_textureFrequency" group="Generator 1" label="Texture Frequency" default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
+        <slider id="g1_textureAspect" group="Generator 1" label="Texture Aspect" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g1_textureDetail" group="Generator 1" label="Texture Detail" default="23.0" min="0.0" max="100.0" step="0.1" snap="23.0" />
+        <switch id="g2_enable" group="Generator 2" label="Enable Generator" default="false" />
+        <selector id="g2_shape" group="Generator 2" label="Shape" default="0" options="Texture Only|Parabola|Ellipse" />
+        <switch id="g2_viewShape" group="Generator 2" label="View Shape" default="false" />
+        <slider id="g2_shapeWidth" group="Generator 2" label="Shape Width" default="100.0" min="0.01" max="500.0" step="0.1" snap="100.0" />
+        <slider id="g2_shapeHeight" group="Generator 2" label="Shape Height" default="100.0" min="0.01" max="500.0" step="0.1" snap="100.0" />
+        <slider id="g2_fade" group="Generator 2" label="Fade" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="g2_posX" group="Generator 2" label="Position X" default="0.0" min="-200.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="g2_posY" group="Generator 2" label="Position Y" default="0.0" min="-200.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="g2_rotation" group="Generator 2" label="Rotation" default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="g2_scale" group="Generator 2" label="Scale" default="200.0" min="0.01" max="1000.0" step="0.1" snap="200.0" />
+        <slider id="g2_scaleX" group="Generator 2" label="Scale X" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g2_scaleY" group="Generator 2" label="Scale Y" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g2_threshold" group="Generator 2" label="Threshold" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <color id="g2_startColor" group="Generator 2" label="Start Color" default="#FF4000" />
+        <color id="g2_midColor" group="Generator 2" label="Mid Color" default="#FF8000" />
+        <color id="g2_endColor" group="Generator 2" label="End Color" default="#FFFF00" />
+        <slider id="g2_midColorPos" group="Generator 2" label="Mid Color Position" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g2_softness" group="Generator 2" label="Softness" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
+        <slider id="g2_blur" group="Generator 2" label="Blur" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="g2_opacity" group="Generator 2" label="Opacity" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="g2_textureAmplitude" group="Generator 2" label="Texture Amplitude" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g2_textureOffset" group="Generator 2" label="Texture Offset" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g2_textureFrequency" group="Generator 2" label="Texture Frequency" default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
+        <slider id="g2_textureAspect" group="Generator 2" label="Texture Aspect" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g2_textureDetail" group="Generator 2" label="Texture Detail" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <switch id="g3_enable" group="Generator 3" label="Enable Generator" default="false" />
+        <selector id="g3_shape" group="Generator 3" label="Shape" default="0" options="Texture Only|Parabola|Ellipse" />
+        <switch id="g3_viewShape" group="Generator 3" label="View Shape" default="false" />
+        <slider id="g3_shapeWidth" group="Generator 3" label="Shape Width" default="100.0" min="0.01" max="500.0" step="0.1" snap="100.0" />
+        <slider id="g3_shapeHeight" group="Generator 3" label="Shape Height" default="100.0" min="0.01" max="500.0" step="0.1" snap="100.0" />
+        <slider id="g3_fade" group="Generator 3" label="Fade" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="g3_posX" group="Generator 3" label="Position X" default="0.0" min="-200.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="g3_posY" group="Generator 3" label="Position Y" default="0.0" min="-200.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="g3_rotation" group="Generator 3" label="Rotation" default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="g3_scale" group="Generator 3" label="Scale" default="200.0" min="0.01" max="1000.0" step="0.1" snap="200.0" />
+        <slider id="g3_scaleX" group="Generator 3" label="Scale X" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g3_scaleY" group="Generator 3" label="Scale Y" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g3_threshold" group="Generator 3" label="Threshold" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <color id="g3_startColor" group="Generator 3" label="Start Color" default="#FF4000" />
+        <color id="g3_midColor" group="Generator 3" label="Mid Color" default="#FF8000" />
+        <color id="g3_endColor" group="Generator 3" label="End Color" default="#FFFF00" />
+        <slider id="g3_midColorPos" group="Generator 3" label="Mid Color Position" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g3_softness" group="Generator 3" label="Softness" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
+        <slider id="g3_blur" group="Generator 3" label="Blur" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="g3_opacity" group="Generator 3" label="Opacity" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="g3_textureAmplitude" group="Generator 3" label="Texture Amplitude" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g3_textureOffset" group="Generator 3" label="Texture Offset" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g3_textureFrequency" group="Generator 3" label="Texture Frequency" default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
+        <slider id="g3_textureAspect" group="Generator 3" label="Texture Aspect" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g3_textureDetail" group="Generator 3" label="Texture Detail" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <switch id="g4_enable" group="Generator 4" label="Enable Generator" default="false" />
+        <selector id="g4_shape" group="Generator 4" label="Shape" default="0" options="Texture Only|Parabola|Ellipse" />
+        <switch id="g4_viewShape" group="Generator 4" label="View Shape" default="false" />
+        <slider id="g4_shapeWidth" group="Generator 4" label="Shape Width" default="100.0" min="0.01" max="500.0" step="0.1" snap="100.0" />
+        <slider id="g4_shapeHeight" group="Generator 4" label="Shape Height" default="100.0" min="0.01" max="500.0" step="0.1" snap="100.0" />
+        <slider id="g4_fade" group="Generator 4" label="Fade" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <slider id="g4_posX" group="Generator 4" label="Position X" default="0.0" min="-200.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="g4_posY" group="Generator 4" label="Position Y" default="0.0" min="-200.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="g4_rotation" group="Generator 4" label="Rotation" default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="g4_scale" group="Generator 4" label="Scale" default="200.0" min="0.01" max="1000.0" step="0.1" snap="200.0" />
+        <slider id="g4_scaleX" group="Generator 4" label="Scale X" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g4_scaleY" group="Generator 4" label="Scale Y" default="100.0" min="0.1" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g4_threshold" group="Generator 4" label="Threshold" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <color id="g4_startColor" group="Generator 4" label="Start Color" default="#FF4000" />
+        <color id="g4_midColor" group="Generator 4" label="Mid Color" default="#FF8000" />
+        <color id="g4_endColor" group="Generator 4" label="End Color" default="#FFFF00" />
+        <slider id="g4_midColorPos" group="Generator 4" label="Mid Color Position" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g4_softness" group="Generator 4" label="Softness" default="75.0" min="0.0" max="100.0" step="0.1" snap="75.0" />
+        <slider id="g4_blur" group="Generator 4" label="Blur" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="g4_opacity" group="Generator 4" label="Opacity" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" />
+        <slider id="g4_textureAmplitude" group="Generator 4" label="Texture Amplitude" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" />
+        <slider id="g4_textureOffset" group="Generator 4" label="Texture Offset" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g4_textureFrequency" group="Generator 4" label="Texture Frequency" default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
+        <slider id="g4_textureAspect" group="Generator 4" label="Texture Aspect" default="50.0" min="0.0" max="100.0" step="0.1" snap="50.0" />
+        <slider id="g4_textureDetail" group="Generator 4" label="Texture Detail" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+    </params>
+
+    <passes>
+        <pass target="tabs" />                          <!-- 0: tabelas do Perlin + números do quadro -->
+        <pass target="gA0,gA1" skipIfZero="g1_enable" />   <!-- 1: gerador 1 -->
+        <pass target="gB0,gB1" skipIfZero="g1_enable" />   <!-- 2: desfoque horizontal dele -->
+        <pass target="acA0,acA1" />                 <!-- 3: vertical + Add no acumulado -->
+        <pass target="gA0,gA1" skipIfZero="g2_enable" />   <!-- 4: gerador 2 -->
+        <pass target="gB0,gB1" skipIfZero="g2_enable" />   <!-- 5: desfoque horizontal dele -->
+        <pass target="acB0,acB1" />                 <!-- 6: vertical + Add no acumulado -->
+        <pass target="gA0,gA1" skipIfZero="g3_enable" />   <!-- 7: gerador 3 -->
+        <pass target="gB0,gB1" skipIfZero="g3_enable" />   <!-- 8: desfoque horizontal dele -->
+        <pass target="acA0,acA1" />                 <!-- 9: vertical + Add no acumulado -->
+        <pass target="gA0,gA1" skipIfZero="g4_enable" />   <!-- 10: gerador 4 -->
+        <pass target="gB0,gB1" skipIfZero="g4_enable" />   <!-- 11: desfoque horizontal dele -->
+        <pass target="acB0,acB1" />                 <!-- 12: vertical + Add no acumulado -->
+        <pass target="gA0,gA1" skipIfZero="glowIntensity" />   <!-- 13: Glow: limiar, rescale, 8 bits -->
+        <pass target="gB0,gB1" skipIfZero="glowIntensity" />   <!-- 14: Glow: desfoque horizontal -->
+        <pass target="acA0,acA1" skipIfZero="glowIntensity" /> <!-- 15: Glow: vertical + Screen -->
+        <pass target="gA0,gA1" skipIfZero="blur" />        <!-- 16: Blur global, horizontal -->
+        <pass target="gB0,gB1" skipIfZero="blur" />        <!-- 17: Blur global, vertical -->
+        <pass />                                         <!-- 18: cor, exposição, composição, View Shape -->
+    </passes>
+
+    <shader><![CDATA[
+// ============================================================================ BCC+Light Leaks (BCC_DFT.dll)
+// Passes: 0 tabelas do Perlin (linhas 0..3) e números do quadro (linha 4); por gerador g: 3g+1 o gerador,
+// 3g+2 o desfoque horizontal dele, 3g+3 o vertical + a soma (Add) no acumulado; 13–15 o Glow; 16/17 o Blur global;
+// 18 o final.
+// Imagens intermediárias em 16 bits por canal: dois buffers RGBA8 (R,G no primeiro; B,A no segundo), valor/8.
+
+const float ESC16 = 8191.875;                 // 65535 / 8: o buffer guarda 0..8 (a cor pré-multiplicada passa de 1)
+vec2 enc16(float v) { uint u = uint(clamp(v, 0.0, 7.9998) * ESC16 + 0.5); return vec2(float(u >> 8u), float(u & 255u)) / 255.0; }
+float dec16(vec2 b) { uvec2 q = uvec2(b * 255.0 + 0.5); return float((q.x << 8u) | q.y) / ESC16; }
+void grava(vec4 v) { fragColor = vec4(enc16(v.r), enc16(v.g)); fragColor1 = vec4(enc16(v.b), enc16(v.a)); }
+vec4 le(sampler2D a, sampler2D b, ivec2 p) {
+    vec4 x = texelFetch(a, p, 0), y = texelFetch(b, p, 0);
+    return vec4(dec16(x.rg), dec16(x.ba), dec16(y.rg), dec16(y.ba));
+}
+vec4 numBytes(float v) { uint u = floatBitsToUint(v); return vec4(float(u & 255u), float((u >> 8u) & 255u), float((u >> 16u) & 255u), float(u >> 24u)) / 255.0; }
+float leNum(int x) {
+    uvec4 b = uvec4(texelFetch(tabs, ivec2(x, 4), 0) * 255.0 + 0.5);
+    return uintBitsToFloat(b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u));
+}
+
+// ---------------------------------------------------------------------------- os controles de cada gerador
+// Os uniformes de cada gerador têm o sufixo 1..4; `G(n)` escolhe pelo índice (o GLSL ES não indexa uniformes soltos).
+bool g_enable(int g) { return g == 0 ? g1_enable : g == 1 ? g2_enable : g == 2 ? g3_enable : g4_enable; }
+int g_shape(int g) { return g == 0 ? g1_shape : g == 1 ? g2_shape : g == 2 ? g3_shape : g4_shape; }
+bool g_viewShape(int g) { return g == 0 ? g1_viewShape : g == 1 ? g2_viewShape : g == 2 ? g3_viewShape : g4_viewShape; }
+float g_shapeWidth(int g) { return g == 0 ? g1_shapeWidth : g == 1 ? g2_shapeWidth : g == 2 ? g3_shapeWidth : g4_shapeWidth; }
+float g_shapeHeight(int g) { return g == 0 ? g1_shapeHeight : g == 1 ? g2_shapeHeight : g == 2 ? g3_shapeHeight : g4_shapeHeight; }
+float g_fade(int g) { return g == 0 ? g1_fade : g == 1 ? g2_fade : g == 2 ? g3_fade : g4_fade; }
+float g_posX(int g) { return g == 0 ? g1_posX : g == 1 ? g2_posX : g == 2 ? g3_posX : g4_posX; }
+float g_posY(int g) { return g == 0 ? g1_posY : g == 1 ? g2_posY : g == 2 ? g3_posY : g4_posY; }
+float g_rotation(int g) { return g == 0 ? g1_rotation : g == 1 ? g2_rotation : g == 2 ? g3_rotation : g4_rotation; }
+float g_scale(int g) { return g == 0 ? g1_scale : g == 1 ? g2_scale : g == 2 ? g3_scale : g4_scale; }
+float g_scaleX(int g) { return g == 0 ? g1_scaleX : g == 1 ? g2_scaleX : g == 2 ? g3_scaleX : g4_scaleX; }
+float g_scaleY(int g) { return g == 0 ? g1_scaleY : g == 1 ? g2_scaleY : g == 2 ? g3_scaleY : g4_scaleY; }
+float g_threshold(int g) { return g == 0 ? g1_threshold : g == 1 ? g2_threshold : g == 2 ? g3_threshold : g4_threshold; }
+vec4 g_startColor(int g) { return g == 0 ? g1_startColor : g == 1 ? g2_startColor : g == 2 ? g3_startColor : g4_startColor; }
+vec4 g_midColor(int g) { return g == 0 ? g1_midColor : g == 1 ? g2_midColor : g == 2 ? g3_midColor : g4_midColor; }
+vec4 g_endColor(int g) { return g == 0 ? g1_endColor : g == 1 ? g2_endColor : g == 2 ? g3_endColor : g4_endColor; }
+float g_midColorPos(int g) { return g == 0 ? g1_midColorPos : g == 1 ? g2_midColorPos : g == 2 ? g3_midColorPos : g4_midColorPos; }
+float g_softness(int g) { return g == 0 ? g1_softness : g == 1 ? g2_softness : g == 2 ? g3_softness : g4_softness; }
+float g_blur(int g) { return g == 0 ? g1_blur : g == 1 ? g2_blur : g == 2 ? g3_blur : g4_blur; }
+float g_opacity(int g) { return g == 0 ? g1_opacity : g == 1 ? g2_opacity : g == 2 ? g3_opacity : g4_opacity; }
+float g_textureAmplitude(int g) { return g == 0 ? g1_textureAmplitude : g == 1 ? g2_textureAmplitude : g == 2 ? g3_textureAmplitude : g4_textureAmplitude; }
+float g_textureOffset(int g) { return g == 0 ? g1_textureOffset : g == 1 ? g2_textureOffset : g == 2 ? g3_textureOffset : g4_textureOffset; }
+float g_textureFrequency(int g) { return g == 0 ? g1_textureFrequency : g == 1 ? g2_textureFrequency : g == 2 ? g3_textureFrequency : g4_textureFrequency; }
+float g_textureAspect(int g) { return g == 0 ? g1_textureAspect : g == 1 ? g2_textureAspect : g == 2 ? g3_textureAspect : g4_textureAspect; }
+float g_textureDetail(int g) { return g == 0 ? g1_textureDetail : g == 1 ? g2_textureDetail : g == 2 ? g3_textureDetail : g4_textureDetail; }
+bool gLiga(int g) { return g_enable(g); }
+int gForma(int g) { return g_shape(g); }
+bool gVer(int g) { return g_viewShape(g); }
+
+// ---------------------------------------------------------------------------- o sorteio
+uint mulhi(uint a, uint b) {
+    uint a0 = a & 0xFFFFu, a1 = a >> 16u, b0 = b & 0xFFFFu, b1 = b >> 16u;
+    uint p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    uint meio = (p00 >> 16u) + (p01 & 0xFFFFu) + (p10 & 0xFFFFu);
+    return p11 + (p01 >> 16u) + (p10 >> 16u) + (meio >> 16u);
+}
+// Philox4x32-10 (FUN_18061d630): a chave de 64 bits (lo, hi) -> [-1, 1).
+float philoxB(uint lo, uint hi) {
+    uint c0 = lo, c1 = hi + 0x10000000u, c2 = lo + 0x20000000u, c3 = hi + 0x30000000u;
+    uint k0 = lo + 0xDEADBEEFu, k1 = hi + 0x12345678u;
+    for (int r = 0; r < 10; r++) {
+        uint p0l = c0 * 0xD2511F53u, p0h = mulhi(c0, 0xD2511F53u);
+        uint p1l = c2 * 0xCD9E8D57u, p1h = mulhi(c2, 0xCD9E8D57u);
+        uint n0 = p1h ^ c1 ^ k0, n2 = p0h ^ c3 ^ k1;
+        c0 = n0; c1 = p1l; c2 = n2; c3 = p0l;
+        k0 += 0x9E3779B9u; k1 += 0xBB67AE85u;
+    }
+    float x = float(c0) * 2.32830644e-10;
+    return (x + x) - 1.0;
+}
+
+// MT19937 com a semente·2 | 1 (FUN_1805fa850) e o Fisher-Yates do construtor do PerlinNoise (FUN_18061c130).
+uint mt[624];
+int permT[256];
+int gradT[256];
+void tabelasDoPerlin(uint s) {
+    if (s == 0u) s = 0xFEEB1881u;
+    uint x = s * 2u | 1u;
+    for (int i = 0; i < 624; i++) { mt[i] = x; x = (x ^ (x >> 30u)) * 0x6C078965u + uint(i + 1); }
+    for (int i = 0; i < 624; i++) {
+        uint y = (mt[i] & 0x80000000u) | (mt[(i + 1) % 624] & 0x7FFFFFFFu);
+        mt[i] = mt[(i + 397) % 624] ^ (y >> 1u) ^ ((y & 1u) != 0u ? 0x9908B0DFu : 0u);
+    }
+    for (int i = 0; i < 256; i++) { permT[i] = i; gradT[i] = i & 15; }
+    int k = 0;
+    for (int i = 255; i > 0; i--) {
+        for (int d = 0; d < 2; d++) {
+            uint y = mt[k++];
+            y ^= y >> 11u; y ^= (y << 7u) & 0x9D2C5680u; y ^= (y << 15u) & 0xEFC60000u; y ^= y >> 18u;
+            int j = int(mulhi(y, uint(i + 1)));          // int(u · 2⁻³² · (i+1)) em double = a parte alta, exata
+            if (d == 0) { int t = permT[i]; permT[i] = permT[j]; permT[j] = t; }
+            else { int t = gradT[i]; gradT[i] = gradT[j]; gradT[j] = t; }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------- o tempo (FUN_18081b920)
+int quadro() { float d = acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0; return int(floor(acTime / d + 0.5)); }
+float integral(float v) {
+    float d = acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0;
+    float t = v * v * 1e-4 * d, soma = 0.0;
+    int n = quadro();
+    for (int k = 0; k < n; k++) soma += t;
+    return soma;
+}
+// Catmull-Rom de 4 pontos (FUN_1805b7870) em t.
+float catmull(float f, float p0, float p1, float p2, float p3) {
+    return ((((p1 * 1.5 - p0 * 0.5) - p2 * 1.5) + p3 * 0.5) * f + (((p0 - p1 * 2.5) + p2 + p2) - p3 * 0.5)) * f * f
+        + (p2 * 0.5 - p0 * 0.5) * f + p1;
+}
+// FUN_18081d830: 1 + f(Exposure + cintilação · Flicker Amount).
+float multiplicadorDaExposicao() {
+    float flS = integral(flickerSpeed);
+    float s2 = flS * 2.0;
+    int n = int(s2);
+    float t = fract(s2);
+    float sinal = (n & 1) == 0 ? 1.0 : -1.0;
+    // (n − 1) + (semente | 0x23408867264), em 64 bits (lo, hi)
+    uint lo0 = uint(int(randomSeed)) | 0x08867264u, hi0 = 0x234u;
+    float v[4];
+    for (int k = 0; k < 4; k++) {
+        int dd = n - 1 + k;
+        uint lo = lo0 + uint(dd);
+        uint hi = hi0 + (dd >= 0 ? (lo < lo0 ? 1u : 0u) : (lo > lo0 ? 0xFFFFFFFFu : 0u));
+        float s = (k % 2 == 0) ? sinal : -sinal;
+        v[k] = (philoxB(lo, hi) - s) * (flickerRandomness * 0.01) + s;
+    }
+    float fl = catmull(t, v[0], v[1], v[2], v[3]);
+    float x = fl * (flickerAmount * 0.01) + exposure * 0.01;
+    x = min(x, 1.0);
+    if (x > -1.0) {
+        if (x > 0.0) { float tt = x * 0.075; return tt / (tt + tt + (0.925 - x)) * 4.0 + 1.0; }
+        return x * 0.9 + 1.0;
+    }
+    return 1.0 - 0.9;
+}
+
+// ---------------------------------------------------------------------------- Perlin (perlinNoise.cl)
+const vec3 GRAD[16] = vec3[16](vec3(1, 1, 0), vec3(-1, 1, 0), vec3(1, -1, 0), vec3(-1, -1, 0), vec3(1, 0, 1),
+    vec3(-1, 0, 1), vec3(1, 0, -1), vec3(-1, 0, -1), vec3(0, 1, 1), vec3(0, -1, 1), vec3(0, 1, -1), vec3(0, -1, -1),
+    vec3(1, 1, 0), vec3(-1, 1, 0), vec3(0, -1, 1), vec3(0, -1, -1));
+int permAt(int g, int i) { return int(texelFetch(tabs, ivec2(i & 255, g), 0).r * 255.0 + 0.5); }
+vec3 gradAt(int g, int i) { return GRAD[int(texelFetch(tabs, ivec2(i & 255, g), 0).g * 255.0 + 0.5)]; }
+float lerpF(float a, float b, float t) { return a + (b - a) * t; }
+float noise3(vec3 pos, int g) {
+    vec3 fl = floor(pos);
+    ivec3 lo = (ivec3(fl) + 100000) & 255, hi = (lo + 1) & 255;
+    vec3 r0 = pos - fl, r1 = r0 - 1.0;
+    int b0 = permAt(g, lo.x), b1 = permAt(g, hi.x);
+    int b00 = permAt(g, b0 + lo.y), b10 = permAt(g, b1 + lo.y), b01 = permAt(g, b0 + hi.y), b11 = permAt(g, b1 + hi.y);
+    vec3 s = r0 * r0 * r0 * (10.0 + r0 * (-15.0 + 6.0 * r0));
+    vec3 q; float u, v, a, b, c, d;
+    q = gradAt(g, b00 + lo.z); u = (r0.x * q.x + r0.y * q.y) + r0.z * q.z;
+    q = gradAt(g, b10 + lo.z); v = (r1.x * q.x + r0.y * q.y) + r0.z * q.z; a = lerpF(u, v, s.x);
+    q = gradAt(g, b01 + lo.z); u = (r0.x * q.x + r1.y * q.y) + r0.z * q.z;
+    q = gradAt(g, b11 + lo.z); v = (r1.x * q.x + r1.y * q.y) + r0.z * q.z; b = lerpF(u, v, s.x);
+    c = lerpF(a, b, s.y);
+    q = gradAt(g, b00 + hi.z); u = (r0.x * q.x + r0.y * q.y) + r1.z * q.z;
+    q = gradAt(g, b10 + hi.z); v = (r1.x * q.x + r0.y * q.y) + r1.z * q.z; a = lerpF(u, v, s.x);
+    q = gradAt(g, b01 + hi.z); u = (r0.x * q.x + r1.y * q.y) + r1.z * q.z;
+    q = gradAt(g, b11 + hi.z); v = (r1.x * q.x + r1.y * q.y) + r1.z * q.z; b = lerpF(u, v, s.x);
+    d = lerpF(a, b, s.y);
+    return lerpF(c, d, s.z);
+}
+float fractal(vec3 pos, float camadas, int g) {
+    camadas = max(camadas, 1.0);
+    float inteiras = floor(camadas), frac = camadas - inteiras;
+    int n = int(inteiras), voltas = n + (frac <= 0.0001 ? 0 : 1);
+    float soma = 0.0, norma = 0.0, freq = 1.0, esc = 1.0;
+    for (int i = 0; i < 5; i++) {
+        if (i >= voltas) break;
+        pos += vec3(31.3819, 15.8913, 65.5837);
+        float nv = noise3(pos * freq, g) * esc;
+        if (i < n) { soma += nv; norma += esc; } else { soma += nv * frac; norma += esc * frac; }
+        freq *= 2.0; esc *= 0.8;
+    }
+    return soma / norma;
+}
+
+// ---------------------------------------------------------------------------- geometria (FUN_18081bb20)
+float escala() { return clamp(acEscalaDePixel, 1e-3, 1.0); }
+vec2 tamanho() { return acResolution / escala(); }
+vec2 girar(vec2 q, float graus) {
+    float a = graus * 0.0027777778 * -6.2831855;
+    float c = cos(a), s = sin(a);
+    return vec2(q.x * c - q.y * s, q.x * s + q.y * c);
+}
+// pixel da composição -> coordenadas do gerador g (antes da forma e da frequência)
+vec2 coordenadas(vec2 px, int g) {
+    vec2 T = tamanho();
+    vec2 q = px - position * T;
+    q = girar(q, rotation);
+    q = q / vec2(T.y * scaleX * scale * 0.000267, T.y * scaleY * scale * 0.000267);
+    q -= vec2(g_posX(g), g_posY(g)) * 0.01;
+    q = girar(q, g_rotation(g));
+    float s = g_scale(g);
+    return q * vec2(4.0 / (g_scaleX(g) * s * 1e-4), 4.0 / (g_scaleY(g) * s * 1e-4));
+}
+
+float scurve(float v) { return v * v * (3.0 - 2.0 * v); }
+float bias(float t, float a) {
+    if (a < 1e-5) return step(1.0, t);
+    float ta = t * a;
+    return ta / (1.0 - t - a + 2.0 * ta);
+}
+float parabola(vec2 p, float fade) {
+    float dist = 1.0 - ((p.y + 1.0) - length(p));
+    float comb = dist + p.y * 0.1 * fade;
+    if (comb > 1.0) return 0.0;
+    return 1.0 - bias(scurve(comb), fade);
+}
+float elipse(vec2 p, float fade) {
+    float dist = length(p);
+    return dist <= 1.0 ? 1.0 - bias(scurve(dist), fade) : 0.0;
+}
+// A máscara da forma: Shape 2 = parábola (×1,5), 3 = elipse; fade = max(0,1 · passo de 1 px, Fade) · 0,5.
+float forma(vec2 px, int g) {
+    vec2 q = coordenadas(px, g);
+    vec2 dx = coordenadas(px + vec2(1, 0), g) - q, dy = coordenadas(px + vec2(0, 1), g) - q;
+    float passo = max(max(abs(dx.x), abs(dx.y)), max(abs(dy.x), abs(dy.y)));
+    float fade = max(passo * 0.1, g_fade(g) * 0.01) * 0.5;
+    int f = gForma(g);
+    float k = f == 1 ? 1.5 : 1.0;
+    vec2 tam = vec2(1.0 / max(g_shapeWidth(g) * 0.01, 0.001), 1.0 / max(g_shapeHeight(g) * 0.01, 0.001));
+    vec2 s = q * k * tam;
+    return f == 1 ? parabola(s, fade) : elipse(s, fade);
+}
+
+float soften(float v, float soft) {
+    float e = 1.0 / (0.9 * soft + 0.1);
+    return scurve(clamp(v * e + 0.5 * (1.0 - e), 0.0, 1.0));
+}
+// O gerador g no pixel: ruído -> forma -> cores (renderNoisePixels). Sai pré-multiplicado.
+vec4 gerador(vec2 px, int g) {
+    vec2 q = coordenadas(px, g);
+    float asp = g_textureAspect(g) * 0.01;
+    float ax = asp > 0.5 ? (asp - 0.5) * 19.0 + 1.0 : 1.0;
+    float ay = asp < 0.5 ? (0.5 - asp) * 19.0 + 1.0 : 1.0;
+    float fr = g_textureFrequency(g) * 0.01 * 19.9 + 0.1;
+    float camadas = g_textureDetail(g) * 0.01 * 3.0 + 1.0;
+    float n = fractal(vec3(q.x * fr * ax, q.y * fr * ay, leNum(0)), camadas, g);
+    n = n * (g_textureAmplitude(g) * 0.01) + g_textureOffset(g) * 0.01;
+    if (gForma(g) != 0) n *= forma(px, g);
+    float thr = (g_threshold(g) * 0.01 * 0.79999995) * 0.98 + 0.098 + 0.01;
+    float mid = (g_midColorPos(g) * 0.01 * 0.79999995) * 0.98 + 0.098 + 0.01;
+    float so = g_softness(g) * 0.01 * 0.98 + 0.01; so *= so;
+    float nv = max((n - thr) / (1.0 - thr), 0.0);
+    float pos = nv < mid ? 0.5 * (1.0 - (mid - nv) / mid) : 0.5 + 0.5 * (nv - mid) / (1.0 - mid);
+    float m0 = soften(1.0 - 1.5 * pos, so); m0 *= m0;
+    float m2 = soften(1.5 * pos - 0.5, so); m2 *= m2;
+    float m1 = 1.0 - (m0 + m2);
+    float op = g_opacity(g) * 0.01;
+    vec4 c = g_startColor(g) * m0 + g_midColor(g) * m1 + g_endColor(g) * m2;
+    c *= pos * op;
+    c.a = clamp(pos, 0.0, 1.0) * op;
+    return c;
+}
+
+// ---------------------------------------------------------------------------- composição (alphaComposite.cl)
+vec4 reto(vec4 p) { return p.a < 1e-5 ? vec4(0.0) : vec4(p.rgb / p.a, p.a); }
+vec4 pre(vec4 p) { return vec4(p.rgb * p.a, p.a); }
+vec3 hsv(vec3 c) {
+    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn;
+    float h = 0.0, s = 0.0;
+    if (d >= 1e-5) {
+        s = d / mx;
+        float inv = 1.0 / d;
+        h = c.r == mx ? (c.g - c.b) * inv : c.g == mx ? 2.0 + (c.b - c.r) * inv : 4.0 + (c.r - c.g) * inv;
+        h *= 0.166666667; h -= floor(h);
+    }
+    return vec3(h, s, mx);
+}
+vec3 rgb(vec3 h) {
+    float x = (h.x - floor(h.x)) * 6.0, fl = floor(x), f = x - fl;
+    float v = h.z, p = v * (1.0 - h.y), q = v * (1.0 - h.y * f), t = v * (1.0 - h.y * (1.0 - f));
+    int s = int(fl);
+    return s == 0 ? vec3(v, t, p) : s == 1 ? vec3(q, v, p) : s == 2 ? vec3(p, v, t) : s == 3 ? vec3(p, q, v)
+        : s == 4 ? vec3(t, p, v) : vec3(v, p, q);
+}
+float luma(vec3 c) { return c.r * 0.299 + c.g * 0.587 + c.b * 0.114; }
+vec4 modo(vec4 bg, vec4 fg, int m) {
+    vec3 B = bg.rgb, F = fg.rgb, cF = clamp(F, 0.0, 1.0), cB = clamp(B, 0.0, 1.0), o = B;
+    if (m == 1) return fg;
+    if (m == 2) o = max(F, B);
+    else if (m == 3) o = min(F, B);
+    else if (m == 4) o = B * F;
+    else if (m == 5) return max(fg, max(bg, fg + bg - fg * bg));
+    else if (m == 6) o = abs(F - B);
+    else if (m == 7) return luma(F) >= luma(B) ? fg : bg;
+    else if (m == 8) return luma(F) <= luma(B) ? fg : bg;
+    else if (m == 9) return clamp(vec4(B * F * 2.0, bg.a), 0.0, 1.0);
+    else if (m == 10) { vec3 iF = 1.0 - F, iB = 1.0 - B, ciF = clamp(iF, 0.0, 1.0), ciB = clamp(iB, 0.0, 1.0); o = 1.0 - ciF * ciB * 2.0 + (ciF - iF + ciB - iB); }
+    else if (m == 11) o = clamp(abs(F - B) * 2.0, 0.0, 1.0);
+    else if (m == 12) o = clamp(abs(F - B) * 4.0, 0.0, 1.0);
+    else if (m == 13) o = B + F;
+    else if (m == 14) o = B - F;
+    else if (m == 15) { vec3 corr = F - cF + B - cB; o = corr + mix(1.0 - ((1.0 - cB) * (1.0 - cF)) * 2.0, cF * cB * 2.0, vec3(lessThan(cB, vec3(0.5)))); }
+    else if (m == 16) o = B + ((F - 0.5) * (1.0 - cB) * cB * 2.0);
+    else if (m == 17) {
+        vec3 corr = F - cF + B - cB, scr = 1.0 - (1.0 - cF) * (1.0 - cB), mul = cF * cB;
+        vec3 d = mix((mul - cB) * (0.5 - cF), (scr - cF) * (cF - 0.5), vec3(greaterThan(cB, vec3(0.5))));
+        o = d * 2.0 + cF + corr;
+    }
+    else if (m >= 18 && m <= 21) {
+        vec3 hb = hsv(B), hf = hsv(F);
+        if (m == 18) hb.x = hf.x; else if (m == 19) hb.y = hf.y; else if (m == 20) hb.xy = hf.xy;
+        else { hf.xy = hb.xy; return vec4(rgb(hf), fg.a); }
+        return vec4(rgb(hb), bg.a);
+    }
+    else if (m == 22) return bg;
+    return vec4(o, bg.a);
+}
+// composite() com preserveRGB = 0: bg e fg RETOS; devolve PRÉ-MULTIPLICADO (antes do straighten final).
+vec4 compor(vec4 bg, vec4 fg, int m, float opac, float mx) {
+    vec4 pf = pre(fg), pb = pre(bg), comp;
+    if (m == 0) comp = pf;
+    else {
+        vec4 op = modo(bg, fg, m);
+        comp.rgb = pf.rgb * (1.0 - bg.a) + pb.rgb * (1.0 - fg.a) + fg.a * bg.a * op.rgb;
+        comp.a = fg.a + bg.a * (1.0 - fg.a);
+    }
+    vec4 over = pf + pb * (1.0 - pf.a);
+    vec4 mixed = over + (comp - over) * mx;
+    return pb + (mixed - pb) * opac;
+}
+
+// ---------------------------------------------------------------------------- pyramidBlur (boxBlur.cl)
+// Triângulo: pesos (r + 1 − |k|) − u, u = ⌈raio⌉ − raio, borda espelhada que repete (mirrorIdx). Acima de RMAX
+// os pesos vão em fatias de `passo` px lidas no pixel do meio (a imagem é lisa; ver o LEIAME).
+const int RMAX = 160;
+int espelho(int i, int n) { int m = i % (2 * n); if (m < 0) m += 2 * n; return m >= n ? 2 * n - 1 - m : m; }
+vec4 piramide(sampler2D a, sampler2D b, ivec2 p, float raio, bool horiz) {
+    ivec2 T = textureSize(a, 0);
+    int n = horiz ? T.x : T.y;
+    int r = int(ceil(raio));
+    float u = float(r) - raio;
+    float ka = float((r + 1) * (r + 1)) - u * float(1 + 2 * r);
+    int passo = max(1, (r + RMAX - 1) / RMAX);
+    vec4 soma = vec4(0.0);
+    for (int k = -r; k <= r; k += passo) {
+        int k1 = min(k + passo - 1, r);
+        float w = 0.0;
+        for (int j = k; j <= k1; j++) w += float(r + 1 - abs(j)) - u;
+        int kc = (k + k1) / 2;
+        ivec2 q = p;
+        if (horiz) q.x = espelho(p.x + kc, n); else q.y = espelho(p.y + kc, n);
+        soma += le(a, b, q) * w;
+    }
+    vec4 o = soma / ka;
+    o.a = clamp(o.a, 0.0, 1.0);
+    return o;
+}
+
+// ---------------------------------------------------------------------------- os passes
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec2 px = (vec2(p) + 0.5) / escala() - 0.5;       // o pixel da composição (o canto, como o AE)
+    float H = tamanho().y;
+
+    if (acPass == 0) {
+        if (p.y < 4) {
+            if (!gLiga(p.y) && !gVer(p.y)) { fragColor = vec4(0.0); return; }
+            uint semente = uint((p.y + 1) * 0x10000) - 0x35014111u + uint(int(randomSeed));
+            tabelasDoPerlin(semente);
+            fragColor = vec4(float(permT[p.x]), float(gradT[p.x]), 0.0, 255.0) / 255.0;
+        } else {
+            fragColor = p.x == 0 ? numBytes(integral(textureMutationRate))
+                      : p.x == 1 ? numBytes(multiplicadorDaExposicao()) : vec4(0.0);
+        }
+        return;
+    }
+
+    if (acPass >= 1 && acPass <= 12) {
+        int g = (acPass - 1) / 3, etapa = (acPass - 1) % 3;
+        float raio = H * g_blur(g) * 0.01 * 0.93;
+        bool liga = gLiga(g) && !(gVer(g) && gForma(g) != 0);
+        if (etapa == 0) { grava(liga ? gerador(px, g) : vec4(0.0)); return; }
+        if (etapa == 1) { grava(g_blur(g) * 0.01 >= 1e-4 ? piramide(gA0, gA1, p, raio, true) : le(gA0, gA1, p)); return; }
+        // etapa 2: o vertical e o Add no acumulado (o primeiro gerador parte do vazio)
+        vec4 ac = g == 0 ? vec4(0.0) : (g % 2 == 1 ? le(acA0, acA1, p) : le(acB0, acB1, p));
+        if (!liga) { grava(ac); return; }
+        vec4 img = g_blur(g) * 0.01 >= 1e-4 ? piramide(gB0, gB1, p, raio, false) : le(gB0, gB1, p);
+        grava(pre(reto(compor(reto(ac), reto(img), 13, 1.0, 1.0))));
+        return;
+    }
+
+    // 13–15: o Glow (o filmGlow do DLL; ver glow() no modelo.py). A imagem do glow é guardada em 8 bits TRUNCADOS
+    // depois do rescaleGlow e de novo depois do desfoque (medido no AE).
+    bool temGlow = glowIntensity * 0.01 > 1e-4;
+    float raioGlow = glowRadius * 2.8 * 0.001 * H;
+    if (acPass == 13) {
+        vec4 src = pre(reto(le(acB0, acB1, p)));
+        float I = glowIntensity * 0.01, T = glowThreshold * 0.01;
+        float k = 1.5 / (1.0 * 1.25 + 1.0) * I;
+        float ramp = max(T, 0.0);
+        float esc = k / ((min(T + 0.231481478, 1.0) + 0.231481478) - ramp);
+        vec3 s3 = src.rgb, mt = s3 - ramp;
+        vec3 ct = mix(10.0 * mt, 4.2 * mt * mt, vec3(greaterThanEqual(mt, vec3(0.0))));
+        ct *= s3 + s3 * s3 * -0.25;
+        vec3 ap = s3 + s3 * s3 * -0.25;
+        mt += ap * vec3(ct.g + ct.b, ct.b + ct.r, ct.g + ct.r);
+        vec4 d = reto(vec4(max(mt, 0.0) * esc, src.a));
+        if (d.a >= 1e-4) {                                   // rescaleGlow
+            float sc = max(min(1.0, max(d.r, max(d.g, d.b)) * d.a) / d.a, 1e-4);
+            d = vec4(d.rgb / sc, d.a * sc);
+        } else d = vec4(0.0);
+        d = floor(max(d, 0.0) * 255.0) / 255.0;
+        grava(pre(d));
+        return;
+    }
+    if (acPass == 14) { grava(raioGlow >= 1e-4 ? piramide(gA0, gA1, p, raioGlow, true) : le(gA0, gA1, p)); return; }
+    if (acPass == 15) {
+        vec4 d;
+        if (raioGlow >= 1e-4) { d = reto(piramide(gB0, gB1, p, raioGlow, false)); d = floor(max(d, 0.0) * 255.0) / 255.0; }
+        else d = reto(le(gB0, gB1, p));
+        grava(pre(reto(compor(reto(le(acB0, acB1, p)), d, 5, 1.0, 1.0))));
+        return;
+    }
+
+    float bx = blurX * blur * 1e-4, by = blurY * blur * 1e-4;
+    if (acPass == 16) { grava(temGlow ? piramide(acA0, acA1, p, H * bx * 0.93, true) : piramide(acB0, acB1, p, H * bx * 0.93, true)); return; }
+    if (acPass == 17) { grava(piramide(gA0, gA1, p, H * by * 0.93, false)); return; }
+
+    // 18: o final. O acumulado (pré-multiplicado) -> reto -> Hue/Saturation -> Exposure × cintilação -> com a camada.
+    vec4 ac = (bx >= 1e-4 || by >= 1e-4) ? le(gB0, gB1, p) : temGlow ? le(acA0, acA1, p) : le(acB0, acB1, p);
+    vec4 luz = reto(ac);
+    if (hue != 0.0 || saturation != 0.0) {
+        vec3 h = hsv(luz.rgb);
+        h.x += hue * 0.01;
+        float s = saturation * 0.01;
+        h.y = s >= 0.0 ? 1.0 - (1.0 - h.y) * (1.0 - s) : h.y * (1.0 + s);
+        luz.rgb = rgb(h);
+    }
+    if (exposure * 0.01 >= 1e-4 || flickerAmount * 0.01 >= 1e-4) luz.rgb *= leNum(1);
+    vec4 fonte = texelFetch(inputImg, p, 0);
+    vec4 o = reto(compor(fonte, luz, blendMode, opacity * 0.01, blendMix * 0.01));
+    if (useSourceAlpha) o.a = fonte.a;
+    // View Shape: a forma em branco por cima (Normal)
+    for (int g = 0; g < 4; g++) {
+        if (!gLiga(g) || !gVer(g) || gForma(g) == 0) continue;
+        float a = clamp(forma(px, g), 0.0, 1.0);
+        o = reto(compor(o, vec4(1.0, 1.0, 1.0, a), 1, 1.0, 1.0));
+    }
+    fragColor = floor(clamp(o, 0.0, 1.0) * 255.0 + 0.5) / 255.0;   // arredonda como o AE (a saída RGBA8 da AMD não)
+}
+]]></shader>
+</effect>

@@ -1,0 +1,804 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_RAYS — o Rays do Sapphire (Boris FX), lido do plugin
+  ============================================================================
+
+  Pedido do snow (19/11/2026): "próximo efeito 100% igual", de preferência o que destrava mais presets e é mais fácil
+  de terminar — o S_Rays faz 17 presets da pasta Desktop\Presets entrarem inteiros sozinho, e a conta dele é a do
+  S_EdgeRays (já igual ao AE) com um limiar no lugar das bordas. Raios de luz que saem das partes claras da imagem em
+  direção ao Center (ou para fora, com Rays Length negativo); "Dark Rays" faz o contrário: sombras que escorrem das
+  partes escuras.
+
+  DE ONDE VEIO (tools/srays/benchmark): a definição `Rays` e o `layout_effect (Light_Rays|Dark_Rays Rays)` (texto na
+  sapphire_ae.dll, `python ../../sapphire/extrair.py Rays`, `rays_rgba_common`), com as primitivas já medidas no
+  S_Hotspots (`hotspots`) e no S_EdgeRays (`blur_warp_bidirectional`, `simplex_noise`, `noise`, o desfoque de 3 caixas),
+  conferidas no After Effects 2023 (`modelo.py`):
+
+      source = Fonte (Opacity: Normal = pré-multiplicada; All Opaque = cor reta e opaca; As Premult = cor reta)
+      s, t   = source e Threshold + Threshold Add Color (8 bits);  Dark Rays: 1 − source e 1 − t
+      hots3  = hotspots(interp(s, alfa, Rays From Alpha), t) = c · Σ máx(c − t, 0) / Σ máx(c, 0)
+      hots1  = 0,3125 R + 0,5 G + 0,1875 B de hots3
+      gen    = Shimmer · (Use Source Chroma · (1 − Rays From Alpha) ≠ 0 ? interp(hots1, hots3, Use Source Chroma) : hots1)
+      rays   = blur_warp_bidirectional (a média de gen na reta de xy até c + (xy − c)·(1 − L), pesos pelo Bias, com
+               Reverse) × Rays Brightness (Dark Rays: Rays Darkness); L = Rays Length · Length R/G/B (Dark: 1/L
+               reescalado para o mesmo módulo)
+      rays   = (Rays Color · rays, alfa = máx(r, g, b) · Affect Alpha) · atmosfera, depois Blur Rays (3 caixas)
+      saída  = edge_rays_rgba_combine: screen(Background·Bg Brightness ⊕ Fonte·Source Opacity, rays), ou com Rays Under
+               Source a fonte por cima; Dark Rays: 1 − screen(1 − fonte, rays · (1 − Rays Color))
+
+  O Shimmer (o `noise` do S_TexturePlasma, Shift/Speed em px · 2/W), a atmosfera (o simplex 3D do Sapphire com as
+  tabelas de assets/ssimplex/tabelas.png) e o Rays Res (a fonte em média 2×2 por nível, os raios voltando 2× linear)
+  são os do S_EdgeRays — ver o cabeçalho de sapphire-edge-rays.xml.
+
+  MEDIDO: ver tools/srays/benchmark/LEIAME.md.
+
+  COMO É FEITO AQUI (o buffer do motor é RGBA8: cada valor vai como os 32 bits do float):
+    0, 1   mH, mV     a máscara (Matte from Layer) desfocada em x e em y, no nível do Rays Res
+    2      gR, gG, gB gen (limiar × Shimmer) de cada canal, no nível
+    3      rR, rG, rB os raios de cada canal (um só quando os comprimentos são iguais e não há cor por canal)
+    4      kR, kG, kB os raios ampliados à resolução da camada × atmosfera
+    5, 6   r*, k*     o Blur Rays em x e em y
+    7      a cor, o alfa e a composição.
+
+  O QUE NÃO ENTROU: Matte from Path, Mocha, Center Uses Mocha e o desenho do Show Center (é só o alvo na tela do AE).
+  O Matte from Layer (Luma/Color/Alpha, Blur Matte, Invert Matte) segue a receita, mas não foi medido no AE.
+  Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.srays"
+    alcance="uv:1"
+    name="S_Rays"
+    name-en="S_Rays"
+    desc="Sapphire's Rays: light rays streaming from the bright parts of the image toward a center (or shadows from the dark parts), with shimmering brightness and a haze that breaks the rays, as in After Effects."
+    desc-en="Sapphire's Rays: light rays streaming from the bright parts of the image toward a center (or shadows from the dark parts), with shimmering brightness and a haze that breaks the rays, as in After Effects."
+    category="stylize"
+    pontos="camada"
+    tags="s_rays,rays,raios,luz,light,god rays,dark rays,sombra,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="tabRuido" src="image" files="filmdamage/tabelas.png" />
+        <texture id="tabSimplex" src="image" files="ssimplex/tabelas.png" />
+        <texture id="mH" src="buffer" />
+        <texture id="mV" src="buffer" />
+        <texture id="gR" src="buffer" />
+        <texture id="gG" src="buffer" />
+        <texture id="gB" src="buffer" />
+        <texture id="rR" src="buffer" />
+        <texture id="rG" src="buffer" />
+        <texture id="rB" src="buffer" />
+        <texture id="kR" src="buffer" />
+        <texture id="kG" src="buffer" />
+        <texture id="kB" src="buffer" />
+
+        <texture id="bgImg" src="layer" label="Background" empty="transparent" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="raysLength" label="Rays Length" default="0.25" min="-5.0" max="1.0" step="0.01" snap="0.25" />
+        <slider id="lengthRed" label="Length Red" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="lengthGreen" label="Length Green" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="lengthBlue" label="Length Blue" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="reverseRays" label="Reverse Rays" default="0.0" min="0.0" max="2.0" step="0.02" snap="0.0" />
+        <selector id="effect" label="Effect" default="0" options="Rays|Dark Rays" />
+        <slider id="raysBrightness" label="Rays Brightness" default="3.0" min="0.0" max="20.0" step="0.01" snap="3.0" />
+        <slider id="raysDarkness" label="Rays Darkness" default="3.0" min="0.0" max="20.0" step="0.01" snap="3.0" />
+        <slider id="blurRays" label="Blur Rays" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="blurRaysRelX" label="Blur Rays Rel X" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="blurRaysRelY" label="Blur Rays Rel Y" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <color id="raysColor" label="Rays Color" default="#FFFFFF" />
+        <color id="darkRaysColor" label="Dark Rays Color" default="#000000" />
+        <slider id="biasOuterBright" label="Bias Outer Bright" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <selector id="raysRes" label="Rays Res" default="0" options="Full|Half|Quarter" />
+        <slider id="threshold" label="Threshold" default="0.5" min="0.0" max="2.0" step="0.01" snap="0.5" />
+        <color id="thresholdAddColor" label="Threshold Add Color" default="#000000" />
+
+        <slider id="shimmerAmp" group="Shimmer" label="Shimmer Amp" default="0.5" min="0.0" max="5.0" step="0.01" snap="0.5" />
+        <slider id="shimmerFreq" group="Shimmer" label="Shimmer Freq" default="40.0" min="0.1" max="50.0" step="0.1" snap="40.0" />
+        <slider id="shimmerSeed" group="Shimmer" label="Shimmer Seed" default="0.123" min="0.0" max="10.0" step="0.001" />
+        <slider id="shimmerShiftX" group="Shimmer" label="Shimmer Shift X" default="0.0" min="-2000.0" max="2000.0" step="0.1" snap="0.0" />
+        <slider id="shimmerShiftY" group="Shimmer" label="Shimmer Shift Y" default="0.0" min="-2000.0" max="2000.0" step="0.1" snap="0.0" />
+        <slider id="shimmerSpeedX" group="Shimmer" label="Shimmer Speed X" default="0.0" min="-2000.0" max="2000.0" step="0.1" snap="0.0" />
+        <slider id="shimmerSpeedY" group="Shimmer" label="Shimmer Speed Y" default="0.0" min="-2000.0" max="2000.0" step="0.1" snap="0.0" />
+
+        <slider id="atmosphereAmp" group="Atmosphere" label="Atmosphere Amp" default="0.0" min="0.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="atmosphereFreq" group="Atmosphere" label="Atmosphere Freq" default="1.0" min="0.1" max="20.0" step="0.01" snap="1.0" />
+        <slider id="atmosphereDetail" group="Atmosphere" label="Atmosphere Detail" default="0.6" min="0.0" max="1.0" step="0.01" snap="0.6" />
+        <slider id="atmosphereSpeed" group="Atmosphere" label="Atmosphere Speed" default="1.0" min="-5.0" max="5.0" step="0.01" snap="1.0" />
+
+        <slider id="affectAlpha" label="Affect Alpha" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="raysFromAlpha" label="Rays From Alpha" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="raysUnderSource" label="Rays Under Source" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="sourceOpacity" label="Source Opacity" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="bgBrightness" label="Bg Brightness" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="useSourceChroma" label="Use Source Chroma" default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+
+        <texture id="maskImg" src="layer" group="Matte" label="Matte from Layer" empty="transparent" />
+        <selector id="matteType" group="Matte" label="Matte Type" default="0" options="Luma|Color|Alpha" />
+        <slider id="blurMatte" group="Matte" label="Blur Matte" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <switch id="invertMatte" group="Matte" label="Invert Matte" default="false" />
+    </params>
+
+    <passes>
+        <pass target="mH" skipIfZero="blurMatte" />              <!-- 0: a máscara desfocada em x -->
+        <pass target="mV" skipIfZero="blurMatte" />              <!-- 1: em y -->
+        <pass target="gR,gG,gB" />                              <!-- 2: gen (limiar × Shimmer) -->
+        <pass target="rR,rG,rB" />                              <!-- 3: os raios -->
+        <pass target="kR,kG,kB" />                              <!-- 4: ampliados × atmosfera -->
+        <pass target="rR,rG,rB" skipIfZero="blurRays" />        <!-- 5: Blur Rays em x -->
+        <pass target="kR,kG,kB" skipIfZero="blurRays" />        <!-- 6: Blur Rays em y -->
+        <pass />                                                <!-- 7: a cor e a composição -->
+    </passes>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;
+const int MAX_AMOSTRAS = 1000;      // o teto de amostras de uma reta (o do código)
+// fragColor1 e fragColor2 (os alvos 2 e 3 de `target="rR,rG,rB"`) vêm declarados pelo prelúdio
+
+// Os sliders do Sapphire chegam em ponto fixo 16.16, arredondados (medido no S_PsykoStripes e aqui).
+float fixo(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+// 2^k exato (o exp2 da GPU não garante).
+float pot2(int k) { return intBitsToFloat((127 + k) << 23); }
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (as medidas em px são da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+int gNivel;        // Rays Res: 0, 1 ou 2 (a conta roda em 1/2^nível)
+ivec2 gNl;         // a camada no nível
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+    gDePe = acEntradaDePe == 1;
+    gNivel = clamp(raysRes, 0, 2);
+    // No play/arraste (`acRascunho`) os raios vão pelo menos em Half, como a qualidade Rascunho do AE: 1/4 dos pixels e
+    // retas com metade das amostras (147 → 34 ms em 1080p na GPU do PC). Parado e na exportação, a conta inteira.
+    if (acRascunho == 1) gNivel = max(gNivel, 1);
+    gNl = max(gN >> gNivel, ivec2(1));
+}
+
+// Pixel q da IMAGEM (linha 0 em cima) numa grade de altura ny <-> texel do buffer.
+ivec2 texelDe(ivec2 q, int ny) { return gInicio + ivec2(q.x, gDePe ? ny - 1 - q.y : q.y); }
+ivec2 imagemDe(ivec2 t, int ny) { ivec2 q = t - gInicio; if (gDePe) q.y = ny - 1 - q.y; return q; }
+bool dentro(ivec2 q, ivec2 n) { return q.x >= 0 && q.y >= 0 && q.x < n.x && q.y < n.y; }
+
+/** Espelha o índice repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+// ---- números em buffers de 8 bits: o float inteiro (os 4 bytes) ------------------------------
+vec4 gravarFloat(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+// ---- o núcleo das três caixas (o do S_Hotspots e do S_EdgeColorize) ---------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** Subpixel: a largura a + f mistura os núcleos de a e a + 1. */
+float pesoDoBlur(int d, float w) {
+    int a = int(floor(w));
+    float f = w - float(a);
+    float k = pesoDasCaixas(d, a);
+    return f > 0.0 ? k + (pesoDasCaixas(d, a + 1) - k) * f : k;
+}
+
+// ---- a fonte --------------------------------------------------------------------------------
+// Opacity (medido): Normal = pré-multiplicada; As Premult = a cor reta tomada como pré-multiplicada; All Opaque = cor
+// reta e alfa 1.
+vec4 fonteEm(ivec2 q) {
+    vec4 s = texelFetch(inputImg, texelDe(q, gN.y), 0);
+    if (opacity == 1) return vec4(s.rgb * s.a, s.a);
+    if (opacity == 2) return s;
+    return vec4(s.rgb, 1.0);
+}
+
+/** A fonte no nível: a média do bloco 2^nível × 2^nível (a média 2×2 de cada nível). */
+vec4 fonteNivel(ivec2 q) {
+    if (gNivel == 0) return fonteEm(q);
+    int s = 1 << gNivel;
+    vec4 soma = vec4(0.0);
+    for (int j = 0; j < s; j++) for (int i = 0; i < s; i++) soma += fonteEm(q * s + ivec2(i, j));
+    return soma / float(s * s);
+}
+
+bool escuros() { return effect == 1; }
+
+// ---- a máscara (Matte from Layer) ----------------------------------------------------------
+bool temMascara() { return textureSize(maskImg, 0).x > 1; }
+bool mascaraDeCor() { return temMascara() && matteType == 1; }
+
+vec3 mascaraCheia(ivec2 q) {
+    vec4 m = texture(maskImg, (vec2(texelDe(q, gN.y)) + 0.5) / vec2(gT));
+    vec3 c = m.rgb * m.a;
+    vec3 v = matteType == 1 ? c : vec3(matteType == 2 ? m.a : (0.3125 * c.r + 0.5 * c.g) + 0.1875 * c.b);
+    return invertMatte ? 1.0 - v : v;
+}
+
+vec3 mascaraNivel(ivec2 q) {
+    if (gNivel == 0) return mascaraCheia(q);
+    int s = 1 << gNivel;
+    vec3 soma = vec3(0.0);
+    for (int j = 0; j < s; j++) for (int i = 0; i < s; i++) soma += mascaraCheia(q * s + ivec2(i, j));
+    return soma / float(s * s);
+}
+
+// o blur da máscara é sem subpixel (a largura arredonda), em px do nível
+int larguraDaMascara() { return int(clamp(floor(blurMatte * gEscala / float(1 << gNivel) + 0.5), 0.0, LARGURA_MAX)); }
+
+vec3 mascaraX(ivec2 q) {
+    int n = larguraDaMascara();
+    vec3 soma = vec3(0.0);
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k != 0.0) soma += k * mascaraNivel(ivec2(espelhar(q.x + d, gNl.x), q.y));
+    }
+    return soma;
+}
+
+vec3 mascaraY(ivec2 q) {
+    int n = larguraDaMascara();
+    vec3 soma = vec3(0.0);
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k != 0.0) soma += k * texelFetch(mH, texelDe(ivec2(q.x, espelhar(q.y + d, gNl.y)), gNl.y), 0).rgb;
+    }
+    return soma;
+}
+
+/** A máscara no pixel q do nível (1 sem camada). */
+vec3 mascaraEm(ivec2 q) {
+    if (!temMascara()) return vec3(1.0);
+    return larguraDaMascara() > 0 ? texelFetch(mV, texelDe(q, gNl.y), 0).rgb : mascaraNivel(q);
+}
+
+// ---- o limiar (hotspots, o do S_Hotspots) -----------------------------------------------------
+/** Use Source Chroma · (1 − Rays From Alpha) ≠ 0 (ou a máscara de cor): os raios saem com a cor de cada canal. */
+bool usaCor() { return mascaraDeCor() || fixo(useSourceChroma) * (1.0 - fixo(raysFromAlpha)) != 0.0; }
+
+/** gen de rays_rgba_common sem o Shimmer, no pixel q do nível. */
+vec3 limiar(ivec2 q) {
+    vec4 S = fonteNivel(q);
+    bool esc = escuros();
+    vec3 c = esc ? 1.0 - S.rgb : S.rgb;
+    c = c + (vec3(S.a) - c) * fixo(raysFromAlpha);
+    // Threshold + Threshold Add Color (a cor em 8 bits, meio para cima)
+    vec3 t = fixo(threshold) + floor(thresholdAddColor.rgb * 255.0 + 0.5) / 255.0;
+    if (esc) t = 1.0 - t;
+    float e = (max(c.r - t.r, 0.0) + max(c.g - t.g, 0.0)) + max(c.b - t.b, 0.0);
+    float soma = (max(c.r, 0.0) + max(c.g, 0.0)) + max(c.b, 0.0);
+    vec3 h3 = (e > 0.0 && soma > 0.0) ? c * e / soma : vec3(0.0);
+    float h1 = (0.3125 * h3.r + 0.5 * h3.g) + 0.1875 * h3.b;
+    if (!usaCor()) return vec3(h1);
+    // Use Source Chroma acima de 1 leva um canal abaixo de 0: o AE não escurece com ele (medido: croma2)
+    return max(vec3(h1) + (h3 - vec3(h1)) * fixo(useSourceChroma), 0.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O `noise` do Sapphire (o do S_TexturePlasma e do S_PsykoBlobs): o hash da tabela assets/filmdamage/tabelas.png,
+// linha 6 (cada número de 32 bits em dois texels da mesma coluna, bytes 0-2 em RGB e o byte 3 no R da linha de baixo).
+// ---------------------------------------------------------------------------------------------------------
+uint ler32(int x, int linha) {
+    uvec3 a = uvec3(floor(texelFetch(tabRuido, ivec2(x, linha), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabRuido, ivec2(x, linha + 1), 0).r * 255.0 + 0.5));
+    return a.x | (a.y << 8) | (a.z << 16) | (b << 24);
+}
+
+uint rodadas(uint c) {
+    for (int i = 0; i < 4; i++) c = (c >> 8) + ler32(int(c & 255u), 6);
+    return c;
+}
+
+float valorDaLinha(uint linha, int coluna) {
+    uint h = rodadas(linha + uint(coluna));
+    return float(int(h & 0x1fffu) - 4096) * (1.0 / 4096.0);
+}
+
+float c3(float x) { return x >= 3.0 ? x * (x - 1.0) * (x - 2.0) * (1.0 / 6.0) : 0.0; }
+
+float nucleo(int d, int k) {
+    int n = 1 << k;
+    int m = d + 2 * (n - 1);
+    int topo = 4 * (n - 1);
+    if (m < 0 || m > topo) return 0.0;
+    m = min(m, topo - m);
+    return (c3(float(m + 3)) - 4.0 * c3(float(m - n + 3))) * pot2(-3 * k);
+}
+
+struct Eixo { int L; float lo; float hi; int X0; };
+
+Eixo eixo(int lado, float lo, float hi) {
+    int X0 = int(floor(lo)) - 1;
+    int X1 = int(ceil(hi)) + 1;
+    if (X1 - X0 + 1 > lado) X1 = X0 + lado - 1;
+    bool anda = hi - lo > 0.0;
+    int L = 0;
+    for (int k = 0; k < 30; k++) {
+        if (!anda || 2 * (X1 - X0 + 1) - 3 > lado) break;
+        lo += lo; hi += hi;
+        X0 = int(floor(lo)) - 1;
+        X1 = int(ceil(hi)) + 1;
+        L++;
+    }
+    return Eixo(L, lo, hi, X0);
+}
+
+void posicao(int i, int n, Eixo e, out int c, out float f) {
+    int r = 2 * e.X0 + 1;
+    float ini = (e.lo + e.lo) - float(r);
+    float fim = (e.hi + e.hi) - float(r);
+    float passo = (fim - ini) / float(n);
+    float d = passo * 2.0;
+    float P = ini;
+    int m = i >> 1;
+    const int TOPO = 1 << 24;
+    for (int k = 0; k < 64 && m > 0; k++) {
+        uint bits = floatBitsToUint(P);
+        int ex = int((bits >> 23) & 255u) - 127;
+        int Pu = int((bits & 0x7fffffu) | 0x800000u);
+        float x = d * pot2(23 - ex);
+        float sf = floor(x);
+        float fr = x - sf;
+        int su = int(sf);
+        if (fr == 0.5) {
+            if ((Pu & 1) == 1) {
+                int Pn = Pu + su + ((Pu + su) & 1);
+                if (Pn >= TOPO) { P = P + d; m--; continue; }
+                Pu = Pn; m--;
+                if (m == 0) { P = float(Pu) * pot2(ex - 23); break; }
+            }
+            su += su & 1;
+        } else if (fr > 0.5) su++;
+        su = max(su, 1);
+        int dentroDaFaixa = max(0, (TOPO - Pu + su - 1) / su - 1);
+        if (m <= dentroDaFaixa) { P = float(Pu + m * su) * pot2(ex - 23); m = 0; }
+        else { P = float(Pu + dentroDaFaixa * su) * pot2(ex - 23); m -= dentroDaFaixa; P = P + d; m--; }
+    }
+    float pos = (i & 1) == 0 ? P : passo + P;
+    float fl = floor(pos);
+    c = r + int(fl);
+    f = pos - fl;
+}
+
+void pesos(int c, float f, int k, out int i0, out float w[5]) {
+    int n = 1 << k;
+    i0 = -((2 * (n - 1) - c) >> k);
+    for (int u = 0; u < 5; u++) {
+        int b = n * (i0 + u);
+        w[u] = (1.0 - f) * nucleo(c - b, k) + f * nucleo(c + 1 - b, k);
+    }
+}
+
+float vies(int c, float f, int L) {
+    int F = L + 1;
+    float tot = 0.0;
+    for (int l = 1; l <= F; l++) {
+        int k = F - l;
+        int n = 1 << k;
+        float s = 0.0;
+        for (int lado = 0; lado < 2; lado++) {
+            int cc = c + lado;
+            int t0 = -((2 * (n - 1) - cc) >> (k + 1));
+            float soma = 0.0;
+            for (int u = 0; u < 3; u++) soma += nucleo(cc - 2 * n * (t0 + u), k);
+            s += (lado == 0 ? 1.0 - f : f) * soma;
+        }
+        tot += s * (l <= L ? 0.5 : 1.0);
+    }
+    return tot * (1.0 / 16384.0);
+}
+
+/** O `noise` (0..1), 1 oitava, no pixel p (do canto de cima) de uma imagem W × H; (ox, oy) = o shift (largura = 2,
+ *  y para baixo). */
+float ruidoDoSapphire(ivec2 p, int W, int H, float freq, float semente, float ox, float oy) {
+    float a = float(H) / float(W);
+    float fx = freq * 2.0;
+    float fy = freq * 2.0;
+    int sem0 = int(4096.0 * semente);
+    float Nx = W > 4 ? min(abs(fx), float((W - 4) >> 1)) : 0.0;
+    float Ny = H > 4 ? min(abs(fy), float(H - 4) / (2.0 * a)) : 0.0;
+    Eixo ex = eixo(W, (-1.0 - ox) * Nx, Nx * (1.0 - ox));
+    Eixo ey = eixo(H, -(a + oy) * Ny, Ny * (a - oy));
+    int cx, cy; float tx, ty;
+    posicao(p.x, W, ex, cx, tx);
+    posicao(p.y, H, ey, cy, ty);
+    float s = 0.0;
+    if (min(ex.L, ey.L) >= 0) {
+        int ix, iy;
+        float wx[5], wy[5];
+        pesos(cx, tx, ex.L + 1, ix, wx);
+        pesos(cy, ty, ey.L + 1, iy, wy);
+        uint sem = uint(sem0);
+        for (int v = 0; v < 5; v++) {
+            if (wy[v] == 0.0) continue;
+            uint linha = rodadas((uint(-(iy + v)) << 4) ^ sem);
+            float sl = 0.0;
+            for (int u = 0; u < 5; u++) {
+                if (wx[u] == 0.0) continue;
+                sl += wx[u] * valorDaLinha(linha, ix + u);
+            }
+            s += wy[v] * sl;
+        }
+    }
+    return 0.5 * s + 0.5 + vies(cx, tx, ex.L) + vies(cy, ty, ey.L);
+}
+
+/** O fator do Shimmer: 1 + amp/2 − amp · noise. Shift e Speed chegam em px e viram px · 2/W. */
+float shimmer(ivec2 q) {
+    float amp = fixo(shimmerAmp);
+    if (amp == 0.0) return 1.0;
+    float k = 2.0 / (float(gN.x) / gEscala);
+    float ox = (fixo(shimmerShiftX) + acTime * fixo(shimmerSpeedX)) * k;
+    float oy = (fixo(shimmerShiftY) + acTime * fixo(shimmerSpeedY)) * k;
+    float n = ruidoDoSapphire(q, gNl.x, gNl.y, fixo(shimmerFreq), fixo(shimmerSeed), ox, oy);
+    return 1.0 + amp * 0.5 - amp * n;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O `simplex_noise` do Sapphire (0x1811576c0), com as tabelas de assets/ssimplex/tabelas.png.
+// ---------------------------------------------------------------------------------------------------------
+float gradS(int i) {
+    uvec3 a = uvec3(floor(texelFetch(tabSimplex, ivec2(i, 0), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabSimplex, ivec2(i, 1), 0).r * 255.0 + 0.5));
+    return uintBitsToFloat(a.x | (a.y << 8) | (a.z << 16) | (b << 24));
+}
+
+int permS(int m) { return int(floor(texelFetch(tabSimplex, ivec2(m & 255, 2), 0).r * 255.0 + 0.5)); }
+
+float cantoS(float dx, float dy, float dz, int h) {
+    float t = max(0.0, ((0.4 - dx * dx) - dy * dy) - dz * dz);
+    h &= 255;
+    return t * t * t * t * ((dx * gradS(h) + dy * gradS(h + 1)) + dz * gradS(h + 2));
+}
+
+/** Uma oitava. `vetor`: as oitavas que a DLL faz de 4 em 4 (o canto arredondado como x − (i − t)). */
+float oitavaS(vec3 p, int sd, bool vetor) {
+    const float F3 = 0.33333334;
+    const float G3 = 0.16666667;
+    float s = ((p.x + p.y) + p.z) * F3;
+    float i = floor(p.x + s), j = floor(p.y + s), k = floor(p.z + s);
+    float t = ((i + j) + k) * G3;
+    float x0, y0, z0;
+    if (vetor) { x0 = p.x - (i - t); y0 = p.y - (j - t); z0 = p.z - (k - t); }
+    else { x0 = (p.x - i) + t; y0 = (p.y - j) + t; z0 = (p.z - k) + t; }
+    int ii = int(i) & 255, jj = int(j) & 255, kk = int(k) & 255;
+    int i1, j1, k1, i2, j2, k2;
+    if (x0 < y0) {
+        i1 = 0; j2 = 1;
+        if (z0 <= y0) { j1 = 1; k1 = 0; i2 = z0 <= x0 ? 1 : 0; k2 = x0 < z0 ? 1 : 0; }
+        else { j1 = 0; k1 = 1; i2 = 0; k2 = 1; }
+    } else {
+        j1 = 0; i2 = 1;
+        if (y0 < z0) { j2 = 0; k2 = 1; i1 = z0 <= x0 ? 1 : 0; k1 = x0 < z0 ? 1 : 0; }
+        else { i1 = 1; k1 = 0; j2 = 1; k2 = 0; }
+    }
+    int h0 = permS(permS(permS(kk + sd) + jj + sd) + ii + sd);
+    int h1 = permS(i1 + ii + permS(j1 + jj + permS(k1 + kk + sd) + sd) + sd);
+    int h2 = permS(i2 + ii + permS(j2 + jj + permS(k2 + kk + sd) + sd) + sd);
+    int h3 = permS(ii + 1 + permS(jj + 1 + permS(kk + 1 + sd) + sd) + sd);
+    float n = cantoS(x0, y0, z0, h0);
+    n += cantoS((G3 + x0) - float(i1), (G3 + y0) - float(j1), (G3 + z0) - float(k1), h1);
+    n += cantoS((F3 + x0) - float(i2), (F3 + y0) - float(j2), (F3 + z0) - float(k2), h2);
+    n += cantoS(x0 - 0.5, y0 - 0.5, z0 - 0.5, h3);
+    return 296.82397 * n;
+}
+
+float simplexDoSapphire(vec3 p, int oitavas, float turb, int semente) {
+    // 1/Σ 0,5^i com 4 casas (a tabela da DLL)
+    const float AMP[9] = float[9](0.0, 1.0, 0.6667, 0.5714, 0.5333, 0.5161, 0.5079, 0.5039, 0.5019);
+    int sd = (semente & 255) ^ ((semente >> 8) & 255);
+    float ox = float((semente >> 5) & 31) * 0.77;
+    float oy = float(semente & 31) * 0.37;
+    float amps[8];
+    int n = 0;
+    float amp = AMP[clamp(oitavas, 0, 8)];
+    for (int k = 0; k < 8 && k < oitavas; k++) {
+        if (k > 0) { amp = amp * turb; if (amp < 0.001) break; }
+        amps[k] = amp; n++;
+    }
+    int nv = n & ~3;
+    float tot = 0.0, fr = 1.0;
+    for (int k = 0; k < 8 && k < n; k++) {
+        tot += amps[k] * oitavaS(vec3(p.x * fr + ox, p.y * fr + oy, p.z * fr), sd, k < nv);
+        fr *= 2.0;
+    }
+    return tot;
+}
+
+/** RAYS_ATMOSPHERE no pixel q da camada (xy do Sapphire no centro do pixel, y para cima). */
+float atmosfera(ivec2 q) {
+    float amp = fixo(atmosphereAmp);
+    if (amp == 0.0) return 1.0;
+    float fr = fixo(atmosphereFreq);
+    float X = (float(q.x) + 0.5) / float(gN.x) * 2.0 - 1.0;
+    float Y = (1.0 - (float(q.y) + 0.5) / float(gN.y) * 2.0) * (float(gN.y) / float(gN.x));
+    float z = fixo(atmosphereSpeed) * (acTime + 1.0) * 0.1;
+    int sem = int(4096.0 * fixo(shimmerSeed));
+    return 1.0 - simplexDoSapphire(vec3(fr * X, fr * Y, z), 8, fixo(atmosphereDetail), sem) * amp;
+}
+
+// ---- os raios (blur_warp_bidirectional) ------------------------------------------------------
+// gen (× a máscara do canal c) no pixel do nível; fora da camada vale 0.
+float amostra(int x, int y, int c) {
+    if (x < 0 || y < 0 || x >= gNl.x || y >= gNl.y) return 0.0;
+    ivec2 t = texelDe(ivec2(x, y), gNl.y);
+    float e = lerFloat(c == 0 ? texelFetch(gR, t, 0) : (c == 1 ? texelFetch(gG, t, 0) : texelFetch(gB, t, 0)));
+    if (temMascara()) {
+        vec3 m = larguraDaMascara() > 0 ? texelFetch(mV, t, 0).rgb : mascaraNivel(ivec2(x, y));
+        e *= c == 0 ? m.r : (c == 1 ? m.g : m.b);
+    }
+    return e;
+}
+
+/** A média ponderada de gen na reta de (x0, y0) até (x1, y1): passos inteiros no eixo maior, bilinear no menor,
+ *  as pontas pesando a fração da reta que cai nelas, o peso indo de w0 (ponta "de") a w1 no `meio` e a w2 no fim. */
+float reta(float x0, float y0, float x1, float y1, float w0, float w1, float w2, float meio, int c, ivec2 q) {
+    float dx = x1 - x0, dy = y1 - y0;
+    if (dx == 0.0 && dy == 0.0) return amostra(q.x, q.y, c);
+    bool emx = abs(dx) >= abs(dy);
+    float u0 = emx ? x0 : y0, u1 = emx ? x1 : y1, t0 = emx ? y0 : x0, t1 = emx ? y1 : x1;
+    bool sobe = u1 - u0 > 0.0;
+    float a = sobe ? floor(u0) : ceil(u0);
+    float b = sobe ? ceil(u1) : floor(u1);
+    float fa = abs(u0 - a), fb = abs(b - u1);
+    float passo = sobe ? 1.0 : -1.0;
+    int n = int(min(abs(b - a) + 1.0, float(MAX_AMOSTRAS)));
+    float du = u1 - u0;
+    float incl = du != 0.0 ? (t1 - t0) / du : 0.0;
+    float soma = 0.0, ps = 0.0;
+    for (int k = 0; k < MAX_AMOSTRAS; k++) {
+        if (k >= n) break;
+        float u = a + passo * float(k);
+        float t = t0 + (u - u0) * incl;
+        float f = float(k) / float(n);
+        float w = f < meio ? w0 + (w1 - w0) * f / max(meio, 1e-9) : w1 + (w2 - w1) * (f - meio) / max(1.0 - meio, 1e-9);
+        if (k == 0) w *= 1.0 - fa;
+        if (k == n - 1) w *= 1.0 - fb;
+        if (n == 1) w = 1.0;
+        float tf = floor(t), ft = t - tf;
+        int iu = int(u), it = int(tf);
+        float v0 = emx ? amostra(iu, it, c) : amostra(it, iu, c);
+        float v1 = emx ? amostra(iu, it + 1, c) : amostra(it + 1, iu, c);
+        soma += (v0 * (1.0 - ft) + v1 * ft) * w;
+        ps += w;
+    }
+    return ps != 0.0 ? soma / ps : 0.0;
+}
+
+/** Os comprimentos de cada canal (RAYS_LENGTH). */
+vec3 comprimentos() {
+    vec3 L = fixo(raysLength) * vec3(fixo(lengthRed), fixo(lengthGreen), fixo(lengthBlue));
+    if (escuros() && L.x != 0.0 && L.y != 0.0 && L.z != 0.0) {
+        vec3 inv = 1.0 / L;
+        L = inv * (length(L) / length(inv));
+    }
+    return L;
+}
+
+float raio(ivec2 q, float L, int c) {
+    vec2 cc = center * vec2(gN) - 0.5;
+    float s = float(1 << gNivel);
+    cc = (cc + 0.5) / s - 0.5;
+    vec2 p = vec2(q);
+    float rel = fixo(reverseRays);
+    float rev = min(1.0, -L * rel);
+    vec2 p1 = (p - cc) * (1.0 - L) + cc;
+    vec2 p0 = (p - cc) * (1.0 - rev) + cc;
+    float b = fixo(biasOuterBright);
+    float w0 = rel != 0.0 ? b : 1.0 - b, w1 = rel != 0.0 ? 1.0 - b : b, w2 = b;
+    float meio = rel != 0.0 ? rel / (rel + 1.0) : 1.0;
+    return reta(p0.x, p0.y, p1.x, p1.y, w0, w1, w2, meio, c, q) * fixo(escuros() ? raysDarkness : raysBrightness);
+}
+
+// ---- Rays Res: os raios do nível ampliados 2× (linear) a cada nível ---------------------------
+float raioNoNivel(int c, ivec2 p) {
+    ivec2 t = texelDe(clamp(p, ivec2(0), gNl - 1), gNl.y);
+    vec4 v = c == 0 ? texelFetch(rR, t, 0) : (c == 1 ? texelFetch(rG, t, 0) : texelFetch(rB, t, 0));
+    return lerFloat(v);
+}
+
+// o nível 1 (2 × o nível 2) no pixel p, bilinear (cv2.resize 2×: centro do pixel, borda presa)
+float nivel1(int c, ivec2 p) {
+    ivec2 n1 = gNl * 2;
+    p = clamp(p, ivec2(0), n1 - 1);
+    vec2 u = clamp((vec2(p) + 0.5) * 0.5 - 0.5, vec2(0.0), vec2(gNl - 1));
+    ivec2 i = ivec2(floor(u));
+    vec2 f = u - vec2(i);
+    ivec2 j = min(i + 1, gNl - 1);
+    float a = mix(raioNoNivel(c, i), raioNoNivel(c, ivec2(j.x, i.y)), f.x);
+    float b = mix(raioNoNivel(c, ivec2(i.x, j.y)), raioNoNivel(c, j), f.x);
+    return mix(a, b, f.y);
+}
+
+float raioCheio(int c, ivec2 q) {
+    if (gNivel == 0) return raioNoNivel(c, q);
+    // a grade de baixo: o próprio nível (Half) ou o nível 1 refeito do 2 (Quarter)
+    ivec2 nb = gNivel == 1 ? gNl : gNl * 2;
+    vec2 u = clamp((vec2(q) + 0.5) * 0.5 - 0.5, vec2(0.0), vec2(nb - 1));
+    ivec2 i = ivec2(floor(u));
+    vec2 f = u - vec2(i);
+    ivec2 j = min(i + 1, nb - 1);
+    float v00, v10, v01, v11;
+    if (gNivel == 1) {
+        v00 = raioNoNivel(c, i); v10 = raioNoNivel(c, ivec2(j.x, i.y));
+        v01 = raioNoNivel(c, ivec2(i.x, j.y)); v11 = raioNoNivel(c, j);
+    } else {
+        v00 = nivel1(c, i); v10 = nivel1(c, ivec2(j.x, i.y));
+        v01 = nivel1(c, ivec2(i.x, j.y)); v11 = nivel1(c, j);
+    }
+    return mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y);
+}
+
+// ---- Blur Rays (3 caixas, subpixel), em px da composição ----------------------------------------
+float larguraDosRaios(float rel) { return clamp(fixo(blurRays) * fixo(rel) * gEscala, 0.0, LARGURA_MAX); }
+
+float lerK(int c, ivec2 q) {
+    ivec2 t = texelDe(q, gN.y);
+    return lerFloat(c == 0 ? texelFetch(kR, t, 0) : (c == 1 ? texelFetch(kG, t, 0) : texelFetch(kB, t, 0)));
+}
+
+float lerR(int c, ivec2 q) {
+    ivec2 t = texelDe(q, gN.y);
+    return lerFloat(c == 0 ? texelFetch(rR, t, 0) : (c == 1 ? texelFetch(rG, t, 0) : texelFetch(rB, t, 0)));
+}
+
+float desfocaX(int c, ivec2 q) {
+    float w = larguraDosRaios(blurRaysRelX);
+    int n = int(ceil(w));
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDoBlur(d, w);
+        if (k != 0.0) soma += k * lerK(c, ivec2(espelhar(q.x + d, gN.x), q.y));
+    }
+    return soma;
+}
+
+float desfocaY(int c, ivec2 q) {
+    float w = larguraDosRaios(blurRaysRelY);
+    int n = int(ceil(w));
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDoBlur(d, w);
+        if (k != 0.0) soma += k * lerR(c, ivec2(q.x, espelhar(q.y + d, gN.y)));
+    }
+    return soma;
+}
+
+bool umCanal() {
+    vec3 L = comprimentos();
+    return L.x == L.y && L.y == L.z && !usaCor();
+}
+
+// ---- a composição (edge_rays_rgba_combine) ---------------------------------------------------
+vec4 tela(vec4 a, vec4 b) { return a + b - a * b; }
+vec4 sobre(vec4 fundo, vec4 frente) { return frente + fundo * (1.0 - frente.a); }
+vec3 tela3(vec3 a, vec3 b) { return a + b - a * b; }
+
+bool temFundo() { return textureSize(bgImg, 0).x > 1; }
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 ql = imagemDe(t, gNl.y);
+    bool foraDoNivel = !dentro(ql, gNl);
+    ivec2 q = imagemDe(t, gN.y);
+    bool fora = !dentro(q, gN);
+    fragColor1 = vec4(0.0); fragColor2 = vec4(0.0);
+
+    if (acPass == 0) { fragColor = (foraDoNivel || !temMascara()) ? vec4(0.0) : vec4(mascaraX(ql), 1.0); return; }
+    if (acPass == 1) { fragColor = (foraDoNivel || !temMascara()) ? vec4(0.0) : vec4(mascaraY(ql), 1.0); return; }
+    if (acPass == 2) {
+        if (foraDoNivel) { fragColor = fragColor1 = fragColor2 = gravarFloat(0.0); return; }
+        vec3 g = limiar(ql) * shimmer(ql);
+        fragColor = gravarFloat(g.r); fragColor1 = gravarFloat(g.g); fragColor2 = gravarFloat(g.b);
+        return;
+    }
+    if (acPass == 3) {
+        if (foraDoNivel) { fragColor = fragColor1 = fragColor2 = gravarFloat(0.0); return; }
+        vec3 L = comprimentos();
+        float r = raio(ql, L.x, 0);
+        if (umCanal()) { fragColor = fragColor1 = fragColor2 = gravarFloat(r); return; }
+        fragColor = gravarFloat(r);
+        fragColor1 = gravarFloat(raio(ql, L.y, 1));
+        fragColor2 = gravarFloat(raio(ql, L.z, 2));
+        return;
+    }
+    if (acPass == 4) {
+        if (fora) { fragColor = fragColor1 = fragColor2 = gravarFloat(0.0); return; }
+        float A = atmosfera(q);
+        float r = raioCheio(0, q) * A;
+        if (umCanal()) { fragColor = fragColor1 = fragColor2 = gravarFloat(r); return; }
+        fragColor = gravarFloat(r);
+        fragColor1 = gravarFloat(raioCheio(1, q) * A);
+        fragColor2 = gravarFloat(raioCheio(2, q) * A);
+        return;
+    }
+    if (acPass == 5 || acPass == 6) {
+        if (fora) { fragColor = fragColor1 = fragColor2 = gravarFloat(0.0); return; }
+        bool x = acPass == 5;
+        float r = x ? desfocaX(0, q) : desfocaY(0, q);
+        if (umCanal()) { fragColor = fragColor1 = fragColor2 = gravarFloat(r); return; }
+        fragColor = gravarFloat(r);
+        fragColor1 = gravarFloat(x ? desfocaX(1, q) : desfocaY(1, q));
+        fragColor2 = gravarFloat(x ? desfocaX(2, q) : desfocaY(2, q));
+        return;
+    }
+
+    // ---- 7: a cor, o alfa e a composição ----
+    vec4 s0 = texelFetch(inputImg, t, 0);
+    if (fora) { fragColor = s0; return; }
+
+    vec3 r3 = vec3(lerK(0, q), lerK(1, q), lerK(2, q));
+    // Medido: a cor vale em 8 bits. Dark Rays usa o Rays Color dele (preto de fábrica).
+    vec3 cor = floor((escuros() ? darkRaysColor.rgb : raysColor.rgb) * 255.0 + 0.5) / 255.0;
+    vec3 rc = r3 * cor;
+    vec4 R = vec4(rc, max(max(rc.r, rc.g), rc.b) * fixo(affectAlpha));
+    vec4 S = fonteEm(q);
+    vec4 ss = S * fixo(sourceOpacity);
+    vec3 rd = r3 * (1.0 - cor);                 // rays_dark
+    float sob = fixo(raysUnderSource);
+    vec4 over, under;
+    vec3 over2, under2;
+    if (temFundo()) {
+        vec4 b = texture(bgImg, (vec2(t) + 0.5) / vec2(gT));
+        vec4 bs = vec4(b.rgb * b.a * fixo(bgBrightness), b.a);
+        vec4 cbs = sobre(bs, ss);
+        over = tela(cbs, R);
+        under = sobre(tela(bs, R), ss);
+        over2 = 1.0 - tela3(1.0 - cbs.rgb, rd);
+        under2 = sobre(vec4(1.0 - tela3(1.0 - bs.rgb, rd), 1.0), ss).rgb;
+    } else {
+        over = tela(ss, R);
+        under = sobre(R, ss);
+        over2 = 1.0 - tela3(1.0 - ss.rgb, rd);
+        under2 = sobre(vec4(1.0 - rd, 1.0), ss).rgb;
+    }
+    vec4 d0 = mix(over, under, sob);
+    if (escuros()) d0 = vec4(mix(over2, under2, sob), d0.a);
+
+    // a saída pré-multiplicada vira cor reta, presa em 0..1, em níveis inteiros como o AE de 8 bpc. Com As Premult o
+    // AE a devolve como está, já tomada como reta (medido: c_alfa_o3, raios sobre a parte transparente; o S_Hotspots idem)
+    d0 = clamp(d0, 0.0, 1.0);
+    float a = d0.a;
+    vec3 reta = opacity == 2 ? d0.rgb : (a > 0.0 ? min(d0.rgb / a, vec3(1.0)) : vec3(0.0));
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, a);
+}
+]]></shader>
+</effect>

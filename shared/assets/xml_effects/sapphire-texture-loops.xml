@@ -1,0 +1,589 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_TEXTURELOOPS — o Texture Loops do Sapphire (Boris FX), igual ao do After Effects
+  ============================================================================
+
+  Pedido do snow (13/11/2026): "faça o texture loops 100% igual do after effects".
+
+  DE ONDE VEIO (tools/stextureloops): a definição do efeito está em texto na sapphire_ae.dll (`Texture_Loops`,
+  `loops_tex` e `dest_combine_texture_with_bg`) e cada primitiva compilada dela já tinha sido lida ou medida noutro
+  efeito do Sapphire:
+      freq  = Frequency · (Rel X, 1)
+      nK    = noise(freq · LoopsK Freq, 1 oitava, Shift, Seed + 0 | 100 | 200)
+      fase  = Phase Start + Phase Speed · tempo;  scale = 1 / Softness;  offK = scale · (Thickness + LoopsK Thick − 1) + 0,5
+      rK    = clamp(bounce((nK − fase) · 2 · Loop Freq, 1) · scale + offK, 0, 1)
+      cK    = blur(rK, Smooth, Triangle) · LoopsK Color · LoopsK Bright
+      pic0  = Add c3 + c2 + c1 | Screen screen(screen(c3, c2), c1) | Diff |(|c3 − c2|) − c1| |
+              Comp interp(interp(c3, Loops2 Color, r2), Loops1 Color, r1)
+      pic1  = Invert ? 1 − pic0 : pic0
+      tex   = sat_scale(interp(Color0 + Offset0, Color1 · Brightness1, pic1), Saturation)
+      saída = Combine(tex, fonte · Bg Brightness)
+  - `noise`: o do S_TexturePlasma (fnoise.c, a pirâmide de B-spline; aqui pixel a pixel, conferido a 1e-7).
+  - `bounce`: a dobra em triângulo (S_TexturePlasma); `sat_scale`: o do S_Hotspots, (5R + 8G + 3B)/16.
+  - `dest_combine_texture_with_bg` e os Opacity: os do S_TexturePlasma/S_TextureFlux.
+
+  Medido no After Effects (r1_16: 71 casos em 16 bpc; r3_8: 18 em 8 bpc; r4_16/r4_8: o tempo de 1,5 a 3 s):
+    * o Smooth (filtro 1 = Triangle) são DUAS caixas por eixo, em px da camada, com a borda espelhada e a largura
+      fracionária misturando ⌊w⌋ e ⌊w⌋ + 1 (Smooth 1 a 40 e 6,5: ≤ 0,2 nível);
+    * os sliders chegam em 16.16: o valor posto ARREDONDADO, o padrão do plugin CORTADO (Thickness e Phase Speed 0,1 =
+      6553/65536; com o arredondado, o quadro 45 já ficava a 1 nível e Loop Freq 7,3 no quadro 60 a 2,2);
+    * o Screen com a textura acima de 1 (Loops1 Bright 1,4) é o screen sem prender; Comp usa os loops sem o Smooth;
+    * as cores chegam arredondadas a 8 bits; Saturation abaixo de 0 e acima de 1 sem prender.
+  O modelo em numpy fica, em média, a ≤ 0,06 nível (de 255) do AE de 16 bpc nos 74 casos; o máximo é ≤ 0,5 em 67
+  deles, 0,7–1,3 com Loop Freq 7,3, 1280 × 720, retrato e Softness 0,05, e 2 no Frequency 8 (0,27% dos pixels): a
+  posição do noise em float32 (a do plugin), multiplicada pela inclinação do loop (2 · Loop Freq / Softness = 40 nos
+  padrões), não sai igual em outra ordem de contas. O AE de 8 bpc é o de 16 arredondado em 99,9% dos pixels; o shader
+  do app, contra ele, iguala 96,6–99,9% dos pixels e o resto fica a 1 nível (os que caem perto do meio nível).
+
+  COMO É FEITO AQUI (o buffer do motor é RGBA8; os números vão como float inteiro, 4 bytes):
+    0   nucleoSmooth  o núcleo do Smooth (as caixas de ⌊w⌋ e ⌊w⌋ + 1 já misturadas pela fração), um peso por texel;
+        grade    a grade do hash dos três noise (blocos empilhados);
+        eixoX/Y  a posição, o viés e a fração de cada coluna e linha dos três noise.
+    1   r1–r3    os três loops antes do Smooth.
+    2            (só com Smooth) os três desfocados em x, gravados por cima de grade/eixoX/eixoY (já usados).
+    3   (saída)  o Smooth em y, as cores, o Combine Loops, o Invert, as cores finais, a Saturation e a mistura.
+
+  O QUE NÃO ENTROU: Mask from Layer, Mask from Path e Mocha (o conversor avisa). 32 bpc, pixel não quadrado e a camada
+  começando depois de 0 no tempo não foram medidos. Custo: ~19 ms por quadro em 1080p na GPU do PC (o ruído dos três
+  loops ~16 ms; com Smooth 8, ~25 ms). Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.stextureloops"
+    name="S_TextureLoops"
+    name-en="S_TextureLoops"
+    desc="Sapphire's Texture Loops: rings and contour lines that travel on their own over three noises, with per-loop colors, four ways to combine them and blending with the layer, as in After Effects."
+    desc-en="Sapphire's Texture Loops: rings and contour lines that travel on their own over three noises, with per-loop colors, four ways to combine them and blending with the layer, as in After Effects."
+    category="procedural"
+    pontos="camada"
+    tags="s_textureloops,texture loops,loops,sapphire,ruido,noise,textura,texture,aneis,rings,curvas de nivel,contour,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="tabelas" src="image" files="filmdamage/tabelas.png" />
+        <texture id="nucleoSmooth" src="buffer" />
+        <texture id="grade" src="buffer" />
+        <texture id="eixoX" src="buffer" />
+        <texture id="eixoY" src="buffer" />
+        <texture id="r1" src="buffer" />
+        <texture id="r2" src="buffer" />
+        <texture id="r3" src="buffer" />
+
+        <slider id="frequency" label="Frequency" default="3.0" min="0.01" max="100.0" step="0.01" snap="3.0" />
+        <slider id="frequencyRelX" label="Frequency Rel X" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="loopFreq" label="Loop Freq" default="4.0" min="1.0" max="100.0" step="0.01" snap="4.0" />
+        <slider id="phaseStart" label="Phase Start" default="0.0" min="-2.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="phaseSpeed" label="Phase Speed" default="0.1" min="-5.0" max="5.0" step="0.01" snap="0.0,0.1" />
+        <slider id="seed" label="Seed" default="1.0" min="0.0" max="10.0" step="0.001" />
+        <slider id="thickness" label="Thickness" default="0.1" min="-1.0" max="2.0" step="0.01" snap="0.1" />
+        <slider id="softness" label="Softness" default="0.2" min="0.01" max="2.0" step="0.01" snap="0.2" />
+        <slider id="smoothAmount" label="Smooth" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <point id="shift" label="Shift XY" defaultX="0.5" defaultY="0.5" />
+        <slider id="brightness1" label="Brightness1" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <color id="color1" label="Color1" default="#FFFFFF" />
+        <color id="color0" label="Color0" default="#000000" />
+        <slider id="offset0" label="Offset0" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="saturation" label="Saturation" default="1.0" min="-2.0" max="8.0" step="0.01" snap="1.0" />
+        <slider id="loops1Freq" label="Loops1 Freq" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="loops2Freq" label="Loops2 Freq" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="loops3Freq" label="Loops3 Freq" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="loops1Thick" label="Loops1 Thick" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="loops2Thick" label="Loops2 Thick" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="loops3Thick" label="Loops3 Thick" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="loops1Bright" label="Loops1 Bright" default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
+        <slider id="loops2Bright" label="Loops2 Bright" default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
+        <slider id="loops3Bright" label="Loops3 Bright" default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
+        <color id="loops1Color" label="Loops1 Color" default="#FFFFFF" />
+        <color id="loops2Color" label="Loops2 Color" default="#FFFFFF" />
+        <color id="loops3Color" label="Loops3 Color" default="#FFFFFF" />
+        <switch id="invert" label="Invert" default="false" />
+        <selector id="combineLoops" label="Combine Loops" default="2" options="Add|Screen|Diff|Comp" />
+        <slider id="bgBrightness" label="Bg Brightness" default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
+        <selector id="combine" label="Combine" default="0" options="Texture Only|Mult|Add|Screen|Difference|Overlay" />
+        <selector id="inputOpacity" label="Input Opacity" default="1" options="All Opaque|Normal|As Premult" />
+        <selector id="outputOpacity" label="Output Opacity" default="1" options="All Opaque|Copy From Input" />
+    </params>
+
+    <passes>
+        <pass target="nucleoSmooth,grade,eixoX,eixoY" />                      <!-- 0: o núcleo do Smooth, a grade do hash, as posições -->
+        <pass target="r1,r2,r3" />                                       <!-- 1: os três loops antes do Smooth -->
+        <pass target="grade,eixoX,eixoY" skipIfZero="smoothAmount" />          <!-- 2: o Smooth em x (nos buffers do passe 0) -->
+        <pass />                                                         <!-- 3: o Smooth em y, as cores e a mistura -->
+    </passes>
+
+    <shader><![CDATA[
+const int RAIO_MAX = 2048;          // o maior alcance do desfoque (px do buffer)
+const int CAIXAS = 2;              // o Triangle do blur do Sapphire: quantas caixas por eixo (medido)
+
+// Os sliders chegam ao plugin em 16.16 (o 0,1 do Phase Speed vira 0,0999908).
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+/** O PADRÃO do plugin chega cortado em 16.16 (Thickness e Phase Speed 0,1 = 6553/65536) e o valor posto, arredondado
+ *  (medido nas rodadas 1 e 4: com o arredondado, o tempo de 1,5 s já ficava a 1 nível). */
+float q16p(float v, float padrao) { return v == padrao ? floor(padrao * 65536.0) / 65536.0 : q16(v); }
+// As cores em 8 bits.
+vec3 cor8(vec3 c) { return floor(c * 255.0 + 0.5) / 255.0; }
+// 2^k exato (o exp2 da GPU não garante).
+float pot2(int k) { return intBitsToFloat((127 + k) << 23); }
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (o Smooth é em px da composição)
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+}
+
+bool naCamada(ivec2 q) { return q.x >= 0 && q.y >= 0 && q.x < gN.x && q.y < gN.y; }
+
+/** O texel do buffer do pixel p da camada (linha 0 em cima; a cena guardada de pé tem a linha 0 embaixo). */
+ivec2 texel(ivec2 p) { return gInicio + (acEntradaDePe == 1 ? ivec2(p.x, gN.y - 1 - p.y) : p); }
+
+// ---- números em buffers de 8 bits: o float inteiro (os 4 bytes; a ida e a volta são exatas) ----
+vec4 gravarFloat(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O `noise` do Sapphire: o mesmo do sapphire-texture-plasma.xml (lá está a explicação de cada peça).
+// ---------------------------------------------------------------------------------------------------------
+uint ler32(int x, int linha) {
+    uvec3 a = uvec3(floor(texelFetch(tabelas, ivec2(x, linha), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabelas, ivec2(x, linha + 1), 0).r * 255.0 + 0.5));
+    return a.x | (a.y << 8) | (a.z << 16) | (b << 24);
+}
+
+uint rodadas(uint c) {
+    for (int i = 0; i < 4; i++) c = (c >> 8) + ler32(int(c & 255u), 6);
+    return c;
+}
+
+// O valor da grade: ((hash & 0x1fff) − 4096) / 4096, com a linha negada (o y do código cresce para baixo).
+float valorDaLinha(uint linha, int coluna) {
+    uint h = rodadas(linha + uint(coluna));
+    return float(int(h & 0x1fffu) - 4096) * (1.0 / 4096.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O núcleo de k subdivisões da B-spline cúbica: K_k(d) = B4_n(d + 2(n − 1)) / n³, n = 2^k, B4_n(m) = de quantos
+// jeitos m é a soma de 4 inteiros em 0..n−1 (simétrico em 2(n − 1); na metade de baixo, C(m+3, 3) − 4·C(m−n+3, 3)).
+// ---------------------------------------------------------------------------------------------------------
+float c3(float x) { return x >= 3.0 ? x * (x - 1.0) * (x - 2.0) * (1.0 / 6.0) : 0.0; }
+
+float nucleo(int d, int k) {
+    int n = 1 << k;
+    int m = d + 2 * (n - 1);
+    int topo = 4 * (n - 1);
+    if (m < 0 || m > topo) return 0.0;
+    m = min(m, topo - m);
+    return (c3(float(m + 3)) - 4.0 * c3(float(m - n + 3))) * pot2(-3 * k);
+}
+
+// O laço do código num eixo: quantas subdivisões cabem (enquanto 2n − 3 ≤ lado) e o lo/hi/X0 do último nível.
+struct Eixo { int L; float lo; float hi; int X0; };
+
+Eixo eixo(int lado, float lo, float hi) {
+    int X0 = int(floor(lo)) - 1;
+    int X1 = int(ceil(hi)) + 1;
+    if (X1 - X0 + 1 > lado) X1 = X0 + lado - 1;
+    bool anda = hi - lo > 0.0;
+    int L = 0;
+    for (int k = 0; k < 30; k++) {
+        if (!anda || 2 * (X1 - X0 + 1) - 3 > lado) break;
+        lo += lo; hi += hi;
+        X0 = int(floor(lo)) - 1;
+        X1 = int(ceil(hi)) + 1;
+        L++;
+    }
+    return Eixo(L, lo, hi, X0);
+}
+
+/**
+ * A posição do pixel i (de n) no último nível: pos = ini + i·passo, SOMADA como no código — os pares acumulam
+ * p += 2·passo em float32 e o ímpar é passo + p. Dentro de uma faixa de expoente o passo arredondado é constante
+ * (no empate de meio ulp, o primeiro passo vai ao par e os outros ficam iguais), então dá para pular a faixa
+ * inteira de uma vez. Devolve o ponto da grade (c) e a fração.
+ */
+void posicao(int i, int n, Eixo e, out int c, out float f) {
+    int r = 2 * e.X0 + 1;
+    float ini = (e.lo + e.lo) - float(r);
+    float fim = (e.hi + e.hi) - float(r);
+    float passo = (fim - ini) / float(n);
+    float d = passo * 2.0;
+    float P = ini;
+    int m = i >> 1;
+    const int TOPO = 1 << 24;
+    for (int k = 0; k < 64 && m > 0; k++) {
+        uint bits = floatBitsToUint(P);
+        int ex = int((bits >> 23) & 255u) - 127;
+        int Pu = int((bits & 0x7fffffu) | 0x800000u);
+        float x = d * pot2(23 - ex);
+        float sf = floor(x);
+        float fr = x - sf;
+        int su = int(sf);
+        if (fr == 0.5) {
+            if ((Pu & 1) == 1) {
+                int Pn = Pu + su + ((Pu + su) & 1);
+                if (Pn >= TOPO) { P = P + d; m--; continue; }
+                Pu = Pn; m--;
+                if (m == 0) { P = float(Pu) * pot2(ex - 23); break; }
+            }
+            su += su & 1;
+        } else if (fr > 0.5) su++;
+        su = max(su, 1);
+        int dentro = max(0, (TOPO - Pu + su - 1) / su - 1);
+        if (m <= dentro) { P = float(Pu + m * su) * pot2(ex - 23); m = 0; }
+        else { P = float(Pu + dentro * su) * pot2(ex - 23); m -= dentro; P = P + d; m--; }
+    }
+    float pos = (i & 1) == 0 ? P : passo + P;
+    float fl = floor(pos);
+    c = r + int(fl);
+    f = pos - fl;
+}
+
+// Os 5 pesos (já interpolados entre c e c + 1) da grade do nível F − k, a partir do índice i0.
+void pesos(int c, float f, int k, out int i0, out float w[5]) {
+    int n = 1 << k;
+    i0 = -((2 * (n - 1) - c) >> k);         // ceil((c − 2(n − 1)) / n)
+    for (int u = 0; u < 5; u++) {
+        int b = n * (i0 + u);
+        w[u] = (1.0 - f) * nucleo(c - b, k) + f * nucleo(c + 1 - b, k);
+    }
+}
+
+// O viés de um eixo: os 2⁻¹⁴ postos nos vértices (pontos pares) de cada nível, levados até o fim; os de antes do
+// 0,5·v + 0,5 valem a metade.
+float vies(int c, float f, int L) {
+    int F = L + 1;
+    float tot = 0.0;
+    for (int l = 1; l <= F; l++) {
+        int k = F - l;
+        int n = 1 << k;
+        float s = 0.0;
+        for (int lado = 0; lado < 2; lado++) {
+            int cc = c + lado;
+            int t0 = -((2 * (n - 1) - cc) >> (k + 1));
+            float soma = 0.0;
+            for (int u = 0; u < 3; u++) soma += nucleo(cc - 2 * n * (t0 + u), k);
+            s += (lado == 0 ? 1.0 - f : f) * soma;
+        }
+        tot += s * (l <= L ? 0.5 : 1.0);
+    }
+    return tot * (1.0 / 16384.0);
+}
+
+// Os três noise (1 oitava cada): k = 0, 1, 2 com a frequência · LoopsK Freq e a Seed + 100·k, o mesmo Shift.
+struct Fonte { int semente; float ox; float oy; float fx; float fy; };
+Fonte fonteDoRuido(int k) {
+    float a = float(gN.y) / float(gN.x);
+    float lf = q16(k == 0 ? loops1Freq : k == 1 ? loops2Freq : loops3Freq);
+    // freq = Frequency · (Rel X, 1), e o noise recebe freq · LoopsK Freq; dentro dele, × 2
+    float fx = ((q16(frequency) * q16(frequencyRelX)) * lf) * 2.0;
+    float fy = (q16(frequency) * lf) * 2.0;
+    int W = gN.x, H = gN.y;
+    float Nx = W > 4 ? min(abs(fx), float((W - 4) >> 1)) : 0.0;
+    float Ny = H > 4 ? min(abs(fy), float(H - 4) / (2.0 * a)) : 0.0;
+    // o Shift XY (fração da camada) em unidades do Sapphire: a largura vale 2, y para baixo
+    float ox = (shift.x - 0.5) * 2.0;
+    float oy = (shift.y - 0.5) * 2.0 * a;
+    return Fonte(int(4096.0 * (q16(seed) + 100.0 * float(k))), ox, oy, Nx, Ny);
+}
+
+// ---- a grade do hash guardada (buffer `grade`, escrito no passe 0) -------------------------------------------
+// Cada ponto da grade custa ~8 leituras da tabela do hash, e cada pixel lê 25 por noise. A grade do noise k (os
+// índices floor(lo) − 4 … ceil(hi) + 4, folga de sobra) fica num bloco do buffer; os blocos são empilhados (k = 0,
+// 1, 2) a partir da coluna 0. O que não couber no buffer é feito na hora (o mesmo número: a grade é exata em float).
+struct Bloco { ivec2 A; ivec2 tam; int linha; bool guardado; };
+Bloco blocoDaGrade(int k) {
+    float a = float(gN.y) / float(gN.x);
+    int linha = 0;
+    for (int kk = 0; kk < 3; kk++) {
+        Fonte f = fonteDoRuido(kk);
+        ivec2 A = ivec2(int(floor((-1.0 - f.ox) * f.fx)) - 4, int(floor(-(a + f.oy) * f.fy)) - 4);
+        ivec2 B = ivec2(int(ceil(f.fx * (1.0 - f.ox))) + 4, int(ceil(f.fy * (a - f.oy))) + 4);
+        ivec2 tam = B - A + 1;
+        if (kk == k) return Bloco(A, tam, linha, tam.x <= gT.x && linha + tam.y <= gT.y);
+        linha += tam.y;
+    }
+    return Bloco(ivec2(0), ivec2(0), 0, false);
+}
+
+/** O passe 0: o ponto da grade no texel t do buffer `grade` (ou 0 fora dos blocos). */
+float pontoDaGrade(ivec2 t) {
+    for (int k = 0; k < 3; k++) {
+        Bloco b = blocoDaGrade(k);
+        if (t.y < b.linha) return 0.0;
+        if (t.y < b.linha + b.tam.y) {
+            if (!b.guardado || t.x >= b.tam.x) return 0.0;
+            ivec2 i = b.A + ivec2(t.x, t.y - b.linha);
+            return valorDaLinha(rodadas((uint(-i.y) << 4) ^ uint(fonteDoRuido(k).semente)), i.x);
+        }
+    }
+    return 0.0;
+}
+
+// ---- a posição e o viés de cada coluna e de cada linha (buffers `eixoX` e `eixoY`, escritos no passe 0) ----------
+// Só dependem da coluna (x) ou da linha (y) e do noise k: em x o texel (x, 3k) guarda o ponto da grade c, (x, 3k + 1)
+// o viés e (x, 3k + 2) a fração; em y o mesmo no texel (3k…, y).
+Eixo eixoDoRuido(int k, bool emX) {
+    float a = float(gN.y) / float(gN.x);
+    Fonte f = fonteDoRuido(k);
+    if (emX) return eixo(gN.x, (-1.0 - f.ox) * f.fx, f.fx * (1.0 - f.ox));
+    return eixo(gN.y, -(a + f.oy) * f.fy, f.fy * (a - f.oy));
+}
+/** O passe 0: o texel t do eixoX (emX) ou do eixoY. */
+float tabelaDoEixo(ivec2 t, bool emX) {
+    int i = emX ? t.x : t.y;          // o pixel (coluna ou linha)
+    int r = emX ? t.y : t.x;          // qual número
+    int n = emX ? gN.x : gN.y;
+    if (i >= n || r >= 9) return 0.0;
+    int k = r / 3;
+    Eixo e = eixoDoRuido(k, emX);
+    int c; float fr;
+    posicao(i, n, e, c, fr);
+    if (r % 3 == 0) return float(c);
+    if (r % 3 == 1) return vies(c, fr, e.L);
+    return fr;
+}
+
+/** O `noise` k (0..1) no pixel p da camada (1 oitava). */
+float ruidoDoSapphire(ivec2 p, int k) {
+    Eixo ex = eixoDoRuido(k, true);
+    Eixo ey = eixoDoRuido(k, false);
+    int cx = int(lerFloat(texelFetch(eixoX, ivec2(p.x, 3 * k), 0)));
+    float vx = lerFloat(texelFetch(eixoX, ivec2(p.x, 3 * k + 1), 0));
+    float tx = lerFloat(texelFetch(eixoX, ivec2(p.x, 3 * k + 2), 0));
+    int cy = int(lerFloat(texelFetch(eixoY, ivec2(3 * k, p.y), 0)));
+    float vy = lerFloat(texelFetch(eixoY, ivec2(3 * k + 1, p.y), 0));
+    float ty = lerFloat(texelFetch(eixoY, ivec2(3 * k + 2, p.y), 0));
+
+    int ix, iy;
+    float wx[5], wy[5];
+    pesos(cx, tx, ex.L + 1, ix, wx);
+    pesos(cy, ty, ey.L + 1, iy, wy);
+    uint sem = uint(fonteDoRuido(k).semente);
+    Bloco b = blocoDaGrade(k);
+    ivec2 r = ivec2(ix, iy) - b.A;
+    bool daGrade = b.guardado && r.x >= 0 && r.y >= 0 && r.x + 4 < b.tam.x && r.y + 4 < b.tam.y;
+    float s = 0.0;
+    for (int v = 0; v < 5; v++) {
+        if (wy[v] == 0.0) continue;
+        float sl = 0.0;
+        if (daGrade) {
+            for (int u = 0; u < 5; u++) {
+                if (wx[u] == 0.0) continue;
+                sl += wx[u] * lerFloat(texelFetch(grade, ivec2(r.x + u, b.linha + r.y + v), 0));
+            }
+        } else {
+            uint linha = rodadas((uint(-(iy + v)) << 4) ^ sem);
+            for (int u = 0; u < 5; u++) {
+                if (wx[u] == 0.0) continue;
+                sl += wx[u] * valorDaLinha(linha, ix + u);
+            }
+        }
+        s += wy[v] * sl;
+    }
+    return 0.5 * s + 0.5 + vx + vy;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Os loops: rK = clamp(bounce((nK − fase) · 2 · Loop Freq, 1) · scale + offK, 0, 1)
+// ---------------------------------------------------------------------------------------------------------
+/** bounce(v, 1): a dobra em triângulo de período 2 (a do S_TexturePlasma). */
+float bounce(float v) {
+    float m = v - 2.0 * floor(v * 0.5);
+    return m > 1.0 ? 2.0 - m : m;
+}
+
+float loopDe(ivec2 p, int k) {
+    float n = ruidoDoSapphire(p, k);
+    float fase = q16(phaseStart) + q16p(phaseSpeed, 0.1) * acTime;
+    float esc = 1.0 / q16(softness);
+    float th = q16(k == 0 ? loops1Thick : k == 1 ? loops2Thick : loops3Thick);
+    float off = esc * ((q16p(thickness, 0.1) + th) - 1.0) + 0.5;
+    return clamp(bounce((n - fase) * (2.0 * q16(loopFreq))) * esc + off, 0.0, 1.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O Smooth: o blur do Sapphire com o filtro Triangle (caixas seguidas por eixo, raios inteiros que somam a largura;
+// largura quebrada = mistura linear entre ⌊w⌋ e ⌊w⌋ + 1; borda espelhada repetindo o pixel da borda).
+// ---------------------------------------------------------------------------------------------------------
+float largura() { return q16(smoothAmount) * gEscala; }
+int alcance() {
+    float w = largura();
+    if (w <= 0.0) return 0;
+    float a = floor(w);
+    return min(int(a) + (w - a > 0.0 ? 1 : 0), RAIO_MAX);
+}
+
+// O núcleo de duas caixas (raios r0 ≥ r1): o trapézio, em inteiros; de três: a soma de uma caixa sobre o trapézio
+// das outras duas (o do S_Hotspots).
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    if (abs(d) > n) return 0.0;
+    if (CAIXAS == 2) {
+        int r0 = (n + 1) / 2, r1 = n / 2;
+        int c = abs(d) <= r0 - r1 ? 2 * r1 + 1 : r0 + r1 + 1 - abs(d);
+        return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1));
+    }
+    if (CAIXAS == 1) return 1.0 / float(2 * n + 1);
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+/** O peso em d: (1 − f)·K(⌊w⌋) + f·K(⌊w⌋ + 1), como o blur com subpixel (lo + (hi − lo)·f). */
+float pesoMisturado(int d) {
+    float w = largura();
+    int a = int(floor(w));
+    float f = w - float(a);
+    float lo = pesoDasCaixas(d, a);
+    return f > 0.0 ? lo + (pesoDasCaixas(d, a + 1) - lo) * f : lo;
+}
+/** Espelha o índice na camada repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+float pesoEm(int R, int d) {
+    int i = d + R;
+    return lerFloat(texelFetch(nucleoSmooth, 2 * R + 1 <= gT.x ? ivec2(i, 0) : ivec2(i % gT.x, i / gT.x), 0));
+}
+
+/** O passe 2: os três loops desfocados em x. */
+vec3 desfocarX(ivec2 p) {
+    int R = alcance();
+    int N = gN.x;
+    ivec2 t = texel(p);
+    float w0 = pesoEm(R, 0);
+    vec3 s = w0 * vec3(lerFloat(texelFetch(r1, t, 0)), lerFloat(texelFetch(r2, t, 0)), lerFloat(texelFetch(r3, t, 0)));
+    bool miolo = p.x - R >= 0 && p.x + R < N;
+    for (int d = 1; d <= R; d++) {
+        ivec2 a = miolo ? t + ivec2(d, 0) : texel(ivec2(espelhar(p.x + d, N), p.y));
+        ivec2 b = miolo ? t - ivec2(d, 0) : texel(ivec2(espelhar(p.x - d, N), p.y));
+        vec3 va = vec3(lerFloat(texelFetch(r1, a, 0)), lerFloat(texelFetch(r2, a, 0)), lerFloat(texelFetch(r3, a, 0)));
+        vec3 vb = vec3(lerFloat(texelFetch(r1, b, 0)), lerFloat(texelFetch(r2, b, 0)), lerFloat(texelFetch(r3, b, 0)));
+        s += pesoEm(R, d) * (va + vb);
+    }
+    return s;
+}
+
+vec3 lerX(ivec2 t) {
+    return vec3(lerFloat(texelFetch(grade, t, 0)), lerFloat(texelFetch(eixoX, t, 0)), lerFloat(texelFetch(eixoY, t, 0)));
+}
+
+/** O passe 3: o desfoque em y do que o passe 2 deixou em grade/eixoX/eixoY. */
+vec3 desfocarY(ivec2 p) {
+    int R = alcance();
+    int N = gN.y;
+    vec3 s = pesoEm(R, 0) * lerX(texel(p));
+    bool miolo = p.y - R >= 0 && p.y + R < N;
+    ivec2 t = texel(p);
+    for (int d = 1; d <= R; d++) {
+        // no miolo a linha do buffer anda ±d (de pé ou não, as duas pontas entram juntas)
+        ivec2 a = miolo ? t + ivec2(0, d) : texel(ivec2(p.x, espelhar(p.y + d, N)));
+        ivec2 b = miolo ? t - ivec2(0, d) : texel(ivec2(p.x, espelhar(p.y - d, N)));
+        s += pesoEm(R, d) * (lerX(a) + lerX(b));
+    }
+    return s;
+}
+
+vec3 screen(vec3 a, vec3 b) { return 1.0 - (1.0 - a) * (1.0 - b); }
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = !naCamada(q);
+    ivec2 p = acEntradaDePe == 1 ? ivec2(q.x, gN.y - 1 - q.y) : q;
+
+    if (acPass == 0) {
+        // o núcleo, um peso por texel em fileiras (o texel (x, y) é o índice i = y·largura + x = d + R)
+        int i = t.y * gT.x + t.x;
+        int R = alcance();
+        fragColor = i <= 2 * R ? gravarFloat(pesoMisturado(i - R)) : vec4(0.0);
+        fragColor1 = gravarFloat(pontoDaGrade(t));
+        fragColor2 = gravarFloat(tabelaDoEixo(t, true));
+        fragColor3 = gravarFloat(tabelaDoEixo(t, false));
+        return;
+    }
+    if (fora) { fragColor = vec4(0.0); fragColor1 = vec4(0.0); fragColor2 = vec4(0.0); return; }
+    if (acPass == 1) {
+        fragColor = gravarFloat(loopDe(p, 0));
+        fragColor1 = gravarFloat(loopDe(p, 1));
+        fragColor2 = gravarFloat(loopDe(p, 2));
+        return;
+    }
+    if (acPass == 2) {
+        vec3 b = desfocarX(p);
+        fragColor = gravarFloat(b.x); fragColor1 = gravarFloat(b.y); fragColor2 = gravarFloat(b.z);
+        return;
+    }
+
+    // ---- 3: o Smooth em y, as cores dos loops, o Combine Loops, Invert, as duas cores, Saturation, a mistura ----
+    vec4 s = texelFetch(inputImg, t, 0);
+    vec3 r = vec3(lerFloat(texelFetch(r1, t, 0)), lerFloat(texelFetch(r2, t, 0)), lerFloat(texelFetch(r3, t, 0)));
+    vec3 bl = largura() > 0.0 ? desfocarY(p) : r;
+    vec3 c1 = bl.x * (cor8(loops1Color.rgb) * q16(loops1Bright));
+    vec3 c2 = bl.y * (cor8(loops2Color.rgb) * q16(loops2Bright));
+    vec3 c3 = bl.z * (cor8(loops3Color.rgb) * q16(loops3Bright));
+    vec3 pic;
+    if (combineLoops == 3) {
+        // Comp: interp(interp(c3, Loops2 Color, r2), Loops1 Color, r1) — r sem o Smooth, a cor sem o Bright
+        pic = c3 + (cor8(loops2Color.rgb) - c3) * r.y;
+        pic = pic + (cor8(loops1Color.rgb) - pic) * r.x;
+    }
+    else if (combineLoops == 2) pic = abs(abs(c3 - c2) - c1);
+    else if (combineLoops == 1) pic = screen(screen(c3, c2), c1);
+    else pic = (c3 + c2) + c1;
+    if (invert) pic = 1.0 - pic;
+    vec3 a0 = cor8(color0.rgb) + q16(offset0);
+    vec3 a1 = cor8(color1.rgb) * q16(brightness1);
+    vec3 tex = a0 + (a1 - a0) * pic;
+    // sat_scale (o do S_Hotspots): s·c + (1 − s)·(5R + 8G + 3B)/16
+    float sat = q16(saturation);
+    tex = tex * sat + dot(tex, vec3(0.3125, 0.5, 0.1875)) * (1.0 - sat);
+
+    // Input Opacity: Normal (1) mistura com a cor pré-multiplicada; All Opaque e As Premult, com a reta.
+    vec3 b = (inputOpacity == 1 ? s.rgb * s.a : s.rgb) * q16(bgBrightness);
+    vec3 c;
+    if (combine == 1) c = tex * b;
+    else if (combine == 2) c = tex + b;
+    else if (combine == 3) c = 1.0 - (1.0 - max(tex, 0.0)) * (1.0 - b);   // screen_super_if_needed: textura negativa vale 0
+    else if (combine == 4) c = abs(tex - b);
+    else if (combine == 5) c = mix(1.0 - 2.0 * (1.0 - tex) * (1.0 - b), 2.0 * tex * b, vec3(lessThan(b, vec3(0.5))));
+    else c = tex;
+    c = clamp(c, 0.0, 1.0);
+
+    // Output Opacity: Copy From Input = a cor é a reta, com o alfa da fonte; All Opaque = opaco. Os níveis
+    // arredondados como o AE de 8 bpc (a GPU não arredonda igual).
+    fragColor = vec4(floor(c * 255.0 + 0.5) / 255.0, outputOpacity == 1 ? s.a : 1.0);
+}
+]]></shader>
+</effect>

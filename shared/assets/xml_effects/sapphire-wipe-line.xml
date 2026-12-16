@@ -1,0 +1,390 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_WIPELINE — o Wipe Line do Sapphire (Boris FX), lido da sapphire_ae.dll e medido no After Effects
+  ============================================================================
+  Item 6 da docs/LISTA-100-EFEITOS-AE.md (usado em 14 presets).
+  A receita está em texto na DLL (def_effect Wipe_Line, `tools/sapphire/extrair.py Wipe_Line`); W = a largura da
+  camada, xy com x em −1..1 e y = H/W no topo:
+      s     = máx(Edge Softness, 2/W);  bs = máx(Border Softness, 2/W);  bx = máx(0, (Border Width − s)/2)
+      d     = (cos, sen)(Angle/360 voltas)   (o Angle do AE chega com o sinal trocado: a DLL tem 45, o AE mostra −45)
+      ext   = bx + máx(|d·(1, H/W)|, |d·(−1, H/W)|)
+      grad  = xy·d + lerp(ext + s, −ext, quanto)    quanto = Wipe Percent/100, ou quadro/(N − 1) com Auto Trans
+      borda = clamp(mín(bg, Border Width − bg)/bs, 0, 1) · Border Opacity,  bg = grad + Border Width/2 − (Border Shift + s/2)
+      wipe  = dissolve(Para, De, grad/s)   (De = a camada, Para = Background ou transparente; Transition Dir troca)
+      glow  = atmos · blur_channels(edges, Glow Width, (Width Red, Green, Blue), 3 caixas, 0,1 · Border Glow · Glow Color)
+              edges = 0,05·W·√(gx² + gy²) de clamp(grad/s, 0, 1)   (edge_detect com t = 0,001: sem desfoque)
+              atmos = 1 − Noise Amp · simplex((Noise Freq · xy, Noise Speed · (t + 1) · 0,1), 8, 0,7, 0,123)
+      wipe  = screen_super(glow, wipe) = máx(a, g, a + g − a·g) na cor pré-multiplicada (o alfa não muda)
+      saída = Border Width ≠ 0 ? dissolve(wipe, Border Color, borda) : wipe
+  O Border Glow é a `defun wipe_border_glow` (texto na DLL); o `blur_channels` (vtable 0x181eed7a8, conta 0x180f9f670)
+  chama as três caixas do S_Glow (0x1807e7d90) por canal, com subpixel; a largura de cada canal sai em px = Glow Width
+  (px do AE) · Width do canal (medido). O padrão do AE para a Glow Width é 24 px em qualquer tamanho de camada.
+  Unidades (normalize_scale k): px da composição · 2k/W — Edge Softness k = 2; Border Width/Softness/Shift k = 1.
+  Os sliders chegam em 16.16 e a cor em n/255.
+  MEDIDO (tools/flavio100/benchmark, `wipeline.py r10`, 8 bpc, 21 casos): a conta acima bate com o AE a ≤ 1 nível
+  em 99,9–100% dos pixels nos 18 casos sem brilho (Wipe Percent, Edge Softness, Angle, Transition Dir, a borda
+  com Softness/Opacity/Shift, alfa e Auto Trans nos quadros 0, 15, 44 e 59).
+  O Border Glow bate a ≤ 1 nível em 99,97–100% dos pixels no modelo (`wipeline.py`) e no shader (`wipe_gpu.py`), nos
+  3 casos da rodada 10 e nos 12 da rodada 20 (camada em retrato, 640 e 1280, com borda, com Background, Noise Amp/Freq/
+  Speed, larguras por canal, Edge Softness, ângulo 0, alfa com Transition Dir, Auto Trans, Glow Width 0, brilho 10).
+  O QUE NÃO ENTROU: os Opacity All Opaque e As Premult
+  seguem o S_DissolveLuma (mesma moldura de transição do Sapphire), sem medida própria; as máscaras do Sapphire.
+  Substitui a aproximação de 04/12 (Completion/Feather/Line Noise), que não tinha os controles do S_WipeLine.
+  Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.swipeline"
+    name="S_WipeLine"
+    name-en="S_WipeLine"
+    desc="Sapphire's Wipe Line: straight wipe with a colored border and a glow along the wipe edge, as in After Effects."
+    desc-en="Sapphire's Wipe Line: straight wipe with a colored border and a glow along the wipe edge, as in After Effects."
+    category="transition"
+    tags="s_wipeline,wipe line,wipe,cortina,linha,brilho,glow,transição,transicao,transition,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="bgImg" src="layer" label="Background" empty="transparent" />
+        <texture id="tabSimplex" src="image" files="ssimplex/tabelas.png" />
+        <texture id="gR" src="buffer" />
+        <texture id="gG" src="buffer" />
+        <texture id="gB" src="buffer" />
+        <selector id="transitionDir" label="Transition Dir" default="0" options="Wipe Off to Bg|Wipe On from Bg" />
+        <selector id="autoTrans" label="Auto Trans" default="0" options="No: use Wipe%|Yes: ignore Wipe%" />
+        <slider id="wipePercent" label="Wipe Percent" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0,50.0,100.0" showIf="autoTrans=0" />
+        <slider id="edgeSoftness" label="Edge Softness" default="0.0" min="0.0" max="500.0" step="0.1" snap="0.0" />
+        <slider id="angle" label="Angle" default="-45.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0,-45.0,90.0,-90.0,180.0" />
+        <slider id="borderWidth" label="Border Width" default="0.0" min="0.0" max="500.0" step="0.1" snap="0.0" />
+        <color id="borderColor" label="Border Color" default="#BF0000" />
+        <slider id="borderOpacity" label="Border Opacity" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="borderSoftness" label="Border Softness" default="0.0" min="0.0" max="250.0" step="0.1" snap="0.0" />
+        <slider id="borderShift" label="Border Shift" default="0.0" min="-500.0" max="500.0" step="0.1" snap="0.0" />
+        <slider id="borderGlow" group="Border Glow" label="Border Glow" default="0.0" min="0.0" max="20.0" step="0.01" snap="0.0" />
+        <slider id="glowWidth" group="Border Glow" label="Glow Width" default="24.0" min="0.0" max="500.0" step="0.1" snap="24.0" showIf="borderGlow>0" />
+        <slider id="widthRed" group="Border Glow" label="Width Red" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" showIf="borderGlow>0" />
+        <slider id="widthGreen" group="Border Glow" label="Width Green" default="1.2" min="0.0" max="5.0" step="0.01" snap="1.2" showIf="borderGlow>0" />
+        <slider id="widthBlue" group="Border Glow" label="Width Blue" default="1.4" min="0.0" max="5.0" step="0.01" snap="1.4" showIf="borderGlow>0" />
+        <color id="glowColor" group="Border Glow" label="Glow Color" default="#FFFFFF" showIf="borderGlow>0" />
+        <slider id="noiseAmp" group="Border Glow" label="Noise Amp" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" showIf="borderGlow>0" />
+        <slider id="noiseFreq" group="Border Glow" label="Noise Freq" default="16.0" min="0.1" max="20.0" step="0.1" snap="16.0" showIf="borderGlow>0" />
+        <slider id="noiseSpeed" group="Border Glow" label="Noise Speed" default="2.0" min="-5.0" max="5.0" step="0.1" snap="2.0" showIf="borderGlow>0" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+    </params>
+
+    <passes>
+        <pass target="gR,gG,gB" skipIfZero="borderGlow" />   <!-- 0: as bordas da cortina desfocadas em x, por canal -->
+        <pass />                                            <!-- 1: em y, o ruído e a cortina -->
+    </passes>
+
+    <preview amostra="personagem">
+        <set param="wipePercent" value="50.0" ate="0.0" />
+        <set param="borderWidth" value="12.0" />
+    </preview>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;
+// fragColor1 e fragColor2 (os alvos 2 e 3 de `target="gR,gG,gB"`) vêm declarados pelo prelúdio
+
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para cima). */
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (as larguras são em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? clamp(acEscalaDePixel, 1e-3, 1.0) : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+// ---- as duas entradas (a convenção do Opacity, como no S_DissolveLuma) -------------------------
+bool temFundo() { return textureSize(bgImg, 0).x > 1; }
+
+vec4 convencao(vec4 s) {
+    if (opacity == 1) return vec4(s.rgb * s.a, s.a);
+    if (opacity == 0) return vec4(s.rgb, 1.0);
+    return s;
+}
+
+/** Quanto da cortina já passou: Wipe Percent, ou quadro/(N − 1) da camada com Auto Trans. */
+float quanto() {
+    if (autoTrans == 1) {
+        float dq = acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0;
+        int N = max(int(floor(acDuracaoDaCamada / dq + 0.5)), 1);
+        float f = floor(acTime / dq + 0.5);
+        return N > 1 ? clamp(f / float(N - 1), 0.0, 1.0) : 0.0;
+    }
+    return q16(wipePercent) / 100.0;
+}
+
+/** Espelha o índice repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+// ---- números em buffers de 8 bits: o float inteiro (os 4 bytes) ------------------------------
+vec4 gravarFloat(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+// ---- o núcleo das três caixas (o do S_Hotspots e do S_EdgeColorize) ---------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** Subpixel: a largura a + f mistura os núcleos de a e a + 1. */
+float pesoDoBlur(int d, float w) {
+    int a = int(floor(w));
+    float f = w - float(a);
+    float k = pesoDasCaixas(d, a);
+    return f > 0.0 ? k + (pesoDasCaixas(d, a + 1) - k) * f : k;
+}
+
+// ---- o Border Glow (wipe_border_glow) ------------------------------------------------------------
+// grad/s no pixel q da camada (a mesma conta do main).
+float gS, gBx, gExt, gQuanto;
+vec2 gD;
+
+void prepararCortina() {
+    float W = float(gN.x);
+    float Wcheia = W / gEscala;
+    gS = max(q16(edgeSoftness) * 4.0 / Wcheia, 2.0 / W);
+    float bw = q16(borderWidth) * 2.0 / Wcheia;
+    gBx = max(0.0, 0.5 * (bw - gS));
+    float th = -q16(angle) / 360.0 * 6.283185307179586;
+    gD = vec2(cos(th), sin(th));
+    float a = float(gN.y) / W;
+    gExt = gBx + max(abs(dot(gD, vec2(1.0, a))), abs(dot(gD, vec2(-1.0, a))));
+    gQuanto = quanto();
+}
+
+float gradEm(ivec2 q) {
+    float W = float(gN.x);
+    vec2 xy = vec2((float(q.x) + 0.5) * 2.0 / W - 1.0, float(gN.y) / W - (float(q.y) + 0.5) * 2.0 / W);
+    return dot(xy, gD) + ((gExt + gS) + (-gExt - (gExt + gS)) * gQuanto);
+}
+
+/** edge_detect(clamp(grad/s, 0, 1), 0,001, 1, 0): ganho 0,05·W, diferenças centrais (na borda, um lado × 2). */
+float alturaEm(int x, int y) { return clamp(gradEm(ivec2(x, y)) / gS, 0.0, 1.0) * (0.05 * float(gN.x)); }
+
+float bordaEm(int x, int y) {
+    int nx = gN.x, ny = gN.y;
+    float gx = nx < 2 ? 0.0 : (x == 0 ? (alturaEm(1, y) - alturaEm(0, y)) * 2.0
+        : (x == nx - 1 ? (alturaEm(x, y) - alturaEm(x - 1, y)) * 2.0 : alturaEm(x + 1, y) - alturaEm(x - 1, y)));
+    float gy = ny < 2 ? 0.0 : (y == 0 ? (alturaEm(x, 0) - alturaEm(x, 1)) * 2.0
+        : (y == ny - 1 ? (alturaEm(x, y - 1) - alturaEm(x, y)) * 2.0 : alturaEm(x, y - 1) - alturaEm(x, y + 1)));
+    return sqrt(gx * gx + gy * gy);
+}
+
+/** A largura do desfoque de cada canal, em px da camada (Glow Width em px da composição × Width do canal). */
+vec3 largurasDoBrilho() {
+    vec3 w = vec3(q16(widthRed), q16(widthGreen), q16(widthBlue)) * (q16(glowWidth) * gEscala);
+    return clamp(w, vec3(0.0), vec3(LARGURA_MAX));
+}
+
+vec3 brilhoX(ivec2 q) {
+    vec3 w = largurasDoBrilho();
+    int n = int(ceil(max(w.r, max(w.g, w.b))));
+    vec3 soma = vec3(0.0);
+    for (int d = -n; d <= n; d++) {
+        vec3 k = vec3(pesoDoBlur(d, w.r), pesoDoBlur(d, w.g), pesoDoBlur(d, w.b));
+        if (k != vec3(0.0)) soma += k * bordaEm(espelhar(q.x + d, gN.x), q.y);
+    }
+    return soma;
+}
+
+ivec2 texelDaCamada(ivec2 q) { return gInicio + ivec2(q.x, gDePe ? gN.y - 1 - q.y : q.y); }
+
+vec3 brilhoY(ivec2 q) {
+    vec3 w = largurasDoBrilho();
+    int n = int(ceil(max(w.r, max(w.g, w.b))));
+    vec3 soma = vec3(0.0);
+    for (int d = -n; d <= n; d++) {
+        ivec2 t = texelDaCamada(ivec2(q.x, espelhar(q.y + d, gN.y)));
+        if (pesoDoBlur(d, w.r) != 0.0) soma.r += pesoDoBlur(d, w.r) * lerFloat(texelFetch(gR, t, 0));
+        if (pesoDoBlur(d, w.g) != 0.0) soma.g += pesoDoBlur(d, w.g) * lerFloat(texelFetch(gG, t, 0));
+        if (pesoDoBlur(d, w.b) != 0.0) soma.b += pesoDoBlur(d, w.b) * lerFloat(texelFetch(gB, t, 0));
+    }
+    return soma;
+}
+
+// O `simplex_noise` do Sapphire (0x1811576c0), com as tabelas de assets/ssimplex/tabelas.png (o do S_EdgeRays).
+float gradS(int i) {
+    uvec3 a = uvec3(floor(texelFetch(tabSimplex, ivec2(i, 0), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabSimplex, ivec2(i, 1), 0).r * 255.0 + 0.5));
+    return uintBitsToFloat(a.x | (a.y << 8) | (a.z << 16) | (b << 24));
+}
+
+int permS(int m) { return int(floor(texelFetch(tabSimplex, ivec2(m & 255, 2), 0).r * 255.0 + 0.5)); }
+
+float cantoS(float dx, float dy, float dz, int h) {
+    float t = max(0.0, ((0.4 - dx * dx) - dy * dy) - dz * dz);
+    h &= 255;
+    return t * t * t * t * ((dx * gradS(h) + dy * gradS(h + 1)) + dz * gradS(h + 2));
+}
+
+/** Uma oitava. `vetor`: as oitavas que a DLL faz de 4 em 4 (o canto arredondado como x − (i − t)). */
+float oitavaS(vec3 p, int sd, bool vetor) {
+    const float F3 = 0.33333334;
+    const float G3 = 0.16666667;
+    float s = ((p.x + p.y) + p.z) * F3;
+    float i = floor(p.x + s), j = floor(p.y + s), k = floor(p.z + s);
+    float t = ((i + j) + k) * G3;
+    float x0, y0, z0;
+    if (vetor) { x0 = p.x - (i - t); y0 = p.y - (j - t); z0 = p.z - (k - t); }
+    else { x0 = (p.x - i) + t; y0 = (p.y - j) + t; z0 = (p.z - k) + t; }
+    int ii = int(i) & 255, jj = int(j) & 255, kk = int(k) & 255;
+    int i1, j1, k1, i2, j2, k2;
+    if (x0 < y0) {
+        i1 = 0; j2 = 1;
+        if (z0 <= y0) { j1 = 1; k1 = 0; i2 = z0 <= x0 ? 1 : 0; k2 = x0 < z0 ? 1 : 0; }
+        else { j1 = 0; k1 = 1; i2 = 0; k2 = 1; }
+    } else {
+        j1 = 0; i2 = 1;
+        if (y0 < z0) { j2 = 0; k2 = 1; i1 = z0 <= x0 ? 1 : 0; k1 = x0 < z0 ? 1 : 0; }
+        else { i1 = 1; k1 = 0; j2 = 1; k2 = 0; }
+    }
+    int h0 = permS(permS(permS(kk + sd) + jj + sd) + ii + sd);
+    int h1 = permS(i1 + ii + permS(j1 + jj + permS(k1 + kk + sd) + sd) + sd);
+    int h2 = permS(i2 + ii + permS(j2 + jj + permS(k2 + kk + sd) + sd) + sd);
+    int h3 = permS(ii + 1 + permS(jj + 1 + permS(kk + 1 + sd) + sd) + sd);
+    float n = cantoS(x0, y0, z0, h0);
+    n += cantoS((G3 + x0) - float(i1), (G3 + y0) - float(j1), (G3 + z0) - float(k1), h1);
+    n += cantoS((F3 + x0) - float(i2), (F3 + y0) - float(j2), (F3 + z0) - float(k2), h2);
+    n += cantoS(x0 - 0.5, y0 - 0.5, z0 - 0.5, h3);
+    return 296.82397 * n;
+}
+
+float simplexDoSapphire(vec3 p, int oitavas, float turb, int semente) {
+    // 1/Σ 0,5^i com 4 casas (a tabela da DLL)
+    const float AMP[9] = float[9](0.0, 1.0, 0.6667, 0.5714, 0.5333, 0.5161, 0.5079, 0.5039, 0.5019);
+    int sd = (semente & 255) ^ ((semente >> 8) & 255);
+    float ox = float((semente >> 5) & 31) * 0.77;
+    float oy = float(semente & 31) * 0.37;
+    float amps[8];
+    int n = 0;
+    float amp = AMP[clamp(oitavas, 0, 8)];
+    for (int k = 0; k < 8 && k < oitavas; k++) {
+        if (k > 0) { amp = amp * turb; if (amp < 0.001) break; }
+        amps[k] = amp; n++;
+    }
+    int nv = n & ~3;
+    float tot = 0.0, fr = 1.0;
+    for (int k = 0; k < 8 && k < n; k++) {
+        tot += amps[k] * oitavaS(vec3(p.x * fr + ox, p.y * fr + oy, p.z * fr), sd, k < nv);
+        fr *= 2.0;
+    }
+    return tot;
+}
+
+/** RAYS_ATMOSPHERE(Noise Amp, Noise Freq, 0,7, 0,123, Noise Speed) no pixel q da camada (y para cima). */
+float ruidoDoBrilho(ivec2 q) {
+    float amp = q16(noiseAmp);
+    if (amp == 0.0) return 1.0;
+    float fr = q16(noiseFreq);
+    float X = (float(q.x) + 0.5) / float(gN.x) * 2.0 - 1.0;
+    float Y = (1.0 - (float(q.y) + 0.5) / float(gN.y) * 2.0) * (float(gN.y) / float(gN.x));
+    float z = q16(noiseSpeed) * (acTime + 1.0) * 0.1;
+    return 1.0 - simplexDoSapphire(vec3(fr * X, fr * Y, z), 8, 0.7, int(4096.0 * 0.123)) * amp;
+}
+
+void main() {
+    preparar();
+    prepararCortina();
+    if (acPass == 0) {
+        // as bordas desfocadas em x (só dentro da camada)
+        ivec2 t0 = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+        ivec2 q0 = t0 - gInicio;
+        if (any(lessThan(q0, ivec2(0))) || any(greaterThanEqual(q0, gN))) {
+            fragColor = gravarFloat(0.0); fragColor1 = gravarFloat(0.0); fragColor2 = gravarFloat(0.0);
+            return;
+        }
+        if (gDePe) q0.y = gN.y - 1 - q0.y;
+        vec3 b = brilhoX(q0);
+        fragColor = gravarFloat(b.r); fragColor1 = gravarFloat(b.g); fragColor2 = gravarFloat(b.b);
+        return;
+    }
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN))) {
+        fragColor = texelFetch(inputImg, t, 0);
+        return;
+    }
+    if (gDePe) q.y = gN.y - 1 - q.y;
+
+    float W = float(gN.x);
+    float Wcheia = W / gEscala;              // a largura da camada na composição
+    float a = float(gN.y) / W;
+    vec2 xy = vec2((float(q.x) + 0.5) * 2.0 / W - 1.0, a - (float(q.y) + 0.5) * 2.0 / W);
+
+    float s = max(q16(edgeSoftness) * 4.0 / Wcheia, 2.0 / W);
+    float bs = max(q16(borderSoftness) * 2.0 / Wcheia, 2.0 / W);
+    float bw = q16(borderWidth) * 2.0 / Wcheia;
+    float bx = max(0.0, 0.5 * (bw - s));
+    float th = -q16(angle) / 360.0 * 6.283185307179586;
+    vec2 d = vec2(cos(th), sin(th));
+    float ext = bx + max(abs(dot(d, vec2(1.0, a))), abs(dot(d, vec2(-1.0, a))));
+    float grad = dot(xy, d) + ((ext + s) + (-ext - (ext + s)) * quanto());
+
+    vec4 de = convencao(texelFetch(inputImg, t, 0));
+    vec4 para = temFundo() ? convencao(texture(bgImg, (vec2(t) + 0.5) / vec2(gT))) : vec4(0.0);
+    if (transitionDir == 1) { vec4 x = de; de = para; para = x; }
+    vec4 r = para + (de - para) * clamp(grad / s, 0.0, 1.0);
+
+    float brilho = q16(borderGlow);
+    if (brilho != 0.0) {
+        vec3 cg = floor(glowColor.rgb * 255.0 + 0.5) / 255.0;
+        vec3 g = ruidoDoBrilho(q) * brilhoY(q) * (0.1 * brilho) * cg;
+        r.rgb = max(r.rgb, max(g, g + r.rgb - g * r.rgb));     // screen_super(glow, wipe); o alfa fica
+    }
+
+    if (bw != 0.0) {
+        float bg = grad + (bw * 0.5 - (q16(borderShift) * 2.0 / Wcheia + s * 0.5));
+        float borda = clamp(min(bg, bw - bg) / bs, 0.0, 1.0) * q16(borderOpacity);
+        vec4 cor = vec4(floor(borderColor.rgb * 255.0 + 0.5) / 255.0, 1.0);
+        r = r + (cor - r) * borda;
+    }
+
+    float al = opacity == 0 ? 1.0 : clamp(r.a, 0.0, 1.0);
+    // Normal volta da pré-multiplicada; All Opaque e As Premult devolvem a conta como cor reta (o S_DissolveLuma).
+    vec3 reta = opacity != 1 ? r.rgb : (al > 0.0 ? r.rgb / al : vec3(0.0));
+    reta = clamp(reta, 0.0, 1.0);
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, al);
+}
+    ]]></shader>
+</effect>

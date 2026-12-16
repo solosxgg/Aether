@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.composed
@@ -29,6 +28,8 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import app.absentmotion.library.openableUri
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 
 typealias Context = android.content.Context
@@ -525,19 +526,77 @@ internal fun webpFormat(lossless: Boolean) = when {
     else -> android.graphics.Bitmap.CompressFormat.WEBP_LOSSY
 }
 
-private val effectStills = object : android.util.LruCache<String, android.graphics.drawable.BitmapDrawable>(8 shl 20) {
+private val effectStills = object : android.util.LruCache<String, android.graphics.drawable.BitmapDrawable>(
+    (Runtime.getRuntime().maxMemory() / 12L).toInt().coerceIn(16 shl 20, 32 shl 20)
+) {
     override fun sizeOf(key: String, value: android.graphics.drawable.BitmapDrawable) = value.bitmap.allocationByteCount
 }
 
-@androidx.compose.runtime.Composable
-fun EffectPicture(catalog: app.absentmotion.effects.EffectCatalog, path: String?, scale: androidx.compose.ui.layout.ContentScale) {
-    val cleanPath = path?.takeIf { it.isNotBlank() }
-    val cached = androidx.compose.runtime.remember(cleanPath) { cleanPath?.let(effectStills::get) }
-    val drawable by key(cleanPath) {
-        androidx.compose.runtime.produceState<android.graphics.drawable.Drawable?>(null, catalog) {
-            if (cleanPath != null && cached == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { catalog.drawable(cleanPath) }
-                ?.also { if (it is android.graphics.drawable.BitmapDrawable) effectStills.put(cleanPath, it) }
+private fun decodeStaticEffectThumb(bytes: ByteArray, maxSize: Int): Bitmap? = runCatching {
+    if (Build.VERSION.SDK_INT >= 28) {
+        android.graphics.ImageDecoder.decodeBitmap(
+            android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+        ) { decoder, info, _ ->
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            val w = info.size.width
+            val h = info.size.height
+            val longest = maxOf(w, h)
+            if (maxSize > 0 && longest > maxSize) {
+                val ratio = maxSize.toFloat() / longest.toFloat()
+                decoder.setTargetSize(
+                    (w * ratio).roundToInt().coerceAtLeast(1),
+                    (h * ratio).roundToInt().coerceAtLeast(1),
+                )
+            }
         }
+    } else {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        if (maxSize > 0 && longest > maxSize) {
+            while (longest / (sample * 2) >= maxSize) sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+}.getOrNull()
+
+@androidx.compose.runtime.Composable
+fun EffectPicture(
+    catalog: app.absentmotion.effects.EffectCatalog,
+    path: String?,
+    scale: androidx.compose.ui.layout.ContentScale,
+    staticOnly: Boolean = false,
+    maxSize: Int = 256,
+) {
+    val cleanPath = path?.takeIf { it.isNotBlank() }
+    val forceStatic = staticOnly || (cleanPath?.startsWith("xml_effects/") == true)
+    val cacheKey = cleanPath?.let { if (forceStatic) "$it@$maxSize" else it }
+    val cached = androidx.compose.runtime.remember(cacheKey) { cacheKey?.let(effectStills::get) }
+    val drawable by androidx.compose.runtime.produceState<android.graphics.drawable.Drawable?>(cached, cacheKey, catalog, forceStatic, maxSize) {
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        if (cleanPath == null || cacheKey == null) {
+            value = null
+            return@produceState
+        }
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            currentCoroutineContext().ensureActive()
+            if (forceStatic) {
+                val bytes = catalog.bytes(cleanPath) ?: return@withContext null
+                currentCoroutineContext().ensureActive()
+                decodeStaticEffectThumb(bytes, maxSize)?.let { android.graphics.drawable.BitmapDrawable(null, it) }
+            } else {
+                catalog.drawable(cleanPath)
+            }
+        }
+        if (loaded is android.graphics.drawable.BitmapDrawable) {
+            effectStills.put(cacheKey, loaded)
+        }
+        value = loaded
     }
     androidx.compose.runtime.DisposableEffect(drawable) {
         val shown = drawable
@@ -545,7 +604,7 @@ fun EffectPicture(catalog: app.absentmotion.effects.EffectCatalog, path: String?
     }
     val d = cached ?: drawable
     when {
-        Build.VERSION.SDK_INT >= 28 && d is android.graphics.drawable.AnimatedImageDrawable -> androidx.compose.ui.viewinterop.AndroidView({ android.widget.ImageView(it) },
+        !forceStatic && Build.VERSION.SDK_INT >= 28 && d is android.graphics.drawable.AnimatedImageDrawable -> androidx.compose.ui.viewinterop.AndroidView({ android.widget.ImageView(it) },
             androidx.compose.ui.Modifier.fillMaxSize().clipToBounds(), update = { v ->
                 v.scaleType = if (scale == androidx.compose.ui.layout.ContentScale.Crop) android.widget.ImageView.ScaleType.CENTER_CROP else android.widget.ImageView.ScaleType.FIT_CENTER
                 if (v.drawable !== d) {
@@ -554,7 +613,10 @@ fun EffectPicture(catalog: app.absentmotion.effects.EffectCatalog, path: String?
                     d.start()
                 }
             })
-        d is android.graphics.drawable.BitmapDrawable -> androidx.compose.foundation.Image(d.bitmap.asImageBitmap(), null, androidx.compose.ui.Modifier.fillMaxSize(), contentScale = scale)
+        d is android.graphics.drawable.BitmapDrawable -> {
+            val bitmap = androidx.compose.runtime.remember(d) { d.bitmap.asImageBitmap() }
+            androidx.compose.foundation.Image(bitmap, null, androidx.compose.ui.Modifier.fillMaxSize(), contentScale = scale)
+        }
         else -> {}
     }
 }

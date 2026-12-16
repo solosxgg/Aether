@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_WARPCHROMA — o Warp Chroma do Sapphire (Boris FX), lido do plugin
+  ============================================================================
+
+  Pedido do snow (14/11/2026): "faça então o s_warpchroma 100% igual". Está em 11 presets da pasta dele (WarpChroma
+  do TEN3T, kinza chroma text, Ryan's Chromatic Text 1–3, Ryan's Textured Text 1/3/5, Ryan's Chroma Flash
+  Transition, textwarp, utilize oneframe 1).
+
+  DE ONDE VEIO (tools/swarpchroma): a conta está em texto na sapphire_ae.dll (`Warp_Chroma`):
+
+      A(p)    = rotate(p − Center, Rotate / −360) · Z Dist + (Center − Shift)        (uma para From, outra para To)
+      from_xy = p + (A_from(p) − p) · Warp Amount · máscara
+      to_xy   = p + (A_to(p) − p) · Warp Amount · máscara
+      saída   = chroma_warp(Fonte, from_xy, to_xy, Wrap, Steps, Color1..3, White Balance, Brightness)
+
+  - o `chroma_warp` é o medido no S_DistortChroma: Steps amostras de to_xy (Color3) a from_xy (Color1), três tendas
+    com a do meio valendo metade, raiz da energia, cada tenda dividida pela soma dela; leitura bilinear na cor
+    pré-multiplicada; alfa = média das amostras; White Balance divide cada canal pela soma dele; × Brightness;
+  - `p` é o xy do Sapphire: −1..1 na largura da camada, y para cima, no centro do pixel; o Shift em px da camada;
+  - os controles chegam ao plugin em 16.16: o PADRÃO cortado (From Z Dist 0,85 → 0,84999), o valor posto arredondado;
+  - a máscara (Matte from Layer, Matte Use, Blur Matte, Invert Matte) = a do S_ScanLines.
+
+  O QUE NÃO ENTROU: Matte from Path, Mocha e Crop. Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.swarpchroma"
+    name="S_WarpChroma"
+    name-en="S_WarpChroma"
+    desc="Sapphire's Warp Chroma: splits the colours into a spectrum between two transforms (zoom, rotation and shift), as in After Effects."
+    desc-en="Sapphire's Warp Chroma: splits the colours into a spectrum between two transforms (zoom, rotation and shift), as in After Effects."
+    category="distort"
+    tags="s_warpchroma,warp chroma,warpchroma,sapphire,aberração cromática,aberracao cromatica,chroma,chromatic,rgb split,arco-íris,prisma,zoom,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="mH" src="buffer" />
+
+        <slider id="steps" label="Steps" default="15.0" min="3.0" max="100.0" step="1.0" snap="15.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="fromZDist" label="From Z Dist" default="0.85" min="0.001" max="10.0" step="0.001" snap="0.85,1.0" />
+        <slider id="fromRotate" label="From Rotate" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="fromShiftX" label="From Shift X" default="0.0" min="-5000.0" max="5000.0" step="0.1" snap="0.0" />
+        <slider id="fromShiftY" label="From Shift Y" default="0.0" min="-5000.0" max="5000.0" step="0.1" snap="0.0" />
+        <slider id="toZDist" label="To Z Dist" default="1.0" min="0.001" max="10.0" step="0.001" snap="1.0" />
+        <slider id="toRotate" label="To Rotate" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="toShiftX" label="To Shift X" default="0.0" min="-5000.0" max="5000.0" step="0.1" snap="0.0" />
+        <slider id="toShiftY" label="To Shift Y" default="0.0" min="-5000.0" max="5000.0" step="0.1" snap="0.0" />
+        <slider id="warpAmount" label="Warp Amount" default="0.5" min="0.0" max="4.0" step="0.01" snap="0.5,1.0" />
+        <slider id="brightness" label="Brightness" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <color id="color1" label="Color1" default="#FF0000" />
+        <color id="color2" label="Color2" default="#00FF00" />
+        <color id="color3" label="Color3" default="#0000FF" />
+        <switch id="whiteBalance" label="White Balance" default="false" />
+        <selector id="wrapX" label="Wrap X" default="0" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="0" options="No|Tile|Reflect" />
+        <texture id="maskImg" src="layer" group="Matte" label="Matte from Layer" empty="transparent" />
+        <selector id="maskUse" group="Matte" label="Matte Use" default="0" options="Luma|Alpha" />
+        <slider id="blurMask" group="Matte" label="Blur Matte" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <switch id="invertMask" group="Matte" label="Invert Matte" default="false" />
+    </params>
+
+    <passes>
+        <pass target="mH" skipIfZero="blurMask" />   <!-- 0: a máscara desfocada em x -->
+        <pass />                                     <!-- 1: as duas transformações, o espectro e a leitura -->
+    </passes>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;     // a maior largura do desfoque da máscara, em px do buffer
+const int PASSOS_MAX = 100;
+// O que a rodada no AE decidiu (tools/swarpchroma/benchmark, 54 casos a 16 bpc): o giro é CCW (positivo
+// = anti-horário no Sapphire, com y para cima) e o Shift Y vai para baixo da camada.
+const float SINAL_DO_GIRO = -1.0;
+const float SINAL_DO_SHIFT_Y = -1.0;
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (Shift e Blur Matte são em px da composição)
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+}
+
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+/** O px da camada (linha 0 em cima) -> o texel do buffer (a cena guardada de pé tem a linha 0 embaixo). */
+ivec2 texel(ivec2 q) {
+    return gInicio + ivec2(q.x, acEntradaDePe == 1 ? gN.y - 1 - q.y : q.y);
+}
+
+// ---- a máscara (a do S_ScanLines) -----------------------------------------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+vec4 gravar24(float m) {
+    // o mín: em float32, 16777215 + 0,5 arredonda para 2^24 e o byte de cima estourava (a máscara 1 voltava 254/255)
+    float a = min(floor(clamp(m, 0.0, 1.0) * 16777215.0 + 0.5), 16777215.0);
+    float b0 = floor(a / 65536.0);
+    float r = a - b0 * 65536.0;
+    float b1 = floor(r / 256.0);
+    return vec4(b0, b1, r - b1 * 256.0, 255.0) / 255.0;
+}
+
+float ler24(vec4 v) {
+    vec3 b = floor(v.rgb * 255.0 + 0.5);
+    return (b.x * 65536.0 + b.y * 256.0 + b.z) / 16777215.0;
+}
+
+bool temMascara() { return textureSize(maskImg, 0).x > 1; }
+
+float mascara(ivec2 t) {
+    vec4 m = texture(maskImg, (vec2(t) + 0.5) / vec2(gT));
+    float v = maskUse == 1 ? m.a : dot(m.rgb * m.a, vec3(0.3125, 0.5, 0.1875));
+    return invertMask ? 1.0 - v : v;
+}
+
+int larguraDaMascara() { return int(clamp(floor(blurMask * gEscala + 0.5), 0.0, LARGURA_MAX)); }
+
+float mascaraDesfocada(ivec2 q, bool emX) {
+    int n = larguraDaMascara();
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        ivec2 e = q + (emX ? ivec2(d, 0) : ivec2(0, d));
+        ivec2 t = gInicio + ivec2(espelhar(e.x, gN.x), espelhar(e.y, gN.y));
+        soma += k * (emX ? mascara(t) : ler24(texelFetch(mH, t, 0)));
+    }
+    return soma;
+}
+
+// ---- a leitura da fonte ------------------------------------------------------------------------
+/** Um px da camada, pré-multiplicado, com o Wrap (0 No: transparente fora; 1 Tile; 2 Reflect). */
+vec4 ponto(ivec2 q) {
+    if (wrapX == 1) { q.x = q.x - (q.x / gN.x) * gN.x; if (q.x < 0) q.x += gN.x; }
+    else if (wrapX == 2) q.x = espelhar(q.x, gN.x);
+    else if (q.x < 0 || q.x >= gN.x) return vec4(0.0);
+    if (wrapY == 1) { q.y = q.y - (q.y / gN.y) * gN.y; if (q.y < 0) q.y += gN.y; }
+    else if (wrapY == 2) q.y = espelhar(q.y, gN.y);
+    else if (q.y < 0 || q.y >= gN.y) return vec4(0.0);
+    vec4 c = texelFetch(inputImg, texel(q), 0);
+    return vec4(c.rgb * c.a, c.a);
+}
+
+/** A fonte em `pos` (px da camada, centro do px em k + 0,5), bilinear. */
+vec4 ler(vec2 pos) {
+    vec2 c = pos - 0.5;
+    ivec2 b = ivec2(floor(c));
+    vec2 t = c - vec2(b);
+    return mix(mix(ponto(b), ponto(b + ivec2(1, 0)), t.x),
+               mix(ponto(b + ivec2(0, 1)), ponto(b + ivec2(1, 1)), t.x), t.y);
+}
+
+/** As três tendas do espectro em `s` (0 = ponta To, 1 = ponta From): (Color1, Color2, Color3). */
+vec3 tendas(float s) {
+    float b = clamp(1.0 - 2.0 * s, 0.0, 1.0), r = clamp(2.0 * s - 1.0, 0.0, 1.0);
+    vec3 e = vec3(r, 0.5 * (1.0 - b - r), b);
+    return sqrt(e / (e.x + e.y + e.z));
+}
+
+/** Uma das duas transformações, em coordenadas do Sapphire: rotate(p − c, giro / −360) · z + (c − shift). */
+vec2 transformar(vec2 p, vec2 c, float z, float giro, vec2 shift) {
+    float a = -radians(giro) * SINAL_DO_GIRO;
+    vec2 d = p - c;
+    return vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a)) * z + (c - shift);
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+
+    if (acPass == 0) {
+        fragColor = (fora || !temMascara()) ? vec4(0.0) : gravar24(mascaraDesfocada(q, true));
+        return;
+    }
+    if (fora) { fragColor = texelFetch(inputImg, t, 0); return; }
+
+    // o px na orientação da imagem (linha 0 em cima)
+    ivec2 p = acEntradaDePe == 1 ? ivec2(q.x, gN.y - 1 - q.y) : q;
+    float W = float(gN.x), H = float(gN.y), a = H / W;
+    vec2 xy = vec2((float(p.x) + 0.5) * 2.0 / W - 1.0, a - (float(p.y) + 0.5) * 2.0 / W);
+    vec2 c = vec2(center.x * 2.0 - 1.0, a * (1.0 - 2.0 * center.y));
+    // Shift em px da composição -> unidades do Sapphire (meia largura da camada)
+    float k = 2.0 * gEscala / W;
+    vec2 sf = vec2(fromShiftX, SINAL_DO_SHIFT_Y * fromShiftY) * k;
+    vec2 st = vec2(toShiftX, SINAL_DO_SHIFT_Y * toShiftY) * k;
+
+    float quanto = warpAmount;
+    if (temMascara()) quanto *= larguraDaMascara() > 0 ? mascaraDesfocada(q, false) : mascara(t);
+    vec2 de = xy + (transformar(xy, c, fromZDist, fromRotate, sf) - xy) * quanto;
+    vec2 ate = xy + (transformar(xy, c, toZDist, toRotate, st) - xy) * quanto;
+    // de volta a px da camada (linha 0 em cima)
+    vec2 pf = vec2((de.x + 1.0) * W * 0.5, (a - de.y) * W * 0.5);
+    vec2 pt = vec2((ate.x + 1.0) * W * 0.5, (a - ate.y) * W * 0.5);
+
+    int n = int(clamp(floor(steps + 0.5), 3.0, float(PASSOS_MAX)));
+    if (acRascunho == 1) n = min(n, 16);
+    vec3 somaDasTendas = vec3(0.0);
+    for (int i = 0; i < n; i++) somaDasTendas += tendas(float(i) / float(n - 1));
+
+    vec3 cor = vec3(0.0), somaDaCor = vec3(0.0);
+    float alfa = 0.0;
+    for (int i = 0; i < n; i++) {
+        float s = float(i) / float(n - 1);
+        vec3 w = tendas(s) / somaDasTendas;
+        vec3 tom = w.x * color1.rgb + w.y * color2.rgb + w.z * color3.rgb;
+        vec4 l = ler(mix(pt, pf, s));
+        cor += l.rgb * tom; somaDaCor += tom; alfa += l.a;
+    }
+    if (whiteBalance) cor /= max(somaDaCor, vec3(1e-6));
+    alfa /= float(n);
+    cor = clamp(cor * brightness, 0.0, 1.0);
+    alfa = min(alfa, 1.0);
+    vec3 reta = alfa > 0.0 ? min(cor / alfa, vec3(1.0)) : vec3(0.0);
+    // a saída em níveis inteiros, arredondada como o AE de 8 bpc
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, alfa);
+}
+]]></shader>
+</effect>

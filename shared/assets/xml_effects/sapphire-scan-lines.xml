@@ -1,0 +1,507 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_SCANLINES — o Scan Lines do Sapphire (Boris FX), lido do plugin
+  ============================================================================
+
+  Pedido do snow (13/11/2026): "faça o s_scanlines 100% igual do after effects". Está em 12 presets da pasta dele
+  (Opium 3/5/11, Ryan's VHS, Red Frame, Textured Text, os nep_scanlinesframer, o RetroWave Circle).
+
+  DE ONDE VEIO (tools/sscanlines): a conta INTEIRA está em texto na sapphire_ae.dll (`ScanLines` e
+  `ScanLines_Autogen`):
+
+      noise = Add Noise · N(Freq · Noise Freq Rel, 1 oitava, quadro) − Add Noise / 2
+      i2    = 2 · (gamma(blur(Fonte, Smooth Source, 3, Brightness, 0) · Scale Color, dissolve(1, Gamma, Sharpness))
+                   + noise + Offset)                               o dissolve prende o peso: 1 + (Gamma − 1) · mín(1, Sharpness)
+      lines = nsin(rotate(xy, Angle / −360).y · Frequency + Lines Shift + Shift RGB) · Sharpness − (Sharpness − 1) / 2
+      saída = sat_scale(dissolve(max(0, i2 − 1), min(1, i2), lines), Saturation)       o dissolve prende o peso em 0..1
+
+  - `gamma(x, g)` = x^g (o S_Gamma do mesmo pacote faz gamma(Fonte, De / Para));
+  - N é o `noise3` (a pirâmide do S_TexturePlasma, 1 oitava, Shift 0) até get_max_fnoise_freq = ((W − 4) >> 1) / 2
+    ciclos (159 em 640 px) e o `warp_noise3` (o do S_FilmDamage, 9 células, em xy · 2 · freq) acima; os três canais
+    saem do MESMO hash: R = h & 0x1fff, G = (h >> 16) & 0x1fff, B = ((h + T[h & 255]) >> 8) & 0x1fff;
+  - `nsin` = 0,5 + 0,5 · sen(2π x) (S_GlowAura), `sat_scale` (S_Hotspots), o desfoque de três caixas com a largura
+    arredondada (S_HalfTone), `xy` −1..1 na largura da camada, y para cima, no centro do pixel; o ângulo do AE é o da
+    definição com o sinal trocado; Opacity e a máscara (PROCESS_MASKS) iguais ao S_HalfTone.
+
+  COMO É FEITO AQUI (o buffer do motor é RGBA8):
+    0  hA  o desfoque em x da fonte, a 1ª palavra (21 bits por canal em dois buffers, do S_Hotspots)
+    1  hB  ...a 2ª palavra
+    2  mH  o desfoque em x da camada de máscara (24 bits)
+    3      o desfoque em y, o gamma, o ruído, as linhas, a saturação, a máscara e a saída
+  Os passes 0 e 1 só rodam com Smooth Source > 0 e o 2 com Blur Mask > 0; o ruído só é feito com Add Noise ≠ 0.
+
+  O QUE NÃO ENTROU: Mask from Path e Mocha. Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.sscanlines"
+    name="S_ScanLines"
+    name-en="S_ScanLines"
+    desc="Sapphire's Scan Lines: TV lines that get thicker in the lights and thinner in the darks, as in After Effects."
+    desc-en="Sapphire's Scan Lines: TV lines that get thicker in the lights and thinner in the darks, as in After Effects."
+    category="stylize"
+    tags="s_scanlines,scanlines,scan lines,scanline,linhas,linhas de tv,crt,tv,vhs,retro,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="tabelas" src="image" files="filmdamage/tabelas.png" />
+        <texture id="hA" src="buffer" />
+        <texture id="hB" src="buffer" />
+        <texture id="mH" src="buffer" />
+
+        <slider id="linesFrequency" label="Lines Frequency" default="50.0" min="1.0" max="5000.0" step="0.1" snap="50.0" />
+        <slider id="linesSharpness" label="Lines Sharpness" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="linesAngle" label="Lines Angle" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0,90.0" />
+        <slider id="linesShift" label="Lines Shift" default="0.0" min="-100.0" max="100.0" step="0.01" snap="0.0" />
+        <slider id="shiftRed" label="Shift Red" default="0.0" min="-5.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="shiftGreen" label="Shift Green" default="0.0" min="-5.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="shiftBlue" label="Shift Blue" default="0.0" min="-5.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="addNoise" label="Add Noise" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="noiseFreqRel" label="Noise Freq Rel" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="brightness" label="Brightness" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <color id="scaleColor" label="Scale Color" default="#FFFFFF" />
+        <slider id="offset" label="Offset" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="gamma" label="Gamma" default="1.5" min="0.1" max="10.0" step="0.01" snap="1.0,1.5" />
+        <slider id="saturation" label="Saturation" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="smoothSource" label="Smooth Source" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+
+        <texture id="maskImg" src="layer" group="Mask" label="Mask from Layer" empty="transparent" />
+        <selector id="maskUse" group="Mask" label="Mask Use" default="0" options="Luma|Alpha" />
+        <slider id="blurMask" group="Mask" label="Blur Mask" default="12.0" min="0.0" max="200.0" step="0.1" snap="12.0" />
+        <switch id="invertMask" group="Mask" label="Invert Mask" default="false" />
+    </params>
+
+    <passes>
+        <pass target="hA" skipIfZero="smoothSource" />   <!-- 0: o desfoque em x, 1ª palavra -->
+        <pass target="hB" skipIfZero="smoothSource" />   <!-- 1: o desfoque em x, 2ª palavra -->
+        <pass target="mH" skipIfZero="blurMask" />       <!-- 2: a máscara desfocada em x -->
+        <pass />                                         <!-- 3: o resto -->
+    </passes>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;     // a maior largura do desfoque, em px do buffer
+
+// As cores valem em 8 bits (meio para cima).
+vec3 cor8(vec3 c) { return floor(c * 255.0 + 0.5) / 255.0; }
+// 2^k exato (o exp2 da GPU não garante).
+float pot2(int k) { return intBitsToFloat((127 + k) << 23); }
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (Smooth Source e Blur Mask são em px da composição)
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+}
+
+/** Espelha o índice na camada repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+ivec2 naCamada(ivec2 q) {
+    return gInicio + ivec2(espelhar(q.x, gN.x), espelhar(q.y, gN.y));
+}
+
+// ---- o núcleo das três caixas (o do S_Hotspots) -----------------------------------------------
+// Largura inteira n -> raios r0 ≥ r1 ≥ r2 que somam n ((n + 2 − i) div 3); a soma das três caixas em d, em
+// inteiros (exata), dividida no fim por (2r0 + 1)(2r1 + 1)(2r2 + 1).
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+// ---- 21 bits por canal em dois buffers (do Add Grain) ---------------------------------------
+uvec2 palavras(vec3 u) {
+    uvec3 q = uvec3(floor(clamp(u, 0.0, 1.0) * 2097151.0 + 0.5));
+    return uvec2(q.x | (q.y << 21), (q.y >> 11) | (q.z << 10));
+}
+
+vec4 bytes(uint w) {
+    return vec4(float(w & 255u), float((w >> 8) & 255u), float((w >> 16) & 255u), float(w >> 24)) / 255.0;
+}
+
+uint palavra(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return b.x | (b.y << 8) | (b.z << 16) | (b.w << 24);
+}
+
+vec3 valores(vec4 c0, vec4 c1) {
+    uint a = palavra(c0);
+    uint b = palavra(c1);
+    return vec3(uvec3(a & 2097151u, (a >> 21) | ((b & 1023u) << 11), b >> 10)) / 2097151.0;
+}
+
+// Um valor de 0..1 em 24 bits num texel RGBA8.
+vec4 gravar24(float m) {
+    // o mín: em float32, 16777215 + 0,5 arredonda para 2^24 e o byte de cima estourava (a máscara 1 voltava 254/255)
+    float a = min(floor(clamp(m, 0.0, 1.0) * 16777215.0 + 0.5), 16777215.0);
+    float b0 = floor(a / 65536.0);
+    float r = a - b0 * 65536.0;
+    float b1 = floor(r / 256.0);
+    return vec4(b0, b1, r - b1 * 256.0, 255.0) / 255.0;
+}
+
+float ler24(vec4 v) {
+    vec3 b = floor(v.rgb * 255.0 + 0.5);
+    return (b.x * 65536.0 + b.y * 256.0 + b.z) / 16777215.0;
+}
+
+// ---- a fonte e a máscara --------------------------------------------------------------------
+// Opacity: Normal (1) faz a conta na cor pré-multiplicada; All Opaque (0) e As Premult (2), na cor reta.
+vec3 entrada(ivec2 p) {
+    vec4 s = texelFetch(inputImg, p, 0);
+    return opacity == 1 ? s.rgb * s.a : s.rgb;
+}
+
+bool temMascara() { return textureSize(maskImg, 0).x > 1; }
+
+float mascara(ivec2 p) {
+    vec4 m = texture(maskImg, (vec2(p) + 0.5) / vec2(gT));
+    float v = maskUse == 1 ? m.a : dot(m.rgb * m.a, vec3(0.3125, 0.5, 0.1875));
+    return invertMask ? 1.0 - v : v;
+}
+
+// O subpixel 0 da definição: as larguras arredondam, meio para cima.
+int larguraDaFonte() { return int(clamp(floor(smoothSource * gEscala + 0.5), 0.0, LARGURA_MAX)); }
+int larguraDaMascara() { return int(clamp(floor(blurMask * gEscala + 0.5), 0.0, LARGURA_MAX)); }
+
+vec3 desfoqueEmX(ivec2 q) {
+    int n = larguraDaFonte();
+    vec3 soma = vec3(0.0);
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        soma += k * entrada(naCamada(q + ivec2(d, 0)));
+    }
+    return soma;
+}
+
+vec3 desfoqueEmY(ivec2 q) {
+    int n = larguraDaFonte();
+    vec3 soma = vec3(0.0);
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        ivec2 p = naCamada(q + ivec2(0, d));
+        soma += k * valores(texelFetch(hA, p, 0), texelFetch(hB, p, 0));
+    }
+    return soma;
+}
+
+float mascaraDesfocada(ivec2 q, bool emX) {
+    int n = larguraDaMascara();
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += k * (emX ? mascara(p) : ler24(texelFetch(mH, p, 0)));
+    }
+    return soma;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O hash do Sapphire (assets/filmdamage/tabelas.png, linha 6: cada número de 32 bits em dois texels da mesma
+// coluna, bytes 0-2 em RGB e o byte 3 no R da linha de baixo).
+// ---------------------------------------------------------------------------------------------------------
+uint ler32(int x, int linha) {
+    uvec3 a = uvec3(floor(texelFetch(tabelas, ivec2(x, linha), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabelas, ivec2(x, linha + 1), 0).r * 255.0 + 0.5));
+    return a.x | (a.y << 8) | (a.z << 16) | (b << 24);
+}
+
+uint rodadas(uint c) {
+    for (int i = 0; i < 4; i++) c = (c >> 8) + ler32(int(c & 255u), 6);
+    return c;
+}
+
+uint hash2(uint a, uint b) { return rodadas(rodadas(a) + b); }
+
+// Os três canais do MESMO hash (a lambda 0x180b5c0f0): R = h & 0x1fff, G = (h >> 16) & 0x1fff,
+// B = ((h + T[h & 255]) >> 8) & 0x1fff (soma em 32 bits); cada um em ((v − 4096) / 4096).
+vec3 tresCanais(uint h) {
+    uint b = ((h + ler32(int(h & 255u), 6)) >> 8) & 0x1fffu;
+    return (vec3(float(h & 0x1fffu), float((h >> 16) & 0x1fffu), float(b)) - 4096.0) * (1.0 / 4096.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// noise3 (0x180f74680): a pirâmide do `noise` (a do S_TexturePlasma), aqui com 1 oitava e Shift 0.
+// ---------------------------------------------------------------------------------------------------------
+float c3(float x) { return x >= 3.0 ? x * (x - 1.0) * (x - 2.0) * (1.0 / 6.0) : 0.0; }
+
+float nucleoB(int d, int k) {
+    int n = 1 << k;
+    int m = d + 2 * (n - 1);
+    int topo = 4 * (n - 1);
+    if (m < 0 || m > topo) return 0.0;
+    m = min(m, topo - m);
+    return (c3(float(m + 3)) - 4.0 * c3(float(m - n + 3))) * pot2(-3 * k);
+}
+
+struct Eixo { int L; float lo; float hi; int X0; };
+
+Eixo eixo(int lado, float lo, float hi) {
+    int X0 = int(floor(lo)) - 1;
+    int X1 = int(ceil(hi)) + 1;
+    if (X1 - X0 + 1 > lado) X1 = X0 + lado - 1;
+    bool anda = hi - lo > 0.0;
+    int L = 0;
+    for (int k = 0; k < 30; k++) {
+        if (!anda || 2 * (X1 - X0 + 1) - 3 > lado) break;
+        lo += lo; hi += hi;
+        X0 = int(floor(lo)) - 1;
+        X1 = int(ceil(hi)) + 1;
+        L++;
+    }
+    return Eixo(L, lo, hi, X0);
+}
+
+// A posição do pixel i (de n) no último nível, somada em float32 como no código (ver o S_TexturePlasma).
+void posicao(int i, int n, Eixo e, out int c, out float f) {
+    int r = 2 * e.X0 + 1;
+    float ini = (e.lo + e.lo) - float(r);
+    float fim = (e.hi + e.hi) - float(r);
+    float passo = (fim - ini) / float(n);
+    float d = passo * 2.0;
+    float P = ini;
+    int m = i >> 1;
+    const int TOPO = 1 << 24;
+    for (int k = 0; k < 64 && m > 0; k++) {
+        uint bits = floatBitsToUint(P);
+        int ex = int((bits >> 23) & 255u) - 127;
+        int Pu = int((bits & 0x7fffffu) | 0x800000u);
+        float x = d * pot2(23 - ex);
+        float sf = floor(x);
+        float fr = x - sf;
+        int su = int(sf);
+        if (fr == 0.5) {
+            if ((Pu & 1) == 1) {
+                int Pn = Pu + su + ((Pu + su) & 1);
+                if (Pn >= TOPO) { P = P + d; m--; continue; }
+                Pu = Pn; m--;
+                if (m == 0) { P = float(Pu) * pot2(ex - 23); break; }
+            }
+            su += su & 1;
+        } else if (fr > 0.5) su++;
+        su = max(su, 1);
+        int dentro = max(0, (TOPO - Pu + su - 1) / su - 1);
+        if (m <= dentro) { P = float(Pu + m * su) * pot2(ex - 23); m = 0; }
+        else { P = float(Pu + dentro * su) * pot2(ex - 23); m -= dentro; P = P + d; m--; }
+    }
+    float pos = (i & 1) == 0 ? P : passo + P;
+    float fl = floor(pos);
+    c = r + int(fl);
+    f = pos - fl;
+}
+
+void pesos(int c, float f, int k, out int i0, out float w[5]) {
+    int n = 1 << k;
+    i0 = -((2 * (n - 1) - c) >> k);
+    for (int u = 0; u < 5; u++) {
+        int b = n * (i0 + u);
+        w[u] = (1.0 - f) * nucleoB(c - b, k) + f * nucleoB(c + 1 - b, k);
+    }
+}
+
+float vies(int c, float f, int L) {
+    int F = L + 1;
+    float tot = 0.0;
+    for (int l = 1; l <= F; l++) {
+        int k = F - l;
+        int n = 1 << k;
+        float s = 0.0;
+        for (int lado = 0; lado < 2; lado++) {
+            int cc = c + lado;
+            int t0 = -((2 * (n - 1) - cc) >> (k + 1));
+            float soma = 0.0;
+            for (int u = 0; u < 3; u++) soma += nucleoB(cc - 2 * n * (t0 + u), k);
+            s += (lado == 0 ? 1.0 - f : f) * soma;
+        }
+        tot += s * (l <= L ? 0.5 : 1.0);
+    }
+    return tot * (1.0 / 16384.0);
+}
+
+/** noise3(freq, 1, [0 0], semente) no pixel p (linha 0 em cima) da camada de W × H: os três canais, 0..1. */
+vec3 ruidoDaPiramide(ivec2 p, int W, int H, float freq, int semente) {
+    float a = float(H) / float(W);
+    float fx = freq * 2.0;
+    float Nx = W > 4 ? min(abs(fx), float((W - 4) >> 1)) : 0.0;
+    float Ny = H > 4 ? min(abs(fx), float(H - 4) / (2.0 * a)) : 0.0;
+    Eixo ex = eixo(W, -Nx, Nx);
+    Eixo ey = eixo(H, -a * Ny, Ny * a);
+    int cx, cy; float tx, ty;
+    posicao(p.x, W, ex, cx, tx);
+    posicao(p.y, H, ey, cy, ty);
+
+    int ix, iy;
+    float wx[5], wy[5];
+    pesos(cx, tx, ex.L + 1, ix, wx);
+    pesos(cy, ty, ey.L + 1, iy, wy);
+    uint sem = uint(semente);
+    vec3 s = vec3(0.0);
+    for (int v = 0; v < 5; v++) {
+        if (wy[v] == 0.0) continue;
+        uint linha = rodadas((uint(-(iy + v)) << 4) ^ sem);
+        vec3 sl = vec3(0.0);
+        for (int u = 0; u < 5; u++) {
+            if (wx[u] == 0.0) continue;
+            sl += wx[u] * tresCanais(rodadas(linha + uint(ix + u)));
+        }
+        s += wy[v] * sl;
+    }
+    return 0.5 * s + 0.5 + vies(cx, tx, ex.L) + vies(cy, ty, ey.L);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// warp_noise3 (0x180f7b920): 9 células com o núcleo radial do S_FilmDamage (t = d/1,5: 1 − 2t² até 0,5, depois
+// 2(1 − t)², em passos de 1/4096), em (xy.x, xy.y) · 2 · freq, 1 oitava.
+// ---------------------------------------------------------------------------------------------------------
+float nucleoRadial(float d2) {
+    int i = int(d2 * 4096.0) >> 1;
+    float x = float(i) / 4608.0;
+    float t = sqrt(x);
+    float v = t < 0.5 ? 1.0 - 2.0 * x : 2.0 * (t - 1.0) * (t - 1.0);
+    return floor(v * 4096.0 + 0.5) / 4096.0;
+}
+
+vec3 ruidoDeCelulas(vec2 xy, float freq, int semente) {
+    float X = xy.x * (2.0 * freq), Y = xy.y * (2.0 * freq);
+    float ix = roundEven(X), iy = roundEven(Y);
+    float fx = X - ix, fy = Y - iy;
+    int cx = int(ix), cy = int(iy);
+    vec3 soma = vec3(0.0);
+    float tot = 0.0;
+    for (int dy = -1; dy <= 1; dy++) {
+        float ddy = dy == -1 ? 1.0 + 2.0 * fy + fy * fy : (dy == 0 ? fy * fy : 1.0 - 2.0 * fy + fy * fy);
+        for (int dx = -1; dx <= 1; dx++) {
+            float ddx = dx == -1 ? 1.0 + 2.0 * fx + fx * fx : (dx == 0 ? fx * fx : 1.0 - 2.0 * fx + fx * fx);
+            float d2 = ddx + ddy;
+            if (!(d2 < 2.249755859375)) continue;
+            float k = nucleoRadial(d2);
+            uint h = hash2(uint((cy + dy) << 4) ^ uint(semente), uint(cx + dx));
+            soma += tresCanais(h) * k;
+            tot += k;
+        }
+    }
+    return 0.5 + 0.5 * (soma * (1.0 / tot));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+
+float nsin(float v) { return 0.5 + 0.5 * sin(6.283185307179586 * fract(v)); }
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+
+    if (acPass == 0) {
+        fragColor = fora ? vec4(0.0) : bytes(palavras(desfoqueEmX(q)).x);
+        return;
+    }
+    if (acPass == 1) {
+        fragColor = fora ? vec4(0.0) : bytes(palavras(desfoqueEmX(q)).y);
+        return;
+    }
+    if (acPass == 2) {
+        fragColor = (fora || !temMascara()) ? vec4(0.0) : gravar24(mascaraDesfocada(q, true));
+        return;
+    }
+
+    // ---- 3: o resto ----
+    vec4 s = texelFetch(inputImg, t, 0);
+    if (fora) {
+        fragColor = s;
+        return;
+    }
+    // A linha da camada (linha 0 em cima); a cena guardada de pé tem a linha 0 embaixo.
+    ivec2 p = acEntradaDePe == 1 ? ivec2(q.x, gN.y - 1 - q.y) : q;
+    float W = float(gN.x);
+    // xy do Sapphire: −1..1 na largura da camada, y para cima, no centro do pixel
+    vec2 xy = vec2((float(p.x) + 0.5) * 2.0 / W - 1.0, float(gN.y) / W - (float(p.y) + 0.5) * 2.0 / W);
+
+    // a fonte (desfocada) vezes Brightness e Scale Color, e o gamma (x^g) com g = dissolve(1, Gamma, Sharpness):
+    // o dissolve prende o peso em 0..1 (medido: com Sharpness 2,3 o expoente é o Gamma, não 1 + 1,3·(Gamma − 1))
+    vec3 x = larguraDaFonte() > 0 ? desfoqueEmY(q) : entrada(t);
+    x = x * brightness * cor8(scaleColor.rgb);
+    float g = 1.0 + (gamma - 1.0) * clamp(linesSharpness, 0.0, 1.0);
+    vec3 gx = vec3(x.r > 0.0 ? pow(x.r, g) : 0.0, x.g > 0.0 ? pow(x.g, g) : 0.0, x.b > 0.0 ? pow(x.b, g) : 0.0);
+
+    // o ruído
+    vec3 ruido = vec3(0.0);
+    if (addNoise != 0.0) {
+        float nf = linesFrequency * noiseFreqRel;
+        float dq = acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0;
+        int semente = int(4096.0 * floor(acTime / dq + 0.5));
+        float limite = float((gN.x - 4) >> 1) * 0.5;      // get_max_fnoise_freq
+        vec3 n = nf > limite ? ruidoDeCelulas(xy, nf, semente) : ruidoDaPiramide(p, gN.x, gN.y, nf, semente);
+        ruido = addNoise * n - addNoise * 0.5;
+    }
+    vec3 i2 = (gx + (ruido + offset)) * 2.0;
+
+    // as linhas: rotate(xy, Angle / −360) com o ângulo do AE (sinal trocado), a coordenada y
+    float ta = radians(linesAngle);
+    float yr = xy.x * sin(ta) + xy.y * cos(ta);
+    vec3 fase = yr * linesFrequency + (linesShift + vec3(shiftRed, shiftGreen, shiftBlue));
+    vec3 lines = vec3(nsin(fase.r), nsin(fase.g), nsin(fase.b)) * linesSharpness - (linesSharpness - 1.0) * 0.5;
+
+    vec3 escuros = max(vec3(0.0), i2 - 1.0);
+    vec3 claros = min(vec3(1.0), i2);
+    vec3 c = escuros + (claros - escuros) * clamp(lines, 0.0, 1.0);
+
+    // sat_scale (0x180f16c20)
+    float luma = (0.1875 * c.b + 0.5 * c.g) + 0.3125 * c.r;
+    vec3 cor = clamp(c * saturation + luma * (1.0 - saturation), 0.0, 1.0);
+
+    // O resultado em pré-multiplicado, com o alfa da saída.
+    float a = s.a;
+    vec3 r;
+    if (opacity == 0) { a = 1.0; r = cor; }        // All Opaque: sai opaco
+    else if (opacity == 1) r = min(cor, vec3(a));  // Normal: a conta já é a pré-multiplicada (limitada ao alfa)
+    else r = cor * a;                              // As Premult: a cor reta com o alfa da fonte
+
+    if (temMascara()) {
+        float m = larguraDaMascara() > 0 ? mascaraDesfocada(q, false) : mascara(t);
+        vec3 sp = s.rgb * s.a;
+        r = sp + (r - sp) * m;
+        a = s.a;
+    }
+
+    vec3 reta = a > 0.0 ? min(r / a, vec3(1.0)) : vec3(0.0);
+    // a saída em níveis inteiros, arredondada como o AE de 8 bpc
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, a);
+}
+]]></shader>
+</effect>

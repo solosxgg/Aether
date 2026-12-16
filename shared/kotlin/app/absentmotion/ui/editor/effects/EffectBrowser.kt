@@ -256,7 +256,9 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
     val categoryCreator = category?.takeIf { it.startsWith(CreatorCategoryPrefix) }?.removePrefix(CreatorCategoryPrefix)
     val creatorPage = categoryCreator ?: creator
     LaunchedEffect(creatorPage) { packCategory = null }
-    val folderCategories = creatorPage?.let { creators[it] }?.takeIf { it.size > FolderCategoryMin }?.groupBy { it.category ?: "other" }?.takeIf { it.size > 1 }
+    val folderCategories = remember(creators, creatorPage) {
+        creatorPage?.let { creators[it] }?.takeIf { it.size > FolderCategoryMin }?.groupBy { it.category ?: "other" }?.takeIf { it.size > 1 }
+    }
     LaunchedEffect(creators, creatorPage) {
         if (creatorPage != null && creatorPage !in creators) {
             if (categoryCreator != null) category = null else creator = null
@@ -359,7 +361,7 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
     val voiceName = stringResource(R.string.layer_tool_voice_filters)
     val addedName = stringResource(R.string.added_effect_category)
     val stepping = (category != null && !audio) || selectedPack != null || detail != null || searching || fromAudio
-    val categoryNames = catalog.categories.toMap()
+    val categoryNames = remember(catalog) { catalog.categories.toMap() }
     val heading = detail?.let { categoryNames[it.category] ?: it.name } ?: when {
         creatorPage != null && packCategory != null -> categoryNames[packCategory] ?: creatorName(creatorPage, creators[creatorPage].orEmpty())
         creatorPage != null -> creatorName(creatorPage, creators[creatorPage].orEmpty())
@@ -370,11 +372,17 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
         selectedPack != null -> EffectCatalog.packInfo(selectedPack)?.label ?: stringResource(R.string.effectbrowser_title)
         else -> stringResource(R.string.effectbrowser_title)
     }
-    val creatorTiles = creators.entries.sortedBy { creatorName(it.key, it.value).lowercase() }
-    val creatorCategories = creatorTiles.filter { (_, effects) -> effects.any { it.addedCreator in catalog.shownAddedCreators } }
-        .map { (slug, effects) -> (CreatorCategoryPrefix + slug) to creatorName(slug, effects) }
-    val listed = catalog.categories.let { all -> if (hasSound) all.filter { it.first != "ai" } + ("audio" to audioName) + all.filter { it.first == "ai" } else all } +
-        creatorCategories + (AddedEffectCategory to addedName)
+    val creatorTiles = remember(creators, officialGroups, officialPacks, otherCreators) {
+        creators.entries.sortedBy { creatorName(it.key, it.value).lowercase() }
+    }
+    val creatorCategories = remember(creatorTiles, catalog, officialGroups, officialPacks, otherCreators) {
+        creatorTiles.filter { (_, effects) -> effects.any { it.addedCreator in catalog.shownAddedCreators } }
+            .map { (slug, effects) -> (CreatorCategoryPrefix + slug) to creatorName(slug, effects) }
+    }
+    val listed = remember(catalog, creatorCategories, hasSound, audioName, addedName) {
+        catalog.categories.let { all -> if (hasSound) all.filter { it.first != "ai" } + ("audio" to audioName) + all.filter { it.first == "ai" } else all } +
+            creatorCategories + (AddedEffectCategory to addedName)
+    }
     val packCounts = remember(definitions) {
         val counts = HashMap<String, Int>()
         var total = 0
@@ -578,13 +586,13 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
             val audioGrid = grids.getOrPut(category.orEmpty()) { androidx.compose.foundation.lazy.grid.LazyGridState() }
             LazyVerticalGrid(if (deskLayout || twoPane) GridCells.Adaptive(120.dp) else GridCells.Fixed(3), Modifier.fillMaxSize().then(slide).deskScrollbar(audioGrid), audioGrid, contentPadding = PaddingValues(if (deskLayout) 16.dp else 10.dp)) {
                 if (category == "audio") {
-                    item(key = "voice-category", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { AudioFolderTile(voiceName, VoiceOrder.count { it != FxKind.Voice } + VoicePresets.size) { fromAudio = true; category = "voice" } }
-                    itemsIndexed(AudioOrder) { i, kind ->
+                    item(key = "voice-category", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, contentType = "category") { AudioFolderTile(voiceName, VoiceOrder.count { it != FxKind.Voice } + VoicePresets.size) { fromAudio = true; category = "voice" } }
+                    itemsIndexed(AudioOrder, contentType = { _, _ -> "effect" }) { i, kind ->
                         AudioTile(stringResource(kind.label), i, effects.fits(kind)) { addAudio(kind) }
                     }
                 } else {
-                    itemsIndexed(VoiceOrder.filterNot { it == FxKind.Voice }) { i, kind -> AudioTile(stringResource(kind.label), i, effects.fits(kind)) { addAudio(kind) } }
-                    itemsIndexed(VoicePresets) { i, preset -> AudioTile(stringResource(preset.name), i + 2, effects.any { it.kind == FxKind.Voice } || effects.fits(FxKind.Voice)) { applyVoice(preset) } }
+                    itemsIndexed(VoiceOrder.filterNot { it == FxKind.Voice }, contentType = { _, _ -> "effect" }) { i, kind -> AudioTile(stringResource(kind.label), i, effects.fits(kind)) { addAudio(kind) } }
+                    itemsIndexed(VoicePresets, contentType = { _, _ -> "effect" }) { i, preset -> AudioTile(stringResource(preset.name), i + 2, effects.any { it.kind == FxKind.Voice } || effects.fits(FxKind.Voice)) { applyVoice(preset) } }
                 }
             }
         } else if (searching || category != null || selectedPack != null) {
@@ -596,9 +604,11 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
             val packView = !searching && category == null && selectedPack != null
             val categoryPage = category.takeIf { !searching && !audio && !addedPage && creatorPage == null && it in EffectCatalog.AllCategories }
             val allPacks = state.settings.packsInCategories
-            val packSections = if (categoryPage != null && categoryPage in EffectCatalog.Categories) remember(catalog, creators, categoryPage, allPacks) {
-                catalog.packSections(categoryPage, creators, { creatorName(it, creators[it].orEmpty()) }, allPacks)
-            } else emptyList()
+            val packSections = remember(catalog, creators, categoryPage, allPacks) {
+                if (categoryPage != null && categoryPage in EffectCatalog.Categories) {
+                    catalog.packSections(categoryPage, creators, { creatorName(it, creators[it].orEmpty()) }, allPacks)
+                } else emptyList()
+            }
             val packGrouped = remember(catalog, selectedPack, packView) {
                 if (!packView) emptyList()
                 else {
@@ -612,13 +622,29 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
                         .map { it.key to it.value }
                 }
             }
-            val results = when {
-                !searching && creatorPage != null && folderCategories != null -> packCategory?.let { folderCategories[it] }.orEmpty()
-                !searching && creatorPage != null -> creators[creatorPage].orEmpty()
-                addedPage || audio || packView -> emptyList()
-                searching -> (byName + byPreset).distinctBy { it.shortcut ?: it.id }
-                categoryPage != null -> catalog.listed(categoryPage).filter { !it.isAdded }.sortedBy { it.name.lowercase() }
-                else -> catalog.listed(category).sortedWith(compareBy({ it.isAdded }, { it.name.lowercase() }))
+            val results = remember(catalog, creators, folderCategories, searching, creatorPage, packCategory, addedPage, audio, packView, categoryPage, category, byName, byPreset) {
+                when {
+                    !searching && creatorPage != null && folderCategories != null -> packCategory?.let { folderCategories[it] }.orEmpty()
+                    !searching && creatorPage != null -> creators[creatorPage].orEmpty()
+                    addedPage || audio || packView -> emptyList()
+                    searching -> (byName + byPreset).distinctBy { it.shortcut ?: it.id }
+                    categoryPage != null -> catalog.listed(categoryPage).filter { !it.isAdded }.sortedBy { it.name.lowercase() }
+                    else -> catalog.listed(category).sortedWith(compareBy({ it.isAdded }, { it.name.lowercase() }))
+                }
+            }
+            val folderEntries = remember(folderCategories, catalog) {
+                folderCategories?.entries?.sortedBy { (key, _) -> catalog.categories.indexOfFirst { it.first == key }.let { if (it < 0) Int.MAX_VALUE else it } }?.toList().orEmpty()
+            }
+            val groupFolders = remember(officialGroups, definitions) {
+                officialGroups.associate { group ->
+                    val slugs = group.packs.mapNotNull { packSlug(it, definitions) }.distinct()
+                    val folder = if (slugs.isEmpty()) null else if (group.packs.size > 1) group.name else slugs.first()
+                    group.name to (folder to slugs)
+                }
+            }
+            val unhandledCreators = remember(creatorTiles, groupFolders) {
+                val handledFolders = groupFolders.values.mapNotNullTo(HashSet()) { it.first }
+                creatorTiles.filter { it.key !in handledFolders }
             }
             val actions = if (app.absentmotion.platform.PlatformFeatures.ai && (searching || category == "ai")) AiAction.entries.filter { it.offered && (!audio || it == AiAction.Noise) && matchesSearch(query, stringResource(it.title), *it.aliases.toTypedArray()) } else emptyList()
             val gridKey = when {
@@ -638,42 +664,35 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(if (useRichCards) 10.dp else 2.dp),
             ) {
                 if (app.absentmotion.platform.PlatformFeatures.ai && hasSound && (category == "ai" || searching && matchesSearch(query, context.getString(R.string.auto_captions)))) {
-                    item(key = "ai-captions") { AudioTile(stringResource(R.string.auto_captions), 5, true) { state.playing = false; captionClip = layer.id } }
+                    item(key = "ai-captions", contentType = "effect") { AudioTile(stringResource(R.string.auto_captions), 5, true) { state.playing = false; captionClip = layer.id } }
                 }
-                if (!searching && folderCategories != null && packCategory == null) {
-                    val names = catalog.categories.toMap()
-                    items(folderCategories.entries.sortedBy { (key, _) -> catalog.categories.indexOfFirst { it.first == key }.let { if (it < 0) Int.MAX_VALUE else it } }.toList(), key = { "folder-${it.key}" }) { (key, effects) ->
-                        FolderCategoryTile(catalog, names[key] ?: key, effects.size, effects.firstNotNullOfOrNull { it.addedPicture }, 100f) { packCategory = key }
+                if (!searching && folderEntries.isNotEmpty() && packCategory == null) {
+                    items(folderEntries, key = { "folder-${it.key}" }, contentType = { "category" }) { (key, effects) ->
+                        FolderCategoryTile(catalog, categoryNames[key] ?: key, effects.size, effects.firstNotNullOfOrNull { it.addedPicture }, 100f) { packCategory = key }
                     }
                 }
                 if (addedPage && creator == null) {
-                    val groupFolders = officialGroups.associate { group ->
-                        val slugs = group.packs.mapNotNull { packSlug(it, definitions) }.distinct()
-                        val folder = if (slugs.isEmpty()) null else if (group.packs.size > 1) group.name else slugs.first()
-                        group.name to (folder to slugs)
-                    }
-                    items(officialGroups, key = { "pack-${it.name}" }) { group ->
+                    items(officialGroups, key = { "pack-${it.name}" }, contentType = { "category" }) { group ->
                         val (folder, slugs) = groupFolders[group.name] ?: (null to emptyList())
                         val shown = slugs.any { it in catalog.shownAddedCreators }
                         val download = { if (app.absentmotion.ui.home.sessionAllowed) openPack = group else askPack = group }
                         OfficialPackTile(group, 100f, slugs, shown, download) { if (folder != null) creator = folder else download() }
                     }
-                    val handledFolders = groupFolders.values.mapNotNullTo(HashSet()) { it.first }
-                    items(creatorTiles.filter { it.key !in handledFolders }, key = { "creator-${it.key}" }) { (slug, effects) ->
+                    items(unhandledCreators, key = { "creator-${it.key}" }, contentType = { "category" }) { (slug, effects) ->
                         AddedCreatorTile(catalog, slug, creatorName(slug, effects), creatorPicture(effects, packCovers()), 100f) { creator = slug }
                     }
-                    item(key = "add-effect") { AddEffectTile(100f, pickFile) }
-                    if (creators.isEmpty()) item(key = "added-empty", span = { GridItemSpan(maxLineSpan) }) { AddedEffectsEmpty() }
+                    item(key = "add-effect", contentType = "category") { AddEffectTile(100f, pickFile) }
+                    if (creators.isEmpty()) item(key = "added-empty", span = { GridItemSpan(maxLineSpan) }, contentType = "header") { AddedEffectsEmpty() }
                 }
-                items(actions, key = { "ai-${it.name}" }) { action -> AiTile(action, layer, ai) }
+                items(actions, key = { "ai-${it.name}" }, contentType = { "effect" }) { action -> AiTile(action, layer, ai) }
                 if (packView) {
                     val packAccent = EffectCatalog.packInfo(selectedPack)?.let { Color(it.colorHex) } ?: Am.Accent
                     for ((catKey, catEffects) in packGrouped) {
                         val catTitle = categoryNames[catKey] ?: EffectCatalog.AllCategories[catKey] ?: catKey
-                        item(key = "pack-sec-$catKey", span = { GridItemSpan(maxLineSpan) }) {
+                        item(key = "pack-sec-$catKey", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                             PackCategorySectionHeader(catTitle, catEffects.size, packAccent)
                         }
-                        items(catEffects, key = { it.shortcut ?: it.id }) { effect ->
+                        items(catEffects, key = { it.shortcut ?: it.id }, contentType = { "effect" }) { effect ->
                             EffectGridCard(
                                 catalog = catalog,
                                 effect = effect,
@@ -686,7 +705,7 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
                         }
                     }
                 } else {
-                    items(results, key = { it.shortcut ?: it.id }) { effect ->
+                    items(results, key = { it.shortcut ?: it.id }, contentType = { "effect" }) { effect ->
                         if (useRichCards) {
                             val catTitle = categoryNames[effect.category] ?: EffectCatalog.AllCategories[effect.category]
                             EffectGridCard(
@@ -706,8 +725,8 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
                     }
                 }
                 for ((key, effects) in packSections) {
-                    item(key = "section-$key", span = { GridItemSpan(maxLineSpan) }) { SectionHeading(creatorName(key, creators[key].orEmpty())) }
-                    items(effects, key = { "section-$key-${it.id}" }) { effect ->
+                    item(key = "section-$key", span = { GridItemSpan(maxLineSpan) }, contentType = "header") { SectionHeading(creatorName(key, creators[key].orEmpty())) }
+                    items(effects, key = { "section-$key-${it.id}" }, contentType = { "effect" }) { effect ->
                         if (useRichCards) {
                             EffectGridCard(catalog, effect, categoryLabel = null, showCategoryBadge = false, favourite = effect.id in favourites, onClick = { pick(effect) }, onLongClick = { detail = effect })
                         } else {
@@ -763,8 +782,8 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
             val starred = presetFavourites.resolve(catalog.definitions).map { it.first to it.second } + favourites.mapNotNull(catalog::find).map { it to null }
             if (starred.isEmpty()) Text(stringResource(R.string.effectbrowser_favorite_empty), Modifier.align(Alignment.Center).padding(horizontal = 24.dp), color = Am.OnDarkDim, fontSize = 15.sp, textAlign = TextAlign.Center)
             else LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp)) {
-                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Text(stringResource(R.string.effectbrowser_favorite), Modifier.padding(start = 6.dp, top = 6.dp, bottom = 10.dp), color = Am.OnDark, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
-                items(starred) { (effect, preset) -> EffectTile(catalog, effect, 100f, { if (preset == null) pick(effect) else if (effect.usable(blocked)) add(effect, preset) else detail = effect }, { detail = effect }, true, preset) }
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, contentType = "header") { Text(stringResource(R.string.effectbrowser_favorite), Modifier.padding(start = 6.dp, top = 6.dp, bottom = 10.dp), color = Am.OnDark, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+                items(starred, contentType = { "effect" }) { (effect, preset) -> EffectTile(catalog, effect, 100f, { if (preset == null) pick(effect) else if (effect.usable(blocked)) add(effect, preset) else detail = effect }, { detail = effect }, true, preset) }
             }
             detailPane()
         }
@@ -1091,12 +1110,19 @@ private val MonogramPalettes = listOf(
     Color(0xFF451A03) to Color(0xFF1C1917),
 )
 
+private val MonogramBrushes: List<Brush> = MonogramPalettes.map { (a, b) -> Brush.linearGradient(listOf(a, b)) }
+private val CategoryBadgeScrim: Brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))
+private val CategoryTileScrim: Brush = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.28f), Color.Black.copy(alpha = 0.78f)))
+private val EffectCardShape = RoundedCornerShape(10.dp)
+private val CategoryTileShape = RoundedCornerShape(12.dp)
+private val BadgePillShape = RoundedCornerShape(5.dp)
+
 @Composable
 private fun MonogramTile(name: String, seedKey: String, modifier: Modifier = Modifier) {
-    val pair = remember(seedKey) { MonogramPalettes[(seedKey.hashCode() and 0x7fffffff) % MonogramPalettes.size] }
+    val brush = remember(seedKey) { MonogramBrushes[(seedKey.hashCode() and 0x7fffffff) % MonogramBrushes.size] }
     val monogram = remember(name) { effectMonogram(name) }
     Box(
-        modifier.background(Brush.linearGradient(listOf(pair.first, pair.second))),
+        modifier.background(brush),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1115,9 +1141,9 @@ private fun PackBadgePill(packId: String, modifier: Modifier = Modifier) {
     val info = EffectCatalog.packInfo(packId) ?: return
     val accent = Color(info.colorHex)
     Box(
-        modifier.clip(RoundedCornerShape(5.dp))
+        modifier.clip(BadgePillShape)
             .background(Color.Black.copy(alpha = 0.72f))
-            .border(0.75.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
+            .border(0.75.dp, accent.copy(alpha = 0.55f), BadgePillShape)
             .padding(horizontal = 5.dp, vertical = 1.5.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1140,18 +1166,19 @@ private fun EffectGridCard(
     val importer = LocalAddedEffectImport.current
     val scope = rememberCoroutineScope()
     var menu by remember(effect.id) { mutableStateOf(false) }
-    val hold: () -> Unit = if (effect.isAdded && importer != null) ({ menu = true }) else onLongClick
+    val hold: () -> Unit = remember(effect.isAdded, importer, onLongClick) {
+        if (effect.isAdded && importer != null) ({ menu = true }) else onLongClick
+    }
     val thumbPath = effect.thumbnail
-    val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier.fillMaxWidth()
             .tutorialTarget(target)
             .tutorialGuard()
             .pressScale(press, TilePress)
             .alpha(if (effect.usable(LocalBlockedCategory.current)) 1f else 0.35f)
-            .clip(shape)
+            .clip(EffectCardShape)
             .background(Am.Panel.copy(alpha = 0.6f))
-            .border(1.dp, Am.Line.copy(alpha = 0.25f), shape)
+            .border(1.dp, Am.Line.copy(alpha = 0.25f), EffectCardShape)
             .hoverFill(10.dp, Am.FieldHi)
             .handCursor()
             .rightClick(hold)
@@ -1166,7 +1193,7 @@ private fun EffectGridCard(
             if (showCategoryBadge && !categoryLabel.isNullOrBlank()) {
                 Box(
                     Modifier.fillMaxWidth().height(34.dp).align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))),
+                        .background(CategoryBadgeScrim),
                 )
             }
             if (effect.isAdded) {
@@ -1282,10 +1309,9 @@ private fun EffectsCategoryTile(
     val press = remember { MutableInteractionSource() }
     var menu by remember(key) { mutableStateOf(false) }
     val hold = { menu = true }
-    val shape = RoundedCornerShape(12.dp)
-    val style = if (deskLayout) Modifier.clip(shape).border(1.dp, Am.Line.copy(alpha = 0.25f), shape).alpha(if (enabled) 1f else 0.35f)
+    val style = if (deskLayout) Modifier.clip(CategoryTileShape).border(1.dp, Am.Line.copy(alpha = 0.25f), CategoryTileShape).alpha(if (enabled) 1f else 0.35f)
         .hoverFill(12.dp, Color.White.copy(alpha = .12f)).handCursor()
-    else Modifier.pressScale(press, TilePress).clip(shape).border(1.dp, Am.Line.copy(alpha = 0.25f), shape).alpha(if (enabled) 1f else 0.35f)
+    else Modifier.pressScale(press, TilePress).clip(CategoryTileShape).border(1.dp, Am.Line.copy(alpha = 0.25f), CategoryTileShape).alpha(if (enabled) 1f else 0.35f)
     val interaction = when {
         slug != null -> Modifier.rightClick(hold).combinedClickable(press, LocalIndication.current, onClick = onClick, onLongClick = hold)
         deskLayout -> Modifier.clickable(enabled = enabled, onClick = onClick)
@@ -1317,9 +1343,7 @@ private fun EffectsCategoryTile(
             }
         }
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.28f), Color.Black.copy(alpha = 0.78f))),
-            ),
+            Modifier.fillMaxSize().background(CategoryTileScrim),
         )
         if (count > 0) {
             Box(
@@ -1611,7 +1635,7 @@ private fun EffectHero(catalog: EffectCatalog, effect: EffectDefinition) {
 
 @Composable
 internal fun Thumbnail(catalog: EffectCatalog, path: String?, modifier: Modifier, scale: ContentScale = ContentScale.Fit) {
-    Box(modifier.background(RecommendedBg)) { app.absentmotion.platform.EffectPicture(catalog, path, scale) }
+    Box(modifier.background(RecommendedBg)) { app.absentmotion.platform.EffectPicture(catalog, path, scale, staticOnly = true, maxSize = 256) }
 }
 
 internal object EffectSwipe {

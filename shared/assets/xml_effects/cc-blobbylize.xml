@@ -1,0 +1,730 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   CC BLOBBYLIZE (Cycore, nativo do After Effects) — a conta do plugin
+  ============================================================================
+
+  GERADO por tools/ccblobbylize/montar_xml.py (não edite aqui: edite tools/ccblobbylize/porte/cc_blobbylize_main.glsl e
+  o cabeçalho cc_blobbylize_cabecalho.xml e rode o script). As funções do float32 do AE, do double emulado e das
+  leituras do AE (o area_sample do PF.dll) são as do cc-lens.xml; o núcleo do Softness, o do cc-vector-blur.xml.
+
+  Pedido do snow (26/11/2026): "faz agora o CC Blobbylize, Liquify". O algoritmo foi LIDO do Blobbylize.aex
+  (CycoreFXHD 1.8.5, 53 KB) no Ghidra (tools/ccblobbylize/leitura) e o próprio .aex roda fora do AE como oráculo
+  (tools/ccblobbylize/leitura/host.py). É o pixel do CC Glass com outra altura, outra normal e o corte no alfa.
+
+  O QUE O PLUGIN FAZ (8 bpc, qualidade Best), e este shader repete:
+
+  - Passe 0: a ALTURA = a Property da Blob Layer (ou da própria camada) em float32: R, G, B, A, 117 R + 204 G + 64 B
+    ou R + G + B (somas inteiras) × 1/255, 1/(255·385) ou 1/765, MENOS o Cut Away (Cut Away·0,01 + 0,0001).
+  - Passes 1 e 2: o Softness (raio = Softness px, até 500), o núcleo (3 − 2t)·t² da Cycore, horizontal e vertical
+    em float32; na borda, o resto do núcleo vai no pixel da ponta.
+  - Passe 3, cada pixel: com a altura h dele e as da esquerda e de cima TODAS negativas, o pixel some (alfa 0). Senão,
+    a normal n = (4·(h_esq − h), 4·(h_cima − h), h) / (|·| + 1e-5); o deslocamento d = diagonal da camada · 0,1 · n.xy;
+    a leitura da CAMADA em p + d, espelhada nas bordas, com o area_sample do AE numa caixa de meia largura
+    min(|d|/4, 64) + ½ px; a luz Phong da Cycore (a do CC Glass/Plastic, sem "dust", ambiente branco) sobre a cor
+    lida; a saída × 255 CORTADA. O alfa é o da leitura e, se alguma das três alturas é negativa,
+    × máx/(máx − mín + 1e-5) (a borda do corte).
+
+  O QUE NÃO ENTROU: o "Using" não existe aqui — "AE Lights" é a luz do efeito (é o que o AE faz numa comp sem luzes);
+  a Blob Layer de outra camada é a camada como aparece na tela, no tamanho deste buffer (no AE, a fonte dela); na
+  prévia reduzida as medidas vão na escala, como o AE em resolução reduzida; 16/32 bpc e a qualidade Draft.
+-->
+<effect
+    id="nova.effect.ccblobbylize"
+    name="CC Blobbylize"
+    name-en="CC Blobbylize"
+    desc="After Effects' CC Blobbylize, step by step: the layer becomes a liquid blob surface — cut away below a threshold, refracted and lit with highlights."
+    desc-en="After Effects' CC Blobbylize, step by step: the layer becomes a liquid blob surface — cut away below a threshold, refracted and lit with highlights."
+    category="stylize"
+    pontos="camada"
+    tags="cc blobbylize,blobbylize,blob,gota,gotas,líquido,liquid,relevo,especular,cycore,after effects,texture">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="blobImg" src="layer" label="Blob Layer" />
+        <texture id="altura" src="buffer" />
+        <texture id="alturaH" src="buffer" />
+        <texture id="alturaSuave" src="buffer" />
+        <!-- O peso do centro do núcleo do Softness (esc0), uma conta por quadro em vez de uma por pixel (passe 1). -->
+        <texture id="nucleoSuave" src="buffer" width="1" height="1" filter="nearest" />
+
+        <selector id="property" label="Property" default="5" options="Red|Green|Blue|Alpha|Luminance|Lightness" group="Blobbiness" />
+        <slider id="softness" label="Softness" default="20.0" min="0.0" max="500.0" step="0.1" snap="0.0,20.0" group="Blobbiness" />
+        <slider id="cutAway" label="Cut Away" default="25.0" min="0.0" max="100.0" step="0.1" snap="0.0,25.0" group="Blobbiness" />
+
+        <slider id="lightIntensity" label="Light Intensity" default="100.0" min="0.0" max="1000.0" step="0.1" snap="100.0" group="Light" />
+        <color id="lightColor" label="Light Color" default="#FFFFFF" group="Light" />
+        <selector id="lightType" label="Light Type" default="0" options="Distant Light|Point Light" group="Light" />
+        <slider id="lightHeight" label="Light Height" default="65.0" min="-100.0" max="100.0" step="0.1" snap="0.0,65.0" group="Light" />
+        <point id="lightPosition" label="Light Position" defaultX="0.25" defaultY="0.25" min="-1.0" max="2.0" group="Light" />
+        <slider id="lightDirection" label="Light Direction" default="-45.0" min="-3600.0" max="3600.0" step="1.0" type="angle" snap="-45.0,0.0,90.0,180.0,270.0" group="Light" />
+
+        <slider id="ambient" label="Ambient" default="75.0" min="0.0" max="200.0" step="0.1" snap="75.0" group="Shading" />
+        <slider id="diffuse" label="Diffuse" default="25.0" min="0.0" max="100.0" step="0.1" snap="25.0" group="Shading" />
+        <slider id="specular" label="Specular" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" group="Shading" />
+        <slider id="roughness" label="Roughness" default="0.025" min="0.001" max="0.5" step="0.001" snap="0.025" group="Shading" />
+        <slider id="metal" label="Metal" default="100.0" min="0.0" max="100.0" step="0.1" snap="100.0" group="Shading" />
+    </params>
+
+    <passes>
+        <pass target="altura" />                                 <!-- 0: a Property da Blob Layer menos o Cut Away (float32) -->
+        <pass target="nucleoSuave" skipIfZero="softness" />     <!-- 1: o esc0 do núcleo do Softness (1 texel) -->
+        <pass target="alturaH" skipIfZero="softness" />          <!-- 2: o Softness, horizontal -->
+        <pass target="alturaSuave" skipIfZero="softness" />      <!-- 3: o Softness, vertical -->
+        <pass />                                                 <!-- 4: as gotas -->
+    </passes>
+
+    <shader><![CDATA[
+// ============================================================ o float32 do AE (PF.dll)
+// `um` vale 1, mas o compilador não sabe (vem de `acIterationCount`, que é 1 neste efeito). (a·b)·um não se funde
+// com a soma seguinte num fma: cada produto arredonda sozinho, como na SSE do AE.
+float um;
+int z0;
+float fixa(float x) { return x * um; }
+vec3 fixa3(vec3 x) { return x * um; }
+vec4 fixa4(vec4 x) { return x * um; }
+float mul(float a, float b) { return (a * b) * um; }
+vec3 mul3(float a, vec3 b) { return (a * b) * um; }
+vec4 mul4(vec4 a, float b) { return (a * b) * um; }
+
+/** a·b = p + e, exato (Dekker). */
+vec2 produtoExato(float a, float b) {
+    float p = mul(a, b);
+    float t = mul(4097.0, a);
+    float ah = t - fixa(t - a);
+    float al = a - ah;
+    t = mul(4097.0, b);
+    float bh = t - fixa(t - b);
+    float bl = b - bh;
+    float e = fixa(fixa(fixa(mul(ah, bh) - p) + mul(ah, bl)) + mul(al, bh)) + mul(al, bl);
+    return vec2(p, e);
+}
+
+float restoDaDivisao(float a, float b, float q) {
+    vec2 p = produtoExato(q, b);
+    return fixa(a - p.x) - p.y;
+}
+
+/** a / b arredondado como no IEEE (a ≥ 0, b > 0): a divisão da GPU pode errar o último bit. */
+float divisao(float a, float b) {
+    if (a == 0.0) return 0.0;
+    float q = a / b;
+    float e = restoDaDivisao(a, b, q);
+    for (int i = 0; i < 4; i++) {
+        float q2 = uintBitsToFloat(floatBitsToUint(q) + (e > 0.0 ? 1u : 0xFFFFFFFFu));
+        float e2 = restoDaDivisao(a, b, q2);
+        if (abs(e2) < abs(e)) { q = q2; e = e2; } else break;
+    }
+    return q;
+}
+
+/** O valor do controle em 16.16, como o AE o entrega ao plugin: ele GUARDA o slider em float32 (202,36 fica
+ *  202,36000061) e arredonda esse float · 65536, meio para longe do zero — o mesmo float que o app tem. O produto é
+ *  exato (potência de 2); o + 0,5 não seria (acima de 2²³ o float não tem a meia unidade): compara a fração. */
+int fixo(float v) {
+    float m = abs(v) * 65536.0;
+    float i = floor(m);
+    int r = int(i) + (m - i >= 0.5 ? 1 : 0);
+    return v < 0.0 ? -r : r;
+}
+
+// ============================================================ o double do plugin, emulado (o do CC Vector Blur)
+// uvec2(alto, baixo) com os bits de um double IEEE-754. Só números normais e zero (é o que a conta usa).
+const uvec2 D_ZERO = uvec2(0u, 0u);
+const uvec2 D_UM = uvec2(0x3FF00000u, 0u);
+const uvec2 D_MEIO = uvec2(0x3FE00000u, 0u);
+const uvec2 D_QUATRO = uvec2(0x40100000u, 0u);
+const uvec2 D_64 = uvec2(0x40500000u, 0u);
+const uvec2 D_CENTESIMO = uvec2(0x3F847AE1u, 0x47AE147Bu);   // 0,01
+const uvec2 D_BORDA = uvec2(0x3FF68F5Cu, 0x28F5C28Fu);       // 1,41
+
+bool dZero(uvec2 a) { return (a.x & 0x7FFFFFFFu) == 0u && a.y == 0u; }
+uint dSinal(uvec2 a) { return a.x >> 31; }
+int dExpo(uvec2 a) { return int((a.x >> 20) & 0x7FFu) - 1023; }
+uvec2 dMant(uvec2 a) { return uvec2((a.x & 0xFFFFFu) | 0x100000u, a.y); }
+uvec2 dNeg(uvec2 a) { return dZero(a) ? a : uvec2(a.x ^ 0x80000000u, a.y); }
+uvec2 dAbs(uvec2 a) { return uvec2(a.x & 0x7FFFFFFFu, a.y); }
+uvec2 dEscala2(uvec2 a, int k) { return dZero(a) ? a : uvec2(a.x + uint(k << 20), a.y); }
+
+uvec2 soma64(uvec2 a, uvec2 b) { uint lo = a.y + b.y; return uvec2(a.x + b.x + (lo < a.y ? 1u : 0u), lo); }
+uvec2 sub64(uvec2 a, uvec2 b) { return uvec2(a.x - b.x - (a.y < b.y ? 1u : 0u), a.y - b.y); }
+bool menor64(uvec2 a, uvec2 b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }
+uvec2 shl64(uvec2 a, int n) {
+    if (n == 0) return a;
+    if (n >= 64) return uvec2(0u);
+    if (n >= 32) return uvec2(a.y << (n - 32), 0u);
+    return uvec2((a.x << n) | (a.y >> (32 - n)), a.y << n);
+}
+uvec2 shr64(uvec2 a, int n) {
+    if (n == 0) return a;
+    if (n >= 64) return uvec2(0u);
+    if (n >= 32) return uvec2(0u, a.x >> (n - 32));
+    return uvec2(a.x >> n, (a.y >> n) | (a.x << (32 - n)));
+}
+
+uvec2 dMontar(uint s, int e, uvec2 m) {
+    return uvec2((s << 31) | (uint(e + 1023) << 20) | (m.x & 0xFFFFFu), m.y);
+}
+
+/** m56 em [2^55, 2^56): 53 bits + guarda + 2 de resto (o último já com o que saiu); ao par. */
+uvec2 dArredondar(uint s, int e, uvec2 m56) {
+    uint extra = m56.y & 7u;
+    uvec2 m = shr64(m56, 3);
+    if (extra > 4u || (extra == 4u && (m.y & 1u) == 1u)) m = soma64(m, uvec2(0u, 1u));
+    if (m.x >= 0x200000u) { m = shr64(m, 1); e += 1; }
+    return dMontar(s, e, m);
+}
+
+/** O produto das mantissas em dígitos de 16 bits (laços de limite fixo: o compilador desenrola). */
+uvec2 dMul(uvec2 a, uvec2 b) {
+    if (dZero(a) || dZero(b)) return uvec2((dSinal(a) ^ dSinal(b)) << 31, 0u);
+    uvec2 ma = dMant(a), mb = dMant(b);
+    uint A[4];
+    uint B[4];
+    uint P[8];
+    A[0] = ma.y & 0xFFFFu; A[1] = ma.y >> 16; A[2] = ma.x & 0xFFFFu; A[3] = ma.x >> 16;
+    B[0] = mb.y & 0xFFFFu; B[1] = mb.y >> 16; B[2] = mb.x & 0xFFFFu; B[3] = mb.x >> 16;
+    for (int i = 0; i < 8; i++) P[i] = 0u;
+    for (int i = 0; i < 4; i++) {
+        uint c = 0u;
+        for (int j = 0; j < 4; j++) {
+            uint t = A[i] * B[j] + P[i + j] + c;
+            P[i + j] = t & 0xFFFFu;
+            c = t >> 16;
+        }
+        P[i + 4] = c;
+    }
+    uvec2 alto = uvec2((P[7] << 16) | P[6], (P[5] << 16) | P[4]);
+    uvec2 baixo = uvec2((P[3] << 16) | P[2], (P[1] << 16) | P[0]);
+    int e = dExpo(a) + dExpo(b);
+    int sh = 49;
+    if ((alto.x & 0x200u) != 0u) { sh = 50; e += 1; }
+    uvec2 m = shl64(alto, 64 - sh) | shr64(baixo, sh);
+    if (shl64(baixo, 64 - sh) != uvec2(0u)) m.y |= 1u;
+    return dArredondar(dSinal(a) ^ dSinal(b), e, m);
+}
+
+uvec2 dSoma(uvec2 a, uvec2 b) {
+    if (dZero(a)) return dZero(b) ? uvec2((dSinal(a) & dSinal(b)) << 31, 0u) : b;
+    if (dZero(b)) return a;
+    if (menor64(uvec2(a.x & 0x7FFFFFFFu, a.y), uvec2(b.x & 0x7FFFFFFFu, b.y))) { uvec2 t = a; a = b; b = t; }
+    int e = dExpo(a);
+    int d = e - dExpo(b);
+    uvec2 ma = shl64(dMant(a), 3), mb = shl64(dMant(b), 3);
+    if (d >= 60) {
+        mb = uvec2(0u, 1u);
+    } else if (d > 0) {
+        uvec2 r = shr64(mb, d);
+        if (shl64(r, d) != mb) r.y |= 1u;
+        mb = r;
+    }
+    uvec2 m;
+    if (dSinal(a) == dSinal(b)) {
+        m = soma64(ma, mb);
+        if (m.x >= 0x1000000u) {
+            uint st = m.y & 1u;
+            m = shr64(m, 1);
+            m.y |= st;
+            e += 1;
+        }
+    } else {
+        m = sub64(ma, mb);
+        if (m == uvec2(0u)) return uvec2(0u);
+        while (m.x < 0x800000u) { m = shl64(m, 1); e -= 1; }
+    }
+    return dArredondar(dSinal(a), e, m);
+}
+
+uvec2 dSub(uvec2 a, uvec2 b) { return dSoma(a, dNeg(b)); }
+
+uvec2 dDiv(uvec2 a, uvec2 b) {
+    uint s = dSinal(a) ^ dSinal(b);
+    if (dZero(a)) return uvec2(s << 31, 0u);
+    uvec2 ma = dMant(a), mb = dMant(b);
+    int e = dExpo(a) - dExpo(b);
+    if (menor64(ma, mb)) { ma = shl64(ma, 1); e -= 1; }
+    uvec2 q = uvec2(0u), resto = ma;
+    for (int i = 0; i < 55 + z0; i++) {
+        q = shl64(q, 1);
+        if (!menor64(resto, mb)) { resto = sub64(resto, mb); q.y |= 1u; }
+        resto = shl64(resto, 1);
+    }
+    q = shl64(q, 1);
+    if (resto != uvec2(0u)) q.y |= 1u;
+    return dArredondar(s, e, q);
+}
+
+uvec2 dSqrt(uvec2 a) {
+    if (dZero(a)) return uvec2(0u);
+    uvec2 m = dMant(a);
+    int k = dExpo(a) - 52;
+    if ((k & 1) != 0) { m = shl64(m, 1); k -= 1; }
+    // a raiz inteira de m · 2^58, dois bits por vez: 56 bits
+    uvec2 resto = uvec2(0u), raiz = uvec2(0u);
+    for (int i = 0; i < 56 + z0; i++) {
+        uint par = i < 27 ? (shr64(m, 52 - 2 * i).y & 3u) : 0u;
+        resto = shl64(resto, 2);
+        resto.y |= par;
+        uvec2 tentativa = shl64(raiz, 2);
+        tentativa.y |= 1u;
+        raiz = shl64(raiz, 1);
+        if (!menor64(resto, tentativa)) { resto = sub64(resto, tentativa); raiz.y |= 1u; }
+    }
+    if (resto != uvec2(0u)) raiz.y |= 1u;
+    return dArredondar(0u, k / 2 + 26, raiz);
+}
+
+/** trunc (para o zero), para |a| < 2^31. */
+int dTrunc(uvec2 a) {
+    if (dZero(a)) return 0;
+    int e = dExpo(a);
+    if (e < 0) return 0;
+    if (e > 30) return dSinal(a) == 1u ? -0x7FFFFFFF : 0x7FFFFFFF;
+    int v = int(shr64(dMant(a), 52 - e).y);
+    return dSinal(a) == 1u ? -v : v;
+}
+
+uvec2 dDeInt(int i) {
+    if (i == 0) return uvec2(0u);
+    uint u = uint(abs(i));
+    int e = 31;
+    while ((u & 0x80000000u) == 0u) { u <<= 1; e--; }
+    return dMontar(i < 0 ? 1u : 0u, e, shl64(uvec2(0u, u), 21));
+}
+
+uvec2 dDeFloat(float f) {
+    uint b = floatBitsToUint(f);
+    uint E = (b >> 23) & 0xFFu;
+    if (E == 0u) return uvec2(b & 0x80000000u, 0u);
+    uvec2 m = shl64(uvec2(0u, b & 0x7FFFFFu), 29);
+    return uvec2((b & 0x80000000u) | (uint(int(E) - 127 + 1023) << 20) | m.x, m.y);
+}
+
+/** a < b */
+bool dMenor(uvec2 a, uvec2 b) {
+    bool za = dZero(a), zb = dZero(b);
+    if (za && zb) return false;
+    if (za) return dSinal(b) == 0u;
+    if (zb) return dSinal(a) == 1u;
+    if (dSinal(a) != dSinal(b)) return dSinal(a) == 1u;
+    uvec2 ma = uvec2(a.x & 0x7FFFFFFFu, a.y), mb = uvec2(b.x & 0x7FFFFFFFu, b.y);
+    return dSinal(a) == 0u ? menor64(ma, mb) : menor64(mb, ma);
+}
+
+// ============================================================ a camada
+int W, H;                 // a camada do AE (px), dentro do buffer a partir de `inicio`
+ivec2 inicio;
+bool dePe;
+
+/** Um pixel da camada (RGBA 0..255, cor reta) na orientação da IMAGEM (a linha 0 é o topo); fora, transparente. */
+ivec4 daCamada(int x, int y) {
+    if (x < 0 || y < 0 || x >= W || y >= H) return ivec4(0);
+    ivec2 b = inicio + ivec2(x, dePe ? H - 1 - y : y);
+    return ivec4(texelFetch(inputImg, b, 0) * 255.0 + 0.5);
+}
+
+/** O índice inteiro de uma posição 16.16 como o AE: (short)(X >> 16). */
+int indice(int X) { return int(uint(X >> 16) << 16) >> 16; }
+
+/**
+ * O subpixel_sample de 8 bits do AE (PF_SubpixelSample_Straight, PF.dll; o do Displacement Map), na ordem da SSE
+ * dele. Sem fração: o pixel. Os quatro iguais: o pixel. Alfas iguais: cada canal (p3·w3 + p2·w2) + (p1·w1 + p0·w0)
+ * + 0,5. Senão: a cor pesada pelo alfa, vezes 1/S, + 0,5; o alfa S + 0,5. Fora da camada conta como zero.
+ */
+ivec4 amostraDoAe(int X, int Y) {
+    int ix = indice(X), iy = indice(Y);
+    int fx = X & 0xFFFF, fy = Y & 0xFFFF;
+    ivec4 p0 = daCamada(ix, iy);
+    if (fx == 0 && fy == 0) return p0;
+    ivec4 p1 = daCamada(ix + 1, iy);
+    ivec4 p2 = daCamada(ix, iy + 1);
+    ivec4 p3 = daCamada(ix + 1, iy + 1);
+    if (p0 == p1 && p1 == p2 && p2 == p3) return p0;
+    float wx = float(fx) * (1.0 / 65536.0);
+    float wy = float(fy) * (1.0 / 65536.0);
+    float w3 = mul(wy, wx);
+    float w1 = fixa(wx - w3);
+    float w2 = fixa(wy - w3);
+    float w0 = fixa(fixa(fixa(1.0 - w1) - w2) - w3);
+    if (p0.a == p1.a && p2.a == p3.a && p0.a == p2.a) {
+        if (p0.a == 0) return ivec4(0);
+        vec4 t = fixa4(mul4(vec4(p3), w3) + mul4(vec4(p2), w2));
+        vec4 u = fixa4(mul4(vec4(p1), w1) + mul4(vec4(p0), w0));
+        ivec4 r = ivec4(floor(fixa4(t + u) + 0.5));
+        r.a = p0.a;
+        return clamp(r, 0, 255);
+    }
+    float a0 = mul(float(p0.a), w0), a1 = mul(float(p1.a), w1), a2 = mul(float(p2.a), w2), a3 = mul(float(p3.a), w3);
+    float S = fixa(fixa(a3 + a2) + fixa(a1 + a0));
+    if (S < 0.5) return ivec4(0);
+    float rcp = divisao(1.0, S);
+    vec3 n = fixa3(fixa3(mul3(a3, vec3(p3.rgb)) + mul3(a2, vec3(p2.rgb))) + fixa3(mul3(a1, vec3(p1.rgb)) + mul3(a0, vec3(p0.rgb))));
+    ivec3 c = ivec3(floor(mul3(rcp, n) + 0.5));
+    return clamp(ivec4(c, int(floor(S + 0.5))), 0, 255);
+}
+
+// ============================================================ o area_sample de 8 bits do AE (PF.dll, 0x1800d83e0)
+// A caixa [X − RX + ½, X + RX + ½) × [Y − RY + ½, Y + RY + ½) em 16.16, presa à camada. Cada pixel pesa a parte dele
+// que cai dentro — os cantos (borda x · 2⁻³²) · borda y, as bordas (65536 − f)/65536 ou f/65536, o miolo 1 —, vezes
+// o alfa; soma em float32 linha a linha, da esquerda para a direita (a ordem muda o último bit). Com RX ou RY de meio
+// px ou menos, a caixa é uma linha (ou coluna) de subpixel_sample, sem prender à camada.
+const float K32 = 2.3283064365386963e-10;   // 2⁻³²
+const float K16 = 1.52587890625e-05;        // 2⁻¹⁶
+float S;
+vec4 A;
+
+void somar(float wa, ivec4 p) {
+    S = fixa(S + wa);
+    A = fixa4(A + mul4(vec4(p), wa));
+}
+
+/** Uma linha (RY pequeno: x anda, y = Y) ou uma coluna (RX pequeno). */
+void tira(bool linha, int X, int Y, int C0, int C1, float o) {
+    int c0 = C0 >> 16, f0 = C0 & 0xFFFF;
+    int c1 = C1 >> 16, f1 = C1 & 0xFFFF;
+    if (f0 != 0) {
+        ivec4 p = linha ? amostraDoAe(c0 << 16, Y) : amostraDoAe(X, c0 << 16);
+        somar(mul(mul(mul(float(65536 - f0), K32), o), float(p.a)), p);
+    }
+    int ini = f0 != 0 ? c0 + 1 : c0;
+    float wm = mul(o, K16);
+    for (int t = 0; t < 132; t++) {
+        int c = ini + t;
+        if (c >= c1) break;
+        ivec4 p = linha ? amostraDoAe(c << 16, Y) : amostraDoAe(X, c << 16);
+        somar(mul(wm, float(p.a)), p);
+    }
+    if (f1 != 0) {
+        ivec4 p = linha ? amostraDoAe(c1 << 16, Y) : amostraDoAe(X, c1 << 16);
+        somar(mul(mul(mul(float(f1), K32), o), float(p.a)), p);
+    }
+}
+
+ivec4 areaDoAe(int X, int Y, int RX, int RY) {
+    S = 0.0;
+    A = vec4(0.0);
+    int L = X - RX + 0x8000, R = X + RX + 0x8000;
+    int T = Y - RY + 0x8000, B = Y + RY + 0x8000;
+    bool baixoY = RY <= 0x8000, baixoX = RX <= 0x8000;
+    if (baixoY && baixoX) {
+        ivec4 p = amostraDoAe(X, Y);
+        somar(mul(mul(mul(float(R - L), K32), float(B - T)), float(p.a)), p);
+    } else if (baixoY) {
+        tira(true, X, Y, L, R, float(2 * RY));
+    } else if (baixoX) {
+        tira(false, X, Y, T, B, float(2 * RX));
+    } else {
+        int Lc = clamp(L, 0, W << 16), Rc = clamp(R, 0, W << 16);
+        int Tc = clamp(T, 0, H << 16), Bc = clamp(B, 0, H << 16);
+        int fL = Lc & 0xFFFF, fR = Rc & 0xFFFF, fT = Tc & 0xFFFF, fB = Bc & 0xFFFF;
+        int x0 = Lc >> 16, y0 = Tc >> 16;
+        int ncol = (Rc >> 16) + (fR != 0 ? 1 : 0) - x0;
+        int nlin = (Bc >> 16) + (fB != 0 ? 1 : 0) - y0;
+        // a caixa do Blobbylize tem no máximo 2 · 64,5 px de lado (o raio para em 64)
+        for (int j = 0; j < 132; j++) {
+            if (j >= nlin) break;
+            bool topo = fT != 0 && j == 0;
+            bool base = fB != 0 && j == nlin - 1 && !topo;
+            float ey = topo ? float(65536 - fT) : float(fB);
+            for (int i = 0; i < 132; i++) {
+                if (i >= ncol) break;
+                bool esq = fL != 0 && i == 0;
+                bool dir = fR != 0 && i == ncol - 1 && !esq;
+                float ex = esq ? float(65536 - fL) : float(fR);
+                ivec4 p = daCamada(x0 + i, y0 + j);
+                float a = float(p.a);
+                float wa;
+                if ((topo || base) && (esq || dir)) wa = mul(mul(mul(ex, K32), ey), a);
+                else if (topo || base) wa = mul(mul(ey, K16), a);
+                else if (esq || dir) wa = mul(mul(ex, K16), a);
+                else wa = a;
+                somar(wa, p);
+            }
+        }
+    }
+    if (S == 0.0) return ivec4(0);
+    float alfa = min(mul(S, divisao(1073741824.0, mul(float(RX), float(RY)))), 255.0);
+    if (alfa == 0.0) return ivec4(0);
+    vec3 c = min(vec3(divisao(A.r, S), divisao(A.g, S), divisao(A.b, S)), vec3(255.0));
+    return clamp(ivec4(ivec3(fixa3(c + 0.5)), int(fixa(alfa + 0.5))), 0, 255);
+}
+
+
+float formaDoNucleo(float r1, float inv, int i) {
+    float x = mul(r1 - float(i), inv);
+    if (!(x > 0.0)) return 0.0;
+    if (x >= 1.0) return 1.0;
+    float a = 3.0 - x * 2.0;
+    return mul(a, mul(x, x));
+}
+
+/** A soma do fim do núcleo, c[e] = k[topo] + … + k[e], somada de cima para baixo como no plugin. */
+float caudaDoNucleo(float r1, float inv, float esc, int topo, int e) {
+    float acc = 0.0;
+    for (int t = topo; t >= e; t--) acc = acc + mul(formaDoNucleo(r1, inv, t), esc);
+    return acc;
+}
+
+
+// ============================================================ o CC Blobbylize (Blobbylize.aex: 0x180006890 render, 0x180005510 pixel)
+/** O pixel do buffer de um pixel da camada na orientação da IMAGEM (a linha 0 é o topo). */
+ivec2 bufDe(int x, int y) { return inicio + ivec2(x, dePe ? H - 1 - y : y); }
+
+// O float32 inteiro nos 4 bytes de um texel RGBA8 (o buffer do motor é de 8 bits).
+vec4 guardar(float v) {
+    uint b = floatBitsToUint(v);
+    return vec4(float(b & 255u), float((b >> 8) & 255u), float((b >> 16) & 255u), float(b >> 24)) / 255.0;
+}
+float lerAlt(sampler2D t, int x, int y) {
+    uvec4 c = uvec4(texelFetch(t, bufDe(x, y), 0) * 255.0 + 0.5);
+    return uintBitsToFloat(c.x | (c.y << 8) | (c.z << 16) | (c.w << 24));
+}
+
+/** O pixel da Blob Layer (sem camada escolhida, o motor entrega a própria entrada) no lugar do pixel (x, y). */
+ivec4 doMapa(int x, int y) {
+    ivec2 buf = textureSize(inputImg, 0);
+    ivec2 tm = textureSize(blobImg, 0);
+    ivec2 b = bufDe(x, y);
+    ivec2 pm = tm == buf ? b : min(ivec2((vec2(b) + 0.5) * vec2(tm) / vec2(buf)), tm - 1);
+    return ivec4(texelFetch(blobImg, pm, 0) * 255.0 + 0.5);
+}
+
+/** A Property (0x180005b80): R, G, B, A, 117 R + 204 G + 64 B ou R + G + B (inteiros) em float32, vezes 1/(255·385),
+ * 1/765 ou 1/255 (float32), menos o Cut Away (corte, já em float32). */
+float propriedadeDe(ivec4 c, float corte) {
+    int v = property == 0 ? c.r : property == 1 ? c.g : property == 2 ? c.b : property == 3 ? c.a
+        : property == 4 ? c.g * 204 + c.r * 117 + c.b * 64 : c.b + c.g + c.r;
+    uint k = property == 4 ? 0x372AE414u : property == 5 ? 0x3AAB5602u : 0x3B808081u;
+    return mul(float(v), uintBitsToFloat(k)) - corte;
+}
+
+/** O float32 guardado no texel (0, 0) de um buffer de 1 texel (ver [guardar]). */
+float lerAlt0(sampler2D t) {
+    uvec4 c = uvec4(texelFetch(t, ivec2(0), 0) * 255.0 + 0.5);
+    return uintBitsToFloat(c.x | (c.y << 8) | (c.z << 16) | (c.w << 24));
+}
+
+/** O esc0 de [suavizar] (0,5 / a soma do núcleo), com as mesmas contas, na mesma ordem: o passe 1 grava, 2 e 3 leem. */
+float escDoNucleo(float esc) {
+    float soft = min(float(fixo(softness)) * (1.0 / 65536.0), 500.0);
+    vec2 raioExato = produtoExato(soft, esc);
+    float raio = raioExato.x;
+    if (raio > 1000.0) raio = 1000.0;
+    float r1 = raio + 1.0;
+    int topo = int(r1) + 1;
+    float inv = divisao(1.0, r1);
+    float soma = 0.5;
+    for (int j = 1; j <= topo; j++) soma = soma + formaDoNucleo(r1, inv, j);
+    return divisao(0.5, soma);
+}
+
+/** Uma passada do Softness (0x180007570 / 0x180007760): k[0]·s[i], a esquerda j = 1..M, a direita, em float32. */
+float suavizar(sampler2D t, int x, int y, bool horizontal, int n, float esc) {
+    float s0 = lerAlt(t, x, y);
+    // o plugin prende o Softness em 500 e DEPOIS multiplica pela escala (double)
+    float soft = min(float(fixo(softness)) * (1.0 / 65536.0), 500.0);
+    vec2 raioExato = produtoExato(soft, esc);
+    float raio = raioExato.x;
+    int M = int(trunc(raio));
+    if (raio == trunc(raio) && raioExato.y < 0.0) M -= 1;
+    if (raio > 1000.0) { raio = 1000.0; M = 1000; }
+    if (!(raioExato.x > 0.0)) return s0;
+    M += 1;
+    float r1 = raio + 1.0;
+    int topo = int(r1) + 1;   // o laço do núcleo vai até (int)R' + 1 (o último peso é 0)
+    float inv = divisao(1.0, r1);
+    // a soma do núcleo só depende do Softness e da escala: feita uma vez no passe 1 (`escDoNucleo`), a mesma conta
+    float esc0 = lerAlt0(nucleoSuave);
+    int i = horizontal ? x : y;
+    float tot = mul(s0, esc0);
+    for (int lado = 0; lado < 2; lado++) {
+        int e = lado == 0 ? max(i, 1) : max(n - 1 - i, 1);
+        for (int j = 1; j <= M; j++) {
+            if (j > e) break;
+            float w = j == e ? caudaDoNucleo(r1, inv, esc0, topo, e) : mul(formaDoNucleo(r1, inv, j), esc0);
+            int q = lado == 0 ? max(i - j, 0) : min(i + j, n - 1);
+            tot = tot + mul(horizontal ? lerAlt(t, q, y) : lerAlt(t, x, q), w);
+        }
+    }
+    return tot;
+}
+
+bool comSuave;
+float lerH(int x, int y) { return comSuave ? lerAlt(alturaSuave, x, y) : lerAlt(altura, x, y); }
+
+/**
+ * A posição lida num eixo (em double, como o plugin): X = d + x·(1/esc); período P = (L − 1) − 2r; o índice ímpar
+ * volta de trás para frente (o espelho). `ok` = false quando P < 1 (o plugin deixa o pixel como estava).
+ */
+uvec2 dobrar(float d, int pos, float r, uvec2 L1, uvec2 invEsc, out bool ok) {
+    uvec2 R = dDeFloat(r);
+    uvec2 P = dSub(L1, dEscala2(R, 1));
+    ok = !dMenor(P, D_UM);
+    if (!ok) return D_ZERO;
+    uvec2 X = dSoma(dDeFloat(d), dMul(dDeInt(pos), invEsc));
+    int u = dTrunc(dDiv(X, P));
+    uvec2 Xr = dSub(X, dMul(dDeInt(u), P));
+    if (dMenor(Xr, D_ZERO)) { Xr = dSoma(Xr, P); u -= 1; }
+    Xr = dSoma(Xr, R);
+    if ((u & 1) != 0) Xr = dSub(L1, Xr);
+    return Xr;
+}
+
+/** double -> float32 com arredondamento ao par (o `(float)` do plugin), para valores normais. */
+float dParaFloat(uvec2 a) {
+    if (dZero(a)) return 0.0;
+    int e = dExpo(a);
+    uint m = ((a.x & 0xFFFFFu) << 3) | (a.y >> 29);
+    uint resto = a.y & 0x1FFFFFFFu;
+    uint bits = (dSinal(a) << 31) | (uint(e + 127) << 23) | m;
+    if (resto > 0x10000000u || (resto == 0x10000000u && (m & 1u) == 1u)) bits += 1u;
+    return uintBitsToFloat(bits);
+}
+
+const uvec2 D_UM_255 = uvec2(0x3F701010u, 0x10101010u);   // 0,00392156862745098
+const uvec2 D_255 = uvec2(0x406FE000u, 0u);
+const uvec2 D_CENT = uvec2(0x3F847AE1u, 0x47AE147Bu);     // 0,01
+const uvec2 D_1E4 = uvec2(0x3F1A36E2u, 0xEB1C432Du);      // 0,0001
+const uvec2 D_1E5 = uvec2(0x3EE4F8B5u, 0x88E368F1u);      // 1e-05
+
+/** raw · 2⁻¹⁶ · 0,01 em double (Ambient, Metal…: o plugin multiplica nessa ordem). */
+uvec2 pct(int raw) { return dMul(dEscala2(dDeInt(raw), -16), D_CENT); }
+
+/** O Cut Away como o plugin o tira da altura: (float)(raw · 2⁻¹⁶ · 0,01 + 0,0001). */
+float corteDoAe() { return dParaFloat(dSoma(pct(fixo(cutAway)), D_1E4)); }
+
+/**
+ * A saída de um canal (0x180005510, o fim) em DOUBLE: ((c − 1)·Metal + 1)·S + c·D, × 255, CORTADO e preso em 0..255,
+ * com c = byte · (1/255).
+ */
+int canalDeSaida(int byte, uvec2 metalD, float S, uvec2 D) {
+    uvec2 c = dMul(dDeInt(byte), D_UM_255);
+    uvec2 v = dMul(c, D);
+    if (S != 0.0) v = dSoma(dMul(dSoma(dMul(dSub(c, D_UM), metalD), D_UM), dDeFloat(S)), v);
+    v = dMul(v, D_255);
+    if (!dMenor(D_ZERO, v)) return 0;
+    if (!dMenor(v, D_255)) return 255;
+    return dTrunc(v);
+}
+
+void main() {
+    um = float(min(acIterationCount, 1));
+    z0 = min(acIteration, 0);
+    // ---- 1: o esc0 do núcleo do Softness, um texel (antes da conta da camada: o alvo é 1 × 1) ----
+    if (acPass == 1) { fragColor = guardar(escDoNucleo(acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0)); return; }
+    ivec2 buf = textureSize(inputImg, 0);
+    // A camada do AE dentro do buffer: o efeito roda no tamanho DELA (o espelho, a diagonal, a luz pontual).
+    ivec2 tam = clamp(ivec2(floor(acCamada * vec2(buf) + 0.5)), ivec2(1), buf);
+    inicio = (buf - tam) / 2;
+    W = tam.x; H = tam.y;
+    dePe = acEntradaDePe == 1;
+    ivec2 aqui = ivec2(floor(acScreenNorm * acResolution));
+    ivec2 local = aqui - inicio;
+    if (local.x < 0 || local.y < 0 || local.x >= W || local.y >= H) { fragColor = vec4(0.0); return; }
+    int x = local.x, y = dePe ? H - 1 - local.y : local.y;
+    float esc = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+    const float U = 1.52587890625e-05;
+
+    if (acPass == 0) { fragColor = guardar(propriedadeDe(doMapa(x, y), corteDoAe())); return; }
+    if (acPass == 2) { fragColor = guardar(suavizar(altura, x, y, true, W, esc)); return; }
+    if (acPass == 3) { fragColor = guardar(suavizar(alturaH, x, y, false, H, esc)); return; }
+
+    comSuave = softness > 0.0;
+    // a altura dele e das vizinhas da esquerda e de cima (na 1ª coluna/linha, a própria)
+    float hC = lerH(x, y);
+    float hE = lerH(x > 0 ? x - 1 : x, y);
+    float hA = lerH(x, y > 0 ? y - 1 : y);
+    // as três abaixo do corte: o pixel some (alfa 0)
+    if (hC < 0.0 && hE < 0.0 && hA < 0.0) { fragColor = vec4(0.0); return; }
+    float k4 = esc * 4.0;
+    float dx = mul(hE - hC, k4);
+    float dy = mul(hA - hC, k4);
+    float L = sqrt(fixa(fixa(mul(dy, dy) + mul(dx, dx)) + mul(hC, hC)));
+    float inv = 1.0 / (L + 1.0e-5);
+    float nz = inv * hC, nx = inv * dx, ny = inv * dy;
+    // o deslocamento: a diagonal da camada (em px do AE) · 0,1 · a normal
+    float ie = 1.0 / esc;
+    float Wd = float(W) * ie, Hd = float(H) * ie;
+    float p1 = sqrt(Hd * Hd + Wd * Wd) * 0.1;
+    float ddx = p1 * nx, ddy = p1 * ny;
+    // a meia largura da caixa do area_sample: min(|d|/4, 64) + ½ px (no buffer: × a escala)
+    float rx = min(abs(ddx) * 0.25, 64.0), ry = min(abs(ddy) * 0.25, 64.0);
+    float k16 = esc * 65536.0;
+    int RX = int(rx * k16) + 32768, RY = int(ry * k16) + 32768;
+    uvec2 invEsc = esc == 1.0 ? D_UM : dDiv(D_UM, dDeFloat(esc));
+    uvec2 W1 = dSub(dMul(dDeInt(W), invEsc), D_UM), H1 = dSub(dMul(dDeInt(H), invEsc), D_UM);
+    bool okX, okY;
+    uvec2 X = dobrar(ddx, x, rx, W1, invEsc, okX);
+    uvec2 Y = dobrar(ddy, y, ry, H1, invEsc, okY);
+    // camada estreita demais para a caixa: o plugin não escreve o pixel (aqui fica transparente)
+    if (!okX || !okY) { fragColor = vec4(0.0); return; }
+    uvec2 K = esc == 1.0 ? D_UM : dDeFloat(esc);
+    ivec4 pix = areaDoAe(dTrunc(dEscala2(dMul(X, K), 16)), dTrunc(dEscala2(dMul(Y, K), 16)), RX, RY);
+
+    // ---- a luz (a da Cycore: 0x180001fa0, 0x1800020d0, 0x180002b50; distante 0x180002980, pontual 0x180002da0)
+    vec3 N = vec3(nx, ny, nz);
+    float dif = float(fixo(diffuse)) * U * 0.01;
+    float esp = float(fixo(specular)) * U * 0.01;
+    float expo = 65536.0 / float(max(fixo(roughness), 1));
+    if (expo <= 0.5) expo = 0.5;
+    float hl = float(fixo(lightHeight)) * U * 0.01;
+    float ki = float(fixo(lightIntensity)) * U * 0.01 * (1.0 / 255.0);
+    vec3 cor = floor(lightColor.rgb * 255.0 + 0.5) * ki;
+    vec3 D = vec3(0.0);   // a soma da difusa (o Ambient entra em double, no fim)
+    vec3 S = vec3(0.0);
+    if (cor != vec3(0.0)) {
+        vec3 dcor = dif * cor, ecor = esp * max(cor, vec3(0.0));
+        float d, s;
+        float k2 = N.z * -2.0;
+        if (lightType == 0) {
+            float m = 1.0 - abs(hl);
+            float ang = (180.0 - float(fixo(lightDirection)) * U) * 0.017453292519943295;
+            vec3 Ld = vec3(sin(ang) * m, cos(ang) * m, hl);
+            float n = sqrt((Ld.y * Ld.y + Ld.x * Ld.x) + Ld.z * Ld.z);
+            if (n != 0.0) Ld = Ld * (1.0 / n);
+            d = (Ld.x * N.x + Ld.y * N.y) + Ld.z * N.z;
+            s = -(((Ld.y * k2) * N.y + (Ld.x * k2) * N.x) + Ld.z * (N.z * k2 + 1.0));
+        } else {
+            // a posição da luz em px da camada cheia; a altura dela = (W + H) · Light Height / 2
+            vec2 uvp = acPontoNoBuffer(lightPosition);
+            vec2 simples = dePe ? vec2(lightPosition.x, 1.0 - lightPosition.y) : lightPosition;
+            vec2 fr;
+            if (tam == buf && all(lessThan(abs(uvp - simples), vec2(1.0e-6)))) {
+                fr = lightPosition;
+            } else {
+                vec2 cb = uvp * vec2(buf) - vec2(inicio);
+                if (dePe) cb.y = float(H) - cb.y;
+                fr = cb / vec2(W, H);
+            }
+            vec2 pl = vec2(float(fixo(fr.x * float(W))), float(fixo(fr.y * float(H)))) * U * ie;
+            float pz = (Hd + Wd) * hl * 0.5;
+            float dxl = pl.x - float(x) * ie, dyl = pl.y - float(y) * ie;
+            float ln = sqrt((dyl * dyl + dxl * dxl) + pz * pz);
+            float il = 1.0 / (ln + 1.0e-5);
+            d = ((N.y * il) * dyl + (N.x * il) * dxl) + (N.z * pz) * il;
+            s = -((((il * dyl) * k2) * N.y + ((il * dxl) * k2) * N.x) + (pz * il) * (N.z * k2 + 1.0));
+        }
+        if (d > 0.0) D = d * dcor;   // somado ao Ambient em double, abaixo
+        if (s > 0.0) S = pow(s, expo) * ecor;
+    }
+    uvec2 ambD = pct(fixo(ambient)), metalD = pct(fixo(metal));
+    ivec3 o;
+    for (int k = 0; k < 3; k++) {
+        uvec2 Dk = D[k] != 0.0 ? dSoma(dDeFloat(D[k]), ambD) : ambD;
+        o[k] = canalDeSaida(pix[k], metalD, S[k], Dk);
+    }
+    // o alfa da leitura; com alguma das três alturas abaixo do corte, × máx/(máx − mín + 1e-5) em double, cortado
+    int a = pix.a;
+    if (hC < 0.0 || hE < 0.0 || hA < 0.0) {
+        float mn = hC < hE ? hC : hE;
+        if (hA <= mn) mn = hA;
+        float mx = hC <= hE ? hE : hC;
+        if (mx <= hA) mx = hA;
+        uvec2 dmx = dDeFloat(mx);
+        a = dTrunc(dDiv(dMul(dDeInt(a), dmx), dSoma(dSub(dmx, dDeFloat(mn)), D_1E5))) & 255;
+    }
+    fragColor = vec4(vec3(o), float(a)) / 255.0;
+}
+
+    ]]></shader>
+</effect>

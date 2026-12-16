@@ -179,6 +179,9 @@ struct CachedProgram {
     GLint locAcPivoDoAm = -1;
     GLint locAcStateFresh = -1;
     GLint locAcAmostras = -1;
+    GLint locAcMapaDeOutraCamada = -1;
+    GLint locAcCaixaDoTexto = -1;
+    GLint locAcTamanhoDoTexto = -1;
     std::vector<GLint> texLocs;
     std::vector<GLint> paramLocs;
     bool failed = false;
@@ -192,6 +195,9 @@ struct GlRunnerState {
     GLint unpremulTexLoc = -1;
     GLuint premulProg = 0;
     GLint premulTexLoc = -1;
+    GLuint whiteFallbackTex = 0;
+    GLuint transparentFallbackTex = 0;
+    GLuint noiseFallbackTex = 0;
     std::unordered_map<std::string, CachedProgram> programs;
     std::deque<TexBuffer> pool;
 };
@@ -349,6 +355,45 @@ bool EnsureCommonResources(GlRunnerState& st) {
         if (!st.premulProg) return false;
         st.premulTexLoc = glGetUniformLocation(st.premulProg, "uTex");
     }
+    if (!st.whiteFallbackTex) {
+        const uint8_t whitePx[4] = {255, 255, 255, 255};
+        glGenTextures(1, &st.whiteFallbackTex);
+        glBindTexture(GL_TEXTURE_2D, st.whiteFallbackTex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, whitePx);
+    }
+    if (!st.transparentFallbackTex) {
+        const uint8_t zeroPx[4] = {0, 0, 0, 0};
+        glGenTextures(1, &st.transparentFallbackTex);
+        glBindTexture(GL_TEXTURE_2D, st.transparentFallbackTex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, zeroPx);
+    }
+    if (!st.noiseFallbackTex) {
+        constexpr int kNoiseSize = 256;
+        std::vector<uint8_t> noiseData(static_cast<size_t>(kNoiseSize) * kNoiseSize * 4);
+        uint32_t rng = 0x9E3779B9u;
+        for (size_t i = 0; i < noiseData.size(); ++i) {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            noiseData[i] = static_cast<uint8_t>(rng >> 24);
+        }
+        glGenTextures(1, &st.noiseFallbackTex);
+        glBindTexture(GL_TEXTURE_2D, st.noiseFallbackTex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kNoiseSize, kNoiseSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, noiseData.data());
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
     return true;
 }
 
@@ -406,6 +451,9 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         "uniform vec2 acPivoDoAm;\n"
         "uniform int acStateFresh;\n"
         "uniform int acAmostras;\n"
+        "uniform int acMapaDeOutraCamada;\n"
+        "uniform vec4 acCaixaDoTexto;\n"
+        "uniform float acTamanhoDoTexto;\n"
         "vec2 acTela(vec2 uv) {\n"
         "    vec3 c = acParaTela * vec3(uv, 1.0);\n"
         "    return c.xy / c.z;\n"
@@ -543,6 +591,9 @@ CachedProgram* GetOrCompileProgram(
     cp.locAcPivoDoAm = glGetUniformLocation(cp.program, "acPivoDoAm");
     cp.locAcStateFresh = glGetUniformLocation(cp.program, "acStateFresh");
     cp.locAcAmostras = glGetUniformLocation(cp.program, "acAmostras");
+    cp.locAcMapaDeOutraCamada = glGetUniformLocation(cp.program, "acMapaDeOutraCamada");
+    cp.locAcCaixaDoTexto = glGetUniformLocation(cp.program, "acCaixaDoTexto");
+    cp.locAcTamanhoDoTexto = glGetUniformLocation(cp.program, "acTamanhoDoTexto");
     cp.texLocs.reserve(def.textures.size());
     for (const auto& t : def.textures) {
         cp.texLocs.push_back(glGetUniformLocation(cp.program, t.id.c_str()));
@@ -693,9 +744,37 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 tex.id = pid;
                 const char* src = c->attr("src");
                 if (!src || !*src) src = c->attr("srcType");
-                tex.isContent = (src && std::strcmp(src, "content") == 0);
-                tex.isBackdrop = (src && std::strcmp(src, "backdrop") == 0);
-                if (tex.isBackdrop) def->needsBackdrop = true;
+                const char* emptyAttr = c->attr("empty");
+                tex.emptyTransparent = (emptyAttr && std::strcmp(emptyAttr, "transparent") == 0);
+                if (!src || !*src || std::strcmp(src, "buffer") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Buffer;
+                } else if (std::strcmp(src, "content") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Content;
+                    tex.isContent = true;
+                } else if (std::strcmp(src, "backdrop") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Backdrop;
+                    tex.isBackdrop = true;
+                    def->needsBackdrop = true;
+                } else if (std::strcmp(src, "original") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Original;
+                    def->needsSrcRaw = true;
+                } else if (std::strcmp(src, "layer") == 0 || std::strcmp(src, "camada") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Layer;
+                    if (!tex.emptyTransparent) {
+                        def->needsSrcRaw = true;
+                        def->hasLayerSelfFallback = true;
+                    }
+                } else if (std::strcmp(src, "mask") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Mask;
+                } else if (std::strcmp(src, "image") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Image;
+                } else if (std::strcmp(src, "video") == 0) {
+                    tex.srcKind = GlXmlTexSrc::Video;
+                    def->needsSrcRaw = true;
+                } else {
+                    tex.srcKind = GlXmlTexSrc::Custom;
+                    def->needsSrcRaw = true;
+                }
                 tex.scale = std::max(0.001f, ParseFloatAttr(c->attr("scale"), 1.0f));
                 tex.width = std::max(0, ParseIntAttr(c->attr("width"), 0));
                 tex.height = std::max(0, ParseIntAttr(c->attr("height"), 0));
@@ -978,9 +1057,37 @@ sk_sp<SkImage> RunGlXmlEffect(
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_FALSE);
 
-    // Allocate offscreen buffers for all declared textures
+    // Allocate offscreen buffers for render-target / content / backdrop textures, and map fallbacks for external sources
     std::unordered_map<std::string, TexBuffer*> texMap;
+    std::unordered_map<std::string, GLuint> fallbackTexIds;
+    TexBuffer* srcRawBuf = nullptr;
+    if (def.needsSrcRaw) {
+        srcRawBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+        if (!srcRawBuf) {
+            grContext->resetContext();
+            return nullptr;
+        }
+    }
+
     for (const auto& t : def.textures) {
+        if (t.srcKind == GlXmlTexSrc::Mask) {
+            fallbackTexIds[t.id] = st.whiteFallbackTex;
+            continue;
+        }
+        if (t.srcKind == GlXmlTexSrc::Image) {
+            fallbackTexIds[t.id] = st.noiseFallbackTex;
+            continue;
+        }
+        if (t.srcKind == GlXmlTexSrc::Layer && t.emptyTransparent) {
+            fallbackTexIds[t.id] = st.transparentFallbackTex;
+            continue;
+        }
+        if (t.srcKind == GlXmlTexSrc::Original || t.srcKind == GlXmlTexSrc::Layer ||
+            t.srcKind == GlXmlTexSrc::Video || t.srcKind == GlXmlTexSrc::Custom) {
+            fallbackTexIds[t.id] = srcRawBuf ? srcRawBuf->tex : st.transparentFallbackTex;
+            continue;
+        }
+
         int tw = baseW;
         int th = baseH;
         if (!t.isContent && !t.isBackdrop) {
@@ -1034,6 +1141,9 @@ sk_sp<SkImage> RunGlXmlEffect(
         DrawFullscreen(dst->fbo, dst->w, dst->h, st.vao);
     };
 
+    if (srcRawBuf) {
+        unpremulInto(srcGlInfo.fID, srcRawBuf);
+    }
     for (const auto& t : def.textures) {
         auto dstIt = texMap.find(t.id);
         if (dstIt == texMap.end() || !dstIt->second) continue;
@@ -1160,7 +1270,7 @@ sk_sp<SkImage> RunGlXmlEffect(
         if (prog->locAcCamadaOrigem >= 0) glUniform2f(prog->locAcCamadaOrigem, origX, origY);
         if (prog->locAcCamadaParaTela >= 0) glUniformMatrix3fv(prog->locAcCamadaParaTela, 1, GL_FALSE, kIdentMat3);
         if (prog->locAcParaTela >= 0) glUniformMatrix3fv(prog->locAcParaTela, 1, GL_FALSE, kIdentMat3);
-        if (prog->locAcCamadaPropria >= 0) glUniform1i(prog->locAcCamadaPropria, 0);
+        if (prog->locAcCamadaPropria >= 0) glUniform1i(prog->locAcCamadaPropria, def.hasLayerSelfFallback ? 1 : 0);
         if (prog->locAcFolgaDaCamada >= 0) glUniform2f(prog->locAcFolgaDaCamada, 1.0f, 1.0f);
         if (prog->locAcAlemDaTela >= 0) glUniform2f(prog->locAcAlemDaTela, 1.0f, 1.0f);
         if (prog->locAcEntradaAlemDaTela >= 0) glUniform2f(prog->locAcEntradaAlemDaTela, 1.0f, 1.0f);
@@ -1170,6 +1280,9 @@ sk_sp<SkImage> RunGlXmlEffect(
         if (prog->locAcPivoDoAm >= 0) glUniform2f(prog->locAcPivoDoAm, 0.0f, 0.0f);
         if (prog->locAcStateFresh >= 0) glUniform1i(prog->locAcStateFresh, 1);
         if (prog->locAcAmostras >= 0) glUniform1i(prog->locAcAmostras, 1);
+        if (prog->locAcMapaDeOutraCamada >= 0) glUniform1i(prog->locAcMapaDeOutraCamada, 0);
+        if (prog->locAcCaixaDoTexto >= 0) glUniform4f(prog->locAcCaixaDoTexto, 0.0f, 0.0f, 0.0f, 0.0f);
+        if (prog->locAcTamanhoDoTexto >= 0) glUniform1f(prog->locAcTamanhoDoTexto, 0.0f);
 
         for (size_t i = 0; i < def.params.size(); ++i) {
             GLint loc = prog->paramLocs[i];
@@ -1292,7 +1405,12 @@ sk_sp<SkImage> RunGlXmlEffect(
                     glBindTexture(GL_TEXTURE_2D, 0);
                 } else {
                     auto it = texMap.find(t.id);
-                    glBindTexture(GL_TEXTURE_2D, (it != texMap.end() && it->second) ? it->second->tex : 0);
+                    if (it != texMap.end() && it->second) {
+                        glBindTexture(GL_TEXTURE_2D, it->second->tex);
+                    } else {
+                        auto fbIt = fallbackTexIds.find(t.id);
+                        glBindTexture(GL_TEXTURE_2D, fbIt != fallbackTexIds.end() ? fbIt->second : st.transparentFallbackTex);
+                    }
                 }
                 glUniform1i(prog->texLocs[ti], static_cast<int>(nextUnit));
                 ++nextUnit;

@@ -1,0 +1,369 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_MOSAIC — o Mosaic do Sapphire (Boris FX), lido do plugin (20/11/2026)
+  ============================================================================
+
+  Pedido do snow (20/11/2026): "faz o s_mosaic 100% igual do after effects".
+
+  DE ONDE VEIO (tools/smosaic): a conta INTEIRA está em texto na sapphire_ae.dll (`def_effect Mosaic` e
+  `Mosaic_Autogen`) e foi conferida no After Effects:
+
+      inv   = 2 · (1, Pixel Rel Height) / Pixel Frequency
+      pix   = round(xy − Pixel Shift, inv) + Pixel Shift + inv / 2      round = PISO: o bloco nasce na borda esquerda
+                                                                       e na de cima do xy (y para cima)
+      mos   = warp(make_mipmap(blur(Fonte, Smooth Colors, 3, 1, 0), Reflect), pix, Reflect, 0)
+      com máscara: dissolve(Fonte, mos, warp(máscara, pix, No, 0))      a máscara lida no CENTRO do bloco
+      saída = interp(…, Fonte, Mix With Source)
+
+  `xy`: −1..1 na largura da CAMADA, y para cima, no centro do pixel, em float32 como −1 + k·(2/W) + 1/W (na largura
+  ímpar o pixel do meio fica no bloco da esquerda — medido). Pixel Shift em px da camada, y para baixo. O warp sem
+  Filter é o do S_WarpBubble: posição fx = (cx + 1)·W/2 − 0,5, fy = (a − cy)·W/2 − 0,5; Reflect espelha nos períodos
+  ímpares (f → −f, f → 2N − f); bilinear com i = trunc(f + 1) e 1 px de folga que repete a borda (No: folga 0).
+  Smooth Colors = as três caixas do S_Glow, largura arredondada, em px. Wrap fica preso em Reflect no AE.
+
+  Medido (tools/smosaic/benchmark): o modelo a 1 nível do AE de 16 bpc (de 32768) em 50 casos. Este shader na GPU do
+  PC contra o AE de 8 bpc: no máximo 1 nível em todos os casos, 0 pixels diferentes em 9 dos 16; o resto são empates
+  de meio nível (até 2,3% dos pixels com Mix With Source, ~1% na foto) que a ordem das contas AVX2 do plugin decide.
+  O QUE NÃO ENTROU: Mask from Path, Mocha e Crop. Um empate exato da borda do bloco com o centro do pixel (Shift de
+  meio pixel com bloco de px inteiro) às vezes cai do outro lado no AE: uma linha do bloco sai no vizinho.
+-->
+<effect
+    id="nova.effect.smosaic"
+    name="S_Mosaic"
+    name-en="S_Mosaic"
+    desc="Sapphire's Mosaic: turns the image into solid-color blocks, as in After Effects."
+    desc-en="Sapphire's Mosaic: turns the image into solid-color blocks, as in After Effects."
+    category="stylize"
+    tags="s_mosaic,mosaic,mosaico,pixelate,pixelar,pixel,blocos,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="bXa" src="buffer" />
+        <texture id="bXb" src="buffer" />
+        <texture id="mH" src="buffer" />
+
+        <slider id="pixelFrequency" label="Pixel Frequency" default="40.0" min="1.0" max="4000.0" step="0.1" snap="40.0" />
+        <slider id="pixelRelHeight" label="Pixel Rel Height" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="pixelShiftX" label="Pixel Shift X" default="0.0" min="-4000.0" max="4000.0" step="0.1" snap="0.0" />
+        <slider id="pixelShiftY" label="Pixel Shift Y" default="0.0" min="-4000.0" max="4000.0" step="0.1" snap="0.0" />
+        <slider id="smoothColors" label="Smooth Colors" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="mixWithSource" label="Mix With Source" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+
+        <texture id="maskImg" src="layer" group="Mask" label="Mask from Layer" empty="transparent" />
+        <slider id="blurMask" group="Mask" label="Blur Mask" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <switch id="invertMask" group="Mask" label="Invert Mask" default="false" />
+        <selector id="maskUse" group="Mask" label="Mask Use" default="0" options="Luma|Alpha" />
+    </params>
+
+    <passes>
+        <pass target="bXa" skipIfZero="smoothColors" />  <!-- 0: a fonte desfocada em x, byte alto -->
+        <pass target="bXb" skipIfZero="smoothColors" />  <!-- 1: idem, byte baixo (16 bits por canal) -->
+        <pass target="mH" skipIfZero="blurMask" />       <!-- 2: a máscara desfocada em x -->
+        <pass />                                         <!-- 3: o mosaico -->
+    </passes>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;     // a maior largura do desfoque, em px do buffer
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (Shift, Smooth Colors e Blur Mask são em px da composição)
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+}
+
+/** Espelha o índice na camada repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+// A linha do Sapphire (0 em cima) para a linha da camada no buffer (a cena de pé tem a linha 0 embaixo).
+int linhaNoBuffer(int r) { return acEntradaDePe == 1 ? gN.y - 1 - r : r; }
+
+ivec2 naCamada(ivec2 q) {
+    return gInicio + ivec2(espelhar(q.x, gN.x), espelhar(q.y, gN.y));
+}
+
+// ---- o núcleo das três caixas (o do S_Hotspots e do S_HalfTone) -------------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+// Um valor de 0..1 em 24 bits num texel RGBA8 (a máscara).
+vec4 gravar24(float m) {
+    float a = min(floor(clamp(m, 0.0, 1.0) * 16777215.0 + 0.5), 16777215.0);
+    float b0 = floor(a / 65536.0);
+    float r = a - b0 * 65536.0;
+    float b1 = floor(r / 256.0);
+    return vec4(b0, b1, r - b1 * 256.0, 255.0) / 255.0;
+}
+
+// A fonte desfocada em x guardada em 16 bits por canal, em dois buffers RGBA8 (byte alto e byte baixo): num só,
+// os 8 bits arredondavam o meio do desfoque e 13% dos pixels saíam a 1 nível (medido com Smooth Colors 12,4).
+vec4 nivel16(vec4 v) { return min(floor(clamp(v, 0.0, 1.0) * 65535.0 + 0.5), vec4(65535.0)); }
+vec4 byteAlto(vec4 v) { return floor(nivel16(v) / 256.0) / 255.0; }
+vec4 byteBaixo(vec4 v) { vec4 n = nivel16(v); return (n - floor(n / 256.0) * 256.0) / 255.0; }
+vec4 ler16(ivec2 p) {
+    vec4 a = floor(texelFetch(bXa, p, 0) * 255.0 + 0.5), b = floor(texelFetch(bXb, p, 0) * 255.0 + 0.5);
+    return (a * 256.0 + b) / 65535.0;
+}
+
+float ler24(vec4 v) {
+    vec3 b = floor(v.rgb * 255.0 + 0.5);
+    return (b.x * 65536.0 + b.y * 256.0 + b.z) / 16777215.0;
+}
+
+// ---- a fonte e a máscara --------------------------------------------------------------------
+// Opacity: Normal (1) faz a conta na cor pré-multiplicada; All Opaque (0) e As Premult (2), na cor reta. O alfa
+// também vira mosaico (rgba_ok).
+vec4 fonte(ivec2 p) {
+    // o plugin recebe o 8 bits como c·(1/255) em float32 (o que mais aproxima os empates do AE)
+    vec4 s = floor(texelFetch(inputImg, p, 0) * 255.0 + 0.5) * (1.0 / 255.0);
+    return opacity == 1 ? vec4(s.rgb * s.a, s.a) : s;
+}
+
+bool temMascara() { return textureSize(maskImg, 0).x > 1; }
+
+// (5R + 8G + 3B)/16 da cor PRÉ-multiplicada da camada de máscara (Luma) ou o alfa (S_Hotspots).
+float mascara(ivec2 p) {
+    vec4 m = texture(maskImg, (vec2(p) + 0.5) / vec2(gT));
+    float v = maskUse == 1 ? m.a : dot(m.rgb * m.a, vec3(0.3125, 0.5, 0.1875));
+    return invertMask ? 1.0 - v : v;
+}
+
+// O subpixel 0 da definição: as larguras arredondam, meio para cima.
+int larguraDaFonte() { return int(clamp(floor(smoothColors * gEscala + 0.5), 0.0, LARGURA_MAX)); }
+int larguraDaMascara() { return int(clamp(floor(blurMask * gEscala + 0.5), 0.0, LARGURA_MAX)); }
+
+// O passe 0: a fonte desfocada em x, num pixel da camada (q em px da camada, linha do buffer).
+vec4 fonteDesfocadaEmX(ivec2 q) {
+    int n = larguraDaFonte();
+    vec4 soma = vec4(0.0);
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        soma += k * fonte(naCamada(q + ivec2(d, 0)));
+    }
+    return soma;
+}
+
+float mascaraDesfocadaEmX(ivec2 q) {
+    int n = larguraDaMascara();
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        soma += k * mascara(naCamada(q + ivec2(d, 0)));
+    }
+    return soma;
+}
+
+// Um texel da imagem que o warp lê (coluna c, linha r do Sapphire, já dentro da camada): a fonte, desfocada se
+// Smooth Colors > 0 (o passe 0 fez o x; aqui o y).
+vec4 texelDaFonte(int c, int r) {
+    int n = larguraDaFonte();
+    int lb = linhaNoBuffer(r);
+    if (n == 0) return fonte(gInicio + ivec2(c, lb));
+    vec4 soma = vec4(0.0);
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        soma += k * ler16(naCamada(ivec2(c, lb + d)));
+    }
+    return soma;
+}
+
+float texelDaMascara(int c, int r) {
+    int n = larguraDaMascara();
+    int lb = linhaNoBuffer(r);
+    if (n == 0) return mascara(gInicio + ivec2(c, lb));
+    float soma = 0.0;
+    for (int d = -n; d <= n; d++) {
+        float k = pesoDasCaixas(d, n);
+        if (k == 0.0) continue;
+        soma += k * ler24(texelFetch(mH, naCamada(ivec2(c, lb + d)), 0));
+    }
+    return soma;
+}
+
+// ---- a conta do bloco no float32 do plugin ------------------------------------------------------
+// A trava de bits: o compilador da GPU funde a·b + c (FMA) e reassocia; o XOR por um zero que só existe na hora de
+// rodar segura cada operação no float32. A divisão da GPU erra o último bit — e no piso do bloco um bit troca o
+// bloco inteiro (medido: ~1% dos pixels com Pixel Frequency 200) —, então `divisao` acha o quociente IEEE pelo
+// resto exato (Dekker), como o cc-lens.
+uint zeroDeTrava;
+float fixa(float x) { return uintBitsToFloat(floatBitsToUint(x) ^ zeroDeTrava); }
+float mulF(float a, float b) { return fixa(a * b); }
+float somaF(float a, float b) { return fixa(a + b); }
+float subF(float a, float b) { return fixa(a - b); }
+
+/** a·b = p + e, exato (Dekker). */
+vec2 produtoExato(float a, float b) {
+    float p = mulF(a, b);
+    float t = mulF(4097.0, a);
+    float ah = subF(t, subF(t, a));
+    float al = subF(a, ah);
+    t = mulF(4097.0, b);
+    float bh = subF(t, subF(t, b));
+    float bl = subF(b, bh);
+    float e = somaF(somaF(somaF(subF(mulF(ah, bh), p), mulF(ah, bl)), mulF(al, bh)), mulF(al, bl));
+    return vec2(p, e);
+}
+
+float restoDaDivisao(float a, float b, float q) {
+    vec2 p = produtoExato(q, b);
+    return subF(subF(a, p.x), p.y);
+}
+
+/** a / b arredondado como no IEEE (b > 0; o sinal de a vai à parte — a divisão IEEE é simétrica). */
+float divisao(float a, float b) {
+    if (a == 0.0) return 0.0;
+    float s = a < 0.0 ? -1.0 : 1.0;
+    a = abs(a);
+    float q = a / b;
+    float e = restoDaDivisao(a, b, q);
+    for (int i = 0; i < 4; i++) {
+        float q2 = uintBitsToFloat(floatBitsToUint(q) + (e > 0.0 ? 1u : 0xFFFFFFFFu));
+        float e2 = restoDaDivisao(a, b, q2);
+        if (abs(e2) < abs(e)) { q = q2; e = e2; } else break;
+    }
+    return s * q;
+}
+
+// ---- o warp sem Filter (o do S_WarpBubble) -----------------------------------------------------
+// Reflect (0x1811e28e0): o resto de f por n (+ n se negativo); nos períodos ímpares, n − resto.
+float envolver(float f, float n) {
+    // o período pelo piso, acertado pelo resto (f − n·p é exato: f tem menos de 24 bits e n·p é inteiro)
+    float p = floor(f / n);
+    float m = subF(f, mulF(n, p));
+    if (m < 0.0) { m = somaF(m, n); p -= 1.0; }
+    else if (m >= n) { m = subF(m, n); p += 1.0; }
+    // espelha nos períodos ímpares do piso (o mesmo que o trunc da DLL com o lado negativo)
+    bool impar = (int(p) & 1) != 0;
+    return impar ? subF(n, m) : m;
+}
+
+// A folga de 1 px: Reflect repete a borda; No (a máscara) é 0 fora.
+vec4 tapDaFonte(int c, int r) {
+    return texelDaFonte(clamp(c, 0, gN.x - 1), clamp(r, 0, gN.y - 1));
+}
+
+float tapDaMascara(int c, int r) {
+    if (c < 0 || r < 0 || c >= gN.x || r >= gN.y) return 0.0;
+    return texelDaMascara(c, r);
+}
+
+void main() {
+    zeroDeTrava = uint(max(acIterationCount, 1) - 1);
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+
+    if (acPass == 0 || acPass == 1) {
+        vec4 v = fora ? vec4(0.0) : fonteDesfocadaEmX(q);
+        fragColor = acPass == 0 ? byteAlto(v) : byteBaixo(v);
+        return;
+    }
+    if (acPass == 2) {
+        fragColor = (fora || !temMascara()) ? vec4(0.0) : gravar24(mascaraDesfocadaEmX(q));
+        return;
+    }
+
+    // ---- 3: o mosaico ----
+    vec4 s = texelFetch(inputImg, t, 0);
+    if (fora) {
+        fragColor = s;
+        return;
+    }
+    float W = float(gN.x), H = float(gN.y);
+    int linha = linhaNoBuffer(q.y);           // a linha do Sapphire (0 em cima)
+
+    // xy do Sapphire, em float32 como o plugin: x = (−1 + k·(2/W)) + 1/W; y = (H − 2r − 1)/W (uma divisão só)
+    float d = divisao(2.0, W);
+    float x = somaF(somaF(-1.0, mulF(float(q.x), d)), divisao(1.0, W));
+    float y = divisao(H - 2.0 * float(linha) - 1.0, W);
+    // o Shift em px da camada (y para baixo) no xy: 2·Shift/W
+    float sx = divisao(2.0 * pixelShiftX * gEscala, W);
+    float sy = divisao(-2.0 * pixelShiftY * gEscala, W);
+    float fr = max(pixelFrequency, 1.0);
+    float ivx = divisao(2.0, fr);
+    float ivy = divisao(2.0 * max(pixelRelHeight, 0.01), fr);
+    // round(v, inv) = piso(v / inv)·inv, + Shift + inv/2
+    float cx = somaF(mulF(floor(divisao(subF(x, sx), ivx)), ivx), somaF(sx, mulF(0.5, ivx)));
+    float cy = somaF(mulF(floor(divisao(subF(y, sy), ivy)), ivy), somaF(sy, mulF(0.5, ivy)));
+
+    // a posição no quadro (centro do pixel = inteiro): fx = (cx + 1)·W/2 − 0,5, fy = (1 − cy)·W/2 + ((H − W)/2 − 0,5)
+    float px = subF(mulF(mulF(somaF(cx, 1.0), 0.5), W), 0.5);
+    float py = somaF(mulF(mulF(subF(1.0, cy), 0.5), W), (H - W) * 0.5 - 0.5);
+    float fx = envolver(px, W);
+    float fy = envolver(py, H);
+    float gx = somaF(fx, 1.0), gy = somaF(fy, 1.0);
+    int ix = int(trunc(gx));
+    int iy = int(trunc(gy));
+    float tx = subF(gx, float(ix));
+    float ty = subF(gy, float(iy));
+    float txy = mulF(tx, ty);
+    float w00 = somaF(subF(subF(1.0, tx), ty), txy), w10 = subF(tx, txy), w01 = subF(ty, txy);
+    // os taps são os reais ix − 1 e ix (a folga desloca 1)
+    vec4 mos = tapDaFonte(ix - 1, iy - 1) * w00 + tapDaFonte(ix, iy - 1) * w10
+             + tapDaFonte(ix, iy) * txy + tapDaFonte(ix - 1, iy) * w01;
+
+    vec4 pre = fonte(t);
+    if (temMascara()) {
+        // a máscara no mesmo ponto, com Wrap No (preso em [−1, n], folga 0)
+        float mx = clamp(px, -1.0, W);
+        float my = clamp(py, -1.0, H);
+        int jx = int(trunc(mx + 1.0)), jy = int(trunc(my + 1.0));
+        float ux = (mx + 1.0) - float(jx), uy = (my + 1.0) - float(jy);
+        float uxy = ux * uy;
+        float m = tapDaMascara(jx - 1, jy - 1) * (((1.0 - ux) - uy) + uxy) + tapDaMascara(jx, jy - 1) * (ux - uxy)
+                + tapDaMascara(jx, jy) * uxy + tapDaMascara(jx - 1, jy) * (uy - uxy);
+        mos = pre + (mos - pre) * m;
+    }
+    vec4 o = mos + (pre - mos) * mixWithSource;
+
+    vec3 reta;
+    float a;
+    if (opacity == 0) { reta = clamp(o.rgb, 0.0, 1.0); a = 1.0; }                      // All Opaque: sai opaco
+    else if (opacity == 1) {                                                              // Normal: pré-multiplicada
+        a = clamp(o.a, 0.0, 1.0);
+        reta = a > 0.0 ? min(o.rgb / a, vec3(1.0)) : vec3(0.0);
+    } else { reta = clamp(o.rgb, 0.0, 1.0); a = clamp(o.a, 0.0, 1.0); }                // As Premult
+    // a saída em níveis inteiros, arredondada como o AE de 8 bpc
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, floor(a * 255.0 + 0.5) / 255.0);
+}
+]]></shader>
+</effect>
