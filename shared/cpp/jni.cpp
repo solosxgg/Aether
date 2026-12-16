@@ -240,8 +240,12 @@ JNIEXPORT void JNICALL JNI_FN(nativeReleaseBuffers)(JNIEnv*, jclass, jlong engin
     engineOf(engine)->releaseBuffers();
 }
 
-JNIEXPORT void JNICALL JNI_FN(nativeTrim)(JNIEnv*, jclass, jlong engine) {
-    engineOf(engine)->trim();
+JNIEXPORT void JNICALL JNI_FN(nativeTrim)(JNIEnv*, jclass, jlong engine, jboolean purgePrograms) {
+    engineOf(engine)->trim(purgePrograms == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeClearScene)(JNIEnv*, jclass, jlong engine) {
+    engineOf(engine)->clearScene();
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeRenderScene)(JNIEnv* env, jclass, jlong engine, jlong target, jdouble timeMs,

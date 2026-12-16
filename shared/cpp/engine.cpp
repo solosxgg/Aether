@@ -2,6 +2,7 @@
 #include "engine.h"
 #include "preview.h"
 #include "effects.h"
+#include "gl_xml_fx.h"
 #include "drawing.h"
 #include "interpolation.h"
 #include "gl_yuv.h"
@@ -234,7 +235,8 @@ public:
     int renderFrame(Target*, double timeMs, uint32_t background, int64_t presentTimeNs) override;
     int renderBuffer(AHardwareBuffer* buffer, double timeMs, uint32_t background) override;
     void releaseBuffers() override;
-    void trim() override;
+    void trim(bool purgePrograms = false) override;
+    void clearScene() override;
     void syncPipelines();
     void flushPartial(bool force = false);
     void waitGpu();
@@ -534,7 +536,7 @@ bool EngineImpl::initVulkan(std::string* error) {
 
 static size_t LowRamGpuBudget() {
     const long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGE_SIZE);
-    return pages > 0 && page > 0 && (uint64_t)pages * (uint64_t)page < (5ull << 30) ? (size_t(128) << 20) : 0;
+    return pages > 0 && page > 0 && (uint64_t)pages * (uint64_t)page < (9ull << 30) ? (size_t(128) << 20) : 0;
 }
 
 static std::string Printable(const char* text) {
@@ -656,6 +658,11 @@ EngineImpl::~EngineImpl() {
     while (!fImported.empty()) this->forgetImported(fImported.begin()->first);
     this->syncGpu();
     this->syncPipelines();
+    if (this->gl() && fDisplay != EGL_NO_DISPLAY && fContext != EGL_NO_CONTEXT) {
+        if (eglGetCurrentContext() == fContext || eglMakeCurrent(fDisplay, fPbuffer, fPbuffer, fContext)) {
+            DestroyGlXmlContextResources();
+        }
+    }
     if (fGraphite) {
         auto cleanup = fGraphite->makeRecorder();
         fRecorder.reset();
@@ -1502,7 +1509,7 @@ void EngineImpl::syncPipelines() {
     else if (fGanesh) fGanesh->storeVkPipelineCacheData(kMaxPipelineBytes);
 }
 
-void EngineImpl::trim() {
+void EngineImpl::trim(bool purgePrograms) {
     fTrails.clear();
     fEffects.forgetHeld();
     fUploads.clear();
@@ -1510,14 +1517,32 @@ void EngineImpl::trim() {
     for (auto& [key, mosh] : fMosh) mosh.marks.clear();
     while (!fImported.empty()) this->forgetImported(fImported.begin()->first);
     this->syncPipelines();
+    if (this->gl() && fDisplay != EGL_NO_DISPLAY && fContext != EGL_NO_CONTEXT) {
+        if (eglGetCurrentContext() == fContext || eglMakeCurrent(fDisplay, fPbuffer, fPbuffer, fContext)) {
+            TrimGlXmlCache(purgePrograms);
+        }
+    }
     if (fGanesh && !fGpuFailed) {
         fGanesh->freeGpuResources();
+        if (purgePrograms && this->gl()) {
+            glFinish();
+        }
         return;
     }
     if (!fGraphite || fGpuFailed) return;
     this->syncGpu();
     if (fRecorder) fRecorder->freeGpuResources();
     fGraphite->freeGpuResources();
+}
+
+void EngineImpl::clearScene() {
+    fScene = Scene{};
+    fSceneKeys.layers.clear();
+    fPictures.clear();
+    fMasks.clear();
+    fVideoFrames.clear();
+    fMosh.clear();
+    this->trim(true);
 }
 
 bool EngineImpl::layerQuad(int64_t layerId, double timeMs, float xy[8]) {

@@ -149,6 +149,7 @@ struct GlXmlFrameInfo {
     float areaH = 0.0f;
     int baseW = 0;
     int baseH = 0;
+    float pixelScale = 1.0f;
     bool hasCamera3D = false;
     float cameraInvVP[16] = {
         1.0f, 0.0f, 0.0f, 0.0f,
@@ -166,6 +167,12 @@ struct GlXmlFrameInfo {
 // Returns nullptr if this XML is not a GLSL XML effect (e.g. no <shader> or <passes>).
 std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::string* error);
 
+struct GlXmlChainItem {
+    const GlXmlEffectDef* def = nullptr;
+    const LayerEffect* layerEffect = nullptr;
+    int effectIndex = 0;
+};
+
 // Runs a multi-pass GLSL ES 3.00 XML effect on a premultiplied Skia Ganesh GL source image.
 // Flushes GrDirectContext before raw GL calls and calls resetContext() afterward.
 // Returns a premultiplied SkImage backed by a Ganesh GL texture, or nullptr on failure.
@@ -176,6 +183,18 @@ sk_sp<SkImage> RunGlXmlEffect(
     const sk_sp<SkImage>& backdropImage,
     const LayerEffect& layerEffect,
     const GlXmlFrameInfo& frame);
+
+// Chains 1+ consecutive GLSL ES 3.00 XML effects directly on the GPU without intermediate
+// Skia round-trips, unpremultiplying once at entry and premultiplying once at exit.
+sk_sp<SkImage> RunGlXmlEffectChain(
+    GrDirectContext* grContext,
+    const std::vector<GlXmlChainItem>& items,
+    const sk_sp<SkImage>& sourceImage,
+    const sk_sp<SkImage>& backdropImage,
+    const GlXmlFrameInfo& frame);
+
+void TrimGlXmlCache(bool purgePrograms);
+void DestroyGlXmlContextResources();
 
 void SetXmlFxError(const std::string& msg);
 std::string PopXmlFxError();

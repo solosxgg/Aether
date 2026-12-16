@@ -611,9 +611,30 @@ class EngineThread(private val background: Int, context: Context? = null, privat
 
     fun holdVideo(active: Boolean = false): Job? = videos?.hold(active)
 
-    fun trimMemory() {
+    fun trimMemory(purgePrograms: Boolean = true) {
         videos?.trim()
-        handler.post { if (!closed && !capturing) runCatching { engine?.trim(); videos?.refresh() } }
+        handler.post { if (!closed && !capturing) runCatching { engine?.trim(purgePrograms); videos?.refresh() } }
+    }
+
+    fun closeProject() {
+        mediaJob?.cancel()
+        fontJob?.cancel()
+        videos?.trim()
+        mediaScene = null
+        pendingScene.clear()
+        handler.post {
+            if (closed || capturing || mediaScene != null) return@post
+            scene = null
+            installed = null
+            walkNode = null
+            walkFonts = emptyList()
+            walkImages = emptySet()
+            walkKey = emptyList()
+            mediaKey = null
+            fontNames = emptyList()
+            loadedXmlIds.clear()
+            runCatching { engine?.clearScene() }
+        }
     }
 
     fun releaseVideo(active: Boolean = false): Job? = videos?.release(active)
@@ -1127,6 +1148,11 @@ internal class PendingScene<T> {
     private val fonts = AtomicBoolean(false)
 
     fun set(scene: T) = next.set(scene)
+
+    fun clear() {
+        next.set(null)
+        fonts.set(false)
+    }
 
     fun fontsChanged() = fonts.set(true)
 

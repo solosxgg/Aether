@@ -957,11 +957,15 @@ class MainActivity : ComponentActivity() {
             val id = closing.projectId
             val thumbnail = store.thumbnailFile(id)
             val temp = java.io.File(thumbnail.parentFile, thumbnail.name + ".tmp")
-            val saved = withContext(Dispatchers.IO) { store.revision(id) }
-            val drawn = saveThumbnail(scene, closing.timeMs, id, temp)
-            if (withContext(Dispatchers.IO) { (drawn && saved != null && store.revision(id)?.let {
-                it.fileKey() == saved.fileKey() && it.lastModifiedTime() == saved.lastModifiedTime() && it.size() == saved.size()
-            } == true && temp.renameTo(thumbnail)).also { temp.delete() } }) projectsChanged++
+            try {
+                val saved = withContext(Dispatchers.IO) { store.revision(id) }
+                val drawn = saveThumbnail(scene, closing.timeMs, id, temp)
+                if (withContext(Dispatchers.IO) { (drawn && saved != null && store.revision(id)?.let {
+                    it.fileKey() == saved.fileKey() && it.lastModifiedTime() == saved.lastModifiedTime() && it.size() == saved.size()
+                } == true && temp.renameTo(thumbnail)).also { temp.delete() } }) projectsChanged++
+            } finally {
+                if (editor == null) engine.closeProject()
+            }
         }
     }
 
@@ -1095,11 +1099,15 @@ class MainActivity : ComponentActivity() {
     private fun freeMemory(level: Int) {
         CrashLogs.memoryWarning(level)
         app.absentmotion.editor.PreviewCache.trim(level)
-        if (level < TRIM_RUNNING_LOW) return
+        if (level < TRIM_RUNNING_MODERATE) return
+        if (level < TRIM_RUNNING_LOW) {
+            engine.trimMemory(purgePrograms = false)
+            return
+        }
         dropThumbnails()
         dropVideoThumbnails()
         dropShapeIcons()
-        engine.trimMemory()
+        engine.trimMemory(purgePrograms = true)
         app.absentmotion.ai.BackgroundRemoval.release()
     }
 
@@ -1121,6 +1129,7 @@ class MainActivity : ComponentActivity() {
         const val OPEN_LAYER = "openLayer"
         const val UI_FONT_LIMIT = 2f
         const val EDITOR_FONT_LIMIT = 1.3f
+        const val TRIM_RUNNING_MODERATE = 5
         const val TRIM_RUNNING_LOW = 10
         const val MEMORY_CHECK_MS = 5_000L
         const val MEMORY_REST_MS = 60_000L

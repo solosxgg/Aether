@@ -87,9 +87,14 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
 
     fun releaseBuffers() = nativeReleaseBuffers(handle)
 
-    fun trim() {
+    fun trim(purgePrograms: Boolean = false) {
         sceneParts.clear()
-        nativeTrim(handle)
+        nativeTrim(handle, purgePrograms)
+    }
+
+    fun clearScene() {
+        sceneParts.clear()
+        nativeClearScene(handle)
     }
 
     val displayTiming: Boolean get() = org.json.JSONObject(info).optBoolean("displayTiming")
@@ -197,7 +202,8 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
         ): Int
         @JvmStatic private external fun nativeRenderBuffer(engine: Long, buffer: HardwareBuffer, timeMs: Double, background: Int): Int
         @JvmStatic private external fun nativeReleaseBuffers(engine: Long)
-        @JvmStatic private external fun nativeTrim(engine: Long)
+        @JvmStatic private external fun nativeTrim(engine: Long, purgePrograms: Boolean)
+        @JvmStatic private external fun nativeClearScene(engine: Long)
         @JvmStatic private external fun nativeEase(easing: String, us: FloatArray): FloatArray
         @JvmStatic private external fun nativeBlipTimes(text: ByteArray, speed: Float, pause: Float, every: Int): FloatArray
         @JvmStatic private external fun nativeCaptionCpuLevel(): Int

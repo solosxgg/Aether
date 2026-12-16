@@ -2727,12 +2727,25 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         workRect = SkRect::MakeLTRB(cx - hw, cy - hh, cx + hw, cy + hh);
                     }
                 }
-                const int w = std::max(1, static_cast<int>(std::ceil(workRect.width())));
-                const int h = std::max(1, static_cast<int>(std::ceil(workRect.height())));
+                const SkMatrix ctm = canvas->getTotalMatrix();
+                float rawScale = 1.0f;
+                if (!ctm.hasPerspective()) {
+                    rawScale = ctm.getMinScale();
+                } else {
+                    const float sxCtm = std::hypot(ctm.getScaleX(), ctm.getSkewY());
+                    const float syCtm = std::hypot(ctm.getSkewX(), ctm.getScaleY());
+                    rawScale = std::min(sxCtm, syCtm);
+                }
+                const float renderScale = (std::isfinite(rawScale) && rawScale > 0.0f) ? std::clamp(rawScale, 0.25f, 1.0f) : 1.0f;
+                const int w = std::max(1, static_cast<int>(std::lround(workRect.width() * renderScale)));
+                const int h = std::max(1, static_cast<int>(std::lround(workRect.height() * renderScale)));
+                const float sx = static_cast<float>(w) / workRect.width();
+                const float sy = static_cast<float>(h) / workRect.height();
                 const SkImageInfo info = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
                 if (sk_sp<SkSurface> surf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr)) {
                     SkCanvas* sc = surf->getCanvas();
                     sc->clear(SK_ColorTRANSPARENT);
+                    sc->scale(sx, sy);
                     sc->translate(-workRect.left(), -workRect.top());
                     source(sc);
                     sk_sp<SkImage> currentImg = surf->makeImageSnapshot();
@@ -2758,6 +2771,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                         if (const sk_sp<SkSpecialImage> snap = device->snapSpecial(taken, true)) {
                                             if (sk_sp<SkImage> snapImg = snap->asImage()) {
                                                 bc->save();
+                                                bc->scale(sx, sy);
                                                 bc->translate(-workRect.left(), -workRect.top());
                                                 bc->concat(fromDevice);
                                                 bc->drawImageRect(snapImg, SkRect::Make(snap->subset()), SkRect::Make(taken),
@@ -2770,6 +2784,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                     }
                                 }
                                 if (below) {
+                                    bc->scale(sx, sy);
                                     bc->translate(-workRect.left(), -workRect.top());
                                     below(bc);
                                     backdropImg = bSurf->makeImageSnapshot();
@@ -2805,6 +2820,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                             if (sk_sp<SkSurface> nextSurf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr)) {
                                 SkCanvas* nc = nextSurf->getCanvas();
                                 nc->clear(SK_ColorTRANSPARENT);
+                                nc->scale(sx, sy);
                                 nc->translate(-workRect.left(), -workRect.top());
                                 SkPaint segPaint;
                                 segPaint.setImageFilter(std::move(segFilter));
@@ -2836,6 +2852,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         frameInfo.areaH = area.height();
                         frameInfo.baseW = w;
                         frameInfo.baseH = h;
+                        frameInfo.pixelScale = 0.5f * (sx + sy);
                         if (const Layer* cam = ActiveCamera(scene.layers, timeMs)) {
                             const Placement cp = EffectivePlacement(scene.layers, *cam, timeMs);
                             const float fov = cam->camera.fov.get(0, cam->localTime(timeMs), 60.0f);
@@ -2876,6 +2893,22 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                             }
                         }
 
+                        std::vector<GlXmlChainItem> xmlChain;
+                        auto flushXmlChain = [&]() {
+                            if (xmlChain.empty()) return;
+                            sk_sp<SkImage> bImg;
+                            for (const GlXmlChainItem& item : xmlChain) {
+                                if (item.def && item.def->needsBackdrop) {
+                                    bImg = getBackdropImg();
+                                    break;
+                                }
+                            }
+                            if (sk_sp<SkImage> outImg = RunGlXmlEffectChain(direct, xmlChain, currentImg, bImg, frameInfo)) {
+                                currentImg = std::move(outImg);
+                            }
+                            xmlChain.clear();
+                        };
+
                         int segStart = 0;
                         const int totalEffects = static_cast<int>(layer.effects.size());
                         for (int k = 0; k < totalEffects; ++k) {
@@ -2883,6 +2916,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                             if (e.hidden) continue;
                             const Definition* d = find(e.id);
                             if (e.id == kLift) {
+                                flushXmlChain();
                                 runNativeSegment(segStart, k);
                                 if (sk_sp<SkImage> bImg = getBackdropImg()) {
                                     const float mixVal = std::clamp(Value(e, d ? &d->defaults : nullptr, "mix", 0, frameInfo.localTimeMs, 0.0f), 0.0f, 1.0f);
@@ -2911,16 +2945,20 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                 segStart = k + 1;
                                 continue;
                             }
-                            if (!d || !d->glXml) continue;
-
-                            runNativeSegment(segStart, k);
-                            frameInfo.effectIndex = k;
-                            sk_sp<SkImage> bImg = d->glXml->needsBackdrop ? getBackdropImg() : nullptr;
-                            if (sk_sp<SkImage> outImg = RunGlXmlEffect(direct, *d->glXml, currentImg, bImg, e, frameInfo)) {
-                                currentImg = std::move(outImg);
+                            if (d && d->glXml) {
+                                if (xmlChain.empty()) {
+                                    runNativeSegment(segStart, k);
+                                }
+                                xmlChain.push_back({d->glXml.get(), &e, k});
+                                segStart = k + 1;
+                                continue;
                             }
-                            segStart = k + 1;
+                            if (!(layer.video && e.id == "absent.datamosh") &&
+                                (BuiltIn(e.id) || e.id == kPuppet || (d && d->shader))) {
+                                flushXmlChain();
+                            }
                         }
+                        flushXmlChain();
                         runNativeSegment(segStart, totalEffects);
 
                         SkPaint paint;
