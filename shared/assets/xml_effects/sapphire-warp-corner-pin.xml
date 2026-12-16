@@ -26,7 +26,7 @@
     desc="Sapphire&#x27;s Corner Pin: pins the layer&#x27;s four corners wherever you want, in perspective, with bulge, as in After Effects."
     desc-en="Sapphire's Corner Pin: pins the layer's four corners wherever you want, in perspective, with bulge, as in After Effects."
     category="distort"
-    stage="warpbubble"
+    stage="screen"
     tags="s_warpcornerpin,warp corner pin,corner pin,cantos,perspectiva,distort,distorcer,sapphire,boris,after effects">
 
     <params>
@@ -45,8 +45,88 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoWarpBubble` (ver o comentário do topo). -->
     <shader><![CDATA[
+float wrapCoord(float u, int mode) {
+    if (mode == 1) return fract(u);
+    if (mode == 2) {
+        float t = mod(u, 2.0);
+        if (t < 0.0) t += 2.0;
+        return t > 1.0 ? 2.0 - t : t;
+    }
+    return u;
+}
+vec4 sampleWrapped(sampler2D tex, vec2 uv, int wx, int wy, bool filt) {
+    vec2 wuv = vec2(wrapCoord(uv.x, wx), wrapCoord(uv.y, wy));
+    if ((wx == 0 && (wuv.x < 0.0 || wuv.x > 1.0)) ||
+        (wy == 0 && (wuv.y < 0.0 || wuv.y > 1.0))) {
+        return vec4(0.0);
+    }
+    wuv = clamp(wuv, vec2(0.0), vec2(1.0));
+    if (!filt) {
+        vec2 sz = max(vec2(textureSize(tex, 0)), vec2(1.0));
+        wuv = (floor(wuv * sz) + 0.5) / sz;
+    }
+    return texture(tex, wuv);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec2 q = acBufferNoPonto(acScreenNorm);
+    vec2 p00 = corner1;
+    vec2 p10 = corner2;
+    vec2 p01 = corner3;
+    vec2 p11 = corner4;
+
+    float dx1 = p10.x - p11.x;
+    float dx2 = p01.x - p11.x;
+    float sx = p00.x - p10.x + p11.x - p01.x;
+    float dy1 = p10.y - p11.y;
+    float dy2 = p01.y - p11.y;
+    float sy = p00.y - p10.y + p11.y - p01.y;
+    float den = dx1 * dy2 - dx2 * dy1;
+
+    vec2 uvLayer;
+    if (abs(den) < 1e-6) {
+        // Affine fallback
+        vec2 e1 = p10 - p00;
+        vec2 e2 = p01 - p00;
+        float det = e1.x * e2.y - e1.y * e2.x;
+        if (abs(det) < 1e-6) {
+            fragColor = vec4(0.0);
+            return;
+        }
+        vec2 d = q - p00;
+        uvLayer = vec2(d.x * e2.y - d.y * e2.x, e1.x * d.y - e1.y * d.x) / det;
+    } else {
+        float g = (sx * dy2 - sy * dx2) / den;
+        float h = (dx1 * sy - dy1 * sx) / den;
+        float a = p10.x - p00.x + g * p10.x;
+        float b = p01.x - p00.x + h * p01.x;
+        float c = p00.x;
+        float d = p10.y - p00.y + g * p10.y;
+        float e = p01.y - p00.y + h * p01.y;
+        float f = p00.y;
+        mat3 H = mat3(vec3(a, d, g), vec3(b, e, h), vec3(c, f, 1.0));
+        float detH = determinant(H);
+        if (abs(detH) < 1e-7) {
+            fragColor = vec4(0.0);
+            return;
+        }
+        vec3 hom = inverse(H) * vec3(q, 1.0);
+        if (hom.z <= 1e-5) {
+            fragColor = vec4(0.0);
+            return;
+        }
+        uvLayer = hom.xy / hom.z;
+    }
+
+    // Apply bulge in [-1, 1] while keeping edges anchored
+    vec2 s = uvLayer * 2.0 - 1.0;
+    float kx = clamp(bulgeX, -0.95, 2.0);
+    float ky = clamp(bulgeY, -0.95, 2.0);
+    s.x = s.x * (1.0 + kx) / max(1.0 + kx * abs(s.x), 0.05);
+    s.y = s.y * (1.0 + ky) / max(1.0 + ky * abs(s.y), 0.05);
+    vec2 pSrc = s * 0.5 + 0.5;
+    vec2 uvBuf = acPontoNoBuffer(pSrc);
+    fragColor = sampleWrapped(inputImg, uvBuf, wrapX, wrapY, useFilter);
 }
     ]]></shader>
 </effect>

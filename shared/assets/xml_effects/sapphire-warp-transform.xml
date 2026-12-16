@@ -27,7 +27,7 @@
     desc="Sapphire&#x27;s Warp Transform: scale, shift, rotation, perspective tilt and shear, as in After Effects."
     desc-en="Sapphire's Warp Transform: scale, shift, rotation, perspective tilt and shear, as in After Effects."
     category="distort"
-    stage="warpbubble"
+    stage="screen"
     tags="s_warptransform,warp transform,transformar,transform,escala,giro,perspectiva,tilt,swivel,shear,sapphire,boris,after effects">
 
     <params>
@@ -56,8 +56,69 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoWarpBubble` (ver o comentário do topo). -->
     <shader><![CDATA[
+float wrapCoord(float u, int mode) {
+    if (mode == 1) return fract(u);
+    if (mode == 2) {
+        float t = mod(u, 2.0);
+        if (t < 0.0) t += 2.0;
+        return t > 1.0 ? 2.0 - t : t;
+    }
+    return u;
+}
+vec4 sampleWrapped(sampler2D tex, vec2 uv, int wx, int wy, bool filt) {
+    vec2 wuv = vec2(wrapCoord(uv.x, wx), wrapCoord(uv.y, wy));
+    if ((wx == 0 && (wuv.x < 0.0 || wuv.x > 1.0)) ||
+        (wy == 0 && (wuv.y < 0.0 || wuv.y > 1.0))) {
+        return vec4(0.0);
+    }
+    wuv = clamp(wuv, vec2(0.0), vec2(1.0));
+    if (!filt) {
+        vec2 sz = max(vec2(textureSize(tex, 0)), vec2(1.0));
+        wuv = (floor(wuv * sz) + 0.5) / sz;
+    }
+    return texture(tex, wuv);
+}
+
+vec2 rot2(vec2 v, float deg) {
+    float r = radians(deg);
+    float c = cos(r), s = sin(r);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec2 p = acBufferNoPonto(acScreenNorm);
+    vec2 q = (p - shift) * vec2(acAspect, 1.0);
+
+    // 3D swivel/tilt perspective warp
+    float sw = radians(-swivel);
+    float ti = radians(-tilt);
+    float persp = max(perspectiveAmount, 0.1);
+    vec3 ray = vec3(q * zDist, persp);
+    // Rotate plane normal by swivel (Y) and tilt (X)
+    vec3 n = vec3(sin(sw) * cos(ti), -sin(ti), cos(sw) * cos(ti));
+    float denom = dot(ray, n);
+    if (abs(denom) < 1e-4) {
+        fragColor = vec4(0.0);
+        return;
+    }
+    float tHit = persp / denom;
+    if (tHit <= 0.0) {
+        fragColor = vec4(0.0);
+        return;
+    }
+    vec3 hit = ray * tHit;
+    // Project onto tilted plane basis
+    vec3 uAxis = vec3(cos(sw), 0.0, -sin(sw));
+    vec3 vAxis = vec3(sin(sw) * sin(ti), cos(ti), cos(sw) * sin(ti));
+    vec2 pq = vec2(dot(hit, uAxis), dot(hit, vAxis));
+
+    // Rotate, shear, scale
+    pq = rot2(pq, rotate);
+    float sx = abs(scaleX) < 0.001 ? (scaleX >= 0.0 ? 0.001 : -0.001) : scaleX;
+    float sy = abs(scaleY) < 0.001 ? (scaleY >= 0.0 ? 0.001 : -0.001) : scaleY;
+    pq = vec2(pq.x - shearX * pq.y, pq.y - shearY * pq.x);
+    pq /= vec2(sx * acAspect, sy);
+    vec2 uvBuf = acPontoNoBuffer(pq + vec2(0.5));
+    fragColor = sampleWrapped(inputImg, uvBuf, wrapX, wrapY, useFilter);
 }
     ]]></shader>
 </effect>

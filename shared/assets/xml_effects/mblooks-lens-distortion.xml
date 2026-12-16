@@ -25,7 +25,7 @@
     desc="Magic Bullet Looks&#x27; Lens Distortion tool: a lens&#x27;s barrel or pincushion distortion from the center, with Flatten keeping the middle undistorted."
     desc-en="Magic Bullet Looks' Lens Distortion tool: a lens's barrel or pincushion distortion from the center, with Flatten keeping the middle undistorted."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="lnsd"
     tags="magic bullet,looks,red giant,lens distortion,distorcao,distortion,lente,lens,barril,barrel,almofada,pincushion,olho de peixe,fisheye">
 
@@ -44,7 +44,29 @@
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec2 d = acScreenNorm - vec2(0.5);
+    vec2 da = vec2(d.x * acAspect, d.y);
+    float rMax = length(vec2(0.5 * acAspect, 0.5));
+    float r = length(da) / max(rMax, 1e-5);
+    float dist = distortion * 0.01;
+    float flatAmt = clamp(flatten * 0.01, 0.0, 1.0);
+    float r2 = r * r;
+    // Flatten suppresses distortion near center via smooth r^2 -> r^4 transition
+    float shape = mix(r2, r2 * r2, flatAmt);
+    float factor = 1.0;
+    if (dist >= 0.0) {
+        // Barrel: center magnifies, corners stay anchored
+        factor = (1.0 + dist * 0.55 * shape) / (1.0 + dist * 0.55);
+    } else {
+        // Pincushion: center pinches, edges stay inside
+        factor = 1.0 + dist * 0.45 * shape;
+    }
+    vec2 uv = vec2(0.5) + d * factor;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        fragColor = vec4(0.0);
+        return;
+    }
+    fragColor = texture(inputImg, uv);
 }
     ]]></shader>
 </effect>

@@ -29,7 +29,7 @@
     desc="Magic Bullet Looks&#x27; Haze/Flare tool: light leaking in from the sides and spreading as a tinted haze across the frame, with reflection and matte box."
     desc-en="Magic Bullet Looks' Haze/Flare tool: light leaking in from the sides and spreading as a tinted haze across the frame, with reflection and matte box."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="haze"
     tags="magic bullet,looks,red giant,haze,flare,névoa,nevoa,vazamento de luz,light leak,glow,brilho">
 
@@ -50,8 +50,57 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    float spill = clamp(spillage * 0.01, 0.01, 1.0);
+    float reachW = clamp(reach * 0.0033, 0.0, 0.35);
+    float softR = clamp(softness * 0.0015, 0.002, 0.15);
+
+    vec3 hazeSum = vec3(0.0);
+    vec3 reflSum = vec3(0.0);
+    float wSum = 0.0;
+    for (int i = 0; i < 10; i++) {
+        float fi = (float(i) + 0.5) / 10.0;
+        // Sample bright side-spillage regions from left/right edges
+        float xL = mix(0.0, spill * 0.45, fi);
+        float xR = mix(1.0, 1.0 - spill * 0.45, fi);
+        float dy = (fi - 0.5) * softR * 2.0;
+        float y = clamp(acScreenNorm.y + dy, 0.0, 1.0);
+        vec3 sL = toLin(texture(inputImg, vec2(xL, y)).rgb);
+        vec3 sR = toLin(texture(inputImg, vec2(xR, y)).rgb);
+        float wL = exp(-max(0.0, acScreenNorm.x - xL) / max(reachW, 0.04));
+        float wR = exp(-max(0.0, xR - acScreenNorm.x) / max(reachW, 0.04));
+        hazeSum += sL * wL + sR * wR;
+        if (reflection) {
+            float rx = 1.0 - acScreenNorm.x;
+            float wRefL = exp(-max(0.0, rx - xL) / max(reachW, 0.04));
+            float wRefR = exp(-max(0.0, xR - rx) / max(reachW, 0.04));
+            reflSum += sL * wRefL + sR * wRefR;
+        }
+        wSum += 1.0;
+    }
+    vec3 haze = (hazeSum / max(wSum, 1.0)) * 1.1 * exp2(exposure) * vec3(tintRed, tintGreen, tintBlue);
+    if (reflection) {
+        haze += (reflSum / max(wSum, 1.0)) * exp2(reflectionExposure) * vec3(tintRed, tintGreen, tintBlue) * 0.6;
+    }
+    // Matte box attenuation outside rounded central rectangle
+    vec2 boxHalf = vec2(max(matteBoxSize * 0.0048, 0.02));
+    vec2 q = abs(acScreenNorm - vec2(0.5)) - boxHalf;
+    float boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+    float outside = smoothstep(-0.08, 0.12, boxDist);
+    float shade = 1.0 - outside * clamp(matteBoxShade * 0.01, 0.0, 1.0) * 0.75;
+    vec3 outLin = lin + haze * shade;
+    fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>
 </effect>

@@ -27,7 +27,7 @@
     desc="Magic Bullet Looks&#x27; Ranged Saturation tool: one saturation for the shadows, one for the midtones and one for the highlights, with each range&#x27;s threshold."
     desc-en="Magic Bullet Looks' Ranged Saturation tool: one saturation for the shadows, one for the midtones and one for the highlights, with each range's threshold."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="dsat"
     tags="magic bullet,looks,red giant,ranged saturation,saturation,saturação,saturacao,sombras,realces,shadows,highlights,midtones">
 
@@ -54,8 +54,38 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    float L = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+    float Y = dot(lin, vec3(lumaRed, lumaGreen, lumaBlue));
+    float shR = max(shadowRange, 1e-4);
+    float hiR = min(highlightRange, 0.999);
+    float wSh = clamp((shR - L) / shR, 0.0, 1.0);
+    float wHi = clamp((L - hiR) / max(1.0 - hiR, 1e-4), 0.0, 1.0);
+    float wMi = clamp(1.0 - abs(L - midtoneRange) / max(0.35, 1e-4), 0.0, 1.0);
+
+    if (showThreshold) {
+        vec3 viz = vec3(wHi, wMi, wSh);
+        fragColor = vec4(mix(src.rgb, viz, 0.7), src.a);
+        return;
+    }
+
+    vec3 c = lin;
+    c = mix(c, max(mix(vec3(Y), c, shadowSat * 0.01), vec3(0.0)), wSh);
+    c = mix(c, max(mix(vec3(Y), c, midtoneSat * 0.01), vec3(0.0)), wMi);
+    c = mix(c, max(mix(vec3(Y), c, highlightSat * 0.01), vec3(0.0)), wHi);
+    vec3 outLin = max(c, vec3(0.0)) * exp2(exposure);
+    fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>
 </effect>

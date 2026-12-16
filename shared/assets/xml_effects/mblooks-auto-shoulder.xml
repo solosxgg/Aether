@@ -23,7 +23,7 @@
     desc="Magic Bullet Looks&#x27; Auto Shoulder tool: the film shoulder — highlights roll off smoothly instead of clipping."
     desc-en="Magic Bullet Looks' Auto Shoulder tool: the film shoulder — highlights roll off smoothly instead of clipping."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="ashl"
     tags="magic bullet,looks,red giant,auto shoulder,shoulder,ombro,realces,highlights,rolloff,estourado,clipping,filme,film">
 
@@ -39,8 +39,31 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
+float safeTanh(float x) {
+    x = clamp(x, -10.0, 10.0);
+    float e2 = exp(2.0 * x);
+    return (e2 - 1.0) / (e2 + 1.0);
+}
+vec3 safeTanh3(vec3 v) {
+    return vec3(safeTanh(v.x), safeTanh(v.y), safeTanh(v.z));
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    float k = clamp(strength * 0.01, -1.0, 2.0);
+    vec3 x = min(lin, vec3(5.0));
+    vec3 outLin = x + (safeTanh3(x) - x) * k;
+    fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>
 </effect>

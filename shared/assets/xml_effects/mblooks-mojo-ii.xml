@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; Mojo II tool: the blockbuster look — warm skin, cool shadows, with punch, bleach and fade."
     desc-en="Magic Bullet Looks' Mojo II tool: the blockbuster look — warm skin, cool shadows, with punch, bleach and fade."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="mjo2"
     tags="magic bullet,looks,red giant,mojo,mojo ii,cinema,teal orange">
 
@@ -42,8 +42,88 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
+vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-6;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 c = src.rgb;
+    if (abs(exposure) > 1e-4) {
+        c = toSrgb(toLin(c) * exp2(exposure));
+    }
+    // Cool/Warm & Green/Magenta WB
+    if (abs(coolWarm) > 1e-3 || abs(greenMagenta) > 1e-3) {
+        vec3 lin = toLin(c);
+        float wc = coolWarm * 0.006;
+        float gm = greenMagenta * 0.005;
+        lin *= vec3(exp2(wc - gm * 0.5), exp2(-gm * 0.5), exp2(-wc - gm * 0.5));
+        c = toSrgb(lin);
+    }
+
+    vec3 hsv = rgb2hsv(c);
+    float mojoAmt = clamp(mojo * 0.01, 0.0, 1.0);
+    float tintShift = tint * 0.002;
+    // Target skin hue (~26 deg = 0.072) vs complementary teal (~206 deg = 0.572)
+    float skinHue = fract(0.072 + skinYellowPink * 0.00055);
+    float tealHue = fract(0.56 + tintShift);
+    float dSkin = abs(fract(hsv.x - skinHue + 0.5) - 0.5);
+    float wSkin = smoothstep(0.18, 0.0, dSkin);
+    float wCool = 1.0 - wSkin;
+    // Squeeze hues toward skin & teal
+    float sqSkin = clamp(skinSqueeze * 0.01, 0.0, 1.0) * 0.75 + mojoAmt * 0.35;
+    float sqBlue = clamp(blueSqueeze * 0.01, 0.0, 1.0) * 0.75 + mojoAmt * 0.35;
+    float hDeltaSkin = fract(skinHue - hsv.x + 0.5) - 0.5;
+    float hDeltaTeal = fract(tealHue - hsv.x + 0.5) - 0.5;
+    hsv.x = fract(hsv.x + hDeltaSkin * wSkin * clamp(sqSkin, 0.0, 0.9) + hDeltaTeal * wCool * clamp(sqBlue, 0.0, 0.9));
+    // Warm skin saturation & cool shadow split
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    vec3 splitCol = hsv2rgb(hsv);
+    vec3 tealShadow = vec3(0.84, 0.98, 1.12);
+    vec3 warmSkin = vec3(1.10, 1.00, 0.88);
+    splitCol *= mix(vec3(1.0), mix(tealShadow, warmSkin, wSkin * smoothstep(0.08, 0.65, lum)), mojoAmt * 0.55);
+
+    // Bleach (silver retention desaturation + contrast)
+    float bl = bleach * 0.01;
+    if (abs(bl) > 1e-4) {
+        float l = dot(splitCol, vec3(0.2126, 0.7152, 0.0722));
+        vec3 bDesat = mix(splitCol, vec3(l), clamp(bl, 0.0, 1.0) * 0.65);
+        vec3 bMult = mix(splitCol, bDesat * (0.55 + 0.9 * l), clamp(bl, -1.0, 1.2) * 0.65);
+        splitCol = clamp(bMult, 0.0, 1.0);
+    }
+
+    // Punch (S-curve contrast)
+    float pn = punch * 0.005;
+    if (abs(pn) > 1e-4) {
+        float g = pn >= 0.0 ? (1.0 + pn) : (1.0 / max(1.0 - pn, 0.2));
+        vec3 s = splitCol - 0.5;
+        splitCol = clamp(0.5 + sign(s) * pow(abs(s) * 2.0, vec3(1.0 / g)) * 0.5, 0.0, 1.0);
+    }
+
+    // Fade (black lift)
+    float fd = clamp(fade * 0.0022, 0.0, 0.25);
+    splitCol = mix(vec3(fd), vec3(1.0), splitCol);
+
+    vec3 outRgb = mix(src.rgb, clamp(splitCol, 0.0, 1.0), clamp(strength * 0.01, 0.0, 1.0));
+    fragColor = vec4(outRgb, src.a);
 }
     ]]></shader>
 </effect>

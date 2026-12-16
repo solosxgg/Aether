@@ -26,7 +26,7 @@
     desc="Sapphire&#x27;s Warp Waves: the layer ripples in straight waves, with direction, displacement and an animatable phase, as in After Effects."
     desc-en="Sapphire's Warp Waves: the layer ripples in straight waves, with direction, displacement and an animatable phase, as in After Effects."
     category="distort"
-    stage="warpbubble"
+    stage="screen"
     tags="s_warpwaves,warp waves,warpwaves,ondulacao,onda,ondas,waves,distorcao,distort,sapphire,boris,after effects">
 
     <params>
@@ -51,8 +51,39 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoWarpBubble` (ver o comentário do topo). -->
     <shader><![CDATA[
+float wrapCoord(float u, int mode) {
+    if (mode == 1) return fract(u);
+    if (mode == 2) {
+        float t = mod(u, 2.0);
+        if (t < 0.0) t += 2.0;
+        return t > 1.0 ? 2.0 - t : t;
+    }
+    return u;
+}
+vec4 sampleWrapped(sampler2D tex, vec2 uv, int wx, int wy, bool filt) {
+    vec2 wuv = vec2(wrapCoord(uv.x, wx), wrapCoord(uv.y, wy));
+    if ((wx == 0 && (wuv.x < 0.0 || wuv.x > 1.0)) ||
+        (wy == 0 && (wuv.y < 0.0 || wuv.y > 1.0))) {
+        return vec4(0.0);
+    }
+    wuv = clamp(wuv, vec2(0.0), vec2(1.0));
+    if (!filt) {
+        vec2 sz = max(vec2(textureSize(tex, 0)), vec2(1.0));
+        wuv = (floor(wuv * sz) + 0.5) / sz;
+    }
+    return texture(tex, wuv);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec2 p = (acScreenNorm - vec2(0.5)) * vec2(acAspect, 1.0);
+    float a = radians(angle);
+    float da = radians(angle + displaceAngle);
+    vec2 dir = vec2(cos(a), sin(a));
+    vec2 wdir = vec2(cos(da), sin(da)) / vec2(acAspect, 1.0);
+    float phase = (phaseStart + phaseSpeed * acTime) * 6.2831853;
+    float wave = sin(frequency * dot(p * zDist, dir) * 6.2831853 - phase);
+    vec2 uv = (acScreenNorm - vec2(0.5)) * zDist + vec2(0.5) + wdir * amplitude * 0.1 * wave;
+    fragColor = sampleWrapped(inputImg, uv, wrapX, wrapY, useFilter);
 }
     ]]></shader>
 </effect>

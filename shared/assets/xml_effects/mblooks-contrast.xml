@@ -23,7 +23,7 @@
     desc="Magic Bullet Looks&#x27; Contrast tool: contrast as a gamma around a pivot — the pivot grey stays put while everything else spreads out or closes in."
     desc-en="Magic Bullet Looks' Contrast tool: contrast as a gamma around a pivot — the pivot grey stays put while everything else spreads out or closes in."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="cont"
     tags="magic bullet,looks,red giant,contrast,contraste,gama,gamma,pivot,pivo,pivô,cinza medio,exposicao">
 
@@ -36,8 +36,22 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    float g = contrast < 0.0 ? 1.0 / max(1.0 - contrast, 1e-4) : (contrast + 1.0);
+    float piv = max(0.001, pivot);
+    vec3 outLin = piv * exp2(exposure) * pow(max(lin / piv, vec3(1e-6)), vec3(g));
+    fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>
 </effect>

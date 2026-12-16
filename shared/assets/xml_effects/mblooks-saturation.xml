@@ -22,7 +22,7 @@
     desc="Magic Bullet Looks&#x27; Saturation tool: changes the saturation of every color, with adjustable luma weights and an exposure compensation in stops."
     desc-en="Magic Bullet Looks' Saturation tool: changes the saturation of every color, with adjustable luma weights and an exposure compensation in stops."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="satu"
     tags="magic bullet,looks,red giant,saturation,saturação,saturacao,exposure,exposição">
 
@@ -42,8 +42,22 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    float Y = dot(lin, vec3(lumaRed, lumaGreen, lumaBlue));
+    float s = max(saturation * 0.01, 0.001);
+    vec3 outLin = max(mix(vec3(Y), lin, s), vec3(0.0)) * exp2(exposure);
+    fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>
 </effect>

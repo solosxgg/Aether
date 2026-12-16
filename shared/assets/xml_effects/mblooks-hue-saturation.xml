@@ -24,7 +24,7 @@
     desc="Magic Bullet Looks&#x27; Hue/Saturation tool: rotates the hue of every color and changes the saturation, with adjustable luma weights."
     desc-en="Magic Bullet Looks' Hue/Saturation tool: rotates the hue of every color and changes the saturation, with adjustable luma weights."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="husa"
     tags="magic bullet,looks,red giant,hue,saturation,matiz,saturação,saturacao">
 
@@ -45,8 +45,31 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-6;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 c = src.rgb;
+    if (abs(hue) > 1e-4) {
+        vec3 hsv = rgb2hsv(c);
+        hsv.x = fract(hsv.x + hue / 360.0);
+        c = hsv2rgb(hsv);
+    }
+    float Y = dot(c, vec3(lumaRed, lumaGreen, lumaBlue));
+    float s = max(saturation * 0.01, 0.001);
+    c = clamp(mix(vec3(Y), c, s), 0.0, 1.0);
+    fragColor = vec4(c, src.a);
 }
     ]]></shader>
 </effect>

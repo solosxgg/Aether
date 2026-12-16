@@ -26,7 +26,7 @@
     desc="Magic Bullet Looks&#x27; Curves tool: master and per-channel curves (red, green, blue) with contrast, shadows, midtones, highlights and five points."
     desc-en="Magic Bullet Looks' Curves tool: master and per-channel curves (red, green, blue) with contrast, shadows, midtones, highlights and five points."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="crv2"
     tags="magic bullet,looks,red giant,curves,curvas,curva,contraste,contrast,sombras,shadows,meios-tons,midtones,realces,highlights,rgb">
 
@@ -202,8 +202,43 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+float evalCurve(float x, float cCon, float cSh, float cMi, float cHi,
+                float p1, float p2, float p3, float p4, float p5) {
+    float cx = clamp(x, 0.0, 1.0);
+    float k0 = p1, k1 = 0.25 + p2, k2 = 0.5 + p3, k3 = 0.75 + p4, k4 = 1.0 + p5;
+    float y;
+    if (cx < 0.25) y = mix(k0, k1, smoothstep(0.0, 0.25, cx));
+    else if (cx < 0.5) y = mix(k1, k2, smoothstep(0.25, 0.5, cx));
+    else if (cx < 0.75) y = mix(k2, k3, smoothstep(0.5, 0.75, cx));
+    else y = mix(k3, k4, smoothstep(0.75, 1.0, cx));
+
+    float shW = pow(1.0 - cx, 2.0);
+    float hiW = pow(cx, 2.0);
+    float miW = 4.0 * cx * (1.0 - cx);
+    y += cSh * 0.16 * shW + cMi * 0.16 * miW + cHi * 0.16 * hiW;
+    if (abs(cCon) > 1e-4) {
+        y = clamp(y, 0.0, 1.0);
+        float s = y - 0.5;
+        y = 0.5 + s * (1.0 + cCon * 0.7 * (1.0 - 4.0 * s * s));
+    }
+    return clamp(y, 0.0, 1.0);
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 c = src.rgb;
+    c.r = evalCurve(c.r, redContrast, redShadows, redMidtones, redHighlights,
+                    redPoint1, redPoint2, redPoint3, redPoint4, redPoint5);
+    c.g = evalCurve(c.g, greenContrast, greenShadows, greenMidtones, greenHighlights,
+                    greenPoint1, greenPoint2, greenPoint3, greenPoint4, greenPoint5);
+    c.b = evalCurve(c.b, blueContrast, blueShadows, blueMidtones, blueHighlights,
+                    bluePoint1, bluePoint2, bluePoint3, bluePoint4, bluePoint5);
+    c.r = evalCurve(c.r, masterContrast, masterShadows, masterMidtones, masterHighlights,
+                    masterPoint1, masterPoint2, masterPoint3, masterPoint4, masterPoint5);
+    c.g = evalCurve(c.g, masterContrast, masterShadows, masterMidtones, masterHighlights,
+                    masterPoint1, masterPoint2, masterPoint3, masterPoint4, masterPoint5);
+    c.b = evalCurve(c.b, masterContrast, masterShadows, masterMidtones, masterHighlights,
+                    masterPoint1, masterPoint2, masterPoint3, masterPoint4, masterPoint5);
+    fragColor = vec4(c, src.a);
 }
     ]]></shader>
 </effect>

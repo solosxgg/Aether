@@ -34,7 +34,7 @@
     desc="Sapphire&#x27;s Warp Bubble: the layer ripples through a moving fractal noise, like bubbles under the image, as in After Effects."
     desc-en="Sapphire's Warp Bubble: the layer ripples through a moving fractal noise, like bubbles under the image, as in After Effects."
     category="distort"
-    stage="warpbubble"
+    stage="screen"
     tags="s_warpbubble,warp bubble,warpbubble,bolha,bubble,sapphire,boris,distorcer,distort,ondular,ripple,ruido,noise,shake,after effects">
 
     <params>
@@ -58,8 +58,67 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoWarpBubble` (ver o comentário do topo). -->
     <shader><![CDATA[
+float wrapCoord(float u, int mode) {
+    if (mode == 1) return fract(u);
+    if (mode == 2) {
+        float t = mod(u, 2.0);
+        if (t < 0.0) t += 2.0;
+        return t > 1.0 ? 2.0 - t : t;
+    }
+    return u;
+}
+vec4 sampleWrapped(sampler2D tex, vec2 uv, int wx, int wy, bool filt) {
+    vec2 wuv = vec2(wrapCoord(uv.x, wx), wrapCoord(uv.y, wy));
+    if ((wx == 0 && (wuv.x < 0.0 || wuv.x > 1.0)) ||
+        (wy == 0 && (wuv.y < 0.0 || wuv.y > 1.0))) {
+        return vec4(0.0);
+    }
+    wuv = clamp(wuv, vec2(0.0), vec2(1.0));
+    if (!filt) {
+        vec2 sz = max(vec2(textureSize(tex, 0)), vec2(1.0));
+        wuv = (floor(wuv * sz) + 0.5) / sz;
+    }
+    return texture(tex, wuv);
+}
+
+vec2 hash22(vec2 p, float sd) {
+    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973) + sd * 0.137);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xx + q.yz) * q.zy) * 2.0 - 1.0;
+}
+vec2 vnoise2(vec2 p, float sd) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 a = hash22(i, sd);
+    vec2 b = hash22(i + vec2(1.0, 0.0), sd);
+    vec2 c = hash22(i + vec2(0.0, 1.0), sd);
+    vec2 d = hash22(i + vec2(1.0, 1.0), sd);
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+vec2 rot2(vec2 v, float deg) {
+    float r = radians(deg);
+    float c = cos(r), s = sin(r);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec2 p = acScreenNorm - vec2(0.5);
+    vec2 shift = (vec2(shiftStartX, shiftStartY) + vec2(shiftSpeedX, shiftSpeedY) * acTime) / max(acResolution.x, 1.0);
+    vec2 np = p * frequency * zDist * vec2(frequencyRelX * acAspect, 1.0) + shift * frequency;
+    int oct = clamp(int(floor(octaves + 0.5)), 1, 6);
+    vec2 nAcc = vec2(0.0);
+    float amp = 1.0;
+    float norm = 0.0;
+    for (int i = 0; i < 6; i++) {
+        if (i >= oct) break;
+        nAcc += vnoise2(np, seed + float(i) * 19.3) * amp;
+        norm += amp;
+        np *= 2.02;
+        amp *= 0.5;
+    }
+    vec2 disp = rot2(nAcc / max(norm, 1e-5) * amplitude * 0.08, rotateWarpDir);
+    vec2 uv = p * zDist + vec2(0.5) + disp;
+    fragColor = sampleWrapped(inputImg, uv, wrapX, wrapY, useFilter);
 }
     ]]></shader>
 </effect>

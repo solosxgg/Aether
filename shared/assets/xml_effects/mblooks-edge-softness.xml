@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; Edge Softness tool: the image edges blurred gradually, outward from an ellipse."
     desc-en="Magic Bullet Looks' Edge Softness tool: the image edges blurred gradually, outward from an ellipse."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="edgs"
     tags="magic bullet,looks,red giant,edge softness,bordas,desfoque,blur,tilt">
 
@@ -44,8 +44,47 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    if (blurSize <= 0.001) {
+        fragColor = src;
+        return;
+    }
+    vec2 p = acBufferNoPonto(acScreenNorm);
+    vec2 ctr = vec2(0.5 + centerX * 0.01, 0.5 + centerY * 0.01);
+    vec2 d = (p - ctr) * vec2(acAspect / max(aspect, 0.05), 1.0);
+    float dist = length(d) / max(radius * 0.5, 1e-4);
+    float mask = smoothstep(1.0 - clamp(spread, 0.01, 1.0), 1.0, dist);
+    if (mask <= 0.001) {
+        fragColor = src;
+        return;
+    }
+    float r = blurSize * mask * 0.0022;
+    vec3 acc = toLin(src.rgb) * src.a;
+    float aSum = src.a;
+    float wSum = 1.0;
+    for (int i = 0; i < 12; i++) {
+        float ang = float(i) * 0.5235988;
+        float ring = (i % 2 == 0) ? 1.0 : 0.55;
+        vec2 off = vec2(cos(ang), sin(ang) * acAspect) * r * ring;
+        vec4 s = texture(inputImg, clamp(acScreenNorm + off, 0.0, 1.0));
+        float w = (1.1 - 0.35 * ring);
+        acc += toLin(s.rgb) * s.a * w;
+        aSum += s.a * w;
+        wSum += w;
+    }
+    vec3 outRgb = aSum > 1e-5 ? toSrgb(acc / aSum) : src.rgb;
+    float outA = mix(src.a, aSum / wSum, mask * 0.5);
+    fragColor = vec4(outRgb, outA);
 }
     ]]></shader>
 </effect>

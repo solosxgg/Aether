@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; Chromatic Aberration tool: each channel zoomed by its own amount from the center."
     desc-en="Magic Bullet Looks' Chromatic Aberration tool: each channel zoomed by its own amount from the center."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="chab"
     tags="magic bullet,looks,red giant,chromatic aberration,aberracao cromatica,rgb split">
 
@@ -39,8 +39,26 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 d = acScreenNorm - vec2(0.5);
+    vec2 uvR = vec2(0.5) + d * (1.0 - redCyan * 0.004);
+    vec2 uvG = vec2(0.5) + d * (1.0 - greenMagenta * 0.004);
+    vec2 uvB = vec2(0.5) + d * (1.0 - blueYellow * 0.004);
+
+    float r = toLin(texture(inputImg, clamp(uvR, 0.0, 1.0)).rgb).r;
+    float g = toLin(texture(inputImg, clamp(uvG, 0.0, 1.0)).rgb).g;
+    float b = toLin(texture(inputImg, clamp(uvB, 0.0, 1.0)).rgb).b;
+    fragColor = vec4(toSrgb(vec3(r, g, b)), src.a);
 }
     ]]></shader>
 </effect>

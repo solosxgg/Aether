@@ -22,7 +22,7 @@
     desc="Magic Bullet Looks&#x27; Print Bleach Bypass tool: the print&#x27;s bleach bypass — the retained silver multiplies luma into the color, for less saturation and more contrast."
     desc-en="Magic Bullet Looks' Print Bleach Bypass tool: the print's bleach bypass — the retained silver multiplies luma into the color, for less saturation and more contrast."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="blby"
     tags="magic bullet,looks,red giant,bleach bypass,print bleach,silver retention,prata,filme,dessaturar,contraste">
 
@@ -34,8 +34,22 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    float L = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+    vec3 m = lin * vec3(L);
+    vec3 outLin = mix(lin, m, clamp(silverRetention * 0.01, 0.0, 1.0)) * exp2(exposure);
+    fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>
 </effect>

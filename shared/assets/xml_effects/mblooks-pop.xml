@@ -26,7 +26,7 @@
     desc="Magic Bullet Looks&#x27; Pop tool: boosts midtone local contrast (or, negative, smooths the image while keeping edges)."
     desc-en="Magic Bullet Looks' Pop tool: boosts midtone local contrast (or, negative, smooths the image while keeping edges)."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="pop2"
     tags="magic bullet,looks,red giant,pop,contraste local,local contrast,clarity,nitidez,detalhe">
 
@@ -44,8 +44,76 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 rgb2hsl(vec3 c) {
+    float mx = max(c.r, max(c.g, c.b));
+    float mn = min(c.r, min(c.g, c.b));
+    float l = 0.5 * (mx + mn);
+    float d = mx - mn;
+    if (d < 1e-6) return vec3(0.0, 0.0, l);
+    float s = l > 0.5 ? d / max(2.0 - mx - mn, 1e-6) : d / max(mx + mn, 1e-6);
+    float h = 0.0;
+    if (mx == c.r) h = (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0);
+    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;
+    else h = (c.r - c.g) / d + 4.0;
+    return vec3(fract(h / 6.0), s, l);
+}
+float hue2rgb(float p, float q, float t) {
+    t = fract(t);
+    if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t;
+    if (t < 0.5) return q;
+    if (t < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - t) * 6.0;
+    return p;
+}
+vec3 hsl2rgb(vec3 hsl) {
+    float h = hsl.x, s = clamp(hsl.y, 0.0, 1.0), l = clamp(hsl.z, 0.0, 1.0);
+    if (s < 1e-6) return vec3(l);
+    float q = l < 0.5 ? l * (1.0 + s) : l + s - l * s;
+    float p = 2.0 * l - q;
+    return vec3(hue2rgb(p, q, h + 1.0 / 3.0), hue2rgb(p, q, h), hue2rgb(p, q, h - 1.0 / 3.0));
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    if (abs(pop) < 0.01) {
+        fragColor = src;
+        return;
+    }
+    vec3 hsl = rgb2hsl(src.rgb);
+    float rad = clamp(size * 0.00018, 0.001, 0.06);
+    float midW = 4.0 * hsl.z * (1.0 - hsl.z);
+    if (pop > 0.0) {
+        float lSum = 0.0;
+        float wSum = 0.0;
+        for (int i = 0; i < 8; i++) {
+            float ang = float(i) * 0.78539816;
+            vec2 off = vec2(cos(ang), sin(ang) * acAspect) * rad;
+            vec3 s = texture(inputImg, clamp(acScreenNorm + off, 0.0, 1.0)).rgb;
+            float sl = 0.5 * (max(s.r, max(s.g, s.b)) + min(s.r, min(s.g, s.b)));
+            lSum += sl;
+            wSum += 1.0;
+        }
+        float lBlur = lSum / wSum;
+        float p = pop * 0.01;
+        hsl.z = clamp(hsl.z + (hsl.z - lBlur) * p * 1.15 * (0.35 + 0.65 * midW), 0.0, 1.0);
+        fragColor = vec4(hsl2rgb(hsl), src.a);
+    } else {
+        float p = clamp(-pop * 0.01, 0.0, 1.0);
+        float pres = clamp(preserveDetail * 0.01, 0.0, 1.0);
+        float sigmaD = mix(0.35, 0.04, pres);
+        vec3 bSum = src.rgb;
+        float wSum = 1.0;
+        for (int i = 0; i < 8; i++) {
+            float ang = float(i) * 0.78539816;
+            vec2 off = vec2(cos(ang), sin(ang) * acAspect) * rad * (0.5 + 0.5 * p);
+            vec3 s = texture(inputImg, clamp(acScreenNorm + off, 0.0, 1.0)).rgb;
+            float diff = length(s - src.rgb);
+            float w = exp(-(diff * diff) / max(2.0 * sigmaD * sigmaD, 1e-5));
+            bSum += s * w;
+            wSum += w;
+        }
+        vec3 smoothRgb = bSum / wSum;
+        fragColor = vec4(mix(src.rgb, smoothRgb, p * 0.97 * (0.35 + 0.65 * midW)), src.a);
+    }
 }
     ]]></shader>
 </effect>

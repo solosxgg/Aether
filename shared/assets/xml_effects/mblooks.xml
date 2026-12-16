@@ -21,7 +21,7 @@
     desc="Red Giant&#x27;s Magic Bullet Looks: the head of a Look. Its tools follow it in the list; this holds the AE effect&#x27;s Strength."
     desc-en="Red Giant's Magic Bullet Looks: the head of a Look. Its tools follow it in the list; this holds the AE effect's Strength."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     tags="magic bullet,looks,red giant,look,cabeca,strength">
 
     <params>
@@ -31,8 +31,34 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
+float safeTanh(float x) {
+    x = clamp(x, -10.0, 10.0);
+    float e2 = exp(2.0 * x);
+    return (e2 - 1.0) / (e2 + 1.0);
+}
+vec3 safeTanh3(vec3 v) {
+    return vec3(safeTanh(v.x), safeTanh(v.y), safeTanh(v.z));
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    float str = clamp(strength * 0.01, 0.0, 1.0);
+    // Filmic Looks finish: gentle toe/shoulder S-curve + warm highlight / cool shadow split
+    float l = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+    vec3 split = mix(vec3(0.94, 0.99, 1.05), vec3(1.05, 1.01, 0.94), smoothstep(0.08, 0.65, l));
+    vec3 film = safeTanh3(pow(max(lin * split * 1.12, vec3(0.0)), vec3(1.06)));
+    vec3 outLin = mix(lin, film, str);
+    fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>
 </effect>

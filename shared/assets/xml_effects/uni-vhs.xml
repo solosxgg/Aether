@@ -49,7 +49,7 @@
     desc="Red Giant Universe&#x27;s VHS: smeared, offset channels, blurry chroma, tape noise, pop lines, interlace, wrinkle and jitter — as in After Effects."
     desc-en="Red Giant Universe's VHS: smeared, offset channels, blurry chroma, tape noise, pop lines, interlace, wrinkle and jitter — as in After Effects."
     category="stylize"
-    stage="univhs"
+    stage="screen"
     tags="universe,red giant,uni,vhs,fita,tape,retro,80s,90s,glitch,ruido,noise,after effects">
 
     <params>
@@ -111,8 +111,177 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoVhsDoUniverse` (ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-6;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise1(float x) {
+    float i = floor(x), f = fract(x);
+    float u = f * f * (3.0 - 2.0 * f);
+    return mix(hash12(vec2(i, 17.0)), hash12(vec2(i + 1.0, 17.0)), u);
+}
+vec3 hardLight(vec3 b, vec3 s) {
+    vec3 hi = 1.0 - 2.0 * (1.0 - b) * (1.0 - s);
+    vec3 lo = 2.0 * b * s;
+    return mix(hi, lo, vec3(lessThan(b, vec3(0.5))));
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 orig = texture(inputImg, acScreenNorm);
+    vec2 uv = acScreenNorm;
+    float tFrame = floor(acTime * 30.0);
+    float seedOff = float(randomSeed) * 0.0137;
+
+    // Frame Style 4:3 crop + imageOffset
+    if (frameStyle == 1) {
+        uv.x = (uv.x - 0.5) * (acAspect / 1.3333333) + 0.5 - imageOffset / max(acResolution.x, 1.0);
+        if (uv.x < 0.0 || uv.x > 1.0) {
+            fragColor = vec4(0.0, 0.0, 0.0, renderAlpha ? orig.a : 1.0);
+            return;
+        }
+    }
+
+    // Tape damage: frame jitter + wrinkle + tracking noise displacement
+    float popMask = 0.0;
+    float grainVal = 0.5;
+    if (tapeDamage) {
+        if (frameJitter > 0.001) {
+            float j = (hash12(vec2(tFrame, seedOff + 3.1)) - 0.5) * 2.0;
+            uv.y += j * frameJitter * 0.0018;
+        }
+        if (wrinkle) {
+            float chance = hash12(vec2(floor(tFrame / 4.0), seedOff + 9.7)) * 100.0;
+            if (chance < percentChance) {
+                float wPos = fract(acTime * scrollSpeed * 0.04 + seedOff);
+                float wRad = max(wrinkleRadius * 0.006, 0.003);
+                float dW = abs(uv.y - wPos);
+                if (dW < wRad) {
+                    float fW = 1.0 - dW / wRad;
+                    uv.x += sin(fW * 3.14159265) * distortion * 0.012;
+                    uv.y = mix(uv.y, wPos, fW * 0.5);
+                }
+            }
+        }
+        if (tapeNoiseType > 0) {
+            float yBand = uv.y * 120.0 * noiseScale + float(tapeOffset) * 0.1;
+            float nRow = vnoise1(yBand + tFrame * 1.7 + seedOff);
+            float trackBoost = (tapeNoiseType == 2 || tapeNoiseType == 3 || tapeNoiseType == 6) ? 1.8 : 1.0;
+            if (tapeNoiseType == 5 || tapeNoiseType == 8) {
+                uv.y = fract(uv.y + sin(tFrame * 0.25) * 0.04 * distortion * 0.2);
+            }
+            float trackingZone = smoothstep(0.75, 0.98, uv.y) + smoothstep(0.15, 0.0, uv.y);
+            float dispAmt = (nRow - 0.5) * distortion * 0.006 * trackBoost * (0.35 + trackingZone);
+            uv.x += dispAmt;
+            grainVal = hash12(floor(uv * acResolution * vec2(0.5, 1.0)) + vec2(tFrame * 7.3, seedOff));
+        }
+        if (popLines > 0.01) {
+            float rowId = floor(uv.y * acResolution.y * 0.5);
+            float pRnd = hash12(vec2(rowId, tFrame * 1.3 + seedOff));
+            if (pRnd < popLines * 0.0012) {
+                float seg = hash12(vec2(floor(uv.x * 16.0), rowId + tFrame));
+                if (seg > 0.35) popMask = 1.0;
+            }
+        }
+    }
+
+    // Channel offset + horizontal blur
+    vec2 px = acTexelSize;
+    float rOff = redOffset * px.x * 0.6;
+    float gOff = greenOffset * px.x * 0.6;
+    float bOff = blueOffset * px.x * 0.6;
+    float rB = redBlur * px.x * 0.12;
+    float gB = greenBlur * px.x * 0.12;
+    float bB = blueBlur * px.x * 0.12;
+
+    float rCh = 0.0, gCh = 0.0, bCh = 0.0;
+    for (int i = -2; i <= 2; i++) {
+        float fi = float(i) * 0.5;
+        rCh += texture(inputImg, clamp(vec2(uv.x + rOff + fi * rB, uv.y), 0.0, 1.0)).r;
+        gCh += texture(inputImg, clamp(vec2(uv.x + gOff + fi * gB, uv.y), 0.0, 1.0)).g;
+        bCh += texture(inputImg, clamp(vec2(uv.x + bOff + fi * bB, uv.y), 0.0, 1.0)).b;
+    }
+    vec3 col = vec3(rCh, gCh, bCh) / 5.0;
+
+    // Color controls: luma blur, sharpen, chroma blur + offset + weave, black level & sat
+    if (colorControls) {
+        float lB = lumaBlur * px.x * 0.35;
+        float lBlur = 0.0;
+        for (int i = -1; i <= 1; i++) {
+            vec3 s = texture(inputImg, clamp(uv + vec2(float(i) * lB, 0.0), 0.0, 1.0)).rgb;
+            lBlur += 0.5 * (max(s.r, max(s.g, s.b)) + min(s.r, min(s.g, s.b)));
+        }
+        lBlur /= 3.0;
+        float lNow = 0.5 * (max(col.r, max(col.g, col.b)) + min(col.r, min(col.g, col.b)));
+        float sharp = lNow + (lNow - lBlur) * (sharpenMix * 0.015) * (0.2 + sharpenRadius * 0.02);
+        float targetL = clamp(mix(lBlur, sharp, 0.65), 0.0, 1.0);
+        targetL = pow(max(targetL, 0.0), 1.25);
+        targetL = mix(blackLevel * 0.003, 1.0, targetL);
+
+        vec2 cWeave = vec2(chromaWeaveX * sin(acTime * speedX * 1.5), chromaWeaveY * cos(acTime * speedY * 1.5)) * px * 0.5;
+        vec2 cUv = uv + vec2(chromaOffsetX, chromaOffsetY) * px * 0.6 + cWeave;
+        float cB = chromaBlur * px.x * 0.45;
+        vec3 cAcc = vec3(0.0);
+        for (int i = -2; i <= 2; i++) {
+            cAcc += texture(inputImg, clamp(cUv + vec2(float(i) * cB, 0.0), 0.0, 1.0)).rgb;
+        }
+        vec3 cAvg = cAcc / 5.0;
+        float cL = dot(cAvg, vec3(0.299, 0.587, 0.114));
+        vec3 chromaOnly = mix(vec3(cL), cAvg, saturation * 0.01);
+        vec3 colStyled = clamp(chromaOnly + (targetL - dot(chromaOnly, vec3(0.299, 0.587, 0.114))), 0.0, 1.0);
+        col = mix(col, colStyled, clamp(colorMix * 0.01, 0.0, 1.0));
+    }
+
+    // Tape style grading (0=VHS, 1=Bad VHS, 2=S-VHS, 3=U-matic, 4=Beta, 5=None)
+    if (tapeStyle == 0) {
+        col = clamp(col * vec3(1.02, 0.99, 0.97) + vec3(0.01, 0.005, 0.015), 0.0, 1.0);
+    } else if (tapeStyle == 1) {
+        col = clamp(col * vec3(1.06, 0.95, 0.92) + vec3(0.02, 0.01, 0.025), 0.0, 1.0);
+    } else if (tapeStyle == 2) {
+        col = clamp(pow(col, vec3(1.06)) * vec3(1.01, 1.02, 1.03), 0.0, 1.0);
+    } else if (tapeStyle == 3) {
+        col = clamp(col * vec3(1.08, 0.98, 0.88) + vec3(0.015, 0.01, 0.0), 0.0, 1.0);
+    } else if (tapeStyle == 4) {
+        col = clamp(col * vec3(0.96, 1.01, 1.06), 0.0, 1.0);
+    }
+
+    // Interlace colored scanline error
+    if (tapeDamage && interlace > 0.01) {
+        float line = fract(uv.y * acResolution.y * 0.25 / max(interlaceScale, 0.2));
+        float scan = smoothstep(0.35, 0.5, line) * (1.0 - smoothstep(0.5, 0.85, line));
+        vec3 iCol = mix(interlaceColor1.rgb, interlaceColor2.rgb, step(0.5, fract(uv.y * 12.0 + tFrame * 0.3)));
+        col = mix(col, hardLight(col, iCol), clamp(interlace * 0.01, 0.0, 1.0) * scan);
+    }
+
+    // Tape noise + pop lines + post noise
+    if (tapeDamage) {
+        if (!popLinesOnly && tapeNoise > 0.01 && tapeNoiseType > 0) {
+            float nAmt = clamp(tapeNoise * 0.0035, 0.0, 0.7);
+            col = mix(col, hardLight(col, vec3(grainVal)), nAmt);
+        }
+        if (popMask > 0.5) {
+            col = mix(col, vec3(0.95), 0.85);
+        }
+    }
+    if (postNoise > 0.01) {
+        float pn = hash12(floor(acScreenNorm * acResolution) + vec2(tFrame * 3.7, seedOff + 51.0)) - 0.5;
+        col = clamp(col + pn * postNoise * 0.004, 0.0, 1.0);
+    }
+
+    vec3 outRgb = mix(col, orig.rgb, clamp(blend * 0.01, 0.0, 1.0));
+    fragColor = vec4(outRgb, renderAlpha ? orig.a : 1.0);
 }
     ]]></shader>
 </effect>

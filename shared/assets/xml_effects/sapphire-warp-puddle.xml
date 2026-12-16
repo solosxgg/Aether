@@ -32,7 +32,7 @@
     desc="Sapphire&#x27;s Warp Puddle: circular ripples around a centre, with inner and outer radius, as in After Effects."
     desc-en="Sapphire's Warp Puddle: circular ripples around a centre, with inner and outer radius, as in After Effects."
     category="distort"
-    stage="warpbubble"
+    stage="screen"
     tags="s_warppuddle,warp puddle,puddle,poça,poca,agua,onda,ondas,ripple,distorcao,distort,sapphire,boris,after effects">
 
     <params>
@@ -61,8 +61,58 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoWarpBubble` (ver o comentário do topo). -->
     <shader><![CDATA[
+float wrapCoord(float u, int mode) {
+    if (mode == 1) return fract(u);
+    if (mode == 2) {
+        float t = mod(u, 2.0);
+        if (t < 0.0) t += 2.0;
+        return t > 1.0 ? 2.0 - t : t;
+    }
+    return u;
+}
+vec4 sampleWrapped(sampler2D tex, vec2 uv, int wx, int wy, bool filt) {
+    vec2 wuv = vec2(wrapCoord(uv.x, wx), wrapCoord(uv.y, wy));
+    if ((wx == 0 && (wuv.x < 0.0 || wuv.x > 1.0)) ||
+        (wy == 0 && (wuv.y < 0.0 || wuv.y > 1.0))) {
+        return vec4(0.0);
+    }
+    wuv = clamp(wuv, vec2(0.0), vec2(1.0));
+    if (!filt) {
+        vec2 sz = max(vec2(textureSize(tex, 0)), vec2(1.0));
+        wuv = (floor(wuv * sz) + 0.5) / sz;
+    }
+    return texture(tex, wuv);
+}
+
+vec2 rot2(vec2 v, float deg) {
+    float r = radians(deg);
+    float c = cos(r), s = sin(r);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+float ncos(float t) {
+    return 0.5 * (1.0 + cos(6.2831853 * clamp(t, 0.0, 0.5)));
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec2 p = acBufferNoPonto(acScreenNorm);
+    vec2 dRaw = p - center;
+    float lenRaw = length(dRaw);
+    vec2 dir = lenRaw > 1e-5 ? dRaw / lenRaw : vec2(0.0);
+    vec2 dEll = rot2(dRaw * vec2(acAspect, 1.0), -rotatePuddle) * zDist * vec2(1.0, 1.0 / max(relHeight, 0.01));
+    float dist = length(dEll);
+
+    float halfW = max(acResolution.x * 0.5, 1.0);
+    float inR = innerRadius / halfW;
+    float inS = max(innerSoftness / halfW, 1e-4);
+    float outR = outerRadius / halfW;
+    float outS = max(outerSoftness / halfW, 1e-4);
+
+    float tIn = (dist - (inR - inS * 0.5)) * 0.5 / inS;
+    float tOut = ((outR + outS * 0.5) - dist) * 0.5 / outS;
+    float fade = 1.0 - ncos(clamp(min(tIn, tOut), 0.0, 0.5));
+
+    float phase = (phaseStart + phaseSpeed * acTime) * 6.2831853;
+    vec2 pWarp = center + dRaw * zDist + dir * sin(frequency * dist * 6.2831853 - phase) * amplitude * 0.1 * fade;
+    fragColor = sampleWrapped(inputImg, acPontoNoBuffer(pWarp), wrapX, wrapY, useFilter);
 }
     ]]></shader>
 </effect>

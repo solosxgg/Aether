@@ -21,7 +21,7 @@
     desc="Magic Bullet Looks&#x27; 2-Strip Process tool: two-strip Technicolor — red stays, while green and blue become a single color."
     desc-en="Magic Bullet Looks' 2-Strip Process tool: two-strip Technicolor — red stays, while green and blue become a single color."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="2stp"
     tags="magic bullet,looks,red giant,2-strip,two strip,technicolor,duas tiras,filme,vintage,ciano">
 
@@ -33,8 +33,23 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    float s = clamp(greenSensitivity * 0.01, 0.0, 1.0);
+    float e = exp2(exposure);
+    float r = e * lin.r;
+    float gb = e * (s * lin.g + (1.0 - s) * lin.b);
+    fragColor = vec4(toSrgb(vec3(r, gb, gb)), src.a);
 }
     ]]></shader>
 </effect>

@@ -48,11 +48,15 @@
     desc="Sapphire&#x27;s Time Slice: the image cut into slices, each showing a different frame of the layer."
     desc-en="Sapphire's Time Slice: the image cut into slices, each showing a different frame of the layer."
     category="stylize"
-    stage="timeslice"
+    stage="screen"
     tags="time slice,timeslice,s_timeslice,sapphire,fatia,fatias,tempo,quadros,slit scan,slitscan,helice,degrau">
 
     <params>
         <texture id="inputImg" src="content" />
+        <texture id="h1" src="history" offset="1" />
+        <texture id="h2" src="history" offset="2" />
+        <texture id="h3" src="history" offset="3" />
+        <texture id="h4" src="history" offset="4" />
 
         <!--
           Em graus, como o AE mostra (o plugin guarda com o sinal trocado: a receita diz 90, o AE, -90).
@@ -77,10 +81,61 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+bool temHist(ivec2 t) { return t.x > 1 || t.y > 1; }
+vec4 readHist(int d, vec2 uv) {
+    if (d <= 0) return texture(inputImg, uv);
+    if (d == 1) return texture(h1, uv);
+    if (d == 2) return texture(h2, uv);
+    if (d == 3) return texture(h3, uv);
+    return texture(h4, uv);
 }
+void main() {
+    vec2 p = acScreenNorm - vec2(0.5);
+    float ang = radians(sliceDirection);
+    vec2 dir = vec2(cos(ang), sin(ang));
+    float proj = dot(p * vec2(acAspect, 1.0), dir) + 0.5;
+    float slices = max(sliceNumber, 1.0);
+    float fIdx = clamp(proj, 0.0, 0.9999) * slices;
+    float sIdx = floor(fIdx);
+    float fPos = sIdx / slices;
 
+    int avail = 0;
+    if (temHist(textureSize(h1, 0))) { avail = 1;
+    if (temHist(textureSize(h2, 0))) { avail = 2;
+    if (temHist(textureSize(h3, 0))) { avail = 3;
+    if (temHist(textureSize(h4, 0))) { avail = 4; } } } }
+
+    float df = clamp((1.0 - fPos) * min(slices, 16.0) * 0.25 + frameOffset * 0.1, 0.0, 16.0);
+    vec4 col;
+    if (avail > 0) {
+        float dMax = float(avail);
+        float dfClamped = clamp(df, 0.0, dMax);
+        int i0 = int(floor(dfClamped));
+        int i1 = min(i0 + 1, avail);
+        vec4 c0 = readHist(i0, acScreenNorm);
+        if (interpFrames) {
+            vec4 c1 = readHist(i1, acScreenNorm);
+            float f = dfClamped - float(i0);
+            if (!completarUltima && i0 == avail) c1 = vec4(0.0);
+            col = mix(c0, c1, f);
+        } else {
+            col = c0;
+        }
+    } else {
+        // Fallback when single frame / no ring history: directional slit-scan slice offset along orthogonal axis
+        vec2 ortho = vec2(-dir.y, dir.x);
+        float sliceShift = (sIdx / slices - 0.5 + frameOffset * 0.01) * 0.08 * sin(acTime * 2.0 + sIdx * 0.7);
+        vec2 uvSlice = clamp(acScreenNorm + ortho * sliceShift, 0.0, 1.0);
+        col = texture(inputImg, uvSlice);
+        if (interpFrames) {
+            vec2 uvNext = clamp(acScreenNorm + ortho * (sliceShift + 0.01), 0.0, 1.0);
+            col = mix(col, texture(inputImg, uvNext), fract(fIdx));
+        }
+    }
+
+    if (opacity == 0) col.a = 1.0;
+    else if (opacity == 2) col.rgb *= col.a;
+    fragColor = col;
+}
     ]]></shader>
 </effect>

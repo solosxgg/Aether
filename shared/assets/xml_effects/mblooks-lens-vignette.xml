@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; Lens Vignette tool: a lens&#x27;s edge darkening, protecting the highlights."
     desc-en="Magic Bullet Looks' Lens Vignette tool: a lens's edge darkening, protecting the highlights."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="lenv"
     tags="magic bullet,looks,red giant,lens vignette,vinheta,vignette">
 
@@ -38,7 +38,20 @@
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 p = acBufferNoPonto(acScreenNorm);
+    vec2 ctr = vec2(0.5 + centerX * 0.01, 0.5 + centerY * 0.01);
+    float stretchX = anamorphic ? 0.55 : 1.0;
+    vec2 d = (p - ctr) * vec2(acAspect * stretchX / max(aspect, 0.05), 1.0);
+    float r = length(d) / max(length(vec2(0.5 * acAspect, 0.5)), 1e-5);
+    float vigRad = mix(1.4, 0.35, clamp(vignette * 0.01, 0.0, 1.0));
+    float fall = smoothstep(vigRad * 0.35, vigRad, r);
+    float amt = amount * 0.01;
+    float lum = dot(src.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float hiProtect = 1.0 - clamp(highlights * 0.01, 0.0, 1.0) * smoothstep(0.55, 1.0, lum);
+    float gain = amt >= 0.0 ? (1.0 - fall * amt * hiProtect) : (1.0 + fall * (-amt) * 0.8);
+    vec3 outRgb = clamp(src.rgb * max(gain, 0.0), 0.0, 1.0);
+    fragColor = vec4(outRgb, src.a);
 }
     ]]></shader>
 </effect>

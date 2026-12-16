@@ -22,7 +22,7 @@
     desc="Magic Bullet Looks&#x27; Spot Exposure tool: brightens or darkens (in stops, with a color) only inside a soft-edged elliptical spot."
     desc-en="Magic Bullet Looks' Spot Exposure tool: brightens or darkens (in stops, with a color) only inside a soft-edged elliptical spot."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="spex"
     tags="magic bullet,looks,red giant,spot exposure,exposição,spot,luz,vinheta,clarear,escurecer,stops">
 
@@ -50,8 +50,34 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
+float sCurveMask(float t, float mid) {
+    t = clamp(t, 0.0, 1.0);
+    float m = clamp(mid, 0.01, 0.99);
+    float x = t < m ? 0.5 * (t / m) : 0.5 + 0.5 * ((t - m) / (1.0 - m));
+    return x * x * (3.0 - 2.0 * x);
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    vec2 p = acBufferNoPonto(acScreenNorm);
+    vec2 ctr = vec2(0.5) + vec2(centerX, centerY) * 0.01;
+    vec2 d = (p - ctr) * vec2(acAspect * aspect, 1.0);
+    float rNorm = length(d) / max(radius * 0.5, 1e-4);
+    float t = (1.0 - rNorm) / max(spread, 1e-3);
+    float m = sCurveMask(t, falloff);
+    if (invert) m = 1.0 - m;
+    vec3 spotCol = vec3(red, green, blue) * exp2(stops);
+    vec3 outLin = mix(lin, lin * spotCol, m * clamp(strength * 0.01, 0.0, 1.0));
+    fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>
 </effect>

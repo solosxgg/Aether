@@ -22,7 +22,7 @@
     desc="omino diffusion: the image turns into a few colors with the error carried pixel to pixel along each line, in bands and streaks, as in After Effects."
     desc-en="omino diffusion: the image turns into a few colors with the error carried pixel to pixel along each line, in bands and streaks, as in After Effects."
     category="stylize"
-    stage="ominodiffusion"
+    stage="screen"
     tags="omino,diffusion,difusão,dither,pontilhado,paleta,palette,glitch,listras,streaks,1 bit,after effects">
 
     <params>
@@ -50,8 +50,71 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoOminoDiffusion` (ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 getPalColor(int idx) {
+    if (idx == 0) return color1.rgb;
+    if (idx == 1) return color2.rgb;
+    if (idx == 2) return color3.rgb;
+    if (idx == 3) return color4.rgb;
+    if (idx == 4) return color5.rgb;
+    return color6.rgb;
+}
+int getPalWidth(int idx) {
+    if (idx == 0) return max(int(width1), 1);
+    if (idx == 1) return max(int(width2), 1);
+    if (idx == 2) return max(int(width3), 1);
+    if (idx == 3) return max(int(width4), 1);
+    if (idx == 4) return max(int(width5), 1);
+    return max(int(width6), 1);
+}
+int nearestColor(vec3 target, int cnt) {
+    int best = 0;
+    float bestD = 1e9;
+    for (int i = 0; i < 6; i++) {
+        if (i >= cnt) break;
+        vec3 pc = getPalColor(i);
+        vec3 d = target - pc;
+        float dist2 = dot(d, d);
+        if (dist2 < bestD) {
+            bestD = dist2;
+            best = i;
+        }
+    }
+    return best;
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    int cnt = clamp(int(count), 2, 6);
+    vec2 stepDir = vec2(1.0, 0.0);
+    vec2 asideDir = vec2(0.0, 1.0);
+    if (direction == 1) { stepDir = vec2(-1.0, 0.0); asideDir = vec2(0.0, 1.0); }
+    else if (direction == 2) { stepDir = vec2(0.0, -1.0); asideDir = vec2(1.0, 0.0); }
+    else if (direction == 3) { stepDir = vec2(0.0, 1.0); asideDir = vec2(1.0, 0.0); }
+
+    vec3 err = phase.rgb - vec3(0.5);
+    int runLeft = 0;
+    int heldIdx = 0;
+    vec3 chosen = getPalColor(0);
+
+    // Causal 16-step scanline error diffusion along chosen direction
+    for (int k = 15; k >= 0; k--) {
+        vec2 uvK = clamp(acScreenNorm - stepDir * (float(k) * acTexelSize), 0.0, 1.0);
+        vec3 sK = texture(inputImg, uvK).rgb;
+        if (aside > 0.001) {
+            vec2 uvAside = clamp(uvK - asideDir * acTexelSize, 0.0, 1.0);
+            vec3 sAside = texture(inputImg, uvAside).rgb;
+            sK += (sAside - sK) * clamp(aside * 0.12, 0.0, 0.45);
+        }
+        vec3 target = sK + err * across;
+        if (runLeft <= 0) {
+            heldIdx = nearestColor(target, cnt);
+            runLeft = getPalWidth(heldIdx);
+        }
+        chosen = getPalColor(heldIdx);
+        err = clamp(target - chosen, vec3(-1.0), vec3(1.0));
+        runLeft -= 1;
+    }
+
+    fragColor = vec4(clamp(chosen, 0.0, 1.0), src.a);
 }
     ]]></shader>
 </effect>

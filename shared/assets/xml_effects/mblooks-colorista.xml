@@ -35,7 +35,7 @@
     desc="Magic Bullet Looks&#x27; Colorista tool: exposure, shadows/midtones/highlights wheels, temperature and tint, HSL for 8 colors, hue rotation, saturation, contrast, curves and saturation by luma."
     desc-en="Magic Bullet Looks' Colorista tool: exposure, shadows/midtones/highlights wheels, temperature and tint, HSL for 8 colors, hue rotation, saturation, contrast, curves and saturation by luma."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="csta"
     tags="magic bullet,looks,red giant,colorista,correção de cor,color correction,lift,gamma,gain,temperatura,temperature,tint,curvas,curves,saturação,saturation">
 
@@ -283,8 +283,134 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-6;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
+float zoneW(float l, float c, float w) {
+    return max(0.0, 1.0 - abs(l - c) / w);
+}
+float evalCurve(float x, float cCon, float cSh, float cMi, float cHi,
+                float o1, float o2, float o3, float o4, float o5) {
+    float y = clamp(x, 0.0, 1.0);
+    // Offset control points at 0, 0.25, 0.5, 0.75, 1.0 (smooth piecewise linear/Hermite)
+    float p0 = o1, p1 = 0.25 + o2, p2 = 0.5 + o3, p3 = 0.75 + o4, p4 = 1.0 + o5;
+    if (y < 0.25) y = mix(p0, p1, smoothstep(0.0, 0.25, y));
+    else if (y < 0.5) y = mix(p1, p2, smoothstep(0.25, 0.5, y));
+    else if (y < 0.75) y = mix(p2, p3, smoothstep(0.5, 0.75, y));
+    else y = mix(p3, p4, smoothstep(0.75, 1.0, y));
+
+    float shW = pow(1.0 - clamp(x, 0.0, 1.0), 2.0);
+    float hiW = pow(clamp(x, 0.0, 1.0), 2.0);
+    float miW = 4.0 * clamp(x, 0.0, 1.0) * (1.0 - clamp(x, 0.0, 1.0));
+    y += cSh * 0.15 * shW + cMi * 0.15 * miW + cHi * 0.15 * hiW;
+    if (abs(cCon) > 1e-4) {
+        float k = cCon * 0.8;
+        y = clamp(y, 0.0, 1.0);
+        float s = y - 0.5;
+        y = 0.5 + s * (1.0 + k * (1.0 - 4.0 * s * s));
+    }
+    return clamp(y, 0.0, 1.0);
+}
+float bandWeight(float hueDeg, float centerDeg, float widthDeg) {
+    float d = abs(mod(hueDeg - centerDeg + 540.0, 360.0) - 180.0);
+    return smoothstep(widthDeg, 0.0, d);
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 c = src.rgb;
+
+    // 1. Exposure + Lift / Gamma / Gain wheels
+    c *= exp2(exposure);
+    vec3 lift = vec3(liftRed, liftGreen, liftBlue) - 1.0;
+    vec3 gamma = max(vec3(gammaRed, gammaGreen, gammaBlue), vec3(0.05));
+    vec3 gain = vec3(gainRed, gainGreen, gainBlue);
+    c = clamp(c + lift * 0.45 * (1.0 - clamp(c, 0.0, 1.0)), 0.0, 4.0);
+    c = pow(max(c, vec3(0.0)), 1.0 / gamma) * gain;
+    c = clamp(c, 0.0, 1.0);
+
+    // 2. Temperature & Tint (YUV Rec.709 offset)
+    if (abs(temperature) > 1e-3 || abs(tint) > 1e-3) {
+        float y709 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float u = (c.b - y709) * 0.5389 + (temperature * -0.0022) + (tint * -0.0005);
+        float v = (c.r - y709) * 0.6350 + (temperature * 0.0022) + (tint * -0.0018);
+        float gShift = (tint * 0.0016);
+        c = clamp(vec3(y709 + v / 0.6350, y709 - 0.1873 * u - 0.4681 * v + gShift, y709 + u / 0.5389), 0.0, 1.0);
+    }
+
+    // 3. 8-color HSL
+    vec3 hsv = rgb2hsv(c);
+    float hDeg = hsv.x * 360.0;
+    float wR = bandWeight(hDeg, 0.0, 35.0);
+    float wO = bandWeight(hDeg, 30.0, 30.0);
+    float wY = bandWeight(hDeg, 60.0, 35.0);
+    float wG = bandWeight(hDeg, 120.0, 50.0);
+    float wC = bandWeight(hDeg, 180.0, 45.0);
+    float wB = bandWeight(hDeg, 235.0, 45.0);
+    float wP = bandWeight(hDeg, 275.0, 35.0);
+    float wM = bandWeight(hDeg, 315.0, 35.0);
+    float wSum = max(wR + wO + wY + wG + wC + wB + wP + wM, 1.0);
+    float dh = (wR*hueRed + wO*hueOrange + wY*hueYellow + wG*hueGreen + wC*hueCyan + wB*hueBlue + wP*huePurple + wM*hueMagenta) / wSum;
+    float ds = (wR*satRed + wO*satOrange + wY*satYellow + wG*satGreen + wC*satCyan + wB*satBlue + wP*satPurple + wM*satMagenta) / wSum;
+    float dl = (wR*lumRed + wO*lumOrange + wY*lumYellow + wG*lumGreen + wC*lumCyan + wB*lumBlue + wP*lumPurple + wM*lumMagenta) / wSum;
+    hsv.x = fract(hsv.x + (dh * 0.0015 + hueRotation / 360.0));
+    hsv.y = clamp(hsv.y * (1.0 + ds * 0.01), 0.0, 1.0);
+    hsv.z = clamp(hsv.z * (1.0 + dl * 0.005 * hsv.y), 0.0, 1.0);
+    c = hsv2rgb(hsv);
+
+    // 4. Global Saturation (Rec.709)
+    float l709 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = clamp(mix(vec3(l709), c, max(saturation * 0.01, 0.001)), 0.0, 1.0);
+
+    // 5. Contrast + Master & RGB Curves
+    if (abs(contrast) > 1e-4) {
+        float g = contrast < 0.0 ? 1.0 / (1.0 - contrast * 0.5) : (1.0 + contrast * 0.8);
+        c = pow(max(c, vec3(1e-5)), vec3(g));
+    }
+    c.r = evalCurve(c.r, curveRedContrast, curveRedShadows, curveRedMidtones, curveRedHighlights,
+                    curveRedOffset1, curveRedOffset2, curveRedOffset3, curveRedOffset4, curveRedOffset5);
+    c.g = evalCurve(c.g, curveGreenContrast, curveGreenShadows, curveGreenMidtones, curveGreenHighlights,
+                    curveGreenOffset1, curveGreenOffset2, curveGreenOffset3, curveGreenOffset4, curveGreenOffset5);
+    c.b = evalCurve(c.b, curveBlueContrast, curveBlueShadows, curveBlueMidtones, curveBlueHighlights,
+                    curveBlueOffset1, curveBlueOffset2, curveBlueOffset3, curveBlueOffset4, curveBlueOffset5);
+    c.r = evalCurve(c.r, curveMasterContrast, curveMasterShadows, curveMasterMidtones, curveMasterHighlights,
+                    curveMasterOffset1, curveMasterOffset2, curveMasterOffset3, curveMasterOffset4, curveMasterOffset5);
+    c.g = evalCurve(c.g, curveMasterContrast, curveMasterShadows, curveMasterMidtones, curveMasterHighlights,
+                    curveMasterOffset1, curveMasterOffset2, curveMasterOffset3, curveMasterOffset4, curveMasterOffset5);
+    c.b = evalCurve(c.b, curveMasterContrast, curveMasterShadows, curveMasterMidtones, curveMasterHighlights,
+                    curveMasterOffset1, curveMasterOffset2, curveMasterOffset3, curveMasterOffset4, curveMasterOffset5);
+
+    // 6. Sat by Luma (7 bands) & Sat by Sat (7 bands)
+    float lm = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float curSat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float sLuma = 1.0
+        + satByLuma1 * zoneW(lm, 0.0 / 6.0, 1.0 / 6.0)
+        + satByLuma2 * zoneW(lm, 1.0 / 6.0, 1.0 / 6.0)
+        + satByLuma3 * zoneW(lm, 2.0 / 6.0, 1.0 / 6.0)
+        + satByLuma4 * zoneW(lm, 3.0 / 6.0, 1.0 / 6.0)
+        + satByLuma5 * zoneW(lm, 4.0 / 6.0, 1.0 / 6.0)
+        + satByLuma6 * zoneW(lm, 5.0 / 6.0, 1.0 / 6.0)
+        + satByLuma7 * zoneW(lm, 6.0 / 6.0, 1.0 / 6.0);
+    float sSat = 1.0
+        + satBySat1 * zoneW(curSat, 0.0 / 6.0, 1.0 / 6.0)
+        + satBySat2 * zoneW(curSat, 1.0 / 6.0, 1.0 / 6.0)
+        + satBySat3 * zoneW(curSat, 2.0 / 6.0, 1.0 / 6.0)
+        + satBySat4 * zoneW(curSat, 3.0 / 6.0, 1.0 / 6.0)
+        + satBySat5 * zoneW(curSat, 4.0 / 6.0, 1.0 / 6.0)
+        + satBySat6 * zoneW(curSat, 5.0 / 6.0, 1.0 / 6.0)
+        + satBySat7 * zoneW(curSat, 6.0 / 6.0, 1.0 / 6.0);
+    c = clamp(mix(vec3(lm), c, max(0.0, sLuma * sSat)), 0.0, 1.0);
+
+    fragColor = vec4(mix(src.rgb, c, clamp(strength * 0.01, 0.0, 1.0)), src.a);
 }
     ]]></shader>
 </effect>

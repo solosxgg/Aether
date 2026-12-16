@@ -26,7 +26,7 @@
     desc="Magic Bullet Looks&#x27; HSL Colors tool: shifts the hue, saturation and luminance of each of the 8 colors (red to magenta) separately."
     desc-en="Magic Bullet Looks' HSL Colors tool: shifts the hue, saturation and luminance of each of the 8 colors (red to magenta) separately."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="rhsl"
     tags="magic bullet,looks,red giant,hsl,hsl colors,matiz,saturação,luminância,hue,saturation,luminance,cores">
 
@@ -72,8 +72,47 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-6;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
+float bandWeight(float hueDeg, float centerDeg, float widthDeg) {
+    float d = abs(mod(hueDeg - centerDeg + 540.0, 360.0) - 180.0);
+    return smoothstep(widthDeg, 0.0, d);
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 hsv = rgb2hsv(src.rgb);
+    float hDeg = hsv.x * 360.0;
+    float wR = bandWeight(hDeg, 0.0, 35.0);
+    float wO = bandWeight(hDeg, 30.0, 30.0);
+    float wY = bandWeight(hDeg, 60.0, 35.0);
+    float wG = bandWeight(hDeg, 120.0, 50.0);
+    float wC = bandWeight(hDeg, 180.0, 45.0);
+    float wB = bandWeight(hDeg, 235.0, 45.0);
+    float wP = bandWeight(hDeg, 275.0, 35.0);
+    float wM = bandWeight(hDeg, 315.0, 35.0);
+    float wSum = max(wR + wO + wY + wG + wC + wB + wP + wM, 1.0);
+
+    float dh = (wR*hueRed + wO*hueOrange + wY*hueYellow + wG*hueGreen + wC*hueCyan + wB*hueBlue + wP*huePurple + wM*hueMagenta) / wSum;
+    float ds = (wR*satRed + wO*satOrange + wY*satYellow + wG*satGreen + wC*satCyan + wB*satBlue + wP*satPurple + wM*satMagenta) / wSum;
+    float dl = (wR*lumRed + wO*lumOrange + wY*lumYellow + wG*lumGreen + wC*lumCyan + wB*lumBlue + wP*lumPurple + wM*lumMagenta) / wSum;
+
+    hsv.x = fract(hsv.x + (dh + masterHue * 0.5) * 0.0015);
+    hsv.y = clamp(hsv.y * (1.0 + (ds + masterSat * 0.5) * 0.01), 0.0, 1.0);
+    float lScale = 1.0 + (dl + masterLum * 0.5) * 0.005 * hsv.y;
+    hsv.z = clamp(pow(max(hsv.z, 0.0), 2.2) * max(lScale, 0.0), 0.0, 1.0);
+    hsv.z = pow(hsv.z, 1.0 / 2.2);
+    fragColor = vec4(hsv2rgb(hsv), src.a);
 }
     ]]></shader>
 </effect>

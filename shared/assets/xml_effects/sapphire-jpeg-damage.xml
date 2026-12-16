@@ -36,7 +36,7 @@
     desc="Sapphire&#x27;s JPEG Damage: the image compressed like a bad JPEG, with blocks, blown-out frequencies and block errors, as in After Effects."
     desc-en="Sapphire's JPEG Damage: the image compressed like a bad JPEG, with blocks, blown-out frequencies and block errors, as in After Effects."
     category="stylize"
-    stage="jpegdamage"
+    stage="screen"
     tags="s_jpegdamage,jpeg damage,jpegdamage,jpeg,compressao,compression,artefato,artifact,bloco,block,glitch,datamosh,sapphire,boris,after effects">
 
     <params>
@@ -66,8 +66,106 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoJpegDamage` (ver o comentário do topo). -->
     <shader><![CDATA[
+float hash21(vec2 p, float sd) {
+    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973) + sd * 0.131);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+vec3 rgb2ycbcr(vec3 c) {
+    float y = dot(c, vec3(0.299, 0.587, 0.114));
+    float cb = (c.b - y) * 0.564 + 0.5;
+    float cr = (c.r - y) * 0.713 + 0.5;
+    return vec3(y, cb, cr);
+}
+vec3 ycbcr2rgb(vec3 ycc) {
+    float y = ycc.x;
+    float cb = ycc.y - 0.5;
+    float cr = ycc.z - 0.5;
+    return clamp(vec3(y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb), 0.0, 1.0);
+}
+float quantizeVal(float v, float stepSize) {
+    return stepSize > 1e-4 ? floor(v / stepSize + 0.5) * stepSize : v;
+}
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 res = max(acResolution, vec2(8.0));
+    vec2 rf = vec2(max(resFactor * resRelX, 1.0), max(resFactor, 1.0));
+    vec2 effRes = max(res / rf, vec2(8.0));
+    vec2 px = floor(acScreenNorm * effRes);
+    vec2 uvSnap = (px + 0.5) / effRes;
+
+    // 8x8 JPEG macroblock coordinates
+    vec2 blk = floor(px / 8.0);
+    vec2 inBlk = mod(px, 8.0) / 8.0; // 0..1 inside 8x8 block
+    vec2 blkCenter = (blk * 8.0 + 4.0) / effRes;
+    vec2 blkSpan = 4.0 / effRes;
+
+    // Sample block DC + horizontal/vertical low & mid gradients + fine sample
+    vec3 sC = rgb2ycbcr(texture(inputImg, clamp(uvSnap, 0.0, 1.0)).rgb);
+    vec3 sL = rgb2ycbcr(texture(inputImg, clamp(blkCenter - vec2(blkSpan.x * 0.5, 0.0), 0.0, 1.0)).rgb);
+    vec3 sR = rgb2ycbcr(texture(inputImg, clamp(blkCenter + vec2(blkSpan.x * 0.5, 0.0), 0.0, 1.0)).rgb);
+    vec3 sU = rgb2ycbcr(texture(inputImg, clamp(blkCenter - vec2(0.0, blkSpan.y * 0.5), 0.0, 1.0)).rgb);
+    vec3 sD = rgb2ycbcr(texture(inputImg, clamp(blkCenter + vec2(0.0, blkSpan.y * 0.5), 0.0, 1.0)).rgb);
+    vec3 dc = 0.25 * (sL + sR + sU + sD);
+
+    // Decompose residual into X/Y low/mid/high frequency bands
+    vec3 dx = (sR - sL) * (inBlk.x - 0.5) * 2.0;
+    vec3 dy = (sD - sU) * (inBlk.y - 0.5) * 2.0;
+    vec3 hf = sC - dc - (dx + dy) * 0.5;
+
+    float qBase = (1.0 - clamp(quality, 0.01, 1.0)) * 0.22 * max(allFreqScale, 0.01);
+    float qLuma = qBase * affectLuma;
+    float qChroma = qBase * 2.2 * affectChroma;
+
+    // Quantize DC (low), directional gradients (mid), and high-frequency residual
+    vec3 qDc = vec3(
+        quantizeVal(dc.x, qLuma * lowFreqScale * 0.35),
+        quantizeVal(dc.y, qChroma * lowFreqScale * 0.6),
+        quantizeVal(dc.z, qChroma * lowFreqScale * 0.6)
+    );
+    vec3 qDx = vec3(
+        quantizeVal(dx.x, qLuma * midFreqScale * xFreqScale * 0.8),
+        quantizeVal(dx.y, qChroma * midFreqScale * xFreqScale),
+        quantizeVal(dx.z, qChroma * midFreqScale * xFreqScale)
+    );
+    vec3 qDy = vec3(
+        quantizeVal(dy.x, qLuma * midFreqScale * yFreqScale * 0.8),
+        quantizeVal(dy.y, qChroma * midFreqScale * yFreqScale),
+        quantizeVal(dy.z, qChroma * midFreqScale * yFreqScale)
+    );
+    vec3 qHf = vec3(
+        quantizeVal(hf.x, qLuma * highFreqScale * 1.4),
+        quantizeVal(hf.y, qChroma * highFreqScale * 1.8),
+        quantizeVal(hf.z, qChroma * highFreqScale * 1.8)
+    );
+    // Add subtle 8x8 DCT cosine ringing artifact when quality is low
+    float ringAmt = clamp((1.0 - quality) * 0.35 * highFreqScale * allFreqScale, 0.0, 0.5);
+    float dctRing = cos(inBlk.x * 3.14159265 * 4.0) * cos(inBlk.y * 3.14159265 * 4.0) * ringAmt * (length(hf) * 0.5);
+
+    vec3 ycc = qDc + (qDx + qDy) * 0.5 + qHf + vec3(dctRing, 0.0, 0.0);
+
+    // Block bit-stream error injection
+    if (errorRate > 0.001) {
+        float frameBucket = jitterFrames > 0.5 ? floor(acTime * 30.0 / max(jitterFrames, 1.0)) : 0.0;
+        float coh = max(errorCoherence, 1.0);
+        vec2 errBlk = vec2(floor(blk.x / coh), blk.y);
+        float rnd = hash21(errBlk, randSeed + frameBucket * 0.37);
+        float prob = clamp(errorRate * 0.01 * errBlockDensity, 0.0, 1.0);
+        if (rnd < prob) {
+            float r2 = hash21(blk + 13.7, randSeed + frameBucket * 0.71);
+            float r3 = hash21(blk + 41.3, randSeed + frameBucket * 1.13);
+            float amp = errorAmp * 0.25;
+            ycc.x = fract(ycc.x + (r2 - 0.5) * amp);
+            ycc.y = clamp(ycc.y + (r3 - 0.5) * amp * 1.5, 0.0, 1.0);
+            ycc.z = clamp(ycc.z + (r2 - 0.5) * amp * 1.5, 0.0, 1.0);
+        }
+    }
+
+    vec3 outRgb = ycbcr2rgb(ycc);
+    float l = dot(outRgb, vec3(0.299, 0.587, 0.114));
+    outRgb = mix(vec3(l), outRgb, saturation);
+    outRgb = clamp(outRgb * scaleLights + vec3(offsetDarks), 0.0, 1.0);
+    fragColor = vec4(outRgb, src.a);
 }
     ]]></shader>
 </effect>

@@ -24,7 +24,7 @@
     desc="Magic Bullet Looks&#x27; Telecine Net tool: the image multiplied by its own blur, like a net in front of the lens — softens and darkens, with exposure to compensate."
     desc-en="Magic Bullet Looks' Telecine Net tool: the image multiplied by its own blur, like a net in front of the lens — softens and darkens, with exposure to compensate."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="tele"
     tags="magic bullet,looks,red giant,telecine,net,rede,difusão,diffusion,suavizar,filme,film">
 
@@ -43,8 +43,32 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 lin = toLin(src.rgb);
+    float rad = clamp(size * 0.0008, 0.0, 0.05);
+    vec3 blur = lin * src.a;
+    float aSum = src.a;
+    for (int i = 0; i < 8; i++) {
+        float ang = float(i) * 0.78539816;
+        vec2 off = vec2(cos(ang), sin(ang) * acAspect) * rad;
+        vec4 s = texture(inputImg, clamp(acScreenNorm + off, 0.0, 1.0));
+        blur += toLin(s.rgb) * s.a;
+        aSum += s.a;
+    }
+    blur = aSum > 1e-5 ? blur / aSum : lin;
+    vec3 net = blur * lin;
+    vec3 outLin = mix(lin, net, clamp(strength * 0.01, -1.0, 2.0)) * exp2(exposure);
+    fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>
 </effect>

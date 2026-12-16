@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; Duotone tool: one color in the highlights and another in the shadows, keeping the pixel&#x27;s luminance."
     desc-en="Magic Bullet Looks' Duotone tool: one color in the highlights and another in the shadows, keeping the pixel's luminance."
     category="looks"
-    stage="mblooks"
+    stage="screen"
     looks="duto"
     tags="magic bullet,looks,red giant,duotone,duas cores,tint">
 
@@ -46,7 +46,19 @@
     <!-- A cópia da entrada: quem desenha é o `PasseDoLooks` (o motor do Looks inteiro, ver o comentário do topo). -->
     <shader><![CDATA[
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec3 c = src.rgb;
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    float bal = clamp(balance * 0.01, 0.02, 0.98);
+    float hiW = smoothstep(bal * 0.5, min(1.0, bal + (1.0 - bal) * 0.7), lum);
+    float shW = 1.0 - hiW;
+    vec3 shCol = vec3(shadowR, shadowG, shadowB);
+    vec3 hiCol = vec3(highlightR, highlightG, highlightB);
+    vec3 duoCol = shCol * shW + hiCol * hiW;
+    float duoLum = max(dot(duoCol, vec3(0.299, 0.587, 0.114)), 1e-4);
+    vec3 lumMatched = clamp(duoCol * (lum / duoLum), 0.0, 1.0);
+    float tintAmt = clamp(shW * shadowTint * 0.01 + hiW * highlightTint * 0.01, 0.0, 1.0);
+    fragColor = vec4(mix(c, lumMatched, tintAmt), src.a);
 }
     ]]></shader>
 </effect>

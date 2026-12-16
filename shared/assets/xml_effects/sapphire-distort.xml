@@ -30,7 +30,7 @@
     desc="Sapphire&#x27;s Distort: the image&#x27;s own brightness warps it, like uneven glass, as in After Effects."
     desc-en="Sapphire's Distort: the image's own brightness warps it, like uneven glass, as in After Effects."
     category="distort"
-    stage="distortrgb"
+    stage="screen"
     tags="s_distort,distort,distorcer,entortar,vidro,lente,lens,warp,sapphire,boris,after effects">
 
     <params>
@@ -48,10 +48,62 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float wrapCoord(float u, int mode) {
+    if (mode == 1) return fract(u);
+    if (mode == 2) {
+        float t = mod(u, 2.0);
+        if (t < 0.0) t += 2.0;
+        return t > 1.0 ? 2.0 - t : t;
+    }
+    return u;
+}
+vec4 sampleWrapped(sampler2D tex, vec2 uv, int wx, int wy, bool filt) {
+    vec2 wuv = vec2(wrapCoord(uv.x, wx), wrapCoord(uv.y, wy));
+    if ((wx == 0 && (wuv.x < 0.0 || wuv.x > 1.0)) ||
+        (wy == 0 && (wuv.y < 0.0 || wuv.y > 1.0))) {
+        return vec4(0.0);
+    }
+    wuv = clamp(wuv, vec2(0.0), vec2(1.0));
+    if (!filt) {
+        vec2 sz = max(vec2(textureSize(tex, 0)), vec2(1.0));
+        wuv = (floor(wuv * sz) + 0.5) / sz;
+    }
+    return texture(tex, wuv);
 }
 
+float lumaField(vec2 uv, float blurPx) {
+    vec2 stepUv = max(blurPx, 0.5) * acTexelSize * 0.35;
+    float acc = 0.0;
+    float wSum = 0.0;
+    for (int i = -1; i <= 1; i++) {
+        for (int j = -1; j <= 1; j++) {
+            float w = (i == 0 && j == 0) ? 2.0 : ((i == 0 || j == 0) ? 1.2 : 0.7);
+            vec4 s = texture(inputImg, clamp(uv + vec2(float(i), float(j)) * stepUv, 0.0, 1.0));
+            float b = dot(s.rgb * s.a, vec3(0.3125, 0.5, 0.1875));
+            acc += b * w;
+            wSum += w;
+        }
+    }
+    return acc / wSum;
+}
+vec2 lumaGradient(vec2 uv, float blurPx) {
+    vec2 eps = max(blurPx * 0.08, 1.0) * acTexelSize;
+    float gx = lumaField(uv + vec2(eps.x, 0.0), blurPx) - lumaField(uv - vec2(eps.x, 0.0), blurPx);
+    float gy = lumaField(uv + vec2(0.0, eps.y), blurPx) - lumaField(uv - vec2(0.0, eps.y), blurPx);
+    return vec2(gx, gy);
+}
+vec2 rot2(vec2 v, float deg) {
+    float r = radians(deg);
+    float c = cos(r), s = sin(r);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+void main() {
+    vec2 g = lumaGradient(acScreenNorm, blurLens);
+    float fineScale = fine ? 0.01 : 1.0;
+    float gain = amount * fineScale * (0.04 + blurLens * 0.0015);
+    vec2 disp = rot2(g * vec2(amountRelX, amountRelY) * gain, rotateWarpDir);
+    fragColor = sampleWrapped(inputImg, acScreenNorm + disp, wrapX, wrapY, useFilter);
+}
     ]]></shader>
 </effect>
