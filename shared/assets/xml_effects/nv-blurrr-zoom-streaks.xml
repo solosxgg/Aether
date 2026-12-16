@@ -10,9 +10,9 @@
 
     <params>
         <texture id="inputImg" src="content" />
-        <slider id="strength" label="Intensity" default="0.1"  min="0.0" max="0.5" passo="0.002" />
+        <slider id="strength" label="Intensity" default="0.1"  min="0.0" max="0.5" step="0.002" />
         <slider id="samples"  label="Samples"    default="24"   min="4"   max="48"  step="1" type="integer" />
-        <slider id="falloff"  label="Falloff"       default="1.8"  min="0.5" max="4.0" passo="0.1" />
+        <slider id="falloff"  label="Falloff"       default="1.8"  min="0.5" max="4.0" step="0.1" />
         <point  id="center"   label="Center"      default-x="0.5" default-y="0.5" />
     </params>
 
@@ -29,7 +29,7 @@ void main() {
     for (int i = 0; i <= 48; i++) {
         if (i > n) break;
         float t = float(i) / float(n);
-        float w = pow(1.0 - t, falloff);
+        float w = (t < 1.0) ? pow(1.0 - t, falloff) : 0.0;
         vec2 u = center + p * (1.0 - strength * t);
         soma += texture(inputImg, u) * w;
         pesoTot += w;

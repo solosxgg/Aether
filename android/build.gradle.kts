@@ -70,9 +70,20 @@ android {
         }
     }
 
+    val ciDebugKeystore = file("debug.keystore")
+    if (ciDebugKeystore.isFile) {
+        signingConfigs.getByName("debug") {
+            storeFile = ciDebugKeystore
+            storePassword = providers.environmentVariable("AETHER_DEBUG_KEYSTORE_PASS").orNull?.takeIf { it.isNotBlank() } ?: "android"
+            keyAlias = providers.environmentVariable("AETHER_DEBUG_KEY_ALIAS").orNull?.takeIf { it.isNotBlank() } ?: "androiddebugkey"
+            keyPassword = providers.environmentVariable("AETHER_DEBUG_KEY_PASS").orNull?.takeIf { it.isNotBlank() } ?: "android"
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("boolean", "TOOL_VERIFY_OFF", toolVerificationOff.toString())
+            signingConfig = signingConfigs.getByName("debug")
         }
         release {
             buildConfigField("boolean", "TOOL_VERIFY_OFF", "false")

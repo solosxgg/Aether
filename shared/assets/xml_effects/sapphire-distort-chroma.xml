@@ -144,50 +144,41 @@ float lerBrilho(bool doA, ivec2 p, ivec2 T) {
     return desempacotar(texelFetch(lb, p, 0));
 }
 
+float lerLa(int x, int y, ivec2 T) {
+    return desempacotar(texelFetch(la, ivec2(espelhar(x, T.x), espelhar(y, T.y)), 0));
+}
+
 /**
  * O brilho borrado de um ponto inteiro para o GRADIENTE: fora da imagem, a borda continua em linha reta
  * (L[−1] = 2·L[0] − L[1]), então no pixel da borda o gradiente é a diferença de um lado só, inteira — medido no AE
  * (tools/sdistortrgb/benchmark e as rodadas deste efeito: borda1_foto de 74 para 3 níveis). Espelhar dava a metade.
  */
-float brilhoX(int x, int y, ivec2 T) {
-    if (x < 0) {
-        float l0 = lerBrilho(true, ivec2(0, y), T);
-        return l0 + float(x) * (lerBrilho(true, ivec2(1, y), T) - l0);
-    }
-    if (x >= T.x) {
-        float l1 = lerBrilho(true, ivec2(T.x - 1, y), T);
-        return l1 + float(x - T.x + 1) * (l1 - lerBrilho(true, ivec2(T.x - 2, y), T));
-    }
-    return lerBrilho(true, ivec2(x, y), T);
-}
-
 float brilhoParaGradiente(ivec2 p, ivec2 T) {
-    if (p.y < 0) {
-        float l0 = brilhoX(p.x, 0, T);
-        return l0 + float(p.y) * (brilhoX(p.x, 1, T) - l0);
+    if (p.x >= 0 && p.x < T.x && p.y >= 0 && p.y < T.y) {
+        return desempacotar(texelFetch(la, p, 0));
     }
-    if (p.y >= T.y) {
-        float l1 = brilhoX(p.x, T.y - 1, T);
-        return l1 + float(p.y - T.y + 1) * (l1 - brilhoX(p.x, T.y - 2, T));
-    }
-    return brilhoX(p.x, p.y, T);
-}
-
-/** O brilho borrado num ponto qualquer (pontos do buffer), bilinear; o resultado das seis caixas fica em `la`. */
-float brilhoBorrado(vec2 pos, ivec2 T) {
-    vec2 c = pos - 0.5;
-    ivec2 b = ivec2(floor(c));
-    vec2 t = c - vec2(b);
-    return mix(mix(brilhoParaGradiente(b, T), brilhoParaGradiente(b + ivec2(1, 0), T), t.x),
-               mix(brilhoParaGradiente(b + ivec2(0, 1), T), brilhoParaGradiente(b + ivec2(1, 1), T), t.x), t.y);
+    int x0 = p.x < 0 ? 0 : (p.x >= T.x ? T.x - 1 : p.x);
+    int x1 = p.x < 0 ? 1 : (p.x >= T.x ? T.x - 2 : p.x);
+    float kx = p.x < 0 ? float(p.x) : (p.x >= T.x ? float(T.x - 1 - p.x) : 0.0);
+    int y0 = p.y < 0 ? 0 : (p.y >= T.y ? T.y - 1 : p.y);
+    int y1 = p.y < 0 ? 1 : (p.y >= T.y ? T.y - 2 : p.y);
+    float ky = p.y < 0 ? float(p.y) : (p.y >= T.y ? float(T.y - 1 - p.y) : 0.0);
+    float f00 = lerLa(x0, y0, T);
+    float f10 = (kx != 0.0) ? lerLa(x1, y0, T) : f00;
+    float rx0 = f00 + kx * (f10 - f00);
+    if (ky == 0.0) return rx0;
+    float f01 = lerLa(x0, y1, T);
+    float f11 = (kx != 0.0) ? lerLa(x1, y1, T) : f01;
+    float rx1 = f01 + kx * (f11 - f01);
+    return rx0 + ky * (rx1 - rx0);
 }
 
 /** O deslocamento em pontos do buffer (medido): 0,4 · L · (Blur Lens + L / 80) · Amount · gradiente, depois Rel e giro. */
-vec2 campo(vec2 pos, ivec2 T) {
+vec2 campo(ivec2 ip, ivec2 T) {
     float L = float(T.x);
     float k = 0.4 * L * (larguraDoBorrao() + L / 80.0) * amount;
-    vec2 g = 0.5 * vec2(brilhoBorrado(pos + vec2(1.0, 0.0), T) - brilhoBorrado(pos - vec2(1.0, 0.0), T),
-                        brilhoBorrado(pos + vec2(0.0, 1.0), T) - brilhoBorrado(pos - vec2(0.0, 1.0), T));
+    vec2 g = 0.5 * vec2(brilhoParaGradiente(ip + ivec2(1, 0), T) - brilhoParaGradiente(ip - ivec2(1, 0), T),
+                        brilhoParaGradiente(ip + ivec2(0, 1), T) - brilhoParaGradiente(ip - ivec2(0, 1), T));
     vec2 d = g * k * vec2(amountRelX, amountRelY);
     float a = radians(rotateWarpDir);
     return vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
@@ -316,13 +307,20 @@ void main() {
 
     // ---- 17: o campo, o espectro e a leitura ----
     vec2 pos = vec2(p) + 0.5;
-    vec2 d = campo(pos, T);
-
-    // O Filter (aproximado): o quanto a leitura encolhe a imagem, pelo jacobiano do campo.
-    vec2 dx = vec2(0.0), dy = vec2(0.0);
-    if (useFilter) {
-        dx = 0.5 * (campo(pos + vec2(1.0, 0.0), T) - campo(pos - vec2(1.0, 0.0), T));
-        dy = 0.5 * (campo(pos + vec2(0.0, 1.0), T) - campo(pos - vec2(0.0, 1.0), T));
+    vec2 d = vec2(0.0), dx = vec2(0.0), dy = vec2(0.0);
+    int cCount = useFilter ? 5 : 1;
+    for (int ci = 0; ci < cCount; ci++) {
+        ivec2 off = ivec2(0);
+        if (ci == 1) off = ivec2(1, 0);
+        else if (ci == 2) off = ivec2(-1, 0);
+        else if (ci == 3) off = ivec2(0, 1);
+        else if (ci == 4) off = ivec2(0, -1);
+        vec2 cVal = campo(p + off, T);
+        if (ci == 0) d = cVal;
+        else if (ci == 1) dx += 0.5 * cVal;
+        else if (ci == 2) dx -= 0.5 * cVal;
+        else if (ci == 3) dy += 0.5 * cVal;
+        else dy -= 0.5 * cVal;
     }
 
     int n = int(clamp(floor(steps + 0.5), 3.0, 48.0));

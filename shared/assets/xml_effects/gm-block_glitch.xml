@@ -19,12 +19,12 @@ void main(){
   float row = floor(uv.y * rows);
   float r1 = gmHash(vec2(row, t));
   float r2 = gmHash(vec2(row * 3.7, t + 5.1));
-  float active = step(1.0 - chance, r1);
-  uv.x += (r2 - 0.5) * 2.0 * amount * active;
+  float isActive = step(1.0 - chance, r1);
+  uv.x += (r2 - 0.5) * 2.0 * amount * isActive;
   vec4 src = texture2DCv(inputImg.texture, uv);
   float a = src.a;
   vec3 c = src.rgb / max(a, 1e-4);
-  c = mix(c, c * vec3(1.4, 0.8, 1.2), active * tint);
+  c = mix(c, c * vec3(1.4, 0.8, 1.2), isActive * tint);
   gl_FragColor = vec4(clamp(c, 0.0, 1.0) * a, a);
 }
 ]]></shader>

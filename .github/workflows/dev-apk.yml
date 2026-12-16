@@ -39,19 +39,29 @@ jobs:
         env:
           AETHER_DEBUG_KEYSTORE_B64: ${{ secrets.AETHER_DEBUG_KEYSTORE_B64 }}
         run: |
+          rm -f android/debug.keystore android/debug.keystore.tmp
           if [ -n "$AETHER_DEBUG_KEYSTORE_B64" ]; then
-            mkdir -p "$HOME/.android"
-            if printf '%s' "$AETHER_DEBUG_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$HOME/.android/debug.keystore.tmp" 2>/dev/null \
-              && [ -s "$HOME/.android/debug.keystore.tmp" ] \
-              && keytool -list -keystore "$HOME/.android/debug.keystore.tmp" -storepass android >/dev/null 2>&1; then
-              mv "$HOME/.android/debug.keystore.tmp" "$HOME/.android/debug.keystore"
-              echo "Using custom AETHER_DEBUG_KEYSTORE_B64"
+            if printf '%s' "$AETHER_DEBUG_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/debug.keystore.tmp 2>/dev/null \
+              && [ -s android/debug.keystore.tmp ] \
+              && keytool -list -keystore android/debug.keystore.tmp -storepass android >/dev/null 2>&1; then
+              mv android/debug.keystore.tmp android/debug.keystore
+              KEY_ALIAS=$(keytool -list -keystore android/debug.keystore -storepass android 2>/dev/null | awk -F, '/PrivateKeyEntry/{print $1; exit}')
+              if [ -n "$KEY_ALIAS" ]; then
+                echo "AETHER_DEBUG_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+              fi
+              mkdir -p "$HOME/.android" /root/.android 2>/dev/null || true
+              cp android/debug.keystore "$HOME/.android/debug.keystore" 2>/dev/null || true
+              cp android/debug.keystore /root/.android/debug.keystore 2>/dev/null || true
+              echo "KEYSTORE_STATUS=USING_FIXED_KEYSTORE" >> "$GITHUB_ENV"
+              echo "USING_FIXED_KEYSTORE: decoded AETHER_DEBUG_KEYSTORE_B64 to android/debug.keystore (alias=${KEY_ALIAS:-androiddebugkey}, HOME=$HOME)"
             else
-              rm -f "$HOME/.android/debug.keystore.tmp"
-              echo "::warning::AETHER_DEBUG_KEYSTORE_B64 is invalid or corrupted; continuing with Gradle's default debug keystore."
+              rm -f android/debug.keystore.tmp
+              echo "KEYSTORE_STATUS=WARNING: FALLING_BACK_TO_EPHEMERAL_DEBUG_KEYSTORE" >> "$GITHUB_ENV"
+              echo "::warning::FALLING_BACK_TO_EPHEMERAL_DEBUG_KEYSTORE (AETHER_DEBUG_KEYSTORE_B64 is invalid or failed keytool -storepass android)"
             fi
           else
-            echo "AETHER_DEBUG_KEYSTORE_B64 is not set; using Gradle's default debug keystore."
+            echo "KEYSTORE_STATUS=WARNING: FALLING_BACK_TO_EPHEMERAL_DEBUG_KEYSTORE" >> "$GITHUB_ENV"
+            echo "::warning::FALLING_BACK_TO_EPHEMERAL_DEBUG_KEYSTORE (AETHER_DEBUG_KEYSTORE_B64 secret is empty/not set)"
           fi
       - name: Cache Skia (compat)
         id: cache-skia
@@ -75,6 +85,13 @@ jobs:
           fi
       - name: Build compatDebug APK
         run: ./gradlew :app:assembleCompatDebug --no-daemon
+      - name: Verify APK signing certificate
+        run: |
+          echo "Keystore mode: ${KEYSTORE_STATUS:-UNKNOWN}"
+          APK=$(ls android/build/outputs/apk/compat/debug/*.apk | head -n1)
+          echo "APK: $APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK"
+          keytool -printcert -jarfile "$APK" 2>/dev/null || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: dev-compat-debug-apk

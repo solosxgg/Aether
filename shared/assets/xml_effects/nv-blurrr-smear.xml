@@ -33,7 +33,7 @@ void main() {
     for (int i = 0; i <= 48; i++) {
         if (i > n) break;
         float t = float(i) / float(n);
-        float w = pow(1.0 - t, falloff);
+        float w = (t < 1.0) ? pow(1.0 - t, falloff) : 0.0;
         vec2 uv = acScreenNorm - d * comprimento * t;
         soma += texture(inputImg, uv) * w;
         peso += w;

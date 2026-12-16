@@ -35,6 +35,7 @@ struct GlXmlTexture {
     bool emptyTransparent = false;
     bool isSrgb = false;
     bool isHalf = false;
+    bool isSimplexTable = false;
     float scale = 1.0f;
     int width = 0;
     int height = 0;
@@ -77,6 +78,11 @@ struct GlXmlEffectDef {
     bool needsSrcRaw = false;
     bool hasLayerSelfFallback = false;
     bool hasPerPassShaders = false;
+    bool hasShutter = false;
+    bool shutterFrames = false;
+    std::string shutterAngleParam;
+    std::string shutterShiftParam;
+    std::string shutterCompParam;
     int maxOutputs = 1;
 };
 
