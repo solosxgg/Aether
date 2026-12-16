@@ -361,6 +361,8 @@ internal object NovaImporter {
                             }
                             val letterSpacing = staticFloat(content.optJSONObject("letterSpacing"), 0, 0f)
                             val lineHeight = staticFloat(content.optJSONObject("lineHeight"), 0, 1f)
+                            attrs["fillType"] = "color"
+                            attrs["mediaFillMode"] = "fill"
                             attrs["textMetrics"] = "pixel"
                             attrs["size"] = formatFloats(floatArrayOf((fontSize / 3f).coerceAtLeast(1f)))
                             attrs["font"] = resolveFont(content.optStr("fontFamily"))
@@ -382,6 +384,18 @@ internal object NovaImporter {
                                     listOf(
                                         convertColorNode("color", content.optJSONObject("strokeColor"), durUs, "#ff000000"),
                                         convertScalarNode("size", strokeWObj, durUs, 0f),
+                                    ),
+                                )
+                            }
+                            if ((abs(letterSpacing) > 1e-4f || abs(lineHeight - 1f) > 1e-4f) &&
+                                convertedEffects.none { it["id"] in setOf("absent.textspacing", "com.alightcreative.effects.textspacing") }
+                            ) {
+                                children += XmlNode(
+                                    "effect",
+                                    linkedMapOf("id" to "absent.textspacing"),
+                                    listOf(
+                                        XmlNode("property", linkedMapOf("name" to "letterspacing", "type" to "float", "value" to formatFloats(floatArrayOf(letterSpacing)))),
+                                        XmlNode("property", linkedMapOf("name" to "linespacing", "type" to "float", "value" to formatFloats(floatArrayOf(lineHeight)))),
                                     ),
                                 )
                             }
@@ -555,6 +569,8 @@ internal object NovaImporter {
                     "end" to formatFloats(floatArrayOf(0.5f + dx, 0.5f + dy)),
                 ),
             )
+        } else if (formaModo == "NENHUM" || formaModo == "NONE") {
+            attrs["fillType"] = "none"
         } else if (fillObj != null) {
             attrs["fillType"] = "color"
             children += convertColorNode("fillColor", fillObj, durUs, "#ffffffff")

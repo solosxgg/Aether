@@ -260,6 +260,11 @@ struct CachedProgram {
     GLint locRdM = -1;
     GLint locRdLobo = -1;
     GLint locRdFoco = -1;
+    GLint locDsDx = -1;
+    GLint locDsDy = -1;
+    GLint locDsRaio = -1;
+    GLint locDsN = -1;
+    GLint locDsOpacidade = -1;
     std::vector<GLint> texLocs;
     std::vector<GLint> paramLocs;
     std::vector<GLint> paramFimLocs;
@@ -2016,6 +2021,12 @@ CachedProgram* GetOrCompileProgram(
         cp.locRdM = glGetUniformLocation(cp.program, "rdM");
         cp.locRdLobo = glGetUniformLocation(cp.program, "rdLobo");
         cp.locRdFoco = glGetUniformLocation(cp.program, "rdFoco");
+    } else if (def.id == "nova.effect.aedropshadow") {
+        cp.locDsDx = glGetUniformLocation(cp.program, "dsDx");
+        cp.locDsDy = glGetUniformLocation(cp.program, "dsDy");
+        cp.locDsRaio = glGetUniformLocation(cp.program, "dsRaio");
+        cp.locDsN = glGetUniformLocation(cp.program, "dsN");
+        cp.locDsOpacidade = glGetUniformLocation(cp.program, "dsOpacidade");
     }
     auto [inserted, _] = st.programs.emplace(cacheKey, std::move(cp));
     return &inserted->second;
@@ -2538,6 +2549,17 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
     return def;
 }
 
+void ResetMrtAttachments(GLuint mrtFbo, GLuint color0Tex = 0) {
+    glBindFramebuffer(GL_FRAMEBUFFER, mrtFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color0Tex, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_TEXTURE_2D, 0, 0);
+    const GLenum singleBuf = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &singleBuf);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+}
+
 bool CopyTexBufferToCachedTex(GlRunnerState& st, const TexBuffer* src, CachedTex& dst) {
     if (!src || src->w <= 0 || src->h <= 0) return false;
     const GLenum fmt = src->internalFormat;
@@ -2568,17 +2590,13 @@ bool CopyTexBufferToCachedTex(GlRunnerState& st, const TexBuffer* src, CachedTex
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dst.tex, 0);
-    const GLenum singleBuf = GL_COLOR_ATTACHMENT0;
-    glDrawBuffers(1, &singleBuf);
+    ResetMrtAttachments(st.mrtFbo, dst.tex);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, src->fbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, st.mrtFbo);
         glBlitFramebuffer(0, 0, src->w, src->h, 0, 0, dst.w, dst.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    ResetMrtAttachments(st.mrtFbo, 0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -2587,15 +2605,13 @@ bool CopyTexBufferToCachedTex(GlRunnerState& st, const TexBuffer* src, CachedTex
 
 void BlitCachedTexToBuffer(GlRunnerState& st, const CachedTex& src, const TexBuffer* dst) {
     if (!dst || src.tex == 0 || src.w <= 0 || src.h <= 0) return;
-    glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, src.tex, 0);
+    ResetMrtAttachments(st.mrtFbo, src.tex);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, st.mrtFbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst->fbo);
         glBlitFramebuffer(0, 0, src.w, src.h, 0, 0, dst->w, dst->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, st.mrtFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    ResetMrtAttachments(st.mrtFbo, 0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -4236,6 +4252,22 @@ sk_sp<SkImage> RunGlXmlEffect(
             if (prog->locRdM >= 0) glUniform1f(prog->locRdM, rdM);
             if (prog->locRdLobo >= 0) glUniform4f(prog->locRdLobo, 180.0f - halfW, 180.0f + halfW, halfW, halfW);
             if (prog->locRdFoco >= 0) glUniform2f(prog->locRdFoco, kFoco, 1.0f - kFoco);
+        } else if (def.id == "nova.effect.aedropshadow") {
+            constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+            const double dir = static_cast<double>(getScalar("direction", 135.0f));
+            const double dist = std::max(0.0, static_cast<double>(getScalar("shadowDistance", 5.0f)));
+            const double softness = std::max(0.0, static_cast<double>(getScalar("softness", 0.0f)));
+            const float opacity = std::clamp(getScalar("opacity", 0.5f), 0.0f, 1.0f);
+            const double theta = (90.0 - dir) * kDegToRad;
+            const int dsDx = static_cast<int>(std::trunc(std::cos(theta) * dist));
+            const int dsDy = static_cast<int>(std::trunc(-std::sin(theta) * dist));
+            const double dsRaio = softness * 0.5 / 2.71;
+            const int dsN = std::clamp(static_cast<int>(std::ceil(dsRaio)), 0, 255);
+            if (prog->locDsDx >= 0) glUniform1i(prog->locDsDx, dsDx);
+            if (prog->locDsDy >= 0) glUniform1i(prog->locDsDy, dsDy);
+            if (prog->locDsRaio >= 0) glUniform1f(prog->locDsRaio, static_cast<float>(dsRaio));
+            if (prog->locDsN >= 0) glUniform1i(prog->locDsN, dsN);
+            if (prog->locDsOpacidade >= 0) glUniform1f(prog->locDsOpacidade, opacity);
         }
     };
 
@@ -4542,8 +4574,7 @@ sk_sp<SkImage> RunGlXmlEffect(
                 glViewport(0, 0, primaryTarget->w, primaryTarget->h);
                 glBindVertexArray(st.vao);
                 glDrawArrays(GL_TRIANGLES, 0, 3);
-                const GLenum singleBuf = GL_COLOR_ATTACHMENT0;
-                glDrawBuffers(1, &singleBuf);
+                ResetMrtAttachments(st.mrtFbo, 0);
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
             }
 

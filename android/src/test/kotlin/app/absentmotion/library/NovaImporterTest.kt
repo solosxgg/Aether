@@ -151,6 +151,41 @@ class NovaImporterTest {
               "content": {"kind": "media", "uri": "content://media/external/video/media/999", "mediaKind": "VIDEO", "muted": true},
               "transform": {},
               "effects": []
+            },
+            {
+              "id": "sq1",
+              "name": "SquareOutline",
+              "startUs": 0,
+              "endUs": 1000000,
+              "visible": true,
+              "locked": false,
+              "blendMode": 0,
+              "content": {
+                "kind": "shape",
+                "shapeId": "nova.shape.rect",
+                "params": {
+                  "width": {"kind": "FLOAT", "staticValue": [502.0], "keys": []},
+                  "height": {"kind": "FLOAT", "staticValue": [500.0], "keys": []}
+                },
+                "fill": {"kind": "COLOR", "staticValue": [1.0, 0.82, 0.25, 1.0], "keys": []},
+                "strokeColor": {"kind": "COLOR", "staticValue": [1.0, 1.0, 1.0, 1.0], "keys": []},
+                "strokeWidth": {"kind": "FLOAT", "staticValue": [17.5], "keys": []},
+                "formaModo": "NENHUM"
+              },
+              "transform": {},
+              "effects": [
+                {
+                  "manifestId": "nova.effect.swarppuddle",
+                  "enabled": true,
+                  "values": {
+                    "center": {"kind": "VEC2", "staticValue": [0.5, 0.5], "keys": []},
+                    "radius": {"kind": "FLOAT", "staticValue": [0.38], "keys": []},
+                    "rippleAmount": {"kind": "FLOAT", "staticValue": [0.4], "keys": []},
+                    "rippleCount": {"kind": "FLOAT", "staticValue": [18.0], "keys": []},
+                    "speed": {"kind": "FLOAT", "staticValue": [1.0], "keys": []}
+                  }
+                }
+              ]
             }
           ]
         }
@@ -193,8 +228,23 @@ class NovaImporterTest {
         assertEquals("multiply", title["blending"])
         assertEquals(photo["id"], title["parent"])
         assertEquals("all", title["lock"])
+        assertEquals("color", title["fillType"])
+        assertEquals("fill", title["mediaFillMode"])
         assertEquals("pixel", title["textMetrics"])
         assertEquals("googlefonts?name=Montserrat&weight=700", title["font"])
+        val spacingFx = title.children.firstOrNull { it.name == "effect" && it["id"] == "absent.textspacing" }
+        assertNotNull(spacingFx)
+        assertEquals("0.250000", spacingFx!!.children.first { it["name"] == "letterspacing" }["value"])
+        assertEquals("1.150000", spacingFx.children.first { it["name"] == "linespacing" }["value"])
+
+        val square = scene.children.first { it["label"] == "SquareOutline" }
+        assertEquals("none", square["fillType"])
+        assertEquals(null, square.child("fillColor"))
+        assertNotNull(square.child("path-stroke"))
+        val puddleFx = square.children.first { it.name == "effect" && it["id"] == "nova.effect.swarppuddle" }
+        assertEquals("0.100000", puddleFx.children.first { it["name"] == "amplitude" }["value"])
+        assertEquals("18.000000", puddleFx.children.first { it["name"] == "frequency" }["value"])
+        assertEquals("570.000000", puddleFx.children.first { it["name"] == "outerRadius" }["value"])
 
         val rotKeys = photo.child("transform")!!.child("rotation")!!.children.filter { it.name == "kf" }
         assertEquals(2, rotKeys.size)
