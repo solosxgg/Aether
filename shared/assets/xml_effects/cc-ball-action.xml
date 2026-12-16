@@ -29,7 +29,7 @@
     desc="Turns the layer into a grid of 3D balls that rotate, twist and scatter (CycoreFX), matching After Effects."
     desc-en="Turns the layer into a grid of 3D balls that rotate, twist and scatter (CycoreFX), matching After Effects."
     category="stylize"
-    stage="ballaction"
+    stage="screen"
     tags="cc ball action,ball action,bolas,balls,esferas,spheres,grade,grid,pontos,dots,3d,cycore,after effects">
 
     <params>
@@ -51,8 +51,98 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoBallAction` (ver o comentário do topo). -->
     <shader><![CDATA[
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
 }
-]]></shader>
+
+float hash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+vec2 rot2(vec2 v, float deg) {
+    float r = radians(deg);
+    float c = cos(r);
+    float s = sin(r);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+void main() {
+    float asp = max(acAspect, 1e-4);
+    vec2 scr = max(acScreenSize, vec2(1.0));
+    float spacingPx = max(float(gridSpacing) * 2.0 + 4.0, 4.0);
+    vec2 grid = max(floor(scr / spacingPx), vec2(2.0));
+    vec2 cellSize = 1.0 / grid;
+    vec2 baseCell = floor(acScreenNorm * grid);
+    float radiusNorm = clamp(ballSize * 0.005, 0.05, 1.2) * 0.5;
+    vec3 lightDir = normalize(vec3(-0.45, 0.55, 0.70));
+    vec4 acc = vec4(0.0);
+
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 cid = baseCell + vec2(float(dx), float(dy));
+            if (cid.x < 0.0 || cid.y < 0.0 || cid.x >= grid.x || cid.y >= grid.y) continue;
+            vec2 cc = (cid + 0.5) * cellSize;
+            vec4 sampleC = texture(inputImg, clamp(cc, 0.0, 1.0));
+            if (sampleC.a <= 1e-3) continue;
+
+            float twistFactor = 0.5;
+            if (twistProperty == 1) twistFactor = cc.x;
+            else if (twistProperty == 2) twistFactor = cc.y;
+            else if (twistProperty == 3) twistFactor = abs(cc.x - 0.5) * 2.0;
+            else if (twistProperty == 4) twistFactor = abs(cc.y - 0.5) * 2.0;
+            else if (twistProperty == 5) twistFactor = length(cc - 0.5) * 1.414;
+            else if (twistProperty == 6) twistFactor = hash21(cid);
+            else if (twistProperty == 7) twistFactor = sampleC.r;
+            else if (twistProperty == 8) twistFactor = sampleC.g;
+            else if (twistProperty == 9) twistFactor = sampleC.b;
+            else if (twistProperty == 10) twistFactor = dot(sampleC.rgb, vec3(0.299, 0.587, 0.114));
+            else if (twistProperty == 11) twistFactor = abs(cc.x - 0.5) + abs(cc.y - 0.5);
+            else if (twistProperty == 12) twistFactor = max(abs(cc.x - 0.5), abs(cc.y - 0.5)) * 2.0;
+            else twistFactor = 1.0 - cc.y;
+
+            float totalAng = rotation + twistAngle * (twistFactor - 0.5);
+            vec2 rnd = hash22(cid + vec2(floor(instabilityState * 0.1), 3.7)) - 0.5;
+            vec2 instOff = rnd * sin(radians(instabilityState)) * cellSize * 1.5;
+            vec2 scatOff = (hash22(cid + vec2(19.3, 7.1)) - 0.5) * (scatter / scr) * 2.0;
+
+            vec2 p = cc - 0.5;
+            if (rotationAxis == 3 || rotationAxis == 7 || rotationAxis == 8 || rotationAxis == 9) {
+                p = rot2(p * vec2(asp, 1.0), totalAng) / vec2(asp, 1.0);
+            }
+            float axisScale = 1.0;
+            if (rotationAxis == 1 || rotationAxis == 4 || rotationAxis == 5) axisScale = max(abs(cos(radians(totalAng))), 0.2);
+            if (rotationAxis == 2 || rotationAxis == 4 || rotationAxis == 6) p.x *= max(abs(cos(radians(totalAng))), 0.2);
+            vec2 ballCenter = p + 0.5 + scatOff + instOff;
+
+            vec2 d = (acScreenNorm - ballCenter) * grid;
+            d.y /= axisScale;
+            float r = radiusNorm;
+            float dist = length(d);
+            if (dist < r) {
+                float z = sqrt(max(r * r - dist * dist, 0.0));
+                vec3 n = normalize(vec3(d.x, d.y, z) + vec3(0.0, 0.0, 1e-4));
+                float diff = max(dot(n, lightDir), 0.0);
+                float spec = pow(max(dot(n, normalize(lightDir + vec3(0.0, 0.0, 1.0))), 1e-4), 28.0);
+                float aa = 1.0 - smoothstep(r - 0.06, r, dist);
+                vec3 shaded = sampleC.rgb * (0.28 + 0.78 * diff) + vec3(0.45) * spec;
+                float a = sampleC.a * aa;
+                vec4 cp = vec4(clamp(shaded, 0.0, 1.0) * a, a);
+                acc = cp + acc * (1.0 - cp.a);
+            }
+        }
+    }
+    fragColor = (acc.a > 1e-5) ? vec4(acc.rgb / acc.a, acc.a) : vec4(0.0);
+}
+    ]]></shader>
 </effect>

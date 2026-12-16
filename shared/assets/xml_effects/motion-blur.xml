@@ -50,11 +50,12 @@
     desc="Blurs the layer along its own animation — position, scale and rotation."
     desc-en="Blurs the layer along its own animation — position, scale and rotation."
     category="blur"
-    stage="transform"
+    stage="screen"
     tags="motion blur,movimento,desfoque,borrao,velocidade,obturador,shutter,automatico">
 
     <params>
         <texture id="inputImg" src="content" />
+        <texture id="h1" src="history" offset="1" />
 
         <!--
           1 = obturador aberto por meio quadro, os 180° do cinema: o borrão que
@@ -116,10 +117,101 @@
     </presets>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float lumaAt(sampler2D tex, vec2 uv, bool enhance) {
+    vec4 c = texture(tex, clamp(uv, 0.0, 1.0));
+    float l = dot(c.rgb * c.a, vec3(0.2126, 0.7152, 0.0722));
+    return enhance ? pow(clamp(l, 0.0, 1.0), 2.2) : l;
 }
 
+vec3 estimateFlow(sampler2D currTex, sampler2D prevTex, vec2 uv, float sens, bool enhance) {
+    vec2 px = max(acTexelSize * 2.0, vec2(1e-4));
+    float sxx = 0.0, syy = 0.0, sxy = 0.0, sxt = 0.0, syt = 0.0;
+    float diffSum = 0.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 o = uv + vec2(float(i), float(j)) * px;
+            float lC = lumaAt(currTex, o, enhance);
+            float lP = lumaAt(prevTex, o, enhance);
+            float ix = (lumaAt(currTex, o + vec2(px.x, 0.0), enhance) - lumaAt(currTex, o - vec2(px.x, 0.0), enhance)) * 0.5;
+            float iy = (lumaAt(currTex, o + vec2(0.0, px.y), enhance) - lumaAt(currTex, o - vec2(0.0, px.y), enhance)) * 0.5;
+            float it = lC - lP;
+            sxx += ix * ix;
+            syy += iy * iy;
+            sxy += ix * iy;
+            sxt += ix * it;
+            syt += iy * it;
+            diffSum += abs(it);
+        }
+    }
+    float reg = mix(0.08, 0.004, clamp(sens * 0.01, 0.0, 1.0));
+    float a11 = sxx + reg;
+    float a22 = syy + reg;
+    float det = a11 * a22 - sxy * sxy;
+    vec2 flow = vec2(0.0);
+    if (abs(det) > 1e-6) {
+        flow.x = (-a22 * sxt + sxy * syt) / det;
+        flow.y = (sxy * sxt - a11 * syt) / det;
+    }
+    flow *= px * 2.5;
+    float mag = length(flow);
+    if (mag > 0.06) {
+        flow = flow * (0.06 / mag);
+    }
+    float conf = clamp(1.0 - diffSum * 0.25, 0.0, 1.0);
+    return vec3(flow, conf);
+}
+
+vec4 sampleLayer(sampler2D tex, vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(tex, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
+}
+
+void main() {
+    vec4 curr = texture(inputImg, acScreenNorm);
+    if (view == 1 || abs(intensity) <= 1e-4) {
+        fragColor = curr;
+        return;
+    }
+    bool hasH1 = textureSize(h1, 0).x > 1;
+    float qSens = sensitivity * (0.65 + float(vectorQuality) * 0.2);
+    vec2 vidFlow = (hasH1 && source != 0) ? estimateFlow(inputImg, h1, acScreenNorm, qSens, false).xy : vec2(0.0);
+    vec2 animFlow = (source != 1) ? (-acVelocidadeDoAm / max(acScreenSize, vec2(1.0))) : vec2(0.0);
+    vec2 flow = vidFlow + animFlow;
+    if (view == 2) {
+        float ang = (abs(flow.x) + abs(flow.y) > 1e-6) ? atan(flow.y, flow.x) : 0.0;
+        vec3 col = 0.5 + 0.5 * cos(ang + vec3(0.0, 2.094, 4.188));
+        fragColor = vec4(col * clamp(length(flow) * 40.0, 0.1, 1.0), 1.0);
+        return;
+    }
+    if (length(flow) < 1e-5) {
+        fragColor = curr;
+        return;
+    }
+    float targetMask = 1.0;
+    if (blurTarget == 1) {
+        targetMask = smoothstep(0.05, 0.5, curr.a);
+    } else if (blurTarget == 2) {
+        targetMask = 1.0 - smoothstep(0.3, 0.9, dot(curr.rgb, vec3(0.299, 0.587, 0.114)));
+    }
+    if (useDepth == 1) {
+        targetMask *= 0.6 + 0.4 * (1.0 - length(acScreenNorm - 0.5));
+    }
+    vec2 vel = flow * intensity * 0.55 * targetMask;
+    vec4 acc = vec4(0.0);
+    float wSum = 0.0;
+    for (int i = 0; i < 12; i++) {
+        float t = (float(i) / 11.0) - 0.5;
+        vec4 s = sampleLayer(inputImg, acScreenNorm + vel * t);
+        float w = 1.0 - abs(t) * 0.5;
+        acc += vec4(s.rgb * s.a, s.a) * w;
+        wSum += w;
+    }
+    vec4 res = acc / max(wSum, 1e-4);
+    fragColor = (res.a > 1e-5) ? vec4(res.rgb / res.a, res.a) : vec4(0.0);
+}
     ]]></shader>
 </effect>

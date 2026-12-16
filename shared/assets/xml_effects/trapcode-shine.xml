@@ -40,7 +40,7 @@
     desc="Trapcode Shine (Red Giant): light rays streaming from the bright areas toward the Source Point, with the plugin&#x27;s colors, palettes and transfer modes, matching After Effects."
     desc-en="Trapcode Shine (Red Giant): light rays streaming from the bright areas toward the Source Point, with the plugin's colors, palettes and transfer modes, matching After Effects."
     category="light"
-    stage="trapcodeshine"
+    stage="screen"
     tags="trapcode shine,tc shine,shine,god rays,raios,raios de luz,volumetric,volumetrico,red giant,trapcode,luz,feixe">
 
     <params>
@@ -72,8 +72,103 @@
 
     <!-- A cópia da entrada: quem faz o brilho é o `PasseDoTrapcodeShine` (ver o comentário do topo). -->
     <shader><![CDATA[
+vec3 applyTransfer(int mode, vec3 bg, vec3 fg) {
+    if (mode == 4) return min(bg + fg, vec3(1.0));
+    if (mode == 5) return bg * fg;
+    if (mode == 6) return 1.0 - (1.0 - bg) * (1.0 - fg);
+    if (mode == 7) return mix(2.0 * bg * fg, 1.0 - 2.0 * (1.0 - bg) * (1.0 - fg), step(vec3(0.5), bg));
+    if (mode == 8) return mix(bg - (1.0 - 2.0 * fg) * bg * (1.0 - bg), bg + (2.0 * fg - 1.0) * (sqrt(max(bg, 0.0)) - bg), step(vec3(0.5), fg));
+    if (mode == 9) return mix(2.0 * bg * fg, 1.0 - 2.0 * (1.0 - bg) * (1.0 - fg), step(vec3(0.5), fg));
+    if (mode == 11) return min(bg / max(vec3(1.0) - fg, vec3(0.004)), vec3(1.0));
+    if (mode == 12) return max(vec3(1.0) - (vec3(1.0) - bg) / max(fg, vec3(0.004)), vec3(0.0));
+    if (mode == 14) return min(bg, fg);
+    if (mode == 15) return max(bg, fg);
+    if (mode == 16) return abs(bg - fg);
+    if (mode == 17) return bg + fg - 2.0 * bg * fg;
+    return fg;
+}
+
+float extractBaseVal(vec4 c, int mode) {
+    if (mode == 1) {
+        float mx = max(c.r, max(c.g, c.b));
+        float mn = min(c.r, min(c.g, c.b));
+        return (mx + mn) * 0.5 * c.a;
+    }
+    if (mode == 2) return dot(c.rgb * c.a, vec3(0.2126, 0.7152, 0.0722));
+    if (mode == 4 || mode == 5) return c.a;
+    if (mode == 6) return c.r * c.a;
+    if (mode == 7) return c.g * c.a;
+    if (mode == 8) return c.b * c.a;
+    return dot(c.rgb * c.a, vec3(0.299, 0.587, 0.114));
+}
+
+vec3 evalShineColor(float t, int colMode) {
+    if (colMode == 3) return highlights.rgb;
+    if (colMode == 4) {
+        return t < 0.5 ? mix(shadows.rgb, midtones.rgb, t * 2.0) : mix(midtones.rgb, highlights.rgb, (t - 0.5) * 2.0);
+    }
+    if (colMode == 5) {
+        if (t < 0.25) return mix(shadows.rgb, midLow.rgb, t * 4.0);
+        if (t < 0.50) return mix(midLow.rgb, midtones.rgb, (t - 0.25) * 4.0);
+        if (t < 0.75) return mix(midtones.rgb, midHigh.rgb, (t - 0.50) * 4.0);
+        return mix(midHigh.rgb, highlights.rgb, (t - 0.75) * 4.0);
+    }
+    float h = fract(float(colMode) * 0.173 + t * 0.35);
+    vec3 palA = 0.5 + 0.5 * cos(6.28318 * (h + vec3(0.0, 0.33, 0.67)));
+    vec3 palB = mix(shadows.rgb, highlights.rgb, t);
+    return mix(palB, palA, 0.55);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 src = texture(inputImg, acScreenNorm);
+    vec2 scr = max(acScreenSize, vec2(1.0));
+    float asp = max(acAspect, 1e-4);
+    vec2 toSrc = sourcePoint - acScreenNorm;
+    float raySpan = clamp(rayLength * 0.022, 0.0, 0.92);
+    float thr = clamp(threshold / 255.0, 0.0, 1.0);
+    float boost = 1.0 + boostLight * 0.12;
+    vec3 accRgb = vec3(0.0);
+    float accVal = 0.0;
+    float wSum = 0.0;
+    for (int i = 0; i < 24; i++) {
+        float fi = float(i) / 23.0;
+        vec2 suv = acScreenNorm + toSrc * (fi * raySpan);
+        if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+        vec4 s = texture(inputImg, suv);
+        float bv = extractBaseVal(s, baseOn);
+        float gate = thr <= 0.002 ? 1.0 : smoothstep(thr - 0.04, thr + 0.08, bv);
+        if (useMask) {
+            float dPx = length((suv - sourcePoint) * vec2(asp, 1.0)) * scr.y;
+            float mGate = 1.0 - smoothstep(maskRadius, maskRadius + max(maskFeather, 1.0), dPx);
+            gate *= mGate;
+        }
+        float w = exp(-fi * (3.2 - min(rayLength, 38.0) * 0.06));
+        accRgb += s.rgb * (s.a * gate * w);
+        accVal += bv * gate * w;
+        wSum += w;
+    }
+    float normW = max(wSum, 1e-4);
+    float rayInt = clamp((accVal / normW) * boost, 0.0, 1.0);
+    vec3 rayCol = (colorize == 1) ? clamp((accRgb / normW) * boost, 0.0, 1.0) : evalShineColor(rayInt, colorize) * rayInt;
+    float srcOp = clamp(sourceOpacity * 0.01, 0.0, 1.0);
+    float shOp = clamp(shineOpacity * 0.01, 0.0, 1.0);
+    if (transferMode == 1) {
+        fragColor = vec4(rayCol, clamp(rayInt * shOp, 0.0, 1.0));
+        return;
+    }
+    vec4 bg = vec4(src.rgb, src.a * srcOp);
+    if (transferMode == 24) {
+        vec3 resRgb = mix(rayCol, bg.rgb, bg.a);
+        float resA = max(bg.a, rayInt * shOp);
+        fragColor = vec4(resRgb, resA);
+        return;
+    }
+    vec3 blended = applyTransfer(transferMode, bg.rgb * bg.a, rayCol * shOp);
+    if (transferMode == 2) {
+        blended = mix(bg.rgb * bg.a, rayCol, clamp(rayInt * shOp, 0.0, 1.0));
+    }
+    float outA = clamp(max(bg.a, rayInt * shOp), 0.0, 1.0);
+    fragColor = vec4(outA > 1e-5 ? clamp(blended / max(outA, 1e-4), 0.0, 1.0) : vec3(0.0), outA);
 }
     ]]></shader>
 </effect>

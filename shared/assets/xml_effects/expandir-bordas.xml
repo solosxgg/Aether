@@ -37,7 +37,7 @@
     desc="Gives the layer extra room so glow and blur from other effects can grow past its box instead of being clipped."
     desc-en="Gives the layer extra room so glow and blur from other effects can grow past its box instead of being clipped."
     category="other"
-    stage="growbounds"
+    stage="screen"
     tags="grow bounds,expandir,bordas,folga,margem,glow,brilho,desfoque,recorte,corte,transbordar">
 
     <params>
@@ -55,10 +55,20 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+vec4 sampleLayer(sampler2D tex, vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(tex, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
 }
 
+void main() {
+    float pad = clamp(margem, 0.0, 0.5);
+    float scale = 1.0 + 2.0 * pad;
+    vec2 uv = (acScreenNorm - 0.5) * scale + 0.5;
+    fragColor = sampleLayer(inputImg, uv);
+}
     ]]></shader>
 </effect>

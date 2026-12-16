@@ -32,7 +32,7 @@
     desc="After Effects&#x27; 2D particle system (CycoreFX): fountain, explosion, fire, vortex, 21 particle types, matching After Effects."
     desc-en="After Effects' 2D particle system (CycoreFX): fountain, explosion, fire, vortex, 21 particle types, matching After Effects."
     category="generate"
-    stage="particlesystemsii"
+    stage="screen"
     tags="cc particle systems ii,particle systems,partículas,particles,particulas,sistema de partículas,chafariz,fountain,faíscas,sparks,fogo,fire,explosão,explosion,bolhas,bubbles,estrelas,stars,2d,cycore,after effects">
 
     <params>
@@ -77,8 +77,85 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoParticleSystemsII` (ver o comentário do topo). -->
     <shader><![CDATA[
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+float hash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 bg = texture(inputImg, acScreenNorm);
+    float asp = max(acAspect, 1e-4);
+    float lon = max(longevity, 0.1);
+    if (birthRate <= 1e-3 || maxOpacity <= 1e-3) {
+        fragColor = bg;
+        return;
+    }
+    int activeN = clamp(int(ceil(min(birthRate * 4.0, 32.0))), 1, 32);
+    vec2 radEmit = vec2(radiusX, radiusY) * 0.015;
+    float dirRad = radians(direction);
+    float drag = clamp(1.0 - resistance * 0.005, 0.1, 1.0);
+    vec4 pAcc = vec4(0.0);
+
+    for (int i = 0; i < 32; i++) {
+        if (i >= activeN) break;
+        float fi = float(i);
+        vec2 rA = hash22(vec2(fi + 1.0, mod(float(randomSeed), 4096.0)));
+        vec2 rB = hash22(vec2(fi * 3.17 + 11.0, mod(float(randomSeed) * 0.71, 4096.0)));
+        float age = fract((acTime + rA.x * lon) / lon) * lon;
+        float tNorm = age / lon;
+
+        float ang = dirRad + (rB.x - 0.5) * 6.2831853 * (animation >= 8 ? 0.25 : 1.0);
+        if (animation == 3 || animation == 4 || animation == 5) ang += age * extra * 2.5;
+        if (animation == 6) ang = -1.5708 + (rB.x - 0.5) * 0.6;
+        vec2 startPos = position + (rA - 0.5) * 2.0 * radEmit / vec2(asp, 1.0);
+        float spd = velocity * 0.18 * (0.4 + rB.y * 0.8 + abs(inheritVelocity) * 0.0001) * pow(drag, age);
+        vec2 pos = startPos + vec2(cos(ang), -sin(ang)) * spd * age / vec2(asp, 1.0) + vec2(0.0, -gravity * 0.12 * age * age);
+
+        float pSize = max(mix(birthSize, deathSize, tNorm) * (1.0 + (rA.y - 0.5) * sizeVariation) * 0.04, 0.004);
+        vec2 dVec = (acScreenNorm - pos) * vec2(asp, 1.0);
+        float d = length(dVec);
+        if (particleType == 1 || particleType == 2) {
+            float star = (particleType == 2) ? max(abs(dVec.x) * 0.25 + abs(dVec.y), abs(dVec.y) * 0.25 + abs(dVec.x)) : d;
+            d = min(d, star);
+        }
+        float mask = 1.0 - smoothstep(pSize * 0.35, pSize, d);
+        if (particleType == 7 || particleType == 21) {
+            mask *= smoothstep(pSize * 0.2, pSize * 0.7, d);
+        }
+        float opCurve = 1.0;
+        if (opacityMap == 2 || opacityMap == 3) opCurve = 1.0 - tNorm;
+        else if (opacityMap == 4) opCurve = tNorm;
+        else if (opacityMap == 5) opCurve = sin(tNorm * 3.1415926);
+        else if (opacityMap == 6) opCurve = 0.5 + 0.5 * sin(tNorm * 12.566);
+
+        float alphaSrc = sourceAlphaInheritance ? texture(inputImg, clamp(startPos, 0.0, 1.0)).a : 1.0;
+        float a = mask * opCurve * clamp(maxOpacity, 0.0, 1.0) * alphaSrc;
+        vec3 pCol = (colorMap == 4) ? birthColor.rgb : ((colorMap == 2 || colorMap == 3) ? mix(birthColor.rgb, deathColor.rgb, tNorm * 0.8 + 0.1) : mix(birthColor.rgb, deathColor.rgb, tNorm));
+        if (a > 1e-4) {
+            vec4 cp = vec4(pCol * a, a);
+            if (transferMode == 3) pAcc += cp;
+            else pAcc = cp + pAcc * (1.0 - cp.a);
+        }
+    }
+
+    vec4 bgP = (transferMode == 4) ? vec4(0.0) : vec4(bg.rgb * bg.a, bg.a);
+    vec4 res = (transferMode == 3) ? (bgP + pAcc) : ((transferMode == 2) ? (1.0 - (1.0 - bgP) * (1.0 - clamp(pAcc, 0.0, 1.0))) : (pAcc + bgP * (1.0 - pAcc.a)));
+    res = clamp(res, 0.0, 1.0);
+    fragColor = (res.a > 1e-5) ? vec4(res.rgb / res.a, res.a) : vec4(0.0);
 }
     ]]></shader>
 </effect>

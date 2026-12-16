@@ -36,7 +36,7 @@
     desc="Blows the layer into extruded 3D pieces (bricks, glass, puzzle and 17 more patterns) with forces, physics and lighting, matching After Effects."
     desc-en="Blows the layer into extruded 3D pieces (bricks, glass, puzzle and 17 more patterns) with forces, physics and lighting, matching After Effects."
     category="stylize"
-    stage="aeshatter"
+    stage="screen"
     tags="shatter,estilhacar,estilhaçar,explodir,explode,vidro,glass,quebrar,break,pedacos,pieces,tijolos,bricks,puzzle,3d,after effects,transicao,transition">
 
     <params>
@@ -121,8 +121,153 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoShatter` (ver o comentário do topo). -->
     <shader><![CDATA[
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
 }
-]]></shader>
+
+float hash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+vec2 rot2(vec2 v, float deg) {
+    float r = radians(deg);
+    float c = cos(r);
+    float s = sin(r);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+vec4 sampleLayer(sampler2D tex, vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(tex, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
+}
+
+vec3 sampleLayerMode(int mode, sampler2D customTex, vec2 uv) {
+    vec4 base = (textureSize(customTex, 0).x > 1) ? texture(customTex, clamp(uv, 0.0, 1.0)) : texture(inputImg, clamp(uv, 0.0, 1.0));
+    if (mode == 1 || mode == 4) return color.rgb;
+    if (mode == 3 || mode == 6) return base.rgb * color.rgb;
+    return base.rgb;
+}
+
+void main() {
+    float asp = max(acAspect, 1e-4);
+    vec2 pCam = (acScreenNorm - 0.5);
+    if (cameraSystem == 1) {
+        vec2 cOff = camXYPosition - 0.5;
+        float camScale = max(2.0 / max(camZPosition, 0.2) * (camFocalLength / 70.0), 0.1);
+        float orderSign = (camTransformOrder > 6) ? -1.0 : 1.0;
+        pCam = rot2((pCam - cOff) * vec2(asp, 1.0), -camZRotation * orderSign);
+        pCam /= vec2(max(cos(radians(camYRotation)), 0.25), max(cos(radians(camXRotation)), 0.25));
+        pCam = pCam / (camScale * vec2(asp, 1.0)) + 0.5;
+    } else if (cameraSystem == 2) {
+        vec2 cMin = min(upperLeftCorner, lowerLeftCorner);
+        vec2 cMax = max(upperRightCorner, lowerRightCorner);
+        vec2 span = max(cMax - cMin, vec2(0.05));
+        float fScale = autoFocalLength ? 1.0 : clamp(cornerFocalLength / 70.0, 0.2, 4.0);
+        pCam = ((acScreenNorm - cMin) / span - 0.5) / fScale + 0.5;
+    } else {
+        pCam = acScreenNorm;
+    }
+
+    float reps = clamp(repetitions, 2.0, 26.0);
+    vec2 grid = vec2(reps * clamp(asp, 0.5, 2.0), reps);
+    vec2 cellSize = 1.0 / grid;
+    vec2 pGrid = rot2((pCam - origin) * vec2(asp, 1.0), -direction) / vec2(asp, 1.0) + origin;
+    vec2 baseCell = floor(pGrid * grid);
+    vec4 acc = vec4(0.0);
+    bool wire = (view >= 2);
+    vec2 lDir = normalize(vec2(cos(radians(lightPosition.x * 180.0)), sin(radians(lightPosition.y * 180.0))) + vec2(0.001, 0.001));
+    if (lightType == 1) {
+        lDir = (abs(lightPosition.x - 0.5) + abs(lightPosition.y - 0.5) > 1e-4) ? normalize(lightPosition - 0.5) : vec2(0.7, 0.7);
+    }
+    float gravRad = radians(gravityDirection);
+    vec2 gravVec = vec2(sin(gravRad), -cos(gravRad)) * gravity * 0.015 * cos(radians(gravityInclination));
+    float tSim = max(acTime, 0.0);
+
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 cid = baseCell + vec2(float(dx), float(dy));
+            if (cid.x < -1.0 || cid.y < -1.0 || cid.x > grid.x || cid.y > grid.y) continue;
+            vec2 rnd = hash22(cid + vec2(float(pattern) * 3.1, 7.7));
+            float stagger = (pattern == 3 || pattern == 9 || pattern == 10 || pattern == 14) ? 0.5 * mod(cid.y, 2.0) : ((pattern == 11) ? 0.5 * mod(cid.x, 2.0) : 0.0);
+            vec2 cc = (cid + 0.5 + vec2(stagger, 0.0) * 0.25) * cellSize;
+            vec2 shardCenter = rot2((cc - origin) * vec2(asp, 1.0), direction) / vec2(asp, 1.0) + origin;
+
+            float d1 = length((shardCenter - force1Position) * vec2(asp, 1.0));
+            float d2 = length((shardCenter - force2Position) * vec2(asp, 1.0));
+            float act1 = (force1Radius > 1e-4) ? smoothstep(force1Radius, 0.0, d1) * force1Strength : 0.0;
+            float act2 = (force2Radius > 1e-4) ? smoothstep(force2Radius, 0.0, d2) * force2Strength : 0.0;
+            float gradSample = (textureSize(gradientLayer, 0).x > 1) ? texture(gradientLayer, clamp(shardCenter, 0.0, 1.0)).r : length(shardCenter - 0.5) * 1.4;
+            if (invertGradient) gradSample = 1.0 - gradSample;
+            float thrGate = step(shatterThreshold * 0.01, gradSample + 0.5);
+            if (whiteTilesFixed && textureSize(customShatterMap, 0).x > 1) {
+                vec4 mCol = texture(customShatterMap, clamp(shardCenter, 0.0, 1.0));
+                if (min(mCol.r, min(mCol.g, mCol.b)) > 0.9) thrGate = 0.0;
+            }
+            float forceAmt = (act1 + act2) * thrGate;
+            if (render == 2 && abs(forceAmt) > 0.05) continue;
+            if (render == 3 && abs(forceAmt) <= 0.05) continue;
+
+            float mass = 1.0 + (rnd.x - 0.5) * massVariance * 0.01;
+            float drag = max(1.0 - viscosity * 0.6, 0.1);
+            vec2 fDir1 = (d1 > 1e-4) ? (shardCenter - force1Position) / d1 : vec2(0.0, 1.0);
+            vec2 fDir2 = (d2 > 1e-4) ? (shardCenter - force2Position) / d2 : vec2(0.0, 1.0);
+            vec2 blast = (fDir1 * act1 + fDir2 * act2) * 0.08 * tSim * drag / max(mass, 0.2);
+            blast += (rnd - 0.5) * randomness * 0.15 * clamp(abs(forceAmt), 0.0, 2.0) * tSim;
+            vec2 fall = gravVec * (0.5 * tSim * tSim) * step(0.02, abs(forceAmt));
+            float zOff = (force1Depth * act1 + force2Depth * act2) * 0.15 * tSim;
+            float zScale = max(0.25, 1.0 + zOff);
+            float spin = (tumbleAxis == 2) ? 0.0 : (rnd.y - 0.5) * rotationSpeed * 360.0 * tSim * clamp(abs(forceAmt), 0.0, 2.0);
+            vec2 movedCenter = shardCenter + blast + fall;
+
+            vec2 local = (pCam - movedCenter) * vec2(asp, 1.0);
+            local = rot2(local, -spin) / zScale;
+            vec2 srcUv = local / vec2(asp, 1.0) + shardCenter;
+            vec2 srcGrid = rot2((srcUv - origin) * vec2(asp, 1.0), -direction) / vec2(asp, 1.0) + origin;
+            vec2 cellCoord = srcGrid * grid - cid;
+            if (cellCoord.x >= 0.0 && cellCoord.x < 1.0 && cellCoord.y >= 0.0 && cellCoord.y < 1.0) {
+                vec4 samp = sampleLayer(inputImg, srcUv);
+                float edgeDist = min(min(cellCoord.x, 1.0 - cellCoord.x), min(cellCoord.y, 1.0 - cellCoord.y));
+                if (wire) {
+                    float wLine = 1.0 - smoothstep(0.04, 0.09, edgeDist);
+                    float fRing = (view >= 4) ? (1.0 - smoothstep(0.0, 0.015, abs(length((pCam - force1Position) * vec2(asp, 1.0)) - force1Radius))) : 0.0;
+                    vec3 wCol = mix(samp.rgb * 0.35, vec3(0.2, 0.95, 1.0), wLine);
+                    wCol = mix(wCol, vec3(1.0, 0.35, 0.2), fRing);
+                    vec4 cp = vec4(wCol, max(wLine, max(fRing, samp.a * 0.4)));
+                    acc = cp + acc * (1.0 - cp.a);
+                } else {
+                    float bevel = 1.0 - smoothstep(0.0, clamp(extrusionDepth * 0.25, 0.02, 0.22), edgeDist);
+                    vec3 frontCol = sampleLayerMode(frontMode, frontLayer, srcUv);
+                    vec3 sideCol = sampleLayerMode(sideMode, sideLayer, srcUv) * 0.72;
+                    vec3 backCol = sampleLayerMode(backMode, backLayer, srcUv);
+                    vec3 surf = mix(frontCol, sideCol, bevel);
+                    if (spin > 90.0 || spin < -90.0) surf = mix(surf, backCol, 0.5);
+                    vec2 edgeN = vec2((cellCoord.x < 0.5 ? -1.0 : 1.0), (cellCoord.y < 0.5 ? -1.0 : 1.0)) * bevel;
+                    float diff = max(dot(normalize(vec3(edgeN, 1.0)), normalize(vec3(lDir, max(lightDepth, 0.2)))), 0.0);
+                    float spec = pow(max(diff, 1e-4), max(highlightSharpness, 1.0)) * specularReflection * 0.25;
+                    vec3 lit = surf * (ambientLight + diffuseReflection * diff * lightIntensity * lightColor.rgb) + spec * lightColor.rgb;
+                    float shAlpha = samp.a * clamp(opacity, 0.0, 1.0);
+                    vec4 cp = vec4(clamp(lit, 0.0, 1.0) * shAlpha, shAlpha);
+                    acc = cp + acc * (1.0 - cp.a);
+                }
+            }
+        }
+    }
+    fragColor = (acc.a > 1e-5) ? vec4(acc.rgb / acc.a, acc.a) : vec4(0.0);
+}
+    ]]></shader>
 </effect>

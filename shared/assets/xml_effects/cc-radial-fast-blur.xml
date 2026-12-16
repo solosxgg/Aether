@@ -27,7 +27,7 @@
     desc="After Effects&#x27; fast radial blur (CycoreFX): streaks from the center, with Standard, Brightest or Darkest zoom, matching After Effects."
     desc-en="After Effects' fast radial blur (CycoreFX): streaks from the center, with Standard, Brightest or Darkest zoom, matching After Effects."
     category="blur"
-    stage="radialfastblur"
+    stage="screen"
     tags="cc radial fast blur,radial fast blur,radial blur,desfoque radial,zoom blur,desfoque de zoom,rastro,streak,raios,cycore,after effects">
 
     <params>
@@ -40,8 +40,49 @@
 
     <!-- A cópia da entrada: quem desfoca é o `PasseDoRadialFastBlur` (ver o comentário do topo). -->
     <shader><![CDATA[
+vec4 sampleLayer(sampler2D tex, vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(tex, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    float amt = clamp(amount * 0.01, 0.0, 1.0);
+    if (amt <= 1e-4) {
+        fragColor = texture(inputImg, acScreenNorm);
+        return;
+    }
+    float span = pow(amt, 0.5) * 0.42;
+    vec2 dir = center - acScreenNorm;
+    vec4 acc = vec4(0.0);
+    float wSum = 0.0;
+    vec4 best = vec4(0.0);
+    float bestL = (zoom == 3) ? 1e5 : -1.0;
+    for (int i = 0; i < 24; i++) {
+        float fi = float(i) / 23.0;
+        vec2 uv = acScreenNorm + dir * (fi * span);
+        vec4 s = sampleLayer(uv);
+        float w = 1.0 - fi * 0.65;
+        if (zoom == 1) {
+            acc += vec4(s.rgb * s.a, s.a) * w;
+            wSum += w;
+        } else {
+            float l = dot(s.rgb * s.a, vec3(0.2126, 0.7152, 0.0722));
+            if ((zoom == 2 && l > bestL) || (zoom == 3 && l < bestL)) {
+                bestL = l;
+                best = s;
+            }
+        }
+    }
+    if (zoom == 1) {
+        vec4 res = acc / max(wSum, 1e-4);
+        fragColor = (res.a > 1e-5) ? vec4(res.rgb / res.a, res.a) : vec4(0.0);
+    } else {
+        fragColor = best;
+    }
 }
     ]]></shader>
 </effect>

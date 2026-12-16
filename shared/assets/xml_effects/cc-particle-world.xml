@@ -36,7 +36,7 @@
     desc="After Effects' 3D particle system (CycoreFX): producer, physics, floor, 26 particle types and the composition's 3D camera, matching After Effects."
     desc-en="After Effects' 3D particle system (CycoreFX): producer, physics, floor, 26 particle types and the composition's 3D camera, matching After Effects."
     category="generate"
-    stage="particleworld"
+    stage="screen"
     tags="cc particle world,particle world,partículas,particles,particulas,sistema de partículas,chuva,rain,neve,snow,faíscas,sparks,fogo,fire,explosão,explosion,bolhas,bubbles,estrelas,stars,3d,cycore,after effects">
 
     <params>
@@ -125,8 +125,121 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoParticleWorld` (ver o comentário do topo). -->
     <shader><![CDATA[
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+float hash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+vec2 rot2(vec2 v, float deg) {
+    float r = radians(deg);
+    float c = cos(r);
+    float s = sin(r);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 bg = texture(inputImg, acScreenNorm);
+    float asp = max(acAspect, 1e-4);
+    float lon = max(longevity, 0.1);
+    if (birthRate <= 1e-3 || maxOpacity <= 1e-3) {
+        fragColor = compositeWithOriginal ? bg : vec4(0.0);
+        return;
+    }
+    int activeN = clamp(int(ceil(min(birthRate * 6.0, 32.0))), 1, 32);
+    float drag = clamp(1.0 - resistance * 0.05, 0.1, 1.0);
+    vec3 gVec = vec3(gravityX, -gravityY, gravityZ) * gravity * 0.25;
+    vec3 lRaw = vec3(lightX, lightY, lightZ);
+    vec3 lDir = (length(lRaw) > 1e-4) ? normalize(lRaw) : vec3(0.0, 0.0, 1.0);
+    vec2 producer = vec2(0.5 + posX, 0.5 - posY);
+    vec3 aRaw = vec3(axisX, -axisY, axisZ);
+    vec3 emitAxis = (length(aRaw) > 1e-4) ? normalize(aRaw) : vec3(0.0, 1.0, 0.0);
+    bool hasTex = (textureSize(textureLayer, 0).x > 1);
+    vec4 pAcc = vec4(0.0);
+
+    for (int i = 0; i < 32; i++) {
+        if (i >= activeN) break;
+        float fi = float(i);
+        vec2 rA = hash22(vec2(fi + 1.0, mod(float(randomSeed), 4096.0)));
+        vec2 rB = hash22(vec2(fi * 2.71 + 5.0, mod(float(randomSeed) * 0.53, 4096.0)));
+        float tPlay = max(acTime - holdParticleRelease * 0.01, 0.0);
+        float age = fract((tPlay + rA.x * lon) / lon) * lon;
+        float tNorm = age / lon;
+
+        float aXY = rB.x * radians(max(abs(extraAngle), 1.0)) + (animation >= 6 && animation <= 8 ? age * extra * 2.0 : 0.0);
+        vec3 d3Raw = emitAxis + vec3(rB - 0.5, rA.y - 0.5) * (extra * 0.4 + 0.01);
+        vec3 dir3 = (animation == 2 || animation == 3) ? ((length(d3Raw) > 1e-4) ? normalize(d3Raw) : emitAxis) : vec3(cos(aXY), sin(aXY), (rB.y - 0.5) * 1.4);
+        float spd = velocity * 0.25 * (0.5 + rA.y * 0.8 + abs(inheritVelocity) * 0.0001) * pow(drag, age);
+        vec3 p3 = vec3(producer, posZ) + vec3((rA.x - 0.5) * radX, (rA.y - 0.5) * radY, (rB.y - 0.5) * radZ) + dir3 * spd * age + 0.5 * gVec * age * age;
+
+        float floorY = 0.5 - floorPosition;
+        if (p3.y < floorY) {
+            if (floorAction == 4) {
+                float bCoef = clamp((bounciness - (rB.x - 0.5) * randomBounciness) * 0.01, 0.1, 1.0);
+                p3.y = floorY + abs(p3.y - floorY) * bCoef;
+                p3.x += (rB.y - 0.5) * bounceSpread * 0.002 * age;
+            } else if (floorAction == 3 || floorAction == 2) {
+                p3.y = floorY;
+            }
+        }
+        if (particleVisibility == 2 && p3.y < floorY) continue;
+        if (particleVisibility == 3 && p3.y >= floorY) continue;
+        if (renderAnimation == 2 && p3.y < floorY) p3.y = floorY + (floorY - p3.y);
+        if (renderAnimation == 3) p3.y = floorY;
+
+        vec2 camP = rot2((p3.xy - 0.5) * vec2(asp, 1.0), camRotZ) / vec2(asp, 1.0) + 0.5;
+        float depthZ = max(camDistance + p3.z + cos(radians(camRotX)) * 0.1 + sin(radians(camRotY)) * 0.1, 0.2);
+        float persp = clamp((45.0 / max(fov, 10.0)) / depthZ, 0.2, 3.0);
+        vec2 p2 = (camP - 0.5) * persp + 0.5;
+
+        float pSize = max(mix(birthSize, deathSize, tNorm) * (1.0 + (rA.y - 0.5) * sizeVariation * 0.01) * 0.05 * persp, 0.004);
+        vec2 dVec = (acScreenNorm - p2) * vec2(asp, 1.0);
+        float pSpin = (rotationAxis >= 3 ? 1.0 : 0.5) * (initialRotation + rotationSpeed * age + (alignToDirection ? degrees(aXY) : 0.0));
+        vec2 dRot = rot2(dVec, -pSpin);
+        float d = length(dRot);
+        float mask = 1.0 - smoothstep(pSize * 0.35, pSize, d);
+        if (particleType >= 13 && hasTex) {
+            vec2 tuv = dRot / (pSize * 2.0) + 0.5 + (rB - 0.5) * scatter * 0.005 * float(textureTime > 0);
+            if (tuv.x >= 0.0 && tuv.x <= 1.0 && tuv.y >= 0.0 && tuv.y <= 1.0) {
+                mask = texture(textureLayer, tuv).a * step(d, pSize);
+            } else {
+                mask = 0.0;
+            }
+        }
+        vec3 pCol = mix(birthColor.rgb, deathColor.rgb, tNorm);
+        if (colorMap == 1) {
+            pCol = tNorm < 0.25 ? mix(colorAtBirth.rgb, colorAt25.rgb, tNorm * 4.0) : (tNorm < 0.5 ? mix(colorAt25.rgb, colorAt50.rgb, (tNorm - 0.25) * 4.0) : (tNorm < 0.75 ? mix(colorAt50.rgb, colorAt75.rgb, (tNorm - 0.5) * 4.0) : mix(colorAt75.rgb, colorAtDeath.rgb, (tNorm - 0.75) * 4.0)));
+        }
+        float shade = mix(1.0, clamp(0.4 + 0.6 * max(dot(normalize(vec3(dVec / max(pSize, 1e-4), 0.7)), lDir), 0.0), 0.0, 1.2), clamp(volumeShade * 0.01, 0.0, 1.0));
+        pCol *= shade;
+        if (depthCueType == 2) mask *= exp(-depthZ / max(depthCueDistance, 0.2));
+        else if (depthCueType == 3) pCol = mix(pCol, fogColor.rgb, clamp(depthZ / max(depthCueDistance, 0.2) * 0.5, 0.0, 0.9));
+
+        float a = mask * sin(tNorm * 3.1415926) * clamp(maxOpacity * 0.01, 0.0, 1.0);
+        if (a > 1e-4) {
+            vec4 cp = vec4(clamp(pCol, 0.0, 1.0) * a, a);
+            if (transferMode == 3) pAcc += cp;
+            else pAcc = cp + pAcc * (1.0 - cp.a);
+        }
+    }
+
+    vec4 bgP = (compositeWithOriginal && transferMode != 4) ? vec4(bg.rgb * bg.a, bg.a) : vec4(0.0);
+    vec4 res = (transferMode == 3) ? (bgP + pAcc) : ((transferMode == 2) ? (1.0 - (1.0 - bgP) * (1.0 - clamp(pAcc, 0.0, 1.0))) : (pAcc + bgP * (1.0 - pAcc.a)));
+    res = clamp(res, 0.0, 1.0);
+    fragColor = (res.a > 1e-5) ? vec4(res.rgb / res.a, res.a) : vec4(0.0);
 }
     ]]></shader>
 </effect>

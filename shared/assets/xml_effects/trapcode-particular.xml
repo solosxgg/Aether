@@ -29,7 +29,7 @@
     desc="Trapcode&#x27;s 3D particle system (Red Giant): emitter, air physics, wind, gravity, sphere and Glow Sphere with blend modes, matching After Effects."
     desc-en="Trapcode's 3D particle system (Red Giant): emitter, air physics, wind, gravity, sphere and Glow Sphere with blend modes, matching After Effects."
     category="generate"
-    stage="particular"
+    stage="screen"
     tags="particular,trapcode,red giant,partículas,particles,particulas,sistema de partículas,faíscas,sparks,poeira,dust,neve,snow,brilho,glow,3d,after effects">
 
     <params>
@@ -77,8 +77,89 @@
 
     <!-- A cópia da entrada: quem desenha é o `PasseDoParticular` (ver o comentário do topo). -->
     <shader><![CDATA[
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+float hash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    vec4 bg = texture(inputImg, acScreenNorm);
+    float asp = max(acAspect, 1e-4);
+    vec2 scr = max(acScreenSize, vec2(1.0));
+    float lSec = max(life, 0.1);
+    float pps = clamp(particlesPerSec, 0.0, 1000.0);
+    if (pps <= 1e-3 || opacity <= 1e-3) {
+        fragColor = bg;
+        return;
+    }
+    int activeN = clamp(int(ceil(min(pps * 0.32, 32.0))), 1, 32);
+    float dirRad = radians(zRotation + xRotation * 0.25 + yRotation * 0.25);
+    vec2 baseDir = vec2(cos(dirRad), -sin(dirRad));
+    float spread = clamp(directionSpread * 0.01, 0.0, 1.0) * 3.14159;
+    float drag = clamp(1.0 - airResistance * 0.01 * airDensity * 0.5, 0.15, 1.0);
+    vec2 windVec = vec2(windX, -windY) * 0.0006;
+    float zBase = 1.0 + positionZ * 0.001;
+    vec4 pAcc = vec4(0.0);
+
+    for (int i = 0; i < 32; i++) {
+        if (i >= activeN) break;
+        float fi = float(i);
+        vec2 rA = hash22(vec2(fi + 1.0, mod(float(randomSeed), 4096.0)));
+        vec2 rB = hash22(vec2(fi * 2.13 + 7.0, mod(float(randomSeed) * 0.37, 4096.0)));
+        float pLife = max(lSec * (1.0 - (rA.x - 0.5) * lifeRandom * 0.01), 0.1);
+        float age = fract((acTime + rA.y * pLife) / pLife) * pLife;
+        float normAge = age / pLife;
+
+        float ang = dirRad + (rB.x - 0.5) * 2.0 * spread;
+        if (direction == 1 || direction == 5) ang = rB.x * 6.2831853;
+        else if (direction == 3 && rB.y < 0.5) ang += 3.1415926;
+        else if (direction == 6) ang = rB.x * 6.2831853 + 3.1415926;
+
+        float velScale = velocity * (1.0 + (rB.y - 0.5) * velocityRandom * 0.01 * velocityDistribution + velocityFromMotion * 0.001) * 0.0012;
+        vec2 pVel = vec2(cos(ang), -sin(ang)) * velScale * pow(drag, age);
+        vec2 accForce = (vec2(0.0, -gravity * 0.0003) + windVec) / max(mass * 0.1, 0.2);
+        float pz = zBase + windZ * 0.0005 * age + (rA.x - 0.5) * 0.25 * age;
+        float persp = clamp(1.0 / max(pz, 0.25), 0.2, 3.0);
+        vec2 pPos = positionXY + (pVel * age + 0.5 * accForce * age * age) * persp / vec2(asp, 1.0);
+
+        float rad = max(size * 0.002 * persp, 0.002);
+        float d = length((acScreenNorm - pPos) * vec2(asp, 1.0));
+        float fth = clamp(feather * 0.01, 0.05, 1.0) * rad;
+        float mask = 1.0 - smoothstep(max(rad - fth, 0.0), rad, d);
+        if (particleType == 2 && glowOpacity > 0.5) {
+            float gRad = rad * max(glowSize * 0.01, 1.0);
+            float gFth = clamp(glowFeather * 0.01, 0.1, 1.0) * gRad;
+            float gMask = (1.0 - smoothstep(0.0, gFth, d)) * clamp(glowOpacity * 0.01, 0.0, 1.0);
+            mask = max(mask, gMask);
+        }
+        float fadeAge = sin(clamp(normAge, 0.0, 1.0) * 3.1415926);
+        float a = mask * fadeAge * clamp(opacity * 0.01, 0.0, 1.0) * color.a;
+        if (a > 1e-4) {
+            float airFade = clamp(1.0 - airResistanceRandom * 0.002 * rB.x, 0.2, 1.0);
+            vec4 cp = vec4(color.rgb * a * airFade, a * airFade);
+            if (blendMode == 2) pAcc += cp;
+            else pAcc = cp + pAcc * (1.0 - cp.a);
+        }
+    }
+
+    vec4 bgP = vec4(bg.rgb * bg.a, bg.a);
+    vec4 res = (blendMode == 2) ? (bgP + pAcc) : ((blendMode == 3) ? (1.0 - (1.0 - bgP) * (1.0 - clamp(pAcc, 0.0, 1.0))) : ((blendMode == 4) ? max(bgP, pAcc) : (pAcc + bgP * (1.0 - pAcc.a))));
+    res = clamp(res, 0.0, 1.0);
+    fragColor = (res.a > 1e-5) ? vec4(res.rgb / res.a, res.a) : vec4(0.0);
 }
     ]]></shader>
 </effect>

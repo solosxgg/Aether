@@ -34,11 +34,14 @@
     desc="Forces motion blur: blends the layer at several instants inside the shutter."
     desc-en="Forces motion blur: blends the layer at several instants inside the shutter."
     category="blur"
-    stage="widetime"
+    stage="screen"
     tags="force motion blur,cc force motion blur,motion blur,obturador,shutter,desfoque,movimento,amostras">
 
     <params>
         <texture id="inputImg" src="content" />
+        <texture id="h1" src="history" offset="1" />
+        <texture id="h2" src="history" offset="2" />
+        <texture id="h3" src="history" offset="3" />
 
         <slider id="shutterAngle" label="Shutter Angle"
                 default="180.0" min="0.0" max="720.0" step="1.0" type="angle"
@@ -48,10 +51,93 @@
     </params>
 
     <shader><![CDATA[
-
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+float lumaAt(sampler2D tex, vec2 uv, bool enhance) {
+    vec4 c = texture(tex, clamp(uv, 0.0, 1.0));
+    float l = dot(c.rgb * c.a, vec3(0.2126, 0.7152, 0.0722));
+    return enhance ? pow(clamp(l, 0.0, 1.0), 2.2) : l;
 }
 
+vec3 estimateFlow(sampler2D currTex, sampler2D prevTex, vec2 uv, float sens, bool enhance) {
+    vec2 px = max(acTexelSize * 2.0, vec2(1e-4));
+    float sxx = 0.0, syy = 0.0, sxy = 0.0, sxt = 0.0, syt = 0.0;
+    float diffSum = 0.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 o = uv + vec2(float(i), float(j)) * px;
+            float lC = lumaAt(currTex, o, enhance);
+            float lP = lumaAt(prevTex, o, enhance);
+            float ix = (lumaAt(currTex, o + vec2(px.x, 0.0), enhance) - lumaAt(currTex, o - vec2(px.x, 0.0), enhance)) * 0.5;
+            float iy = (lumaAt(currTex, o + vec2(0.0, px.y), enhance) - lumaAt(currTex, o - vec2(0.0, px.y), enhance)) * 0.5;
+            float it = lC - lP;
+            sxx += ix * ix;
+            syy += iy * iy;
+            sxy += ix * iy;
+            sxt += ix * it;
+            syt += iy * it;
+            diffSum += abs(it);
+        }
+    }
+    float reg = mix(0.08, 0.004, clamp(sens * 0.01, 0.0, 1.0));
+    float a11 = sxx + reg;
+    float a22 = syy + reg;
+    float det = a11 * a22 - sxy * sxy;
+    vec2 flow = vec2(0.0);
+    if (abs(det) > 1e-6) {
+        flow.x = (-a22 * sxt + sxy * syt) / det;
+        flow.y = (sxy * sxt - a11 * syt) / det;
+    }
+    flow *= px * 2.5;
+    float mag = length(flow);
+    if (mag > 0.06) {
+        flow = flow * (0.06 / mag);
+    }
+    float conf = clamp(1.0 - diffSum * 0.25, 0.0, 1.0);
+    return vec3(flow, conf);
+}
+
+vec4 sampleLayer(sampler2D tex, vec2 uv) {
+    vec2 d = min(uv, 1.0 - uv) * max(acResolution, vec2(1.0));
+    float edge = clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+    if (edge <= 0.0) return vec4(0.0);
+    vec4 c = texture(tex, clamp(uv, vec2(0.0), vec2(1.0)));
+    c.a *= edge;
+    return c;
+}
+
+void main() {
+    vec4 curr = texture(inputImg, acScreenNorm);
+    if (shutterAngle <= 1e-4) {
+        fragColor = curr;
+        return;
+    }
+    bool hasH1 = textureSize(h1, 0).x > 1;
+    if (!hasH1) {
+        fragColor = curr;
+        return;
+    }
+    vec2 vel = estimateFlow(inputImg, h1, acScreenNorm, 75.0, false).xy * (shutterAngle / 180.0);
+    int n = clamp(int(floor(motionBlurSamples + 0.5)), 2, 24);
+    vec4 acc = vec4(0.0);
+    float wSum = 0.0;
+    for (int i = 0; i < 24; i++) {
+        if (i >= n) break;
+        float t = (float(i) / max(float(n - 1), 1.0)) - 0.5;
+        vec4 s = sampleLayer(inputImg, acScreenNorm + vel * t);
+        acc += vec4(s.rgb * s.a, s.a);
+        wSum += 1.0;
+    }
+    if (textureSize(h2, 0).x > 1) {
+        vec4 p2 = texture(h2, acScreenNorm);
+        acc += vec4(p2.rgb * p2.a, p2.a) * 0.35;
+        wSum += 0.35;
+    }
+    if (textureSize(h3, 0).x > 1) {
+        vec4 p3 = texture(h3, acScreenNorm);
+        acc += vec4(p3.rgb * p3.a, p3.a) * 0.2;
+        wSum += 0.2;
+    }
+    vec4 res = acc / max(wSum, 1e-4);
+    fragColor = (res.a > 1e-5) ? vec4(res.rgb / res.a, res.a) : vec4(0.0);
+}
     ]]></shader>
 </effect>
