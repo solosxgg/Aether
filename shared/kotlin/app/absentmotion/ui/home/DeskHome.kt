@@ -218,6 +218,7 @@ internal fun DeskHome(
                         else -> Column(Modifier.fillMaxSize()) {
                             if (app.absentmotion.platform.PlatformFeatures.desktop || settings.xmlUpload) HomeImportRow(
                                 assets, importToSection, Modifier.padding(start = GridPad, end = GridPad, top = 8.dp).then(WideCard), onImportLink,
+                                onImportNova = { pickerAssets = false; picker.launch(HomeProjectFileTypes) },
                             )
                             ProjectsPane(
                                 Modifier.weight(1f), shown, loaded, assets, query, settings, version, selected, { selected = it },

@@ -1,0 +1,1202 @@
+package app.absentmotion.library
+
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import androidx.exifinterface.media.ExifInterface
+import app.absentmotion.R
+import app.absentmotion.effects.EffectDefinition
+import app.absentmotion.effects.EffectParam
+import app.absentmotion.fonts.FontCatalog
+import app.absentmotion.fonts.FontName
+import app.absentmotion.fonts.GoogleFamily
+import app.absentmotion.fonts.googleFontFor
+import app.absentmotion.i18n.txt
+import app.absentmotion.model.Easing
+import app.absentmotion.model.Keyframe
+import app.absentmotion.model.Layer
+import app.absentmotion.model.NATIVE_AMVER
+import app.absentmotion.model.Scene
+import app.absentmotion.model.XmlNode
+import app.absentmotion.model.cameraFovOf
+import app.absentmotion.model.cameraZoomOf
+import app.absentmotion.model.exifOrientation
+import app.absentmotion.model.formatColor
+import app.absentmotion.model.formatFloats
+import app.absentmotion.model.withKeyframes
+import app.absentmotion.model.withPlainLineBreaks
+import app.absentmotion.platform.readAtMost
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.net.URLDecoder
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+internal object NovaImporter {
+    private val BlendModes = arrayOf(
+        "normal", "darken", "multiply", "color-burn", "linear-burn", "lighten",
+        "screen", "color-dodge", "linear-dodge", "overlay", "soft-light", "hard-light",
+        "vivid-light", "linear-light", "pin-light", "diff", "exclusion", "subtract",
+        "divide", "lighter-color", "darker-color", "soft-overlay", "hue", "saturation",
+        "color", "luminance",
+    )
+
+    private val EffectAliases = mapOf(
+        "com.alightcreative.effects.gaussianblurplus" to "absent.gaussianblur",
+        "com.alightcreative.effects.solid_color_wipe" to "absent.wipe",
+    )
+
+    private val VideoExtensions = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "avi", "ts")
+    private val ImageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
+    private val NonVisualKinds = setOf("audio", "camera", "null", "light")
+
+    private val CatalogFamilies: List<GoogleFamily> by lazy {
+        FontCatalog.entries.groupBy { it.name.family }.map { (family, entries) ->
+            GoogleFamily(
+                family = family,
+                category = entries.first().category,
+                weights = entries.filter { !it.name.italic }.map { it.name.weight }.toSet(),
+                italics = entries.filter { it.name.italic }.map { it.name.weight }.toSet(),
+            )
+        }
+    }
+
+    private data class MediaProbe(
+        val width: Int,
+        val height: Int,
+        val orientation: Int,
+        val durationUs: Long,
+        val mime: String,
+    ) {
+        val displayWidth: Int get() = if (orientation == 90 || orientation == 270) height else width
+        val displayHeight: Int get() = if (orientation == 90 || orientation == 270) width else height
+    }
+
+    private data class NovaKey(val t: Float, val v: FloatArray, val outgoingEase: String?)
+
+    fun import(
+        importer: Importer,
+        open: () -> InputStream,
+        files: Set<String>,
+        onProgress: (Float) -> Unit,
+    ): List<ImportReport> {
+        val projectEntry = pickEntry(files, "projeto.json") ?: pickEntry(files, "projeto-reserva.json")
+            ?: throw ImportFailed(txt(R.string.library_err_no_project))
+        val prefix = projectEntry.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
+        val manifestEntry = pickEntry(files, "manifesto.json", prefix) ?: pickEntry(files, "manifesto-reserva.json", prefix)
+        val capaEntry = pickEntry(files, "capa.png", prefix)
+        val midiaPrefix = "${prefix}midia/"
+
+        var projectText: String? = null
+        var manifestText: String? = null
+        var capaBytes: ByteArray? = null
+        val id = importer.store.newId()
+        val mediaDir = importer.store.mediaDir(id)
+        val marker = File(mediaDir, ImportMarker)
+        val written = ArrayList<File>()
+        val extracted = HashMap<String, File>()
+        val usedNames = hashSetOf(ImportMarker)
+        var budget = importer.limits.unpacked
+
+        fun freeName(raw: String): String {
+            val clean = Importer.portable(raw)
+            return (sequenceOf(clean) + generateSequence(2) { it + 1 }.map { "${it}_$clean" }).first {
+                usedNames.add(it.lowercase(Locale.ROOT))
+            }
+        }
+
+        try {
+            marker.parentFile?.mkdirs()
+            marker.createNewFile()
+            val mediaCount = files.count { it.startsWith(midiaPrefix) || it.startsWith("midia/") }
+            val totalSteps = (mediaCount + 2).coerceAtLeast(1)
+            var done = 0
+            onProgress(0.15f)
+            Importer.eachEntry(open, importer.limits) { name, input ->
+                when {
+                    name == projectEntry -> {
+                        projectText = Importer.readText(input, Importer.OwnXml)
+                        done++
+                        onProgress(0.15f + 0.55f * done / totalSteps)
+                    }
+                    name == manifestEntry -> {
+                        manifestText = Importer.readText(input, Importer.MaxXml)
+                        done++
+                        onProgress(0.15f + 0.55f * done / totalSteps)
+                    }
+                    name == capaEntry -> {
+                        capaBytes = input.readAtMost(Importer.MaxThumb + 1).takeIf { it.size <= Importer.MaxThumb && isImageBytes(it) }
+                    }
+                    name.startsWith(midiaPrefix) || name.startsWith("midia/") -> {
+                        val rel = if (name.startsWith(prefix)) name.removePrefix(prefix) else name
+                        val leaf = Importer.leaf(name) ?: return@eachEntry
+                        val target = File(mediaDir, freeName(leaf))
+                        written += target
+                        val copied = Importer.copy(input, target, budget)
+                        budget -= copied
+                        extracted[name] = target
+                        extracted[rel] = target
+                        done++
+                        onProgress(0.15f + 0.55f * done / totalSteps)
+                    }
+                }
+            }
+
+            val rawProject = projectText ?: throw ImportFailed(txt(R.string.library_err_no_project))
+            val project = JSONObject(rawProject)
+            val manifesto = manifestText?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+            val uriToFile = HashMap<String, File>()
+            val leafToFile = HashMap<String, File>()
+            for ((path, file) in extracted) {
+                Importer.leaf(path)?.let { leafToFile.putIfAbsent(it, file) }
+            }
+            manifesto?.optJSONArray("midias")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val caminho = item.optStr("caminho").trimStart('/')
+                    val uriOriginal = item.optStr("uriOriginal")
+                    val file = extracted[caminho] ?: extracted["$prefix$caminho"]
+                    if (file != null && uriOriginal.isNotEmpty()) {
+                        uriToFile[uriOriginal] = file
+                        val decoded = decodeUrlSafe(uriOriginal)
+                        if (decoded != uriOriginal) uriToFile[decoded] = file
+                    }
+                }
+            }
+
+            val moved = HashMap<String, String>()
+            val probed = HashMap<File, MediaProbe>()
+            val mediaDecls = LinkedHashMap<String, XmlNode>()
+
+            fun resolveMedia(rawUri: String, isVideoHint: Boolean?): Pair<String, MediaProbe?> {
+                if (rawUri.isEmpty()) return "" to null
+                val direct = uriToFile[rawUri] ?: uriToFile[decodeUrlSafe(rawUri)] ?: extracted[rawUri.trimStart('/')]
+                val byLeaf = if (direct == null && !rawUri.startsWith("content://")) {
+                    Importer.leaf(decodeUrlSafe(rawUri))?.let { leafToFile[it] }
+                } else null
+                val file = direct ?: byLeaf
+                if (file != null) {
+                    val fileUri = file.toURI().toString()
+                    moved[rawUri] = fileUri
+                    val info = probed.getOrPut(file) { probeMedia(file, isVideoHint ?: (file.extension.lowercase(Locale.ROOT) in VideoExtensions)) }
+                    mediaDecls.putIfAbsent(fileUri, buildMediaNode(fileUri, file.name, file.length(), info))
+                    return rawUri to info
+                }
+                return rawUri to null
+            }
+
+            val sceneW = project.optInt("width", 1080).coerceIn(1, 16384)
+            val sceneH = project.optInt("height", 1920).coerceIn(1, 16384)
+            val fpsNum = project.optInt("fpsNumerator", 60)
+            val fpsDen = project.optInt("fpsDenominator", 1).coerceAtLeast(1)
+            val fps = (fpsNum.toDouble() / fpsDen).roundToInt().coerceIn(1, 240)
+            val durationUs = project.optLong("durationUs", 0L).coerceAtLeast(0L)
+            val totalTime = (durationUs / 1000L).toInt().coerceAtLeast(1)
+            val bgHex = novaColorHex(project.optJSONArray("background")) ?: "#ff000000"
+            val rawTitle = project.optStr("name").ifBlank { manifesto?.optStr("nome").orEmpty() }
+            val title = decodeUrlSafe(rawTitle).trim().ifBlank { "Nova Project" }
+
+            onProgress(0.75f)
+
+            val rawLayers = project.optJSONArray("layers") ?: JSONArray()
+            val allLayers = (0 until rawLayers.length()).mapNotNull { rawLayers.optJSONObject(it) }
+            val uuidToId = HashMap<String, Long>(allLayers.size * 2)
+            val takenIds = HashSet<Long>(allLayers.size * 2)
+            for (layer in allLayers) {
+                val uuid = layer.optStr("id")
+                val nid = generateSequence { Layer.newId() }.first { takenIds.add(it) }
+                if (uuid.isNotEmpty()) uuidToId[uuid] = nid
+            }
+            val groupUuids = allLayers.filter { it.optJSONObject("content")?.optStr("kind") == "group" }
+                .mapNotNull { it.optStr("id").takeIf(String::isNotEmpty) }
+                .toHashSet()
+            val byGroup = LinkedHashMap<String?, MutableList<JSONObject>>()
+            for (layer in allLayers) {
+                val gid = layer.optStr("groupId").takeIf { it.isNotEmpty() && it in groupUuids }
+                byGroup.getOrPut(gid) { ArrayList() }.add(layer)
+            }
+
+            fun resolveFont(rawFont: String): String {
+                if (rawFont.isBlank()) return FontName.Default.xml
+                val cleaned = when {
+                    rawFont.startsWith("galeria:") -> rawFont.removePrefix("galeria:")
+                    rawFont.startsWith("arquivo:") -> rawFont.removePrefix("arquivo:")
+                    else -> rawFont
+                }
+                val fileName = Importer.leaf(cleaned) ?: cleaned
+                if (fileName.isBlank()) return FontName.Default.xml
+                val importedXml = FontName("imported", fileName).xml
+                if (importer.hasFont(importedXml)) return importedXml
+                importer.googleFont(importedXml)?.let { return it }
+                googleFontFor(fileName, CatalogFamilies)?.let { return it.xml }
+                return importedXml
+            }
+
+            fun convertLayers(items: List<JSONObject>, timeOffsetMs: Int, maskGroup: Boolean): List<XmlNode> {
+                val siblingIds = HashMap<String, Long>()
+                for (item in items) {
+                    val uuid = item.optStr("id")
+                    val nid = uuidToId[uuid]
+                    if (uuid.isNotEmpty() && nid != null) siblingIds[uuid] = nid
+                }
+                val maskTargetIndex = if (maskGroup) {
+                    val visualIndices = items.indices.filter { idx ->
+                        val k = items[idx].optJSONObject("content")?.optStr("kind").orEmpty()
+                        k !in NonVisualKinds
+                    }
+                    if (visualIndices.size >= 2) visualIndices.last() else -1
+                } else -1
+
+                val out = ArrayList<XmlNode>(items.size)
+                items.forEachIndexed { idx, layer ->
+                    val uuid = layer.optStr("id")
+                    val layerId = uuidToId[uuid] ?: Layer.newId()
+                    val label = layer.optStr("name")
+                    val startUs = layer.optLong("startUs", 0L)
+                    val endUs = layer.optLong("endUs", 0L).coerceAtLeast(startUs)
+                    val startMs = (startUs / 1000L).toInt() - timeOffsetMs
+                    val endMs = (endUs / 1000L).toInt().coerceAtLeast((startUs / 1000L).toInt()) - timeOffsetMs
+                    val durUs = (endUs - startUs).coerceAtLeast(1L)
+                    val visible = layer.optBoolean("visible", true)
+                    val locked = layer.optBoolean("locked", false)
+                    val parentUuid = layer.optStr("parentId").takeIf { it.isNotEmpty() && it != uuid && it in siblingIds }
+                    val hasParent = parentUuid != null
+                    val rawBlend = layer.optInt("blendMode", 0)
+                    val isMaskTarget = idx == maskTargetIndex
+                    val blendStr = when {
+                        isMaskTarget && rawBlend == 0 -> "mask"
+                        else -> BlendModes.getOrNull(rawBlend)?.takeIf { it != "normal" }
+                    }
+                    val clipMask = (isMaskTarget && rawBlend != 0) || layer.optBoolean("recortada", false)
+                    val content = layer.optJSONObject("content") ?: JSONObject()
+                    val kind = content.optStr("kind")
+
+                    val transformNode = buildTransformNode(
+                        layer.optJSONObject("transform"),
+                        durUs,
+                        if (hasParent) 0f else sceneW / 2f,
+                        if (hasParent) 0f else sceneH / 2f,
+                    )
+
+                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog)
+
+                    val attrs = linkedMapOf(
+                        "id" to "$layerId",
+                        "label" to label,
+                        "startTime" to "$startMs",
+                        "endTime" to "$endMs",
+                    )
+                    if (!visible) attrs["hidden"] = "true"
+                    if (locked) attrs["lock"] = "all"
+                    if (parentUuid != null) attrs["parent"] = "${siblingIds.getValue(parentUuid)}"
+                    if (clipMask && kind != "audio" && kind != "camera" && kind != "null") attrs["clippingMask"] = "true"
+                    if (blendStr != null && kind != "audio" && kind != "camera" && kind != "null") attrs["blending"] = blendStr
+
+                    val node = when (kind) {
+                        "group" -> {
+                            val groupKids = byGroup[uuid].orEmpty()
+                            val groupStartMs = (startUs / 1000L).toInt()
+                            val groupDurMs = (endMs - startMs).coerceAtLeast(1)
+                            val isMask = layer.optStr("mascaraDoGrupo") == "MASCARA"
+                            val innerNodes = convertLayers(groupKids, groupStartMs, isMask)
+                            val innerScene = XmlNode(
+                                "scene",
+                                linkedMapOf(
+                                    "title" to "",
+                                    "width" to "$sceneW",
+                                    "height" to "$sceneH",
+                                    "exportWidth" to "$sceneW",
+                                    "exportHeight" to "$sceneH",
+                                    "bgcolor" to "#00000000",
+                                    "totalTime" to "$groupDurMs",
+                                    "fps" to "$fps",
+                                    "retime" to "off",
+                                ),
+                                innerNodes,
+                            )
+                            XmlNode("embedScene", attrs, listOf(transformNode, innerScene) + convertedEffects)
+                        }
+                        "media" -> {
+                            val rawUri = content.optStr("uri")
+                            val mediaKind = content.optStr("mediaKind")
+                            val isVideo = mediaKind.equals("VIDEO", ignoreCase = true) ||
+                                (!mediaKind.equals("IMAGE", ignoreCase = true) && isVideoUri(rawUri))
+                            val (uri, probe) = resolveMedia(rawUri, isVideo)
+                            attrs["s"] = ".rect"
+                            attrs["fillType"] = "media"
+                            attrs["mediaFillMode"] = "fill"
+                            if (uri.isNotEmpty()) {
+                                if (isVideo) attrs["fillVideo"] = uri else attrs["fillImage"] = uri
+                            }
+                            val inMs = (content.optLong("sourceInPointUs", 0L) / 1000L).toInt().coerceAtLeast(0)
+                            val srcDurMs = (content.optLong("sourceDurationUs", 0L) / 1000L).toInt()
+                            if (inMs > 0 || isVideo) attrs["inTime"] = "$inMs"
+                            if (srcDurMs > 0) attrs["outTime"] = "$srcDurMs"
+                            val speedObj = content.optJSONObject("speed")
+                            val speedVal = staticFloat(speedObj, 0, 1f)
+                            if (abs(speedVal - 1f) > 1e-4f) attrs["speed"] = formatFloats(floatArrayOf(speedVal))
+
+                            val hw = if (probe != null && probe.displayWidth > 0) probe.displayWidth / 2f else sceneW / 2f
+                            val hh = if (probe != null && probe.displayHeight > 0) probe.displayHeight / 2f else sceneH / 2f
+                            val children = ArrayList<XmlNode>()
+                            children += transformNode
+                            gainNode(content.optBoolean("muted", false), content.optJSONObject("gain"), durUs)?.let { children += it }
+                            children += XmlNode("property", linkedMapOf("name" to "size", "type" to "vec2", "value" to formatFloats(floatArrayOf(hw, hh))))
+                            children += convertedEffects
+                            XmlNode("shape", attrs, children)
+                        }
+                        "text" -> {
+                            val fontSize = staticFloat(content.optJSONObject("fontSize"), 0, 48f)
+                            val align = when (content.optStr("alignment").uppercase(Locale.ROOT)) {
+                                "CENTER" -> "center"
+                                "RIGHT" -> "right"
+                                else -> "left"
+                            }
+                            val letterSpacing = staticFloat(content.optJSONObject("letterSpacing"), 0, 0f)
+                            val lineHeight = staticFloat(content.optJSONObject("lineHeight"), 0, 1f)
+                            attrs["textMetrics"] = "pixel"
+                            attrs["size"] = formatFloats(floatArrayOf((fontSize / 3f).coerceAtLeast(1f)))
+                            attrs["font"] = resolveFont(content.optStr("fontFamily"))
+                            attrs["align"] = align
+                            attrs["wrapWidth"] = "${sceneW.coerceAtLeast(512)}"
+                            if (abs(letterSpacing) > 1e-4f) attrs["_letterSpacing"] = formatFloats(floatArrayOf(letterSpacing))
+                            if (abs(lineHeight - 1f) > 1e-4f) attrs["_lineSpacing"] = formatFloats(floatArrayOf(lineHeight))
+
+                            val children = ArrayList<XmlNode>()
+                            children += transformNode
+                            children += XmlNode("content", text = content.optStr("text").withPlainLineBreaks())
+                            children += convertColorNode("fillColor", content.optJSONObject("color"), durUs, "#ffffffff")
+                            val strokeWObj = content.optJSONObject("strokeWidth")
+                            val strokeW = staticFloat(strokeWObj, 0, 0f)
+                            if (strokeW > 0f || hasKeys(strokeWObj)) {
+                                children += XmlNode(
+                                    "border",
+                                    linkedMapOf("direction" to "outside"),
+                                    listOf(
+                                        convertColorNode("color", content.optJSONObject("strokeColor"), durUs, "#ff000000"),
+                                        convertScalarNode("size", strokeWObj, durUs, 0f),
+                                    ),
+                                )
+                            }
+                            children += convertedEffects
+                            XmlNode("text", attrs, children)
+                        }
+                        "adjustment" -> {
+                            attrs["s"] = ".rect"
+                            attrs["fillType"] = "color"
+                            val backdrop = XmlNode(
+                                "effect",
+                                linkedMapOf("id" to "absent.backdrop"),
+                                listOf(
+                                    XmlNode("property", linkedMapOf("name" to "mix", "type" to "float", "value" to "0.000000")),
+                                    XmlNode("property", linkedMapOf("name" to "mask", "type" to "bool", "value" to "false")),
+                                    XmlNode("property", linkedMapOf("name" to "spill", "type" to "bool", "value" to "false")),
+                                ),
+                            )
+                            val children = ArrayList<XmlNode>()
+                            children += transformNode
+                            children += XmlNode("fillColor", linkedMapOf("value" to "#ffffffff"))
+                            children += XmlNode("property", linkedMapOf("name" to "size", "type" to "vec2", "value" to formatFloats(floatArrayOf(sceneW / 2f, sceneH / 2f))))
+                            children += backdrop
+                            children += convertedEffects
+                            XmlNode("shape", attrs, children)
+                        }
+                        "solid" -> {
+                            attrs["s"] = ".rect"
+                            attrs["fillType"] = "color"
+                            val sw = content.optDouble("larguraDoSolido", 0.0).toFloat().takeIf { it > 0f } ?: sceneW.toFloat()
+                            val sh = content.optDouble("alturaDoSolido", 0.0).toFloat().takeIf { it > 0f } ?: sceneH.toFloat()
+                            val children = ArrayList<XmlNode>()
+                            children += transformNode
+                            children += convertColorNode("fillColor", content.optJSONObject("color"), durUs, "#ffffffff")
+                            children += XmlNode("property", linkedMapOf("name" to "size", "type" to "vec2", "value" to formatFloats(floatArrayOf(sw / 2f, sh / 2f))))
+                            children += convertedEffects
+                            XmlNode("shape", attrs, children)
+                        }
+                        "shape" -> convertShapeLayer(attrs, content, transformNode, convertedEffects, durUs, sceneW, sceneH)
+                        "audio" -> {
+                            val rawUri = content.optStr("uri")
+                            val (uri, _) = resolveMedia(rawUri, true)
+                            if (uri.isNotEmpty()) attrs["src"] = uri
+                            val inMs = (content.optLong("sourceInPointUs", 0L) / 1000L).toInt().coerceAtLeast(0)
+                            val srcDurMs = (content.optLong("sourceDurationUs", 0L) / 1000L).toInt()
+                            if (inMs > 0) attrs["inTime"] = "$inMs"
+                            if (srcDurMs > 0) attrs["outTime"] = "$srcDurMs"
+                            val speedVal = staticFloat(content.optJSONObject("speed"), 0, 1f)
+                            if (abs(speedVal - 1f) > 1e-4f) attrs["speed"] = formatFloats(floatArrayOf(speedVal))
+                            val children = ArrayList<XmlNode>()
+                            gainNode(content.optBoolean("muted", false), content.optJSONObject("gain"), durUs)?.let { children += it }
+                            XmlNode("audio", attrs, children)
+                        }
+                        "null" -> XmlNode("nullobj", attrs, listOf(transformNode) + convertedEffects)
+                        else -> {
+                            attrs["s"] = ".rect"
+                            attrs["fillType"] = "none"
+                            XmlNode("shape", attrs, listOf(transformNode) + convertedEffects)
+                        }
+                    }
+                    out += node
+                }
+                return out
+            }
+
+            val rootChildren = ArrayList<XmlNode>()
+            rootChildren += mediaDecls.values
+            rootChildren += convertLayers(byGroup[null].orEmpty(), 0, false)
+
+            if (project.optBoolean("usaCamera", false)) {
+                project.optJSONObject("camera")?.let { camObj ->
+                    val camId = generateSequence { Layer.newId() }.first { takenIds.add(it) }
+                    rootChildren += convertCameraLayer(camId, camObj, sceneW, sceneH, totalTime, durationUs.coerceAtLeast(1L))
+                }
+            }
+
+            val sceneNode = XmlNode(
+                "scene",
+                linkedMapOf(
+                    "title" to title,
+                    "width" to "$sceneW",
+                    "height" to "$sceneH",
+                    "exportWidth" to "$sceneW",
+                    "exportHeight" to "$sceneH",
+                    "precompose" to "dynamicResolution",
+                    "bgcolor" to bgHex,
+                    "totalTime" to "$totalTime",
+                    "fps" to "$fps",
+                    "depthOrder" to "true",
+                    "amver" to NATIVE_AMVER,
+                    "ffver" to "106",
+                    "am" to "app.absentmotion",
+                    "amplatform" to Scene.platform,
+                    "retime" to "freeze",
+                    "retimeAdaptFPS" to "false",
+                ),
+                rootChildren,
+            )
+
+            Importer.checkScene(sceneNode)?.let { throw ImportFailed(it) }
+            onProgress(0.90f)
+            val report = importer.add(id, sceneNode, moved).copy(template = false)
+            capaBytes?.let { bytes ->
+                runCatching { importer.store.thumbnailFile(id).writeBytes(bytes) }
+            }
+            marker.delete()
+            if (written.isEmpty()) mediaDir.delete()
+            onProgress(1f)
+            return listOf(report)
+        } catch (t: Throwable) {
+            written.forEach { it.delete() }
+            marker.delete()
+            mediaDir.deleteRecursively()
+            if (t is java.io.IOException || t is org.json.JSONException) {
+                throw ImportFailed(txt(R.string.library_err_malformed_package, t.message.toString()))
+            }
+            throw t
+        }
+    }
+
+    private fun convertShapeLayer(
+        attrs: LinkedHashMap<String, String>,
+        content: JSONObject,
+        transformNode: XmlNode,
+        effects: List<XmlNode>,
+        durUs: Long,
+        sceneW: Int,
+        sceneH: Int,
+    ): XmlNode {
+        val params = content.optJSONObject("params")
+        val widthObj = params?.optJSONObject("width")
+        val heightObj = params?.optJSONObject("height")
+        val radiusObj = params?.optJSONObject("cornerRadius")
+        val sidesObj = params?.optJSONObject("sides")
+        val innerRatioObj = params?.optJSONObject("innerRatio")
+        val angleObj = params?.optJSONObject("angle")
+
+        val shapeId = content.optStr("shapeId")
+        val hasRadius = staticFloat(radiusObj, 0, 0f) > 0f || hasKeys(radiusObj)
+        val s = when (shapeId) {
+            "nova.shape.circle", "nova.shape.ellipse" -> ".circle"
+            "nova.shape.polygon", "nova.shape.poly" -> ".poly"
+            "nova.shape.star" -> ".star"
+            "nova.shape.triangle" -> ".triangle"
+            else -> if (hasRadius) ".roundrect" else ".rect"
+        }
+        attrs["s"] = s
+
+        val children = ArrayList<XmlNode>()
+        children += transformNode
+
+        val formaModo = content.optStr("formaModo").uppercase(Locale.ROOT)
+        val fillObj = content.optJSONObject("fill")
+        if ("GRAD" in formaModo) {
+            attrs["fillType"] = "gradient"
+            val gradType = if (content.optStr("formaGradTipo").equals("RADIAL", ignoreCase = true)) "radial" else "linear"
+            val c1 = novaColorHex(content.optJSONObject("formaGradCor1")?.optJSONArray("staticValue")) ?: "#ffffffff"
+            val c2 = novaColorHex(content.optJSONObject("formaGradCor2")?.optJSONArray("staticValue")) ?: "#ff000000"
+            val gradAngle = staticFloat(content.optJSONObject("formaGradAngulo"), 0, 90f)
+            val gradScale = staticFloat(content.optJSONObject("formaGradEscala"), 0, 1f).coerceAtLeast(0.05f)
+            val rad = Math.toRadians(gradAngle.toDouble())
+            val dx = (cos(rad) * 0.5 * gradScale).toFloat()
+            val dy = (sin(rad) * 0.5 * gradScale).toFloat()
+            children += XmlNode(
+                "gradient",
+                linkedMapOf(
+                    "type" to gradType,
+                    "startColor" to c1,
+                    "endColor" to c2,
+                    "start" to formatFloats(floatArrayOf(0.5f - dx, 0.5f - dy)),
+                    "end" to formatFloats(floatArrayOf(0.5f + dx, 0.5f + dy)),
+                ),
+            )
+        } else if (fillObj != null) {
+            attrs["fillType"] = "color"
+            children += convertColorNode("fillColor", fillObj, durUs, "#ffffffff")
+        } else {
+            attrs["fillType"] = "none"
+        }
+
+        val wDefault = (sceneW / 4f).coerceAtLeast(100f)
+        val hDefault = (sceneH / 4f).coerceAtLeast(100f)
+        children += convertPairProperty("size", widthObj, heightObj, durUs, wDefault, hDefault, 0.5f)
+        if (s == ".roundrect" && radiusObj != null) {
+            children += convertScalarProperty("cornerRadius", "float", radiusObj, durUs, 0f)
+        }
+        if (s == ".poly") {
+            val wVal = staticFloat(widthObj, 0, 200f)
+            val hVal = staticFloat(heightObj, 0, 200f)
+            children += convertScalarProperty("sideCount", "float", sidesObj, durUs, 6f)
+            children += XmlNode("property", linkedMapOf("name" to "radius", "type" to "float", "value" to formatFloats(floatArrayOf(min(wVal, hVal) / 2f))))
+            if (angleObj != null) children += convertScalarProperty("offsetAngle", "float", angleObj, durUs, 0f)
+        } else if (s == ".star") {
+            val wVal = staticFloat(widthObj, 0, 200f)
+            val hVal = staticFloat(heightObj, 0, 200f)
+            val outer = min(wVal, hVal) / 2f
+            val ratio = staticFloat(innerRatioObj, 0, 0.5f).coerceIn(0.05f, 1f)
+            children += convertScalarProperty("pointCount", "float", sidesObj, durUs, 5f)
+            children += XmlNode("property", linkedMapOf("name" to "outerRadius", "type" to "float", "value" to formatFloats(floatArrayOf(outer))))
+            children += XmlNode("property", linkedMapOf("name" to "innerRadius", "type" to "float", "value" to formatFloats(floatArrayOf(outer * ratio))))
+            if (angleObj != null) children += convertScalarProperty("offsetAngle", "float", angleObj, durUs, 0f)
+        }
+
+        val strokeWObj = content.optJSONObject("strokeWidth")
+        val strokeW = staticFloat(strokeWObj, 0, 0f)
+        if (strokeW > 0f || hasKeys(strokeWObj)) {
+            children += XmlNode(
+                "path-stroke",
+                linkedMapOf("cap" to "round", "join" to "bevel"),
+                listOf(
+                    convertColorNode("color", content.optJSONObject("strokeColor"), durUs, "#ffffffff"),
+                    convertScalarNode("size", strokeWObj, durUs, 0f),
+                ),
+            )
+        }
+
+        if (content.optBoolean("sombraLigada", false)) {
+            val dist = staticFloat(content.optJSONObject("sombraDistancia"), 0, 12f)
+            val ang = staticFloat(content.optJSONObject("sombraAngulo"), 0, 30f)
+            val rad = Math.toRadians(ang.toDouble())
+            val sx = (cos(rad) * dist).toFloat()
+            val sy = (sin(rad) * dist).toFloat()
+            children += XmlNode(
+                "shadow",
+                linkedMapOf("direction" to "outside"),
+                listOf(
+                    convertColorNode("color", content.optJSONObject("sombraCor"), durUs, "#80000000"),
+                    convertScalarNode("size", content.optJSONObject("sombraSuavidade"), durUs, 4f),
+                    XmlNode("offset", linkedMapOf("value" to formatFloats(floatArrayOf(sx, sy)))),
+                ),
+            )
+        }
+
+        children += effects
+        return XmlNode("shape", attrs, children)
+    }
+
+    private fun convertCameraLayer(
+        camId: Long,
+        cam: JSONObject,
+        sceneW: Int,
+        sceneH: Int,
+        totalTime: Int,
+        durUs: Long,
+    ): XmlNode {
+        val focalObj = cam.optJSONObject("focalLength")
+        val zoomObj = cam.optJSONObject("zoom")
+        val focalStatic = staticFloat(focalObj, 0, 0f).let { if (it > 0f) it else staticFloat(zoomObj, 0, 0f) }
+        val maxSide = max(sceneW, sceneH)
+        val fov = if (focalStatic > 0f) cameraFovOf(focalStatic, maxSide).coerceIn(1f, 175f) else 60f
+        val defaultZ = -cameraZoomOf(fov, maxSide)
+
+        val posObj = cam.optJSONObject("position")
+        val posKeys = parseKeys(posObj, durUs, 3) { arr ->
+            val x = arr.optDouble(0, 0.0).toFloat() + sceneW / 2f
+            val y = arr.optDouble(1, 0.0).toFloat() + sceneH / 2f
+            val zRaw = arr.optDouble(2, 0.0).toFloat()
+            floatArrayOf(x, y, if (abs(zRaw) < 1e-4f) defaultZ else zRaw)
+        }
+        val posStatic = posObj?.optJSONArray("staticValue")?.let { arr ->
+            val zRaw = arr.optDouble(2, 0.0).toFloat()
+            floatArrayOf(
+                arr.optDouble(0, 0.0).toFloat() + sceneW / 2f,
+                arr.optDouble(1, 0.0).toFloat() + sceneH / 2f,
+                if (abs(zRaw) < 1e-4f) defaultZ else zRaw,
+            )
+        } ?: floatArrayOf(sceneW / 2f, sceneH / 2f, defaultZ)
+
+        val rotObj = cam.optJSONObject("rotation")
+        val rotZKeys = parseKeys(rotObj, durUs, 3) { arr -> floatArrayOf(arr.optDouble(2, 0.0).toFloat()) }
+        val rotZStatic = floatArrayOf(rotObj?.optJSONArray("staticValue")?.optDouble(2, 0.0)?.toFloat() ?: 0f)
+        val tiltKeys = parseKeys(rotObj, durUs, 3) { arr -> floatArrayOf(arr.optDouble(0, 0.0).toFloat(), arr.optDouble(1, 0.0).toFloat()) }
+        val tiltStatic = rotObj?.optJSONArray("staticValue")?.let {
+            floatArrayOf(it.optDouble(0, 0.0).toFloat(), it.optDouble(1, 0.0).toFloat())
+        } ?: floatArrayOf(0f, 0f)
+
+        val tChildren = ArrayList<XmlNode>()
+        tChildren += buildAnimNode("location", posKeys, posStatic)
+        if (rotZKeys.isNotEmpty() || abs(rotZStatic[0]) > 1e-5f) tChildren += buildAnimNode("rotation", rotZKeys, rotZStatic)
+        if (tiltKeys.isNotEmpty() || abs(tiltStatic[0]) > 1e-5f || abs(tiltStatic[1]) > 1e-5f) {
+            tChildren += buildAnimNode("tilt", tiltKeys, tiltStatic)
+        }
+
+        return XmlNode(
+            "camera",
+            linkedMapOf("id" to "$camId", "label" to "Camera", "startTime" to "0", "endTime" to "$totalTime", "type" to "perspective"),
+            listOf(
+                XmlNode("transform", children = tChildren),
+                XmlNode("fov", linkedMapOf("value" to formatFloats(floatArrayOf(fov)))),
+            ),
+        )
+    }
+
+    private fun buildTransformNode(tr: JSONObject?, durUs: Long, offsetX: Float, offsetY: Float): XmlNode {
+        val children = ArrayList<XmlNode>()
+        val posObj = tr?.optJSONObject("position")
+        val posZObj = tr?.optJSONObject("positionZ")
+        children += mergeLocationNode(posObj, posZObj, durUs, offsetX, offsetY)
+
+        val anchorObj = tr?.optJSONObject("anchor")
+        val anchorKeys = parseVecKeys(anchorObj, durUs, 2, floatArrayOf(0f, 0f))
+        val anchorVal = staticFloats(anchorObj, 2, floatArrayOf(0f, 0f))
+        if (anchorKeys.isNotEmpty() || abs(anchorVal[0]) > 1e-5f || abs(anchorVal[1]) > 1e-5f) {
+            children += buildAnimNode("pivot", anchorKeys, anchorVal)
+        }
+
+        val scaleObj = tr?.optJSONObject("scale")
+        val scaleKeys = parseVecKeys(scaleObj, durUs, 2, floatArrayOf(1f, 1f))
+        val scaleVal = staticFloats(scaleObj, 2, floatArrayOf(1f, 1f))
+        children += buildAnimNode("scale", scaleKeys, scaleVal)
+
+        val rotObj = tr?.optJSONObject("rotation")
+        val rotKeys = parseVecKeys(rotObj, durUs, 1, floatArrayOf(0f))
+        val rotVal = staticFloats(rotObj, 1, floatArrayOf(0f))
+        children += buildAnimNode("rotation", rotKeys, rotVal)
+
+        val rotXObj = tr?.optJSONObject("rotationX")
+        val rotYObj = tr?.optJSONObject("rotationY")
+        val tiltNode = mergePairNode("tilt", rotXObj, rotYObj, durUs, 0f, 0f, 1f)
+        if (tiltNode.children.isNotEmpty() || staticFloat(rotXObj, 0, 0f) != 0f || staticFloat(rotYObj, 0, 0f) != 0f) {
+            children += tiltNode
+        }
+
+        val skewObj = tr?.optJSONObject("skew")
+        val skewKeys = parseKeys(skewObj, durUs, 2) { arr ->
+            floatArrayOf(
+                Math.toRadians(arr.optDouble(0, 0.0)).toFloat(),
+                Math.toRadians(arr.optDouble(1, 0.0)).toFloat(),
+            )
+        }
+        val skewVal = skewObj?.optJSONArray("staticValue")?.let { arr ->
+            floatArrayOf(
+                Math.toRadians(arr.optDouble(0, 0.0)).toFloat(),
+                Math.toRadians(arr.optDouble(1, 0.0)).toFloat(),
+            )
+        } ?: floatArrayOf(0f, 0f)
+        if (skewKeys.isNotEmpty() || abs(skewVal[0]) > 1e-6f || abs(skewVal[1]) > 1e-6f) {
+            children += buildAnimNode("skew", skewKeys, skewVal)
+        }
+
+        val opObj = tr?.optJSONObject("opacity")
+        val opKeys = parseVecKeys(opObj, durUs, 1, floatArrayOf(1f))
+        val opVal = staticFloats(opObj, 1, floatArrayOf(1f))
+        children += buildAnimNode("opacity", opKeys, opVal)
+
+        return XmlNode("transform", children = children)
+    }
+
+    private fun mergeLocationNode(posObj: JSONObject?, posZObj: JSONObject?, durUs: Long, offsetX: Float, offsetY: Float): XmlNode {
+        val xyKeys = parseKeys(posObj, durUs, 2) { arr ->
+            floatArrayOf(arr.optDouble(0, 0.0).toFloat() + offsetX, arr.optDouble(1, 0.0).toFloat() + offsetY)
+        }
+        val zKeys = parseVecKeys(posZObj, durUs, 1, floatArrayOf(0f))
+        val xyStatic = posObj?.optJSONArray("staticValue")?.let { arr ->
+            floatArrayOf(arr.optDouble(0, 0.0).toFloat() + offsetX, arr.optDouble(1, 0.0).toFloat() + offsetY)
+        } ?: floatArrayOf(offsetX, offsetY)
+        val zStatic = staticFloat(posZObj, 0, 0f)
+
+        if (xyKeys.isEmpty() && zKeys.isEmpty()) {
+            return XmlNode("location", linkedMapOf("value" to formatFloats(floatArrayOf(xyStatic[0], xyStatic[1], zStatic))))
+        }
+        if (zKeys.isEmpty()) {
+            val combined = xyKeys.map { k -> NovaKey(k.t, floatArrayOf(k.v[0], k.v[1], zStatic), k.outgoingEase) }
+            return buildAnimNode("location", combined, floatArrayOf(xyStatic[0], xyStatic[1], zStatic))
+        }
+        if (xyKeys.isEmpty()) {
+            val combined = zKeys.map { k -> NovaKey(k.t, floatArrayOf(xyStatic[0], xyStatic[1], k.v[0]), k.outgoingEase) }
+            return buildAnimNode("location", combined, floatArrayOf(xyStatic[0], xyStatic[1], zStatic))
+        }
+        val times = (xyKeys.map { it.t } + zKeys.map { it.t }).distinct().sorted()
+        val merged = times.mapIndexed { idx, t ->
+            val xy = evalNovaKeys(xyKeys, t, xyStatic)
+            val z = evalNovaKeys(zKeys, t, floatArrayOf(zStatic))[0]
+            val ease = if (idx + 1 < times.size) {
+                xyKeys.lastOrNull { abs(it.t - t) < 1e-5f }?.outgoingEase
+                    ?: zKeys.lastOrNull { abs(it.t - t) < 1e-5f }?.outgoingEase
+            } else null
+            NovaKey(t, floatArrayOf(xy[0], xy[1], z), ease)
+        }
+        return buildAnimNode("location", merged, floatArrayOf(xyStatic[0], xyStatic[1], zStatic))
+    }
+
+    private fun mergePairNode(
+        name: String,
+        xObj: JSONObject?,
+        yObj: JSONObject?,
+        durUs: Long,
+        defX: Float,
+        defY: Float,
+        scale: Float,
+    ): XmlNode {
+        val xKeys = parseVecKeys(xObj, durUs, 1, floatArrayOf(defX), scale)
+        val yKeys = parseVecKeys(yObj, durUs, 1, floatArrayOf(defY), scale)
+        val xStatic = staticFloat(xObj, 0, defX) * scale
+        val yStatic = staticFloat(yObj, 0, defY) * scale
+        if (xKeys.isEmpty() && yKeys.isEmpty()) {
+            return XmlNode(name, linkedMapOf("value" to formatFloats(floatArrayOf(xStatic, yStatic))))
+        }
+        val times = (xKeys.map { it.t } + yKeys.map { it.t }).distinct().sorted()
+        val merged = times.mapIndexed { idx, t ->
+            val xv = if (xKeys.isEmpty()) xStatic else evalNovaKeys(xKeys, t, floatArrayOf(xStatic))[0]
+            val yv = if (yKeys.isEmpty()) yStatic else evalNovaKeys(yKeys, t, floatArrayOf(yStatic))[0]
+            val ease = if (idx + 1 < times.size) {
+                xKeys.lastOrNull { abs(it.t - t) < 1e-5f }?.outgoingEase
+                    ?: yKeys.lastOrNull { abs(it.t - t) < 1e-5f }?.outgoingEase
+            } else null
+            NovaKey(t, floatArrayOf(xv, yv), ease)
+        }
+        return buildAnimNode(name, merged, floatArrayOf(xStatic, yStatic))
+    }
+
+    private fun convertPairProperty(
+        name: String,
+        xObj: JSONObject?,
+        yObj: JSONObject?,
+        durUs: Long,
+        defX: Float,
+        defY: Float,
+        scale: Float,
+    ): XmlNode {
+        val base = mergePairNode("property", xObj, yObj, durUs, defX, defY, scale)
+        return base.copy(attrs = LinkedHashMap(base.attrs).apply {
+            val old = remove("value")
+            put("name", name)
+            put("type", "vec2")
+            if (old != null) put("value", old)
+        })
+    }
+
+    private fun convertEffects(arr: JSONArray?, durUs: Long, catalog: app.absentmotion.effects.EffectCatalog?): List<XmlNode> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val out = ArrayList<XmlNode>(arr.length())
+        for (i in 0 until arr.length()) {
+            val ef = arr.optJSONObject(i) ?: continue
+            val rawId = ef.optStr("manifestId").ifBlank { ef.optStr("id") }
+            if (rawId.isBlank()) continue
+            val mappedId = when {
+                catalog?.find(rawId) != null -> rawId
+                rawId in EffectAliases -> EffectAliases.getValue(rawId)
+                else -> rawId
+            }
+            val def: EffectDefinition? = catalog?.find(mappedId)
+            val attrs = linkedMapOf("id" to mappedId)
+            if (!ef.optBoolean("enabled", true)) attrs["hidden"] = "true"
+
+            val props = ArrayList<XmlNode>()
+            val values = ef.optJSONObject("values")
+            if (values != null) {
+                val isLegacyPuddle = rawId == "nova.effect.swarppuddle" && !values.has("amplitude") && values.has("rippleAmount")
+                val keysIter = values.keys()
+                while (keysIter.hasNext()) {
+                    val key = keysIter.next()
+                    val paramObj = values.optJSONObject(key) ?: continue
+                    if (isLegacyPuddle) {
+                        convertLegacyPuddleParam(key, paramObj, durUs)?.let { props += it }
+                        continue
+                    }
+                    val defParam = def?.params?.firstOrNull { it.id == key }
+                    if (def != null && defParam == null && (key in setOf("fxBlendMode", "fxMix") || rawId != mappedId)) continue
+                    props += convertEffectParam(key, paramObj, defParam, durUs)
+                }
+            }
+
+            ef.optJSONObject("curves")?.let { curvesObj ->
+                appendNovaCurveProps(curvesObj, props)
+            }
+
+            out += XmlNode("effect", attrs, props)
+        }
+        return out
+    }
+
+    private fun convertLegacyPuddleParam(key: String, paramObj: JSONObject, durUs: Long): XmlNode? = when (key) {
+        "center" -> convertEffectParam("center", paramObj, null, durUs)
+        "rippleAmount" -> convertScalarProperty("amplitude", "float", paramObj, durUs, 0.1f, 0.25f)
+        "rippleCount" -> convertScalarProperty("frequency", "float", paramObj, durUs, 8f, 1f)
+        "radius" -> convertScalarProperty("outerRadius", "float", paramObj, durUs, 1344f, 1500f)
+        "speed" -> convertScalarProperty("phaseSpeed", "float", paramObj, durUs, 1f, 1f)
+        else -> null
+    }
+
+    private fun appendNovaCurveProps(curvesObj: JSONObject, out: MutableList<XmlNode>) {
+        val group = curvesObj.optJSONObject("curve") ?: run {
+            val it = curvesObj.keys()
+            var found: JSONObject? = null
+            while (it.hasNext() && found == null) found = curvesObj.optJSONObject(it.next())
+            found
+        } ?: return
+
+        val channels = listOf(
+            "master" to "novaCurveMaster",
+            "red" to "novaCurveRed",
+            "green" to "novaCurveGreen",
+            "blue" to "novaCurveBlue",
+        )
+        for ((jsonKey, propName) in channels) {
+            val arr = group.optJSONArray(jsonKey) ?: continue
+            if (arr.length() < 4) continue
+            val sb = StringBuilder()
+            var k = 0
+            while (k + 1 < arr.length()) {
+                if (sb.isNotEmpty()) sb.append(';')
+                val x = arr.optDouble(k, 0.0).toFloat().coerceIn(0f, 1f)
+                val y = arr.optDouble(k + 1, 0.0).toFloat().coerceIn(0f, 1f)
+                sb.append(formatFloats(floatArrayOf(x, y)))
+                k += 2
+            }
+            if (sb.isNotEmpty()) {
+                out += XmlNode("property", linkedMapOf("name" to propName, "type" to "string", "value" to sb.toString()))
+            }
+        }
+
+        fun midDelta(arr: JSONArray?): Float {
+            if (arr == null || arr.length() < 4) return 0f
+            var bestX = 0f
+            var bestY = 0f
+            var bestDist = Float.MAX_VALUE
+            var k = 0
+            while (k + 1 < arr.length()) {
+                val x = arr.optDouble(k, 0.0).toFloat()
+                val y = arr.optDouble(k + 1, 0.0).toFloat()
+                val d = abs(x - 0.5f)
+                if (d < bestDist && x in 0.1f..0.9f) {
+                    bestDist = d
+                    bestX = x
+                    bestY = y
+                }
+                k += 2
+            }
+            return if (bestDist < Float.MAX_VALUE) ((bestY - bestX) * 2f).coerceIn(-1f, 1f) else 0f
+        }
+        val existing = out.mapNotNull { it["name"] }.toSet()
+        if ("curveMidtones" !in existing) {
+            val md = midDelta(group.optJSONArray("master"))
+            if (abs(md) > 1e-3f) out += XmlNode("property", linkedMapOf("name" to "curveMidtones", "type" to "float", "value" to formatFloats(floatArrayOf(md))))
+        }
+        for ((jsonKey, propName) in listOf("red" to "curveRed", "green" to "curveGreen", "blue" to "curveBlue")) {
+            if (propName !in existing) {
+                val d = midDelta(group.optJSONArray(jsonKey))
+                if (abs(d) > 1e-3f) out += XmlNode("property", linkedMapOf("name" to propName, "type" to "float", "value" to formatFloats(floatArrayOf(d))))
+            }
+        }
+    }
+
+    private fun convertEffectParam(
+        id: String,
+        paramObj: JSONObject,
+        defParam: EffectParam?,
+        durUs: Long,
+    ): XmlNode {
+        val novaKind = paramObj.optStr("kind").uppercase(Locale.ROOT)
+        val type = defParam?.type ?: when (novaKind) {
+            "COLOR" -> "color"
+            "BOOL" -> "bool"
+            "VEC2" -> "vec2"
+            "VEC3" -> "vec3"
+            else -> "float"
+        }
+        val paramKind = defParam?.kind ?: when (novaKind) {
+            "COLOR" -> "color"
+            "BOOL" -> "switch"
+            "VEC2" -> "point"
+            "VEC3" -> "xyz"
+            else -> "float"
+        }
+
+        fun formatValue(arr: JSONArray?): String = when (type) {
+            "color" -> novaColorHex(arr) ?: (defParam?.default ?: "#ffffffff")
+            "bool" -> ((arr?.optDouble(0, 0.0) ?: 0.0) >= 0.5).toString()
+            "vec2" -> formatFloats(floatArrayOf(arr?.optDouble(0, 0.0)?.toFloat() ?: 0f, arr?.optDouble(1, 0.0)?.toFloat() ?: 0f))
+            "vec3" -> {
+                val x = arr?.optDouble(0, 0.0)?.toFloat() ?: 0f
+                val y = arr?.optDouble(1, 0.0)?.toFloat() ?: 0f
+                val z = arr?.optDouble(2, 0.0)?.toFloat() ?: 0f
+                formatFloats(floatArrayOf(x, y, z))
+            }
+            else -> {
+                val raw = arr?.optDouble(0, 0.0)?.toFloat() ?: 0f
+                if (paramKind == "choice") raw.roundToInt().toString() else formatFloats(floatArrayOf(raw))
+            }
+        }
+
+        val rawKeys = paramObj.optJSONArray("keys")
+        val attrs = linkedMapOf("name" to id, "type" to type)
+        if (rawKeys == null || rawKeys.length() == 0) {
+            attrs["value"] = formatValue(paramObj.optJSONArray("staticValue") ?: paramObj.optJSONArray("value"))
+            return XmlNode("property", attrs)
+        }
+        val converted = ArrayList<Keyframe>(rawKeys.length())
+        val eases = ArrayList<String?>(rawKeys.length())
+        for (i in 0 until rawKeys.length()) {
+            val k = rawKeys.optJSONObject(i) ?: continue
+            val t = (k.optLong("timeUs", 0L).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
+            val v = formatValue(k.optJSONArray("value"))
+            val inEase = if (i > 0) eases.lastOrNull() else null
+            eases += easingString(k.optJSONObject("easing"))
+            converted += Keyframe(t, v, inEase)
+        }
+        return XmlNode("property", attrs).withKeyframes(converted)
+    }
+
+    private fun convertScalarProperty(
+        name: String,
+        type: String,
+        paramObj: JSONObject?,
+        durUs: Long,
+        fallback: Float,
+        scale: Float = 1f,
+    ): XmlNode {
+        val base = convertScalarNode("property", paramObj, durUs, fallback, scale)
+        return base.copy(attrs = LinkedHashMap(base.attrs).apply {
+            val old = remove("value")
+            put("name", name)
+            put("type", type)
+            if (old != null) put("value", old)
+        })
+    }
+
+    private fun convertScalarNode(
+        tag: String,
+        paramObj: JSONObject?,
+        durUs: Long,
+        fallback: Float,
+        scale: Float = 1f,
+    ): XmlNode {
+        val keys = parseVecKeys(paramObj, durUs, 1, floatArrayOf(fallback), scale)
+        val valArr = floatArrayOf(staticFloat(paramObj, 0, fallback) * scale)
+        return buildAnimNode(tag, keys, valArr)
+    }
+
+    private fun convertColorNode(tag: String, paramObj: JSONObject?, durUs: Long, fallbackHex: String): XmlNode {
+        val rawKeys = paramObj?.optJSONArray("keys")
+        if (rawKeys == null || rawKeys.length() == 0) {
+            val hex = novaColorHex(paramObj?.optJSONArray("staticValue") ?: paramObj?.optJSONArray("value")) ?: fallbackHex
+            return XmlNode(tag, linkedMapOf("value" to hex))
+        }
+        val converted = ArrayList<Keyframe>(rawKeys.length())
+        val eases = ArrayList<String?>(rawKeys.length())
+        for (i in 0 until rawKeys.length()) {
+            val k = rawKeys.optJSONObject(i) ?: continue
+            val t = (k.optLong("timeUs", 0L).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
+            val v = novaColorHex(k.optJSONArray("value")) ?: fallbackHex
+            val inEase = if (i > 0) eases.lastOrNull() else null
+            eases += easingString(k.optJSONObject("easing"))
+            converted += Keyframe(t, v, inEase)
+        }
+        return XmlNode(tag).withKeyframes(converted)
+    }
+
+    private fun gainNode(muted: Boolean, gainObj: JSONObject?, durUs: Long): XmlNode? {
+        if (muted) return XmlNode("gain", linkedMapOf("value" to formatFloats(floatArrayOf(0f))))
+        if (gainObj == null) return null
+        val gainVal = staticFloat(gainObj, 0, 1f)
+        if (!hasKeys(gainObj) && abs(gainVal - 1f) < 1e-4f) return null
+        return convertScalarNode("gain", gainObj, durUs, 1f)
+    }
+
+    private fun buildAnimNode(tag: String, keys: List<NovaKey>, staticVal: FloatArray): XmlNode {
+        if (keys.isEmpty()) return XmlNode(tag, linkedMapOf("value" to formatFloats(staticVal)))
+        val out = ArrayList<Keyframe>(keys.size)
+        for (i in keys.indices) {
+            val inEase = if (i > 0) keys[i - 1].outgoingEase else null
+            out += Keyframe(keys[i].t, formatFloats(keys[i].v), inEase)
+        }
+        return XmlNode(tag).withKeyframes(out)
+    }
+
+    private inline fun parseKeys(
+        paramObj: JSONObject?,
+        durUs: Long,
+        dim: Int,
+        map: (JSONArray) -> FloatArray,
+    ): List<NovaKey> {
+        val arr = paramObj?.optJSONArray("keys") ?: return emptyList()
+        if (arr.length() == 0) return emptyList()
+        val out = ArrayList<NovaKey>(arr.length())
+        for (i in 0 until arr.length()) {
+            val k = arr.optJSONObject(i) ?: continue
+            val t = (k.optLong("timeUs", 0L).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
+            val valArr = k.optJSONArray("value") ?: JSONArray()
+            val mapped = map(valArr)
+            val sized = if (mapped.size >= dim) mapped else FloatArray(dim) { mapped.getOrElse(it) { 0f } }
+            out += NovaKey(t, sized, easingString(k.optJSONObject("easing")))
+        }
+        return out.sortedBy { it.t }
+    }
+
+    private fun parseVecKeys(
+        paramObj: JSONObject?,
+        durUs: Long,
+        dim: Int,
+        defaults: FloatArray,
+        scale: Float = 1f,
+    ): List<NovaKey> = parseKeys(paramObj, durUs, dim) { arr ->
+        FloatArray(dim) { idx -> arr.optDouble(idx, defaults.getOrElse(idx) { 0f }.toDouble()).toFloat() * scale }
+    }
+
+    private fun evalNovaKeys(keys: List<NovaKey>, t: Float, fallback: FloatArray): FloatArray {
+        if (keys.isEmpty()) return fallback
+        if (t <= keys.first().t) return keys.first().v
+        if (t >= keys.last().t) return keys.last().v
+        val nextIdx = keys.indexOfFirst { it.t > t }
+        if (nextIdx <= 0) return keys.last().v
+        val a = keys[nextIdx - 1]
+        val b = keys[nextIdx]
+        val span = (b.t - a.t).coerceAtLeast(1e-6f)
+        val u = ((t - a.t) / span).coerceIn(0f, 1f)
+        val factor = a.outgoingEase?.let { Easing.parse(it).at(u) } ?: u
+        return FloatArray(min(a.v.size, b.v.size)) { i -> a.v[i] + (b.v[i] - a.v[i]) * factor }
+    }
+
+    private fun easingString(easing: JSONObject?): String? {
+        if (easing == null) return null
+        if (!easing.optStr("kind").equals("bezier", ignoreCase = true)) return null
+        val x1 = easing.optDouble("x1", 0.0).toFloat()
+        val y1 = easing.optDouble("y1", 0.0).toFloat()
+        val x2 = easing.optDouble("x2", 1.0).toFloat()
+        val y2 = easing.optDouble("y2", 1.0).toFloat()
+        if (abs(x1) < 1e-4f && abs(y1) < 1e-4f && abs(x2 - 1f) < 1e-4f && abs(y2 - 1f) < 1e-4f) return null
+        return String.format(Locale.US, "cubicBezier %.6f %.6f %.6f %.6f", x1, y1, x2, y2)
+    }
+
+    private fun staticFloats(paramObj: JSONObject?, dim: Int, defaults: FloatArray): FloatArray {
+        val arr = paramObj?.optJSONArray("staticValue") ?: paramObj?.optJSONArray("value")
+        return FloatArray(dim) { idx ->
+            arr?.optDouble(idx, defaults.getOrElse(idx) { 0f }.toDouble())?.toFloat() ?: defaults.getOrElse(idx) { 0f }
+        }
+    }
+
+    private fun staticFloat(paramObj: JSONObject?, idx: Int, fallback: Float): Float {
+        val arr = paramObj?.optJSONArray("staticValue") ?: paramObj?.optJSONArray("value")
+        val v = arr?.optDouble(idx, fallback.toDouble())?.toFloat() ?: fallback
+        return if (v.isFinite()) v else fallback
+    }
+
+    private fun hasKeys(paramObj: JSONObject?): Boolean = (paramObj?.optJSONArray("keys")?.length() ?: 0) > 0
+
+    private fun novaColorHex(arr: JSONArray?): String? {
+        if (arr == null || arr.length() < 3) return null
+        val r = (arr.optDouble(0, 1.0).toFloat().coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+        val g = (arr.optDouble(1, 1.0).toFloat().coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+        val b = (arr.optDouble(2, 1.0).toFloat().coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+        val a = (arr.optDouble(3, 1.0).toFloat().coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+        return formatColor((a shl 24) or (r shl 16) or (g shl 8) or b)
+    }
+
+    private fun JSONObject.optStr(key: String): String = if (isNull(key)) "" else optString(key, "")
+
+    private fun pickEntry(files: Set<String>, targetLeaf: String, prefix: String = ""): String? =
+        files.firstOrNull { it == "$prefix$targetLeaf" }
+            ?: files.firstOrNull { Importer.leaf(it) == targetLeaf }
+
+    private fun decodeUrlSafe(raw: String): String =
+        if ('%' !in raw) raw else runCatching { URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8") }.getOrDefault(raw)
+
+    private fun isVideoUri(uri: String): Boolean {
+        val clean = decodeUrlSafe(uri).substringBefore('?').substringBefore('#')
+        val ext = clean.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return ext in VideoExtensions || "/video/" in uri
+    }
+
+    private fun isImageBytes(bytes: ByteArray): Boolean {
+        if (bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte() && bytes[3] == 'G'.code.toByte()) return true
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) return true
+        if (bytes.size >= 12 && bytes.copyOfRange(0, 4).contentEquals("RIFF".toByteArray()) && bytes.copyOfRange(8, 12).contentEquals("WEBP".toByteArray())) return true
+        return false
+    }
+
+    private fun probeMedia(file: File, isVideo: Boolean): MediaProbe {
+        val ext = file.extension.lowercase(Locale.ROOT)
+        if (isVideo || ext in VideoExtensions) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(file.path)
+                val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "video/mp4"
+                return MediaProbe(w, h, rot, durMs * 1000L, mime)
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(file.path, opts) }
+        val orientation = runCatching {
+            val tag = ExifInterface(file).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            exifOrientation(tag).first
+        }.getOrDefault(0)
+        val mime = opts.outMimeType ?: when (ext) {
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            in ImageExtensions -> "image/jpeg"
+            else -> "application/octet-stream"
+        }
+        return MediaProbe(opts.outWidth.coerceAtLeast(0), opts.outHeight.coerceAtLeast(0), orientation, -1L, mime)
+    }
+
+    private fun buildMediaNode(uri: String, filename: String, sizeBytes: Long, info: MediaProbe): XmlNode {
+        val attrs = linkedMapOf(
+            "uri" to uri,
+            "filename" to filename,
+            "title" to filename,
+            "type" to info.mime,
+            "size" to "$sizeBytes",
+            "orientation" to "${info.orientation}",
+            "infoUpdated" to "${System.currentTimeMillis()}",
+        )
+        if (info.width > 0 && info.height > 0) {
+            attrs["width"] = "${info.width}"
+            attrs["height"] = "${info.height}"
+        }
+        if (info.durationUs > 0L) attrs["duration"] = "${info.durationUs}"
+        return XmlNode("media", attrs)
+    }
+}

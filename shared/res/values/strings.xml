@@ -3403,6 +3403,7 @@
     <string name="split_tap_part">Tap a part</string>
     <string name="project_link_scan_from">Scan from…</string>
     <string name="project_link_import_from_pc">Import from PC</string>
+    <string name="project_link_import_nova">Import Nova (.nova)</string>
     <string name="project_link_import_from_phone">Import from phone</string>
     <string name="project_link_imported">%1$s has been imported</string>
     <string name="caption_advanced">Advanced</string>

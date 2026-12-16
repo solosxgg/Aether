@@ -61,11 +61,11 @@ import kotlinx.coroutines.sync.withLock
 internal val HomeProjectFileTypes = arrayOf("text/xml", "application/xml", "application/zip", "application/octet-stream")
 
 @Composable
-internal fun HomeImportRow(assets: Boolean, onClick: (() -> Unit)?, modifier: Modifier = Modifier, onLink: (() -> Unit)? = null) {
+internal fun HomeImportRow(assets: Boolean, onClick: (() -> Unit)?, modifier: Modifier = Modifier, onLink: (() -> Unit)? = null, onImportNova: (() -> Unit)? = null) {
     val link = onLink?.takeIf { !assets }
     Row(modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (onClick != null) HomeImportButton(HomeIcons.ImportFile, stringResource(if (assets) R.string.home_import_asset_row else R.string.home_import_project_row), Modifier.weight(1f), onClick)
-        if (link != null) LinkImportButton(Modifier.weight(1f), link)
+        if (link != null) LinkImportButton(Modifier.weight(1f), link, onImportNova)
     }
 }
 
@@ -87,7 +87,7 @@ private enum class LinkMenu { None, Main, ScanFrom }
 
 @Suppress("DEPRECATION")
 @Composable
-private fun LinkImportButton(modifier: Modifier, onLink: () -> Unit) {
+private fun LinkImportButton(modifier: Modifier, onLink: () -> Unit, onImportNova: (() -> Unit)?) {
     val context = app.absentmotion.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var menu by remember { mutableStateOf(LinkMenu.None) }
@@ -118,6 +118,7 @@ private fun LinkImportButton(modifier: Modifier, onLink: () -> Unit) {
             NativeMenuItem(stringResource(R.string.project_link_paste), "doc.on.clipboard", paste),
             NativeMenuItem(stringResource(R.string.project_link_scan_image), "photo", scanImage),
             NativeMenuItem(stringResource(R.string.project_link_import_from_phone), "iphone", fromDevice).takeIf { withDeviceSend },
+            onImportNova?.let { NativeMenuItem(stringResource(R.string.project_link_import_nova), "doc", it) },
         )
     } else {
         listOfNotNull(
@@ -128,6 +129,7 @@ private fun LinkImportButton(modifier: Modifier, onLink: () -> Unit) {
             )),
             NativeMenuItem(stringResource(R.string.project_link_scan_camera), "qrcode.viewfinder", scanCamera).takeIf { withCamera },
             NativeMenuItem(stringResource(R.string.project_link_import_from_pc), "desktopcomputer", fromDevice).takeIf { withDeviceSend },
+            onImportNova?.let { NativeMenuItem(stringResource(R.string.project_link_import_nova), "doc", it) },
         )
     }
     Box(modifier.fillMaxHeight()) {
@@ -146,10 +148,12 @@ private fun LinkImportButton(modifier: Modifier, onLink: () -> Unit) {
                             if (desktop) {
                                 LinkMenuRow(stringResource(R.string.project_link_scan_image), HomeIcons.Picture) { menu = LinkMenu.None; scanImage() }
                                 if (withDeviceSend) LinkMenuRow(stringResource(R.string.project_link_import_from_phone), HomeIcons.Devices) { menu = LinkMenu.None; fromDevice() }
+                                if (onImportNova != null) LinkMenuRow(stringResource(R.string.project_link_import_nova), HomeIcons.ImportFile) { menu = LinkMenu.None; onImportNova() }
                             } else {
                                 LinkMenuRow(stringResource(R.string.project_link_scan_from), HomeIcons.Picture) { scanFrom() }
                                 if (withCamera) LinkMenuRow(stringResource(R.string.project_link_scan_camera), HomeIcons.QrScan) { menu = LinkMenu.None; scanCamera() }
                                 if (withDeviceSend) LinkMenuRow(stringResource(R.string.project_link_import_from_pc), HomeIcons.Devices) { menu = LinkMenu.None; fromDevice() }
+                                if (onImportNova != null) LinkMenuRow(stringResource(R.string.project_link_import_nova), HomeIcons.ImportFile) { menu = LinkMenu.None; onImportNova() }
                             }
                         }
                     }

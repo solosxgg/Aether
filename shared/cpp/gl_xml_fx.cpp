@@ -3144,6 +3144,126 @@ TexBuffer* GenerateCycleTex(GlRunnerState& st, int preset) {
     return UploadProceduralRgba8(st, W, 1, GL_LINEAR, data);
 }
 
+struct CurvePt {
+    float x;
+    float y;
+};
+
+std::vector<CurvePt> ParseNovaCurvePoints(const std::string& text) {
+    std::vector<CurvePt> pts;
+    const char* cur = text.c_str();
+    while (*cur) {
+        while (*cur && (std::isspace(static_cast<unsigned char>(*cur)) || *cur == ';')) ++cur;
+        if (!*cur) break;
+        char* endX = nullptr;
+        const float x = std::strtof(cur, &endX);
+        if (endX == cur) break;
+        cur = endX;
+        while (*cur && (std::isspace(static_cast<unsigned char>(*cur)) || *cur == ',')) ++cur;
+        char* endY = nullptr;
+        const float y = std::strtof(cur, &endY);
+        if (endY == cur) break;
+        cur = endY;
+        if (std::isfinite(x) && std::isfinite(y)) {
+            pts.push_back({std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f)});
+        }
+    }
+    if (pts.size() < 2) return {};
+    std::stable_sort(pts.begin(), pts.end(), [](const CurvePt& a, const CurvePt& b) { return a.x < b.x; });
+    std::vector<CurvePt> clean;
+    clean.reserve(pts.size());
+    for (const CurvePt& p : pts) {
+        if (!clean.empty() && p.x <= clean.back().x + 1e-5f) {
+            clean.back().y = p.y;
+        } else {
+            clean.push_back(p);
+        }
+    }
+    return clean.size() >= 2 ? clean : std::vector<CurvePt>{};
+}
+
+float EvalMonotoneCubicCurve(const std::vector<CurvePt>& pts, float x) {
+    const float xc = std::clamp(x, 0.0f, 1.0f);
+    const size_t n = pts.size();
+    if (n < 2) return xc;
+    if (xc <= pts.front().x) return pts.front().y;
+    if (xc >= pts.back().x) return pts.back().y;
+    if (n == 2) {
+        const float span = std::max(1e-6f, pts[1].x - pts[0].x);
+        const float t = std::clamp((xc - pts[0].x) / span, 0.0f, 1.0f);
+        return std::clamp(pts[0].y + (pts[1].y - pts[0].y) * t, 0.0f, 1.0f);
+    }
+    std::vector<float> h(n - 1);
+    std::vector<float> d(n - 1);
+    for (size_t k = 0; k + 1 < n; ++k) {
+        h[k] = std::max(1e-6f, pts[k + 1].x - pts[k].x);
+        d[k] = (pts[k + 1].y - pts[k].y) / h[k];
+    }
+    std::vector<float> m(n, 0.0f);
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (size_t k = 1; k + 1 < n; ++k) {
+        if (d[k - 1] * d[k] <= 0.0f) {
+            m[k] = 0.0f;
+        } else {
+            const float w1 = 2.0f * h[k] + h[k - 1];
+            const float w2 = h[k] + 2.0f * h[k - 1];
+            m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k]);
+        }
+    }
+    for (size_t k = 0; k + 1 < n; ++k) {
+        if (std::fabs(d[k]) < 1e-6f) {
+            m[k] = 0.0f;
+            m[k + 1] = 0.0f;
+        } else {
+            const float a = m[k] / d[k];
+            const float b = m[k + 1] / d[k];
+            const float r2 = a * a + b * b;
+            if (r2 > 9.0f) {
+                const float tau = 3.0f / std::sqrt(r2);
+                m[k] = tau * a * d[k];
+                m[k + 1] = tau * b * d[k];
+            }
+        }
+    }
+    size_t seg = n - 2;
+    for (size_t k = 0; k + 1 < n; ++k) {
+        if (xc <= pts[k + 1].x) {
+            seg = k;
+            break;
+        }
+    }
+    const float t = std::clamp((xc - pts[seg].x) / h[seg], 0.0f, 1.0f);
+    const float u = 1.0f - t;
+    const float h00 = (1.0f + 2.0f * t) * u * u;
+    const float h10 = t * u * u;
+    const float h01 = t * t * (3.0f - 2.0f * t);
+    const float h11 = t * t * (t - 1.0f);
+    const float y = h00 * pts[seg].y + h10 * h[seg] * m[seg] + h01 * pts[seg + 1].y + h11 * h[seg] * m[seg + 1];
+    return std::clamp(y, 0.0f, 1.0f);
+}
+
+TexBuffer* GenerateCurveTexFromPoints(
+    GlRunnerState& st,
+    const std::vector<CurvePt>& master,
+    const std::vector<CurvePt>& red,
+    const std::vector<CurvePt>& green,
+    const std::vector<CurvePt>& blue) {
+    constexpr int W = 256;
+    std::vector<uint8_t> data(static_cast<size_t>(W) * 4, 255);
+    for (int i = 0; i < W; ++i) {
+        const float x0 = static_cast<float>(i) / 255.0f;
+        const float r = EvalMonotoneCubicCurve(master, EvalMonotoneCubicCurve(red, x0));
+        const float g = EvalMonotoneCubicCurve(master, EvalMonotoneCubicCurve(green, x0));
+        const float b = EvalMonotoneCubicCurve(master, EvalMonotoneCubicCurve(blue, x0));
+        data[i * 4 + 0] = static_cast<uint8_t>(std::lround(r * 255.0f));
+        data[i * 4 + 1] = static_cast<uint8_t>(std::lround(g * 255.0f));
+        data[i * 4 + 2] = static_cast<uint8_t>(std::lround(b * 255.0f));
+        data[i * 4 + 3] = 255;
+    }
+    return UploadProceduralRgba8(st, W, 1, GL_LINEAR, data);
+}
+
 TexBuffer* GenerateCurveTex(
     GlRunnerState& st,
     float contrast,
@@ -3766,7 +3886,21 @@ sk_sp<SkImage> RunGlXmlEffect(
                 fallbackTexIds[t.id] = b->tex;
             }
         } else if (t.srcKind == GlXmlTexSrc::Curve) {
-            if (TexBuffer* b = GenerateCurveTex(
+            auto propText = [&](const char* name) -> std::string {
+                for (const Property& prop : layerEffect.props) {
+                    if (prop.name == name) return prop.text;
+                }
+                return {};
+            };
+            const std::vector<CurvePt> mPts = ParseNovaCurvePoints(propText("novaCurveMaster"));
+            const std::vector<CurvePt> rPts = ParseNovaCurvePoints(propText("novaCurveRed"));
+            const std::vector<CurvePt> gPts = ParseNovaCurvePoints(propText("novaCurveGreen"));
+            const std::vector<CurvePt> bPts = ParseNovaCurvePoints(propText("novaCurveBlue"));
+            if (!mPts.empty() || !rPts.empty() || !gPts.empty() || !bPts.empty()) {
+                if (TexBuffer* b = GenerateCurveTexFromPoints(st, mPts, rPts, gPts, bPts)) {
+                    fallbackTexIds[t.id] = b->tex;
+                }
+            } else if (TexBuffer* b = GenerateCurveTex(
                     st,
                     evalParamAt("curveContrast", 0, 0.0f, frame.localTimeMs),
                     evalParamAt("curveShadows", 0, 0.0f, frame.localTimeMs),

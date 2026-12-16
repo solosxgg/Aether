@@ -588,6 +588,7 @@ private fun ProjectsPane(
             }
             if (settings.xmlUpload || (tab == 0 && onImportLink != null)) HomeImportRow(
                 tab == 1, onUpload.takeIf { settings.xmlUpload }, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).then(if (wide) WideCard else Modifier), onImportLink,
+                onImportNova = { pickerAssets = false; picker.launch(HomeProjectFileTypes) },
             )
             if (shown.isNotEmpty()) {
                 if (wide) ProjectGrid(rows, gridState, card) else LazyColumn(

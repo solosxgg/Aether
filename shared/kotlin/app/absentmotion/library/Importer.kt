@@ -100,17 +100,18 @@ data class ImportLimits(
 )
 
 class Importer(
-    private val store: ProjectStore,
-    private val exists: (String) -> Boolean = { true },
-    private val canRun: (String) -> Boolean = { true },
-    private val hasFont: (String) -> Boolean = { true },
-    private val googleFont: (String) -> String? = { null },
+    internal val store: ProjectStore,
+    internal val exists: (String) -> Boolean = { true },
+    internal val canRun: (String) -> Boolean = { true },
+    internal val hasFont: (String) -> Boolean = { true },
+    internal val googleFont: (String) -> String? = { null },
     private val relink: (Scene) -> Scene = { it },
     private val migration: EffectMigration? = null,
     private val access: MediaAccess = MediaAccess.Unlimited,
-    private val limits: ImportLimits = ImportLimits(),
+    internal val limits: ImportLimits = ImportLimits(),
     private val fonts: File? = null,
     private val asElement: Boolean? = null,
+    internal val catalog: EffectCatalog? = null,
 ) {
     fun import(open: () -> InputStream?): List<ImportReport> = import({}, open)
 
@@ -181,6 +182,9 @@ class Importer(
                 }
             }
             if (sigs == null && links == null) {
+                if (files.any { leaf(it) == "nova-project" || leaf(it) == "projeto.json" || leaf(it) == "projeto-reserva.json" }) {
+                    return NovaImporter.import(this, open, files, onProgress)
+                }
                 if (files.any { leaf(it) == "DOMDocument.xml" }) return fromFla(open, files, onProgress)
                 if (files.none { it.endsWith(".xml", ignoreCase = true) }) throw ImportFailed(txt(R.string.library_err_missing_manifest))
                 bare = true
@@ -352,7 +356,7 @@ class Importer(
         return root
     }
 
-    private fun add(id: String, root: XmlNode, moved: Map<String, String>, sections: List<Pair<UiText, List<UiText>>> = emptyList()): ImportReport {
+    internal fun add(id: String, root: XmlNode, moved: Map<String, String>, sections: List<Pair<UiText, List<UiText>>> = emptyList()): ImportReport {
         try {
             val target = when {
                 asElement == true -> root.with("type", "element")
@@ -398,11 +402,11 @@ class Importer(
     }
 
     companion object {
-        private const val MaxXml = 16 shl 20
+        internal const val MaxXml = 16 shl 20
         const val OwnXml = 64 shl 20
         private const val OwnMark = " am=\"app.absentmotion\""
         private const val MaxFlaMedia = 256 shl 20
-        private const val MaxThumb = 2 shl 20
+        internal const val MaxThumb = 2 shl 20
         private const val MaxSide = 16384
         private const val MaxFps = 240
         private const val MaxHours = 24
@@ -423,7 +427,7 @@ class Importer(
             "id", "label", "startTime", "endTime", "fillType", "fillImage", "fillVideo", "inTime", "outTime", "speed", "blending",
             "parent", "hidden", "lock", "clippingMask", "mediaFillMode", "s", "tag", "align", "font", "size", "wrapWidth", "src", "type", "link",
             "presetId", "templatePPId", "points", "color", "stroke", "style", "scaleLinked", "loop", "loopIn", "mixPieces", "threeD",
-            "noiseId", "retimeLength", "pathLayer", "matteFrame", "matteEdge", "genIn", "genOut", "genLoop", "outlineShape", "outlineMark", "textMetrics", "blendSource", "mediaCrop",
+            "noiseId", "retimeLength", "pathLayer", "matteFrame", "matteEdge", "genIn", "genOut", "genLoop", "outlineShape", "outlineMark", "textMetrics", "blendSource", "mediaCrop", "_letterSpacing", "_lineSpacing",
         )
 
         private fun allLayers(scene: XmlNode): Sequence<XmlNode> = scene.children.asSequence().filter { it.name in Scene.LAYER_TAGS }
@@ -457,9 +461,9 @@ class Importer(
             return words.size >= 2 && when (words[0]) { "v", "vt", "vn" -> words[1].toFloatOrNull() != null; "o", "g", "mtllib", "usemtl" -> true; else -> false }
         }
 
-        private fun leaf(name: String): String? = name.substringAfterLast('/').substringAfterLast('\\').takeIf { it.isNotEmpty() && it != "." && it != ".." }
+        internal fun leaf(name: String): String? = name.substringAfterLast('/').substringAfterLast('\\').takeIf { it.isNotEmpty() && it != "." && it != ".." }
 
-        private fun portable(name: String) = name.replace(Regex("[<>:\"|?*\\x00-\\x1f]"), "_").trimEnd(' ', '.').ifEmpty { "media" }
+        internal fun portable(name: String) = name.replace(Regex("[<>:\"|?*\\x00-\\x1f]"), "_").trimEnd(' ', '.').ifEmpty { "media" }
 
         private fun entryPath(name: String) = name.replace('\\', '/').trimStart('/')
 
@@ -469,7 +473,7 @@ class Importer(
             return path.takeIf { it in paths } ?: paths.firstOrNull { it.endsWith("/$path") } ?: paths.firstOrNull { leaf(it) == name }
         }
 
-        private fun eachEntry(open: () -> InputStream, limits: ImportLimits, visit: (String, InputStream) -> Unit) {
+        internal fun eachEntry(open: () -> InputStream, limits: ImportLimits, visit: (String, InputStream) -> Unit) {
             var left = limits.unpacked
             var entries = 0
             ZipInputStream(open().buffered()).use { zip ->
@@ -490,13 +494,13 @@ class Importer(
             }
         }
 
-        private fun readText(input: InputStream, limit: Int): String {
+        internal fun readText(input: InputStream, limit: Int): String {
             val bytes = input.readAtMost(limit + 1)
             if (bytes.size > limit) throw ImportFailed(if (limit == MaxXml) txt(R.string.library_err_xml_large) else txt(R.string.library_err_project_too_large, (limit shr 20).toString()))
             return bytes.toString(Charsets.UTF_8)
         }
 
-        private fun copy(input: InputStream, target: File, allowed: Long): Long {
+        internal fun copy(input: InputStream, target: File, allowed: Long): Long {
             var total = 0L
             val buffer = ByteArray(64 * 1024)
             try {
@@ -531,6 +535,7 @@ class Importer(
                 migration = EffectMigration.read(context, catalog),
                 fonts = File(context.filesDir, "fonts/imported"),
                 asElement = asElement,
+                catalog = catalog,
             )
         }
     }

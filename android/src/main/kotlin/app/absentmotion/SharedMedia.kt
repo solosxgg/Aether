@@ -44,7 +44,7 @@ import app.absentmotion.ui.home.DialogPill
 
 internal enum class SharedMediaKind { Video, Picture, Sound }
 
-private val projectExtensions = setOf("absproj", "amproj", "fla", "xml", "zip")
+private val projectExtensions = setOf("absproj", "amproj", "fla", "nova", "xml", "zip")
 
 internal fun sharedMediaKind(name: String?, mime: String?): SharedMediaKind? = when {
     name?.substringAfterLast('.', "")?.lowercase() in projectExtensions -> null
