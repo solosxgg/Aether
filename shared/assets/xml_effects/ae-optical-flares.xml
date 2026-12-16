@@ -116,7 +116,7 @@ void main() {
     flareRgb *= br * shimmer;
 
     if (renderMode == 0) {
-        fragColor = vec4(clamp(flareRgb, 0.0, 1.0), 1.0);
+        fragColor = vec4(clamp(flareRgb, 0.0, 1.0), orig.a);
     } else if (renderMode == 1) {
         float a = clamp(max(flareRgb.r, max(flareRgb.g, flareRgb.b)), 0.0, 1.0);
         fragColor = a > 1e-5 ? vec4(clamp(flareRgb / a, 0.0, 1.0), a) : vec4(0.0);

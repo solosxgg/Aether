@@ -1842,6 +1842,7 @@ std::string EffectRuntime::load(const std::string& xml) {
         d.glXml = std::move(glDef);
         d.defaults = d.glXml->defaults;
         d.below = d.glXml->needsBackdrop;
+        d.backdrop = d.glXml->needsBackdrop;
         fDefinitions[id] = std::move(d);
         return "ok";
     }
@@ -2702,18 +2703,29 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
             if (!direct || direct->backend() != GrBackendApi::kOpenGL) {
                 SetXmlFxError("XML FX skipped: backend != GL");
             } else if (area.isFinite() && !area.isEmpty()) {
-                const float padX = std::max(256.0f, std::min(area.width(), 512.0f));
-                const float padY = std::max(256.0f, std::min(area.height(), 512.0f));
-                SkRect workRect = area;
-                SkRect padded = area.makeOutset(padX, padY);
+                const float padX = std::clamp(area.width() * 0.35f, 256.0f, 384.0f);
+                const float padY = std::clamp(area.height() * 0.5f, 256.0f, 384.0f);
+                SkRect workRect = area.makeOutset(padX, padY);
                 SkRect clipBounds;
-                if (canvas->getLocalClipBounds(&clipBounds) && clipBounds.isFinite() && !clipBounds.isEmpty()) {
-                    if (padded.intersect(clipBounds)) {
-                        workRect = padded;
+                const bool hasClip = canvas->getLocalClipBounds(&clipBounds) && clipBounds.isFinite() && !clipBounds.isEmpty();
+                if (hasClip && !workRect.intersects(clipBounds)) {
+                    return true;
+                }
+                constexpr float kMaxWorkDim = 2560.0f;
+                if (workRect.width() > kMaxWorkDim || workRect.height() > kMaxWorkDim) {
+                    if (hasClip) {
+                        SkRect bounded = workRect;
+                        if (bounded.intersect(clipBounds.makeOutset(padX, padY))) {
+                            workRect = bounded;
+                        }
                     }
-                    workRect.join(area);
-                } else {
-                    workRect = padded;
+                    if (workRect.width() > kMaxWorkDim || workRect.height() > kMaxWorkDim) {
+                        const float cx = workRect.centerX();
+                        const float cy = workRect.centerY();
+                        const float hw = std::min(workRect.width(), kMaxWorkDim) * 0.5f;
+                        const float hh = std::min(workRect.height(), kMaxWorkDim) * 0.5f;
+                        workRect = SkRect::MakeLTRB(cx - hw, cy - hh, cx + hw, cy + hh);
+                    }
                 }
                 const int w = std::max(1, static_cast<int>(std::ceil(workRect.width())));
                 const int h = std::max(1, static_cast<int>(std::ceil(workRect.height())));
@@ -2735,13 +2747,33 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         auto getBackdropImg = [&]() -> sk_sp<SkImage> {
                             if (backdropCaptured) return backdropImg;
                             backdropCaptured = true;
-                            if (!below) return nullptr;
                             if (sk_sp<SkSurface> bSurf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr)) {
                                 SkCanvas* bc = bSurf->getCanvas();
                                 bc->clear(SK_ColorTRANSPARENT);
-                                bc->translate(-workRect.left(), -workRect.top());
-                                below(bc);
-                                backdropImg = bSurf->makeImageSnapshot();
+                                SkDevice* device = SkCanvasPriv::TopDevice(canvas);
+                                SkMatrix fromDevice = SkMatrix::I();
+                                if (device && device->localToDevice().invert(&fromDevice)) {
+                                    SkIRect taken = device->localToDevice().mapRect(workRect).roundOut();
+                                    if (taken.intersect(SkIRect::MakeWH(device->width(), device->height()))) {
+                                        if (const sk_sp<SkSpecialImage> snap = device->snapSpecial(taken, true)) {
+                                            if (sk_sp<SkImage> snapImg = snap->asImage()) {
+                                                bc->save();
+                                                bc->translate(-workRect.left(), -workRect.top());
+                                                bc->concat(fromDevice);
+                                                bc->drawImageRect(snapImg, SkRect::Make(snap->subset()), SkRect::Make(taken),
+                                                                  SkSamplingOptions(SkFilterMode::kLinear), nullptr, SkCanvas::kStrict_SrcRectConstraint);
+                                                bc->restore();
+                                                backdropImg = bSurf->makeImageSnapshot();
+                                                return backdropImg;
+                                            }
+                                        }
+                                    }
+                                }
+                                if (below) {
+                                    bc->translate(-workRect.left(), -workRect.top());
+                                    below(bc);
+                                    backdropImg = bSurf->makeImageSnapshot();
+                                }
                             }
                             return backdropImg;
                         };
@@ -2834,8 +2866,8 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                             }
                         }
                         if (layer.text && workRect.width() > 0.0f && workRect.height() > 0.0f) {
-                            const SkRect tb = TextInkBounds(layer);
-                            if (!tb.isEmpty()) {
+                            const SkRect tb = placed.mapRect(TextInkBounds(layer));
+                            if (tb.isFinite() && !tb.isEmpty()) {
                                 frameInfo.textBox[0] = (tb.left() - workRect.left()) / workRect.width();
                                 frameInfo.textBox[1] = (tb.top() - workRect.top()) / workRect.height();
                                 frameInfo.textBox[2] = tb.width() / workRect.width();
@@ -2850,6 +2882,35 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                             const LayerEffect& e = layer.effects[k];
                             if (e.hidden) continue;
                             const Definition* d = find(e.id);
+                            if (e.id == kLift) {
+                                runNativeSegment(segStart, k);
+                                if (sk_sp<SkImage> bImg = getBackdropImg()) {
+                                    const float mixVal = std::clamp(Value(e, d ? &d->defaults : nullptr, "mix", 0, frameInfo.localTimeMs, 0.0f), 0.0f, 1.0f);
+                                    const bool masked = Value(e, d ? &d->defaults : nullptr, "mask", 0, frameInfo.localTimeMs, 0.0f) > 0.5f;
+                                    if (sk_sp<SkSurface> liftSurf = SkSurfaces::RenderTarget(rec, skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr)) {
+                                        SkCanvas* lc = liftSurf->getCanvas();
+                                        lc->clear(SK_ColorTRANSPARENT);
+                                        SkPaint bp;
+                                        bp.setBlendMode(SkBlendMode::kSrc);
+                                        lc->drawImage(bImg, 0, 0, SkSamplingOptions(), &bp);
+                                        if (mixVal > 0.0f && currentImg) {
+                                            SkPaint mp;
+                                            mp.setAlphaf(mixVal);
+                                            lc->drawImage(currentImg, 0, 0, SkSamplingOptions(), &mp);
+                                        }
+                                        if (masked && currentImg) {
+                                            SkPaint maskP;
+                                            maskP.setBlendMode(SkBlendMode::kDstIn);
+                                            lc->drawImage(currentImg, 0, 0, SkSamplingOptions(), &maskP);
+                                        }
+                                        if (sk_sp<SkImage> liftedImg = liftSurf->makeImageSnapshot()) {
+                                            currentImg = std::move(liftedImg);
+                                        }
+                                    }
+                                }
+                                segStart = k + 1;
+                                continue;
+                            }
                             if (!d || !d->glXml) continue;
 
                             runNativeSegment(segStart, k);
@@ -2863,14 +2924,17 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         runNativeSegment(segStart, totalEffects);
 
                         SkPaint paint;
+                        if (lifted(layer)) {
+                            paint.setBlendMode(SkBlendMode::kSrc);
+                        }
                         canvas->drawImageRect(currentImg, workRect, SkSamplingOptions(SkFilterMode::kLinear), &paint);
                         return true;
                     }
                 } else {
                     SetXmlFxError("XML effect: SkSurfaces::RenderTarget failed");
                 }
-            } else {
-                SetXmlFxError("XML FX skipped: empty or non-finite area");
+            } else if (!area.isFinite()) {
+                SetXmlFxError("XML FX skipped: non-finite area");
             }
         }
     } else {

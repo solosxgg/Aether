@@ -455,7 +455,12 @@ void Stack(TextLayout& text, SkFontMetrics m, const SkTypeface* face) {
         m.fTop = std::min(m.fTop, -text.size * (family.equals("Roboto") ? 2163 : 2146) / 2048);
         m.fBottom = std::max(m.fBottom, text.size * 555 / 2048);
     }
-    const float top = std::floor(text.pixel ? m.fTop : std::min(m.fTop, m.fAscent)), bottom = std::ceil(text.pixel ? m.fBottom : std::max(m.fBottom, m.fDescent));
+    float top = std::floor(text.pixel ? m.fTop : std::min(m.fTop, m.fAscent));
+    float bottom = std::ceil(text.pixel ? m.fBottom : std::max(m.fBottom, m.fDescent));
+    if (!std::isfinite(top) || !std::isfinite(bottom) || !(bottom > top)) {
+        top = -text.size;
+        bottom = std::max(1.0f, text.size * 0.25f);
+    }
     float v = 0;
     for (size_t i = 0; i < text.lines.size(); i++) {
         LineMetrics line;
@@ -465,13 +470,13 @@ void Stack(TextLayout& text, SkFontMetrics m, const SkTypeface* face) {
         text.lines[i].baseline = v - above;
         v += below - above + (i + 1 < text.lines.size() ? Rounded((below - above) * (text.lineSpacing - 1.0)) : 0.f);
     }
-    text.height = v;
+    text.height = (std::isfinite(v) && v > 0.0f) ? v : std::max(1.0f, text.size);
 }
 void layout(TextLayout& text) {
     if (text.fonts) return;
     auto manager = systemFonts();
     text.fonts = sk_make_sp<FontCollection>();
-    text.fonts->setDefaultFontManager(manager,
+    const char* const defaultFamily =
 #ifdef __APPLE__
         "Helvetica"
 #elif defined(_WIN32)
@@ -479,7 +484,8 @@ void layout(TextLayout& text) {
 #else
         "sans-serif"
 #endif
-    );
+    ;
+    text.fonts->setDefaultFontManager(manager, defaultFamily);
     sk_sp<SkTypeface> face = text.path.empty() ? nullptr : TextFace(text, manager);
     const sk_sp<SkTypeface> emoji = EmojiFace(text.emoji), flags = text.flags.empty() ? nullptr : EmojiFace(text.flags);
     auto provider = sk_make_sp<EmojiFonts>(std::vector<sk_sp<SkTypeface>>{emoji, flags});
@@ -490,8 +496,33 @@ void layout(TextLayout& text) {
     if (emoji) provider->registerTypeface(emoji, SkString(kEmojiFamily));
     if (flags) provider->registerTypeface(flags, SkString(kFlagFamily));
     text.fonts->setAssetFontManager(provider);
-    if (!face) face = manager->matchFamilyStyle(text.family.c_str(), SkFontStyle(text.weight, 5,
-        text.italic ? SkFontStyle::kItalic_Slant : SkFontStyle::kUpright_Slant));
+    if (!face) {
+        auto styleOf = [&](int w, bool it) {
+            return SkFontStyle(w, SkFontStyle::kNormal_Width, it ? SkFontStyle::kItalic_Slant : SkFontStyle::kUpright_Slant);
+        };
+        face = manager->matchFamilyStyle(text.family.c_str(), styleOf(text.weight, text.italic));
+        if (!face) {
+            // Infer style hints from imported font filenames (e.g. "Helvetica-Bold.ttf") when falling back.
+            if (text.weight == 400 && !text.italic) {
+                std::string lower = text.family;
+                std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (lower.find("black") != std::string::npos || lower.find("heavy") != std::string::npos) text.weight = 900;
+                else if (lower.find("extrabold") != std::string::npos || lower.find("ultrabold") != std::string::npos) text.weight = 800;
+                else if (lower.find("semibold") != std::string::npos || lower.find("demibold") != std::string::npos) text.weight = 600;
+                else if (lower.find("bold") != std::string::npos) text.weight = 700;
+                else if (lower.find("medium") != std::string::npos) text.weight = 500;
+                else if (lower.find("extralight") != std::string::npos || lower.find("ultralight") != std::string::npos) text.weight = 200;
+                else if (lower.find("light") != std::string::npos) text.weight = 300;
+                else if (lower.find("thin") != std::string::npos) text.weight = 100;
+                if (lower.find("italic") != std::string::npos || lower.find("oblique") != std::string::npos) text.italic = true;
+            }
+            const SkFontStyle fallbackStyle = styleOf(text.weight, text.italic);
+            face = manager->matchFamilyStyle(defaultFamily, fallbackStyle);
+            if (!face) face = manager->matchFamilyStyle(nullptr, fallbackStyle);
+            if (!face) face = manager->legacyMakeTypeface(nullptr, fallbackStyle);
+            text.family = defaultFamily;
+        }
+    }
     SkFont font(face, text.size);
     SkFontMetrics metrics;
     font.getMetrics(&metrics);
@@ -556,7 +587,9 @@ SkPath TextPath(const Layer& layer, float t) {
     layout(text);
     SkRect placed;
     if (OnPathBounds(layer, t, &placed)) return SkPath::Rect(placed);
-    return SkPath::Rect(SkRect::MakeXYWH(-text.width / 2, -text.height / 2, text.width, text.height));
+    const float w = std::isfinite(text.width) && text.width > 0.0f ? text.width : 1.0f;
+    const float h = std::isfinite(text.height) && text.height > 0.0f ? text.height : std::max(1.0f, text.size);
+    return SkPath::Rect(SkRect::MakeXYWH(-w / 2, -h / 2, w, h));
 }
 namespace {
 float Run(const TextLayout& text, const TextLine& line, Paragraph& p) {
@@ -644,11 +677,14 @@ void DrawRuns(SkCanvas* canvas, TextLayout& text, bool colored, const SkPaint& p
 const SkRect& InkBounds(TextLayout& text) {
     if (text.inked) return text.ink;
     text.inked = true;
-    text.ink = SkRect::MakeXYWH(-text.width / 2, -text.height / 2, text.width, text.height);
+    const float w = std::isfinite(text.width) && text.width > 0.0f ? text.width : 1.0f;
+    const float h = std::isfinite(text.height) && text.height > 0.0f ? text.height : std::max(1.0f, text.size);
+    text.ink = SkRect::MakeXYWH(-w / 2, -h / 2, w, h);
     EachGlyph(text, [&](const SkFont& font, SkGlyphID glyph, float x, float y) {
         SkRect bounds;
         font.getBounds({&glyph, 1}, {&bounds, 1}, nullptr);
-        text.ink.join(bounds.makeOffset(x, y));
+        const SkRect at = bounds.makeOffset(x, y);
+        if (at.isFinite() && !at.isEmpty()) text.ink.join(at);
     });
     return text.ink;
 }

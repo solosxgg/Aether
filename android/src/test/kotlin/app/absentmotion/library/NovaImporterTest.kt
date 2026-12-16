@@ -264,4 +264,88 @@ class NovaImporterTest {
         assertTrue(report.sections.any { it.first == txt(R.string.library_report_cannot_run) })
         assertTrue(report.sections.any { it.first == txt(R.string.library_report_media) })
     }
+
+    @Test fun importsNovaTextLayerWithXmlEffectsAndFallbackFont() {
+        val projectJson = """
+        {
+          "name": "Wizard Text Test",
+          "width": 1080,
+          "height": 1080,
+          "fpsNumerator": 60,
+          "fpsDenominator": 1,
+          "durationUs": 2766667,
+          "background": [0.0, 0.0, 0.0, 1.0],
+          "layers": [
+            {
+              "id": "wiz1",
+              "name": "WIZARD AMZ",
+              "startUs": 766667,
+              "endUs": 2766667,
+              "visible": true,
+              "locked": false,
+              "blendMode": 0,
+              "content": {
+                "kind": "text",
+                "text": "WIZARD AMZ",
+                "fontSize": {"kind": "FLOAT", "staticValue": [96.0], "keys": []},
+                "fontFamily": "arquivo:/data/user/0/com.novavision.editor.apk/files/fontes/Helvetica-Bold.ttf",
+                "alignment": "CENTER",
+                "color": {"kind": "COLOR", "staticValue": [1.0, 1.0, 1.0, 1.0], "keys": []},
+                "letterSpacing": {"kind": "FLOAT", "staticValue": [0.0], "keys": []},
+                "lineHeight": {"kind": "FLOAT", "staticValue": [1.15], "keys": []}
+              },
+              "transform": {
+                "position": {"kind": "VEC2", "staticValue": [0.0, -25.69], "keys": []},
+                "scale": {"kind": "VEC2", "staticValue": [1.22, 1.22], "keys": []},
+                "rotation": {"kind": "ANGLE", "staticValue": [0.0], "keys": []},
+                "opacity": {"kind": "FLOAT", "staticValue": [1.0], "keys": []}
+              },
+              "effects": [
+                {"manifestId": "nova.effect.stextureplasma", "enabled": true, "values": {"glowBrightness": {"kind": "FLOAT", "staticValue": [3.86], "keys": []}}},
+                {"manifestId": "nova.effect.pedg", "enabled": true, "values": {"radius": {"kind": "FLOAT", "staticValue": [500.0], "keys": []}, "exposure": {"kind": "FLOAT", "staticValue": [0.3], "keys": []}}},
+                {"manifestId": "nova.effect.turbulentdisplace", "enabled": true, "values": {"quantidade": {"kind": "FLOAT", "staticValue": [54.1], "keys": []}, "tamanho": {"kind": "FLOAT", "staticValue": [100.0], "keys": []}}},
+                {"manifestId": "nova.effect.aedropshadow", "enabled": true, "values": {"shadowDistance": {"kind": "FLOAT", "staticValue": [10.0], "keys": []}, "softness": {"kind": "FLOAT", "staticValue": [30.0], "keys": []}}},
+                {"manifestId": "nova.effect.aeopticalflares", "enabled": true, "values": {"brightness": {"kind": "FLOAT", "staticValue": [283.1], "keys": []}, "renderMode": {"kind": "INT", "staticValue": [0.0], "keys": []}}},
+                {"manifestId": "nova.effect.fractalnoise", "enabled": true, "values": {"contrast": {"kind": "FLOAT", "staticValue": [6.0], "keys": []}}},
+                {"manifestId": "nova.effect.ae4colorgradient", "enabled": true, "values": {"blend": {"kind": "FLOAT", "staticValue": [100.0], "keys": []}, "blendingMode": {"kind": "INT", "staticValue": [0.0], "keys": []}}},
+                {"manifestId": "nova.effect.plasma", "enabled": true, "values": {"scale": {"kind": "FLOAT", "staticValue": [40.0], "keys": []}}},
+                {"manifestId": "nova.effect.bccprism", "enabled": true, "values": {"sampleCount": {"kind": "FLOAT", "staticValue": [199.0], "keys": []}, "prismAmount": {"kind": "FLOAT", "staticValue": [100.0], "keys": []}}}
+              ]
+            }
+          ]
+        }
+        """.trimIndent()
+        val archive = zip(listOf("nova-project" to ByteArray(0), "projeto.json" to projectJson.toByteArray()))
+        val store = ProjectStore(tmp.newFolder())
+        val supported = setOf(
+            "nova.effect.stextureplasma",
+            "nova.effect.pedg",
+            "nova.effect.turbulentdisplace",
+            "nova.effect.aedropshadow",
+            "nova.effect.aeopticalflares",
+            "nova.effect.fractalnoise",
+            "nova.effect.ae4colorgradient",
+            "nova.effect.plasma",
+            "nova.effect.bccprism",
+        )
+        val importer = Importer(
+            store,
+            exists = { true },
+            canRun = { it in supported },
+            hasFont = { false },
+        )
+        val report = importer.import { ByteArrayInputStream(archive) }.single()
+        val scene = store.load(report.id)!!.node
+        val wiz = scene.children.first { it["label"] == "WIZARD AMZ" }
+        assertEquals("color", wiz["fillType"])
+        assertEquals("pixel", wiz["textMetrics"])
+        assertEquals("32.000000", wiz["size"])
+        assertEquals("1080", wiz["wrapWidth"])
+        assertEquals("imported?name=Helvetica-Bold.ttf", wiz["font"])
+        assertEquals("WIZARD AMZ", wiz.child("content")?.text)
+        assertEquals("#ffffffff", wiz.child("fillColor")?.get("value"))
+        val fxIds = wiz.children.filter { it.name == "effect" }.mapNotNull { it["id"] }
+        assertTrue(supported.all { it in fxIds })
+        assertFalse(report.sections.any { it.first == txt(R.string.library_report_cannot_run) })
+    }
 }
