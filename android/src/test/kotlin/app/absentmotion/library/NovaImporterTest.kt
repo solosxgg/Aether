@@ -348,4 +348,71 @@ class NovaImporterTest {
         assertTrue(supported.all { it in fxIds })
         assertFalse(report.sections.any { it.first == txt(R.string.library_report_cannot_run) })
     }
+
+    @Test fun extractsEmbeddedNlutForMblooksLutWithoutWarnings() {
+        val header = java.nio.ByteBuffer.allocate(44 + 2 * 2 * 2 * 12).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        header.put(byteArrayOf('N'.code.toByte(), 'L'.code.toByte(), 'U'.code.toByte(), 'T'.code.toByte()))
+        header.putInt(2)
+        header.putInt(3)
+        header.putInt(2)
+        header.putInt(4)
+        header.putFloat(0f).putFloat(0f).putFloat(0f)
+        header.putFloat(1f).putFloat(1f).putFloat(1f)
+        for (b in 0..1) for (g in 0..1) for (r in 0..1) header.putFloat(r.toFloat()).putFloat(g.toFloat()).putFloat(b.toFloat())
+        val nlutBase64 = java.util.Base64.getEncoder().encodeToString(header.array())
+        val projectJson = """
+        {
+          "name": "LutTest",
+          "width": 1080,
+          "height": 1920,
+          "fpsNumerator": 30,
+          "fpsDenominator": 1,
+          "durationUs": 1000000,
+          "background": [0.0, 0.0, 0.0, 1.0],
+          "layers": [
+            {
+              "id": "adj1",
+              "name": "ColorGrade",
+              "startUs": 0,
+              "endUs": 1000000,
+              "visible": true,
+              "locked": false,
+              "blendMode": 0,
+              "content": {"kind": "adjustment"},
+              "transform": {},
+              "effects": [
+                {
+                  "manifestId": "nova.effect.mblooks.lut",
+                  "enabled": true,
+                  "values": {
+                    "menu": {"kind": "INT", "staticValue": [0.0], "keys": []},
+                    "strength": {"kind": "FLOAT", "staticValue": [85.0], "keys": []}
+                  },
+                  "luts": {
+                    "lut": {"nome": "BlueUnity", "tamanho": 2, "dados": "$nlutBase64"}
+                  }
+                }
+              ]
+            }
+          ]
+        }
+        """.trimIndent()
+        val archive = zip(listOf("nova-project" to ByteArray(0), "projeto.json" to projectJson.toByteArray()))
+        val store = ProjectStore(tmp.newFolder())
+        val supported = setOf("absent.backdrop", "nova.effect.mblooks.lut")
+        val importer = Importer(store, exists = { true }, canRun = { it in supported }, hasFont = { true })
+        val report = importer.import { ByteArrayInputStream(archive) }.single()
+        val scene = store.load(report.id)!!.node
+        val adj = scene.children.first { it["label"] == "ColorGrade" }
+        val lutFx = adj.children.first { it.name == "effect" && it["id"] == "nova.effect.mblooks.lut" }
+        val lutFileProp = lutFx.children.firstOrNull { it["name"] == "lutFile" }
+        assertNotNull(lutFileProp)
+        val extracted = java.io.File(lutFileProp!!["value"]!!)
+        assertTrue(extracted.isFile)
+        assertTrue(extracted.name.endsWith(".nlut"))
+        assertEquals(header.capacity().toLong(), extracted.length())
+        assertEquals("85.000000", lutFx.children.first { it["name"] == "strength" }["value"])
+        assertEquals(null, report.sections.firstOrNull { it.first == txt(R.string.library_report_unknown) })
+        assertEquals(null, report.sections.firstOrNull { it.first == txt(R.string.library_report_cannot_run) })
+    }
 }

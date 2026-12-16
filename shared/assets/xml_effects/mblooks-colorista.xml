@@ -309,9 +309,11 @@ float evalCurve(float x, float cCon, float cSh, float cMi, float cHi,
     else if (y < 0.75) y = mix(p2, p3, smoothstep(0.5, 0.75, y));
     else y = mix(p3, p4, smoothstep(0.75, 1.0, y));
 
-    float shW = pow(1.0 - clamp(x, 0.0, 1.0), 2.0);
-    float hiW = pow(clamp(x, 0.0, 1.0), 2.0);
-    float miW = 4.0 * clamp(x, 0.0, 1.0) * (1.0 - clamp(x, 0.0, 1.0));
+    float omx = 1.0 - clamp(x, 0.0, 1.0);
+    float cx = clamp(x, 0.0, 1.0);
+    float shW = omx * omx;
+    float hiW = cx * cx;
+    float miW = 4.0 * cx * omx;
     y += cSh * 0.15 * shW + cMi * 0.15 * miW + cHi * 0.15 * hiW;
     if (abs(cCon) > 1e-4) {
         float k = cCon * 0.8;
@@ -325,18 +327,44 @@ float bandWeight(float hueDeg, float centerDeg, float widthDeg) {
     float d = abs(mod(hueDeg - centerDeg + 540.0, 360.0) - 180.0);
     return smoothstep(widthDeg, 0.0, d);
 }
+float evalMasterPoints(float x) {
+    int cnt = int(pointsMasterCount + 0.5);
+    if (cnt <= 0) return x;
+    float cx = clamp(x, 0.0, 1.0);
+    float xs[15] = float[15](pointsMasterX1, pointsMasterX2, pointsMasterX3, pointsMasterX4, pointsMasterX5,
+                            pointsMasterX6, pointsMasterX7, pointsMasterX8, pointsMasterX9, pointsMasterX10,
+                            pointsMasterX11, pointsMasterX12, pointsMasterX13, pointsMasterX14, pointsMasterX15);
+    float ys[15] = float[15](pointsMasterY1, pointsMasterY2, pointsMasterY3, pointsMasterY4, pointsMasterY5,
+                            pointsMasterY6, pointsMasterY7, pointsMasterY8, pointsMasterY9, pointsMasterY10,
+                            pointsMasterY11, pointsMasterY12, pointsMasterY13, pointsMasterY14, pointsMasterY15);
+    float prevX = 0.0;
+    float prevY = 0.0;
+    int limit = min(cnt, 15);
+    for (int i = 0; i < 15; i++) {
+        if (i >= limit) break;
+        float px = clamp(xs[i], prevX + 1e-4, 1.0);
+        float py = clamp(px + ys[i], 0.0, 1.0);
+        if (cx <= px) {
+            return mix(prevY, py, smoothstep(prevX, px, cx));
+        }
+        prevX = px;
+        prevY = py;
+    }
+    return mix(prevY, 1.0, smoothstep(prevX, 1.0, cx));
+}
 void main() {
     vec4 src = texture(inputImg, acScreenNorm);
-    vec3 c = src.rgb;
+    vec3 c = max(src.rgb, vec3(0.0));
 
     // 1. Exposure + Lift / Gamma / Gain wheels
     c *= exp2(exposure);
     vec3 lift = vec3(liftRed, liftGreen, liftBlue) - 1.0;
     vec3 gamma = max(vec3(gammaRed, gammaGreen, gammaBlue), vec3(0.05));
     vec3 gain = vec3(gainRed, gainGreen, gainBlue);
-    c = clamp(c + lift * 0.45 * (1.0 - clamp(c, 0.0, 1.0)), 0.0, 4.0);
-    c = pow(max(c, vec3(0.0)), 1.0 / gamma) * gain;
-    c = clamp(c, 0.0, 1.0);
+    c = max(c + lift * 0.45 * (1.0 - clamp(c, 0.0, 1.0)), vec3(0.0));
+    c = pow(max(c, vec3(1e-6)), 1.0 / gamma) * gain;
+    float hdrScale = max(1.0, max(c.r, max(c.g, c.b)));
+    c = clamp(c / hdrScale, 0.0, 1.0);
 
     // 2. Temperature & Tint (YUV Rec.709 offset)
     if (abs(temperature) > 1e-3 || abs(tint) > 1e-3) {
@@ -409,6 +437,12 @@ void main() {
         + satBySat6 * zoneW(curSat, 5.0 / 6.0, 1.0 / 6.0)
         + satBySat7 * zoneW(curSat, 6.0 / 6.0, 1.0 / 6.0);
     c = clamp(mix(vec3(lm), c, max(0.0, sLuma * sSat)), 0.0, 1.0);
+    if (pointsMasterCount >= 0.5) {
+        c.r = evalMasterPoints(c.r);
+        c.g = evalMasterPoints(c.g);
+        c.b = evalMasterPoints(c.b);
+    }
+    c *= hdrScale;
 
     fragColor = vec4(mix(src.rgb, c, clamp(strength * 0.01, 0.0, 1.0)), src.a);
 }

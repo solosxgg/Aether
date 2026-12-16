@@ -1342,12 +1342,28 @@ bool EngineImpl::moshFrame(const std::string& uri, int64_t layerId, int step, AH
 int EngineImpl::renderScene(Target* target, double timeMs, float scale, float dx, float dy,
                             uint32_t background, int64_t selectedId, int handles, const PreviewOptions& view) {
     return this->frame(target, 0, false, [&](SkCanvas* canvas) {
+        // Reconcile viewport transform against the live swapchain/surface dimensions on the actual GL draw frame
+        // so asynchronous SurfaceHolder.setFixedSize transitions never zoom or shrink for 1 frame.
+        PreviewOptions adjView = view;
+        float adjScale = scale;
+        float adjDx = dx;
+        float adjDy = dy;
+        if (view.surfaceWidth > 0 && target->width > 0) {
+            const float expectedWidth = std::max(1.0f, float(view.surfaceWidth) / std::max(1, view.pixelDivisor));
+            const float fix = float(target->width) / expectedWidth;
+            if (std::fabs(fix - 1.0f) > 0.002f) {
+                adjScale *= fix;
+                adjDx *= fix;
+                adjDy *= fix;
+                if (adjView.refPx > 0) adjView.refPx *= fix;
+            }
+        }
         const LayerEffects fx = this->layerEffects();
         const std::function<void()> settle = [this] { this->flushPartial(true); };
         SetFastShutterBlur(!fAccurateBlur);
         SetPreviewSettle(fAccurateBlur ? &settle : nullptr);
-        RenderPreview(canvas, target->width, target->height, fScene, timeMs, scale, dx, dy, background,
-                      selectedId, handles, view, fCameraView, this->pictures(), fx);
+        RenderPreview(canvas, target->width, target->height, fScene, timeMs, adjScale, adjDx, adjDy, background,
+                      selectedId, handles, adjView, fCameraView, this->pictures(), fx);
         SetPreviewSettle(nullptr);
         SetFastShutterBlur(false);
     }, timeMs);

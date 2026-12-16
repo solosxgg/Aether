@@ -212,20 +212,51 @@ float evalCurve(float x, float cCon, float cSh, float cMi, float cHi,
     else if (cx < 0.75) y = mix(k2, k3, smoothstep(0.5, 0.75, cx));
     else y = mix(k3, k4, smoothstep(0.75, 1.0, cx));
 
-    float shW = pow(1.0 - cx, 2.0);
-    float hiW = pow(cx, 2.0);
-    float miW = 4.0 * cx * (1.0 - cx);
+    float omx = 1.0 - cx;
+    float shW = omx * omx;
+    float hiW = cx * cx;
+    float miW = 4.0 * cx * omx;
     y += cSh * 0.16 * shW + cMi * 0.16 * miW + cHi * 0.16 * hiW;
     if (abs(cCon) > 1e-4) {
         y = clamp(y, 0.0, 1.0);
         float s = y - 0.5;
         y = 0.5 + s * (1.0 + cCon * 0.7 * (1.0 - 4.0 * s * s));
     }
-    return clamp(y, 0.0, 1.0);
+    y = clamp(y, 0.0, 1.0);
+    return x > 1.0 ? y + (x - 1.0) : y;
 }
+
+float evalMasterPoints(float x) {
+    int cnt = int(pointsMasterCount + 0.5);
+    if (cnt <= 0) return x;
+    float cx = clamp(x, 0.0, 1.0);
+    float xs[15] = float[15](pointsMasterX1, pointsMasterX2, pointsMasterX3, pointsMasterX4, pointsMasterX5,
+                            pointsMasterX6, pointsMasterX7, pointsMasterX8, pointsMasterX9, pointsMasterX10,
+                            pointsMasterX11, pointsMasterX12, pointsMasterX13, pointsMasterX14, pointsMasterX15);
+    float ys[15] = float[15](pointsMasterY1, pointsMasterY2, pointsMasterY3, pointsMasterY4, pointsMasterY5,
+                            pointsMasterY6, pointsMasterY7, pointsMasterY8, pointsMasterY9, pointsMasterY10,
+                            pointsMasterY11, pointsMasterY12, pointsMasterY13, pointsMasterY14, pointsMasterY15);
+    float prevX = 0.0;
+    float prevY = 0.0;
+    int limit = min(cnt, 15);
+    for (int i = 0; i < 15; i++) {
+        if (i >= limit) break;
+        float px = clamp(xs[i], prevX + 1e-4, 1.0);
+        float py = clamp(px + ys[i], 0.0, 1.0);
+        if (cx <= px) {
+            float u = smoothstep(prevX, px, cx);
+            return mix(prevY, py, u) + (x > 1.0 ? (x - 1.0) : 0.0);
+        }
+        prevX = px;
+        prevY = py;
+    }
+    float u = smoothstep(prevX, 1.0, cx);
+    return mix(prevY, 1.0, u) + (x > 1.0 ? (x - 1.0) : 0.0);
+}
+
 void main() {
     vec4 src = texture(inputImg, acScreenNorm);
-    vec3 c = src.rgb;
+    vec3 c = max(src.rgb, vec3(0.0));
     c.r = evalCurve(c.r, redContrast, redShadows, redMidtones, redHighlights,
                     redPoint1, redPoint2, redPoint3, redPoint4, redPoint5);
     c.g = evalCurve(c.g, greenContrast, greenShadows, greenMidtones, greenHighlights,
@@ -238,6 +269,11 @@ void main() {
                     masterPoint1, masterPoint2, masterPoint3, masterPoint4, masterPoint5);
     c.b = evalCurve(c.b, masterContrast, masterShadows, masterMidtones, masterHighlights,
                     masterPoint1, masterPoint2, masterPoint3, masterPoint4, masterPoint5);
+    if (pointsMasterCount >= 0.5) {
+        c.r = evalMasterPoints(c.r);
+        c.g = evalMasterPoints(c.g);
+        c.b = evalMasterPoints(c.b);
+    }
     fragColor = vec4(c, src.a);
 }
     ]]></shader>

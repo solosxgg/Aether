@@ -304,9 +304,12 @@
     <string name="settings_level_low">Low</string>
     <string name="settings_level_high">High</string>
     <string name="settings_level_ultra">Ultra</string>
+    <string name="settings_preview_auto">Auto</string>
     <string name="settings_preview_full">Full</string>
     <string name="settings_preview_half">Half</string>
     <string name="settings_preview_quarter">Quarter</string>
+    <string name="preview_auto_scaled">Auto · %1$d%%</string>
+    <string name="a11y_preview_quality">Preview quality</string>
     <string name="settings_import_theme">Import theme file…</string>
     <string name="settings_theme_read_failed">Could not read this file</string>
     <string name="settings_theme_open_failed">Could not open this file</string>

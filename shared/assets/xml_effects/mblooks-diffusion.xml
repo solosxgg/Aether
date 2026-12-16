@@ -52,17 +52,17 @@
     <shader><![CDATA[
 vec3 toLin(vec3 c) {
     c = max(c, vec3(0.0));
-    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)), step(vec3(0.04045), c));
 }
 vec3 toSrgb(vec3 c) {
     c = max(c, vec3(0.0));
-    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+    return max(mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), vec3(0.0));
 }
 
 void main() {
     vec4 src = texture(inputImg, acScreenNorm);
     vec3 base = toLin(src.rgb);
-    float k = highlightBias >= 0.0 ? (1.0 + highlightBias * 2.0) : (1.0 / max(1.0 - highlightBias * 2.0, 0.1));
+    float k = highlightBias >= 0.0 ? (1.0 + highlightBias) : (1.0 / max(1.0 - highlightBias, 0.1));
     float rad = size * 0.0012;
     vec3 blurSum = vec3(0.0);
     float wSum = 0.0;
@@ -71,20 +71,22 @@ void main() {
         float ring = 0.35 + 0.65 * (float(i / 3) / 3.0);
         vec2 off = vec2(cos(ang), sin(ang) * acAspect) * rad * ring;
         vec4 s = texture(inputImg, clamp(acScreenNorm + off, 0.0, 1.0));
-        vec3 sl = pow(max(toLin(s.rgb), vec3(0.0)), vec3(k));
+        vec3 sl = pow(max(toLin(s.rgb), vec3(1e-6)), vec3(k));
         float w = (1.1 - 0.5 * ring) * s.a;
         blurSum += sl * w;
         wSum += w;
     }
-    vec3 blur = wSum > 1e-5 ? blurSum / wSum : pow(max(base, vec3(0.0)), vec3(k));
+    vec3 blur = wSum > 1e-5 ? blurSum / wSum : pow(max(base, vec3(1e-6)), vec3(k));
     float hlThresh = clamp(highlightsOnly * 0.01, 0.0, 1.0);
-    vec3 blurContrast = max((blur - vec3(0.7 * hlThresh)) * 1.35 + vec3(0.7 * hlThresh), vec3(0.0));
+    vec3 pBlur = pow(max(blur, vec3(1e-6)), vec3(1.0 + hlThresh));
+    vec3 blurContrast = max((pBlur - vec3(0.7 * hlThresh)) * 1.15 + vec3(0.7 * hlThresh), vec3(0.0));
     vec3 tintedBlur = blurContrast * vec3(tintRed, tintGreen, tintBlue);
     float gAmt = clamp(grade / 6.0, 0.0, 1.0);
     float glowAmt = clamp(glow * 0.01, 0.0, 1.0);
-    vec3 pBase = pow(max(base, vec3(0.0)), vec3(k));
-    vec3 diffused = pBase * (1.0 - gAmt * 0.35 * (1.0 - glowAmt)) + tintedBlur * gAmt * (0.5 + 0.9 * glowAmt);
-    vec3 outLin = pow(max(diffused, vec3(0.0)), vec3(1.0 / k)) * exp2(exposureCompensation);
+    vec3 pBase = pow(max(base, vec3(1e-6)), vec3(k));
+    vec3 atten = mix(vec3(1.0 - gAmt * (1.0 - glowAmt)), vec3(1.0), clamp(pBlur, 0.0, 1.0));
+    vec3 diffused = pBase * atten + tintedBlur * gAmt * (0.35 + 0.45 * glowAmt);
+    vec3 outLin = pow(max(diffused, vec3(1e-6)), vec3(1.0 / k)) * exp2(exposureCompensation);
     fragColor = vec4(toSrgb(outLin), src.a);
 }
     ]]></shader>

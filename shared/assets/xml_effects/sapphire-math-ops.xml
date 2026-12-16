@@ -161,7 +161,8 @@ void main() {
     } else if (operation == 2) {    // Multiply
         d = i1 * i2;
     } else if (operation == 3) {    // Divide
-        d = i1 / i2;
+        vec4 safeI2 = mix(i2, vec4(1.0), equal(i2, vec4(0.0)));
+        d = mix(i1 / safeI2, vec4(0.0), equal(i2, vec4(0.0)));
     } else if (operation == 4) {    // Screen
         d = i1 + i2 - i1 * i2;
     } else if (operation == 5) {    // Average

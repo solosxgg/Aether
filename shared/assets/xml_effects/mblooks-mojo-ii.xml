@@ -44,11 +44,11 @@
     <shader><![CDATA[
 vec3 toLin(vec3 c) {
     c = max(c, vec3(0.0));
-    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), c));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)), step(vec3(0.04045), c));
 }
 vec3 toSrgb(vec3 c) {
     c = max(c, vec3(0.0));
-    return clamp(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+    return clamp(mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
 }
 
 vec3 rgb2hsv(vec3 c) {
@@ -69,6 +69,8 @@ void main() {
     vec3 c = src.rgb;
     if (abs(exposure) > 1e-4) {
         c = toSrgb(toLin(c) * exp2(exposure));
+    } else {
+        c = clamp(c, 0.0, 1.0);
     }
     // Cool/Warm & Green/Magenta WB
     if (abs(coolWarm) > 1e-3 || abs(greenMagenta) > 1e-3) {
@@ -115,7 +117,8 @@ void main() {
     if (abs(pn) > 1e-4) {
         float g = pn >= 0.0 ? (1.0 + pn) : (1.0 / max(1.0 - pn, 0.2));
         vec3 s = splitCol - 0.5;
-        splitCol = clamp(0.5 + sign(s) * pow(abs(s) * 2.0, vec3(1.0 / g)) * 0.5, 0.0, 1.0);
+        vec3 absS = max(abs(s) * 2.0, vec3(1e-6));
+        splitCol = clamp(0.5 + sign(s) * pow(absS, vec3(1.0 / g)) * 0.5, 0.0, 1.0);
     }
 
     // Fade (black lift)

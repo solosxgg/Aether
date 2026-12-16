@@ -228,11 +228,17 @@ void RenderPreview(SkCanvas* canvas, int width, int height, const Scene& scene, 
             canvas->restore();
         }
         const LayerEffects& fx = effects;
+        const float autoScale = (view.renderScale > 0.05f && view.renderScale < 0.99f) ? view.renderScale : 1.0f;
+        const int autoW = std::max(1, (int)lroundf(width * autoScale));
+        const int autoH = std::max(1, (int)lroundf(height * autoScale));
+        const bool dynamicScale = !pixelArt && autoScale < 0.99f && autoW < width && autoH < height;
         sk_sp<SkSurface> buffer;
         if (pixelArt) {
             buffer = canvas->makeSurface(canvas->imageInfo().makeWH(bufferW, bufferH));
+        } else if (dynamicScale) {
+            buffer = canvas->makeSurface(canvas->imageInfo().makeWH(autoW, autoH));
         }
-        if (buffer) {
+        if (buffer && pixelArt) {
             const float kx = (float)bufferW / width, ky = (float)bufferH / height;
             SkCanvas* small = buffer->getCanvas();
             small->clear(SK_ColorTRANSPARENT);
@@ -241,6 +247,15 @@ void RenderPreview(SkCanvas* canvas, int width, int height, const Scene& scene, 
             drawScene(small, &fx);
             canvas->drawImageRect(buffer->makeImageSnapshot(), SkRect::MakeWH((float)width, (float)height),
                                   SkSamplingOptions(SkFilterMode::kNearest));
+        } else if (buffer && dynamicScale) {
+            const float kx = (float)autoW / width, ky = (float)autoH / height;
+            SkCanvas* small = buffer->getCanvas();
+            small->clear(SK_ColorTRANSPARENT);
+            small->translate(dx * kx, dy * ky);
+            small->scale(scale * kx, scale * ky);
+            drawScene(small, &fx);
+            canvas->drawImageRect(buffer->makeImageSnapshot(), SkRect::MakeWH((float)width, (float)height),
+                                  SkSamplingOptions(SkFilterMode::kLinear));
         } else {
             canvas->save();
             canvas->translate(dx, dy);

@@ -30,6 +30,8 @@ import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
 import java.net.URLDecoder
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -239,6 +241,28 @@ internal object NovaImporter {
                 return importedXml
             }
 
+            val lutFiles = HashMap<String, File>()
+            fun extractLut(lutObj: JSONObject): String? {
+                val rawB64 = lutObj.optStr("dados").trim()
+                if (rawB64.isEmpty()) return null
+                val bytes = runCatching { Base64.getDecoder().decode(rawB64) }.getOrNull() ?: return null
+                if (bytes.size < 16) return null
+                val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+                val hex = digest.take(8).joinToString("") { "%02x".format(it) }
+                val isNlut = bytes.size >= 44 && bytes[0] == 'N'.code.toByte() && bytes[1] == 'L'.code.toByte() &&
+                    bytes[2] == 'U'.code.toByte() && bytes[3] == 'T'.code.toByte()
+                val ext = if (isNlut) "nlut" else "cube"
+                val cacheKey = "$hex.$ext"
+                val file = lutFiles.getOrPut(cacheKey) {
+                    val target = File(mediaDir, freeName("lut_$hex.$ext"))
+                    target.parentFile?.mkdirs()
+                    target.writeBytes(bytes)
+                    written += target
+                    target
+                }
+                return file.absolutePath
+            }
+
             fun convertLayers(items: List<JSONObject>, timeOffsetMs: Int, maskGroup: Boolean): List<XmlNode> {
                 val siblingIds = HashMap<String, Long>()
                 for (item in items) {
@@ -285,7 +309,7 @@ internal object NovaImporter {
                         if (hasParent) 0f else sceneH / 2f,
                     )
 
-                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog)
+                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog) { obj -> extractLut(obj) }
 
                     val attrs = linkedMapOf(
                         "id" to "$layerId",
@@ -827,7 +851,12 @@ internal object NovaImporter {
         })
     }
 
-    private fun convertEffects(arr: JSONArray?, durUs: Long, catalog: app.absentmotion.effects.EffectCatalog?): List<XmlNode> {
+    private fun convertEffects(
+        arr: JSONArray?,
+        durUs: Long,
+        catalog: app.absentmotion.effects.EffectCatalog?,
+        extractLut: (JSONObject) -> String? = { null },
+    ): List<XmlNode> {
         if (arr == null || arr.length() == 0) return emptyList()
         val out = ArrayList<XmlNode>(arr.length())
         for (i in 0 until arr.length()) {
@@ -858,6 +887,16 @@ internal object NovaImporter {
                     val defParam = def?.params?.firstOrNull { it.id == key }
                     if (def != null && defParam == null && (key in setOf("fxBlendMode", "fxMix") || rawId != mappedId)) continue
                     props += convertEffectParam(key, paramObj, defParam, durUs)
+                }
+            }
+
+            ef.optJSONObject("luts")?.let { lutsObj ->
+                val lutKeys = lutsObj.keys()
+                while (lutKeys.hasNext()) {
+                    val lutKey = lutKeys.next()
+                    val lutObj = lutsObj.optJSONObject(lutKey) ?: continue
+                    val path = extractLut(lutObj) ?: continue
+                    props += XmlNode("property", linkedMapOf("name" to "${lutKey}File", "type" to "string", "value" to path))
                 }
             }
 

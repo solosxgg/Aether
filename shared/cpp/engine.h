@@ -27,6 +27,8 @@ struct PreviewOptions {
     std::vector<int64_t> ids;
     std::vector<SnapGuide> guides;
     float refPx = 0;
+    int surfaceWidth = 0;
+    float renderScale = 1.0f;
 };
 
 struct Target;

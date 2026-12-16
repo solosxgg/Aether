@@ -31,7 +31,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <mutex>
+#include <sys/stat.h>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -310,6 +312,15 @@ constexpr size_t kMaxFxCacheEntries = 8;
 constexpr size_t kMaxHistoryFramesPerEntry = 16;
 constexpr size_t kMaxCachedPrograms = 48;
 constexpr size_t kMaxTotalProgramEntries = 96;
+constexpr size_t kMaxLut3DCacheBytes = 8u * 1024u * 1024u;
+constexpr size_t kMaxLut3DCacheEntries = 16;
+
+struct Lut3DCacheEntry {
+    GLuint tex = 0;
+    int size = 0;
+    size_t byteSize = 0;
+    uint64_t lastUsedSeq = 0;
+};
 
 struct GlRunnerState {
     std::mutex mutex;
@@ -321,6 +332,10 @@ struct GlRunnerState {
     GLint premulTexLoc = -1;
     GLuint copyProg = 0;
     GLint copyTexLoc = -1;
+    GLuint looksBlendProg = 0;
+    GLint looksBlendEntryLoc = -1;
+    GLint looksBlendCurLoc = -1;
+    GLint looksBlendStrengthLoc = -1;
     GLuint whiteFallbackTex = 0;
     GLuint transparentFallbackTex = 0;
     GLuint noiseFallbackTex = 0;
@@ -328,6 +343,9 @@ struct GlRunnerState {
     GLuint lutFallback3DTex = 0;
     GLuint nodeGrading3DTex = 0;
     std::string nodeGrading3DKey;
+    std::unordered_map<std::string, Lut3DCacheEntry> lut3DCache;
+    size_t lut3DCacheBytes = 0;
+    uint64_t lut3DCacheSeq = 0;
     std::unordered_map<int, GLuint> procTexs;
     std::unordered_map<std::string, std::unique_ptr<CachedProgram>> programs;
     uint64_t programSeq = 0;
@@ -544,6 +562,11 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
             st.nodeGrading3DTex = 0;
             st.nodeGrading3DKey.clear();
         }
+        for (auto& kv : st.lut3DCache) {
+            if (kv.second.tex != 0) glDeleteTextures(1, &kv.second.tex);
+        }
+        st.lut3DCache.clear();
+        st.lut3DCacheBytes = 0;
     }
     glReleaseShaderCompiler();
 }
@@ -576,9 +599,15 @@ void DestroyStateResources(GlRunnerState& st) {
         st.nodeGrading3DTex = 0;
         st.nodeGrading3DKey.clear();
     }
+    for (auto& kv : st.lut3DCache) {
+        if (kv.second.tex != 0) glDeleteTextures(1, &kv.second.tex);
+    }
+    st.lut3DCache.clear();
+    st.lut3DCacheBytes = 0;
     if (st.unpremulProg != 0) { glDeleteProgram(st.unpremulProg); st.unpremulProg = 0; }
     if (st.premulProg != 0) { glDeleteProgram(st.premulProg); st.premulProg = 0; }
     if (st.copyProg != 0) { glDeleteProgram(st.copyProg); st.copyProg = 0; }
+    if (st.looksBlendProg != 0) { glDeleteProgram(st.looksBlendProg); st.looksBlendProg = 0; }
     if (st.whiteFallbackTex != 0) { glDeleteTextures(1, &st.whiteFallbackTex); st.whiteFallbackTex = 0; }
     if (st.transparentFallbackTex != 0) { glDeleteTextures(1, &st.transparentFallbackTex); st.transparentFallbackTex = 0; }
     if (st.noiseFallbackTex != 0) { glDeleteTextures(1, &st.noiseFallbackTex); st.noiseFallbackTex = 0; }
@@ -659,6 +688,9 @@ out vec4 fragColor;
 uniform sampler2D uTex;
 void main() {
     vec4 c = texture(uTex, acScreenNorm);
+    c = mix(c, vec4(0.0), isnan(c));
+    c = mix(c, vec4(0.0), isinf(c));
+    c = clamp(c, 0.0, 1.0);
     fragColor = vec4(c.rgb * c.a, c.a);
 }
 )";
@@ -670,6 +702,34 @@ out vec4 fragColor;
 uniform sampler2D uTex;
 void main() {
     fragColor = texture(uTex, acScreenNorm);
+}
+)";
+
+const char* kLooksBlendFrag = R"(#version 300 es
+precision highp float;
+in vec2 acScreenNorm;
+out vec4 fragColor;
+uniform sampler2D uEntry;
+uniform sampler2D uCur;
+uniform float uStrength;
+vec3 toLin(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return clamp(mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 0.0, 1.0);
+}
+void main() {
+    vec4 a = texture(uEntry, acScreenNorm);
+    vec4 b = texture(uCur, acScreenNorm);
+    a = mix(a, vec4(0.0), isnan(a));
+    a = mix(a, vec4(0.0), isinf(a));
+    b = mix(b, vec4(0.0), isnan(b));
+    b = mix(b, vec4(0.0), isinf(b));
+    float s = clamp(uStrength, 0.0, 1.0);
+    vec3 outLin = mix(toLin(a.rgb), toLin(b.rgb), s);
+    fragColor = vec4(toSrgb(outLin), clamp(mix(a.a, b.a, s), 0.0, 1.0));
 }
 )";
 
@@ -772,6 +832,13 @@ bool EnsureCommonResources(GlRunnerState& st) {
         st.copyProg = LinkProgram(kFullscreenVert, kCopyFrag, "copy");
         if (!st.copyProg) return false;
         st.copyTexLoc = glGetUniformLocation(st.copyProg, "uTex");
+    }
+    if (!st.looksBlendProg) {
+        st.looksBlendProg = LinkProgram(kFullscreenVert, kLooksBlendFrag, "looksBlend");
+        if (!st.looksBlendProg) return false;
+        st.looksBlendEntryLoc = glGetUniformLocation(st.looksBlendProg, "uEntry");
+        st.looksBlendCurLoc = glGetUniformLocation(st.looksBlendProg, "uCur");
+        st.looksBlendStrengthLoc = glGetUniformLocation(st.looksBlendProg, "uStrength");
     }
     if (!st.whiteFallbackTex) {
         const uint8_t whitePx[4] = {255, 255, 255, 255};
@@ -2333,9 +2400,9 @@ void ReleaseAllBuffers(GlRunnerState& st) {
     EvictIdlePoolToBudget(st, kMaxPoolBytes, kMaxIdlePoolEntries);
 }
 
-void ReleaseUnusedChainBuffers(GlRunnerState& st, const TexBuffer* keepA, const TexBuffer* keepB) {
+void ReleaseUnusedChainBuffers(GlRunnerState& st, const TexBuffer* keepA, const TexBuffer* keepB, const TexBuffer* keepC = nullptr) {
     for (auto& b : st.pool) {
-        if (b->inUse && b.get() != keepA && b.get() != keepB) {
+        if (b->inUse && b.get() != keepA && b.get() != keepB && b.get() != keepC) {
             b->inUse = false;
         }
     }
@@ -3756,6 +3823,192 @@ GLuint GetOrBakeNodeGrading3D(
     return st.nodeGrading3DTex;
 }
 
+uint32_t ReadU32LE(const uint8_t* p) {
+    uint32_t v = 0;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+float ReadF32LE(const uint8_t* p) {
+    float v = 0.0f;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+void EvictLut3DCacheIfNeeded(GlRunnerState& st) {
+    while (st.lut3DCache.size() >= kMaxLut3DCacheEntries || st.lut3DCacheBytes > kMaxLut3DCacheBytes) {
+        auto victim = st.lut3DCache.end();
+        uint64_t bestSeq = UINT64_MAX;
+        for (auto it = st.lut3DCache.begin(); it != st.lut3DCache.end(); ++it) {
+            if (it->second.lastUsedSeq < bestSeq) {
+                bestSeq = it->second.lastUsedSeq;
+                victim = it;
+            }
+        }
+        if (victim == st.lut3DCache.end()) break;
+        if (victim->second.tex != 0) glDeleteTextures(1, &victim->second.tex);
+        st.lut3DCacheBytes -= std::min(st.lut3DCacheBytes, victim->second.byteSize);
+        st.lut3DCache.erase(victim);
+    }
+}
+
+bool ParseNlutBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector<uint8_t>& outRgba) {
+    if (bytes.size() < 44 || std::memcmp(bytes.data(), "NLUT", 4) != 0) return false;
+    const uint32_t dims = ReadU32LE(bytes.data() + 8);
+    const uint32_t size = ReadU32LE(bytes.data() + 12);
+    if (dims != 3 || size < 2 || size > 128) return false;
+    const size_t totalEntries = static_cast<size_t>(size) * size * size;
+    const size_t needed = 44 + totalEntries * 3 * sizeof(float);
+    if (bytes.size() < needed) return false;
+    float domMin[3] = {ReadF32LE(bytes.data() + 20), ReadF32LE(bytes.data() + 24), ReadF32LE(bytes.data() + 28)};
+    float domMax[3] = {ReadF32LE(bytes.data() + 32), ReadF32LE(bytes.data() + 36), ReadF32LE(bytes.data() + 40)};
+    for (int c = 0; c < 3; ++c) {
+        if (!std::isfinite(domMin[c])) domMin[c] = 0.0f;
+        if (!std::isfinite(domMax[c]) || domMax[c] <= domMin[c]) domMax[c] = domMin[c] + 1.0f;
+    }
+    outRgba.resize(totalEntries * 4);
+    const uint8_t* ptr = bytes.data() + 44;
+    for (size_t i = 0; i < totalEntries; ++i) {
+        for (int c = 0; c < 3; ++c) {
+            float v = ReadF32LE(ptr + (i * 3 + static_cast<size_t>(c)) * 4);
+            if (!std::isfinite(v)) v = 0.0f;
+            const float norm = std::clamp((v - domMin[c]) / (domMax[c] - domMin[c]), 0.0f, 1.0f);
+            outRgba[i * 4 + static_cast<size_t>(c)] = static_cast<uint8_t>(std::lround(norm * 255.0f));
+        }
+        outRgba[i * 4 + 3] = 255;
+    }
+    outSize = static_cast<int>(size);
+    return true;
+}
+
+bool ParseCubeBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector<uint8_t>& outRgba) {
+    std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    int lutSize = 0;
+    float domMin[3] = {0.0f, 0.0f, 0.0f};
+    float domMax[3] = {1.0f, 1.0f, 1.0f};
+    std::vector<float> values;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t nl = text.find('\n', pos);
+        if (nl == std::string::npos) nl = text.size();
+        std::string line = TrimStr(text.data() + pos, nl - pos);
+        pos = nl + 1;
+        if (line.empty() || line[0] == '#') continue;
+        if (line.rfind("LUT_3D_SIZE", 0) == 0) {
+            lutSize = static_cast<int>(std::strtol(line.c_str() + 11, nullptr, 10));
+            if (lutSize < 2 || lutSize > 128) return false;
+            values.reserve(static_cast<size_t>(lutSize) * lutSize * lutSize * 3);
+            continue;
+        }
+        if (line.rfind("DOMAIN_MIN", 0) == 0) {
+            const char* p = line.c_str() + 10;
+            for (int c = 0; c < 3; ++c) {
+                char* end = nullptr;
+                float v = std::strtof(p, &end);
+                if (end != p && std::isfinite(v)) domMin[c] = v;
+                p = end;
+            }
+            continue;
+        }
+        if (line.rfind("DOMAIN_MAX", 0) == 0) {
+            const char* p = line.c_str() + 10;
+            for (int c = 0; c < 3; ++c) {
+                char* end = nullptr;
+                float v = std::strtof(p, &end);
+                if (end != p && std::isfinite(v)) domMax[c] = v;
+                p = end;
+            }
+            continue;
+        }
+        if (std::isalpha(static_cast<unsigned char>(line[0]))) continue;
+        const char* p = line.c_str();
+        float rgb[3] = {0.0f, 0.0f, 0.0f};
+        int parsed = 0;
+        while (parsed < 3 && *p) {
+            char* end = nullptr;
+            float v = std::strtof(p, &end);
+            if (end == p || !std::isfinite(v)) break;
+            rgb[parsed++] = v;
+            p = end;
+        }
+        if (parsed == 3) {
+            values.push_back(rgb[0]);
+            values.push_back(rgb[1]);
+            values.push_back(rgb[2]);
+        }
+    }
+    if (lutSize < 2) return false;
+    const size_t totalEntries = static_cast<size_t>(lutSize) * lutSize * lutSize;
+    if (values.size() < totalEntries * 3) return false;
+    for (int c = 0; c < 3; ++c) {
+        if (domMax[c] <= domMin[c]) domMax[c] = domMin[c] + 1.0f;
+    }
+    outRgba.resize(totalEntries * 4);
+    for (size_t i = 0; i < totalEntries; ++i) {
+        for (int c = 0; c < 3; ++c) {
+            const float norm = std::clamp((values[i * 3 + static_cast<size_t>(c)] - domMin[c]) / (domMax[c] - domMin[c]), 0.0f, 1.0f);
+            outRgba[i * 4 + static_cast<size_t>(c)] = static_cast<uint8_t>(std::lround(norm * 255.0f));
+        }
+        outRgba[i * 4 + 3] = 255;
+    }
+    outSize = lutSize;
+    return true;
+}
+
+GLuint GetOrLoadLut3D(GlRunnerState& st, const std::string& rawPath) {
+    if (rawPath.empty()) return 0;
+    std::string path = rawPath;
+    if (path.rfind("file://", 0) == 0) {
+        path = path.substr(7);
+    }
+    if (path.empty()) return 0;
+
+    auto cachedIt = st.lut3DCache.find(path);
+    if (cachedIt != st.lut3DCache.end()) {
+        cachedIt->second.lastUsedSeq = ++st.lut3DCacheSeq;
+        return cachedIt->second.tex;
+    }
+
+    struct stat sb{};
+    if (stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || sb.st_size < 16 || sb.st_size > 16 * 1024 * 1024) {
+        return 0;
+    }
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs.is_open()) return 0;
+    std::vector<uint8_t> bytes(static_cast<size_t>(sb.st_size));
+    if (!ifs.read(reinterpret_cast<char*>(bytes.data()), sb.st_size)) return 0;
+
+    int lutSize = 0;
+    std::vector<uint8_t> rgba;
+    if (!ParseNlutBytes(bytes, lutSize, rgba) && !ParseCubeBytes(bytes, lutSize, rgba)) {
+        return 0;
+    }
+
+    EvictLut3DCacheIfNeeded(st);
+
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    if (!tex) return 0;
+    glBindTexture(GL_TEXTURE_3D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, lutSize, lutSize, lutSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindTexture(GL_TEXTURE_3D, 0);
+
+    Lut3DCacheEntry entry;
+    entry.tex = tex;
+    entry.size = lutSize;
+    entry.byteSize = rgba.size();
+    entry.lastUsedSeq = ++st.lut3DCacheSeq;
+    st.lut3DCacheBytes += entry.byteSize;
+    st.lut3DCache[path] = entry;
+    return tex;
+}
+
 sk_sp<SkImage> RunGlXmlEffectChain(
     GrDirectContext* grContext,
     const std::vector<GlXmlChainItem>& items,
@@ -3872,17 +4125,92 @@ sk_sp<SkImage> RunGlXmlEffectChain(
     BuildDefaultCameraInvVP(screenW, screenH, defaultInvVP, defaultOlho);
 
     bool anyApplied = false;
+    bool inLooksBlock = false;
+    float looksStrength = 1.0f;
+    TexBuffer* looksEntryBuf = nullptr;
+
+    auto flushLooksBlock = [&]() {
+        if (!inLooksBlock) return;
+        inLooksBlock = false;
+        if (looksEntryBuf && (looksStrength < 0.9999f || chainInBuf->internalFormat != GL_RGBA8)) {
+            if (TexBuffer* blended = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8)) {
+                glUseProgram(st.looksBlendProg);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, looksEntryBuf->tex);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                looksEntryBuf->filter = GL_NEAREST;
+                looksEntryBuf->wrap = GL_CLAMP_TO_EDGE;
+                glUniform1i(st.looksBlendEntryLoc, 0);
+
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, chainInBuf->tex);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                chainInBuf->filter = GL_NEAREST;
+                chainInBuf->wrap = GL_CLAMP_TO_EDGE;
+                glUniform1i(st.looksBlendCurLoc, 1);
+                glUniform1f(st.looksBlendStrengthLoc, looksStrength);
+
+                glDisable(GL_BLEND);
+                DrawFullscreen(blended->fbo, blended->w, blended->h, st.vao);
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glUseProgram(0);
+                chainInBuf = blended;
+                anyApplied = true;
+            }
+        }
+        looksEntryBuf = nullptr;
+        looksStrength = 1.0f;
+        ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf);
+    };
+
     for (const GlXmlChainItem& item : items) {
         if (!item.def || !item.layerEffect) continue;
         const GlXmlEffectDef& def = *item.def;
         const LayerEffect& layerEffect = *item.layerEffect;
+
+        if (def.id == "nova.effect.mblooks") {
+            flushLooksBlock();
+            float rawStr = 100.0f;
+            if (auto d = def.defaults.find("strength"); d != def.defaults.end()) {
+                rawStr = d->second.get(0, frame.localTimeMs, rawStr);
+            }
+            for (const Property& prop : layerEffect.props) {
+                if (prop.name == "strength") {
+                    const float v = prop.anim.get(0, frame.localTimeMs, rawStr);
+                    if (std::isfinite(v)) rawStr = v;
+                    break;
+                }
+            }
+            looksStrength = std::clamp(rawStr * 0.01f, 0.0f, 1.0f);
+            looksEntryBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+            if (looksEntryBuf) {
+                CopyBuffer(st, chainInBuf, looksEntryBuf);
+                inLooksBlock = true;
+            }
+            anyApplied = true;
+            ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+            continue;
+        }
+
+        if (inLooksBlock && def.id.compare(0, 19, "nova.effect.mblooks.") != 0) {
+            flushLooksBlock();
+        }
 
         const bool perPassPrograms = def.hasPerPassShaders || def.textures.size() > maxUnitCount;
         CachedProgram* sharedProg = nullptr;
         if (!perPassPrograms) {
             sharedProg = GetOrCompileProgram(st, def, def.id, def.shaderBody, -1);
             if (!sharedProg) {
-                ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf);
+                ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
                 continue;
             }
         }
@@ -4175,13 +4503,14 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             texMap[t.id] = buf;
         }
         if (!itemAllocOk) {
-            ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf);
+            ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
             continue;
         }
 
-        TexBuffer* finalRawBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+        const GLenum finalFmt = inLooksBlock ? GL_RGBA16F : GL_RGBA8;
+        TexBuffer* finalRawBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, finalFmt);
         if (!finalRawBuf) {
-            ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf);
+            ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
             continue;
         }
         ClearBuffer(finalRawBuf);
@@ -4876,8 +5205,23 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 for (size_t li = 0; li < prog->lutLocs.size(); ++li) {
                     if (prog->lutLocs[li] < 0) continue;
                     if (nextUnit >= maxUnitCount) break;
+                    GLuint lutTex = 0;
+                    if (li < def.lutIds.size()) {
+                        const std::string& lutId = def.lutIds[li];
+                        const std::string fileKey = lutId + "File";
+                        std::string lutPath;
+                        for (const Property& prop : layerEffect.props) {
+                            if ((prop.name == fileKey || prop.name == lutId || prop.name == "lutFile") && !prop.text.empty()) {
+                                lutPath = prop.text;
+                                break;
+                            }
+                        }
+                        if (!lutPath.empty()) {
+                            lutTex = GetOrLoadLut3D(st, lutPath);
+                        }
+                    }
                     glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(nextUnit));
-                    glBindTexture(GL_TEXTURE_3D, st.lutFallback3DTex);
+                    glBindTexture(GL_TEXTURE_3D, lutTex ? lutTex : st.lutFallback3DTex);
                     glUniform1i(prog->lutLocs[li], static_cast<int>(nextUnit));
                     ++nextUnit;
                     maxBoundUnit = std::max(maxBoundUnit, nextUnit);
@@ -4952,7 +5296,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         glDisable(GL_BLEND);
 
         if (!itemPassOk) {
-            ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf);
+            ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
             continue;
         }
 
@@ -4984,8 +5328,10 @@ sk_sp<SkImage> RunGlXmlEffectChain(
 
         chainInBuf = finalRawBuf;
         anyApplied = true;
-        ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf);
+        ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
     }
+
+    flushLooksBlock();
 
     if (!anyApplied) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);

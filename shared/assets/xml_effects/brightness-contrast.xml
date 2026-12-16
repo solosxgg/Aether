@@ -79,7 +79,8 @@ void main() {
     // os tons do meio sobem ou descem (uma curva de gama). Era `rgb += brightness`, que somava o mesmo a todo pixel:
     // com 21% o preto virava cinza e a imagem ficava "esbranquiçada", como um véu (relato de 02/12/2026).
     // +100% leva o meio-tom 0,5 a ~0,8; -100%, a ~0,12.
-    rgb = pow(clamp(rgb, 0.0, 1.0), vec3(exp2(-brightness * 1.6)));
+    vec3 clampedRgb = clamp(rgb, 0.0, 1.0);
+    rgb = mix(vec3(0.0), pow(max(clampedRgb, vec3(1e-6)), vec3(exp2(-brightness * 1.6))), greaterThan(clampedRgb, vec3(0.0)));
 
     // O clamp evita que valores estourados virem NaN mais adiante na cadeia.
     fragColor = vec4(clamp(rgb, 0.0, 1.0), color.a);

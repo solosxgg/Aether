@@ -8,7 +8,7 @@ data class PreviewView(
     val timeMs: Int, val scale: Float, val dx: Float, val dy: Float, val selectedId: Long = 0, val handles: Int = 8,
     val pixels: Boolean = false, val divisor: Int = 1, val gridSpacing: Float = 0f, val solo: Int = 0,
     val soloIds: List<Long> = emptyList(), val camera: Boolean = true, val guides: List<SnapGuide> = emptyList(),
-    val refPx: Float = 0f, val accurateBlur: Boolean = false, val surfaceWidth: Int = 0,
+    val refPx: Float = 0f, val accurateBlur: Boolean = false, val surfaceWidth: Int = 0, val renderScale: Float = 1f,
 )
 
 internal fun previewScaleFix(surfaceWidth: Int, divisor: Int, targetWidth: Int): Float {

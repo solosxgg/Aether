@@ -143,8 +143,14 @@ const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
 /** O gama da conta linear: o medido (2,22) ou, com Auto Gamma desligado, o escolhido. */
 float gama() { return autoGamma ? 2.2222222 : max(gammaValue, 0.1); }
-vec3 paraLuz(vec3 g) { return pow(max(g, vec3(0.0)), vec3(gama())); }
-vec3 paraGama(vec3 l) { return pow(max(l, vec3(0.0)), vec3(1.0 / gama())); }
+vec3 paraLuz(vec3 g) {
+    vec3 cg = max(g, vec3(0.0));
+    return mix(vec3(0.0), pow(max(cg, vec3(1e-6)), vec3(gama())), greaterThan(cg, vec3(0.0)));
+}
+vec3 paraGama(vec3 l) {
+    vec3 cl = max(l, vec3(0.0));
+    return mix(vec3(0.0), pow(max(cl, vec3(1e-6)), vec3(1.0 / gama())), greaterThan(cl, vec3(0.0)));
+}
 
 /** Quanto o desfoque estica em cada eixo (Aspect Ratio): (1, 1) no padrão. */
 vec2 eixos() {

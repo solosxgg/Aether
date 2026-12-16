@@ -252,11 +252,14 @@ JNIEXPORT jint JNICALL JNI_FN(nativeRenderScene)(JNIEnv* env, jclass, jlong engi
                                                  jfloat scale, jfloat dx, jfloat dy, jint background,
                                                  jlong selectedId, jint handles, jboolean pixels, jint pixelDivisor,
                                                  jfloat gridSpacing, jint solo, jlongArray soloIds,
-                                                 jfloatArray guides, jfloat refPx) {
+                                                 jfloatArray guides, jfloat refPx, jint surfaceWidth,
+                                                 jfloat renderScale) {
     am::PreviewOptions view;
     view.pixels = pixels;
     view.pixelDivisor = pixelDivisor;
     view.refPx = refPx;
+    view.surfaceWidth = surfaceWidth;
+    view.renderScale = renderScale;
     view.gridSpacing = gridSpacing;
     view.solo = solo;
     if (soloIds) {

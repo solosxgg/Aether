@@ -9,6 +9,7 @@ import android.os.Build
 import app.absentmotion.platform.SystemClock
 import app.absentmotion.platform.ViewConfiguration
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,13 +21,19 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
@@ -100,6 +107,7 @@ import app.absentmotion.editor.LayerPoints
 import app.absentmotion.editor.projected
 import app.absentmotion.editor.unmapVector
 import app.absentmotion.model.Pt
+import app.absentmotion.model.canAnimate
 import app.absentmotion.platform.Matrix
 import app.absentmotion.engine.PreviewView
 import app.absentmotion.model.withGradient
@@ -158,26 +166,57 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     val viewPan = if (fixedView) Offset.Zero else state.canvasPan
     val (scale, dx, dy) = previewFrame(size.width.toFloat(), size.height.toFloat(), with(LocalDensity.current) { reserveEnd.toPx() }, scene.width.toFloat(), scene.height.toFloat(), viewZoom, viewPan)
     var gesture by remember { mutableIntStateOf(IDLE) }
-    var playDivisor by remember { mutableIntStateOf(1) }
-    LaunchedEffect(state.playing) {
-        playDivisor = 1
+    var scrubbing by remember { mutableStateOf(false) }
+    var lastScrubTimeMs by remember { mutableIntStateOf(state.timeMs) }
+    LaunchedEffect(state.timeMs, state.playing) {
+        if (state.playing) {
+            scrubbing = false
+            lastScrubTimeMs = state.timeMs
+        } else if (state.timeMs != lastScrubTimeMs) {
+            lastScrubTimeMs = state.timeMs
+            scrubbing = true
+            delay(120)
+            scrubbing = false
+        }
+    }
+    val qualityMode = state.settings.previewQuality
+    val moving = state.playing || scrubbing || gesture != IDLE
+    var autoStep by remember { mutableIntStateOf(0) }
+    LaunchedEffect(qualityMode, moving, state.scene.fps) {
+        if (qualityMode != PreviewQuality.Auto || !moving) {
+            autoStep = 0
+            return@LaunchedEffect
+        }
+        val budget = 1000.0 / state.scene.fps.coerceIn(1, 120)
+        // Heavy XML/CC stacks start scrubbing immediately at 50% instead of stalling on full-res frames.
+        autoStep = if (state.engine.lastRenderMs > budget * 1.1) 2 else 0
         var slow = 0
+        var fast = 0
         var seen = state.engine.renders
-        while (state.playing) {
-            kotlinx.coroutines.delay(250)
+        while (true) {
+            delay(120)
             val now = state.engine.renders
             if (now == seen) continue
             seen = now
-            val budget = 2000.0 / state.scene.fps.coerceAtLeast(1)
             val last = state.engine.lastRenderMs
-            slow = if (last > budget) slow + 1 else 0
-            if (slow >= 4 && playDivisor < PreviewQuality.Quarter.divisor) { playDivisor *= 2; slow = 0 }
+            if (last > budget * 2.2 && autoStep < 2) {
+                autoStep = 2; slow = 0; fast = 0
+            } else if (last > budget * 1.1) {
+                fast = 0
+                if (++slow >= 1 && autoStep < AutoScaleSteps.lastIndex) { autoStep++; slow = 0 }
+            } else if (last < budget * 0.45) {
+                slow = 0
+                if (++fast >= 4 && autoStep > 0) { autoStep--; fast = 0 }
+            } else {
+                slow = 0; fast = 0
+            }
         }
     }
+    val autoScale = if (qualityMode == PreviewQuality.Auto && moving) AutoScaleSteps[autoStep] else 1f
     val divisor = when {
-        state.settings.quickerWhileMoving && (state.playing || gesture != IDLE) -> PreviewQuality.Quarter.divisor
-        state.playing -> maxOf(state.settings.previewQuality.divisor, playDivisor)
-        else -> state.settings.previewQuality.divisor
+        state.settings.quickerWhileMoving && moving -> PreviewQuality.Quarter.divisor
+        qualityMode == PreviewQuality.Auto -> 1
+        else -> qualityMode.divisor
     }
     val quality = 1f / divisor
     val selection = if (MultiSelect.ids.isNotEmpty()) MultiSelect.ids.toList() else listOfNotNull(state.selectedId)
@@ -206,7 +245,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         0, scale * quality, dx * quality, dy * quality, shownId, handles,
         pixels = state.pixelMode, divisor = divisor, gridSpacing = if (state.gridMode) state.gridSpacing.toFloat() else 0f,
         solo = state.soloMode, soloIds = selection, camera = state.cameraMode, guides = state.snapGuides, refPx = refPx * quality,
-        accurateBlur = state.settings.fullMotionBlur || blurSettled, surfaceWidth = size.width,
+        accurateBlur = state.settings.fullMotionBlur || blurSettled, surfaceWidth = size.width, renderScale = autoScale,
     ) else null
     val cacheMatch by remember(state, mediaRevision) { derivedStateOf { cacheMatches(state, mediaRevision) } }
     val cacheUsable = cacheMatch && app.absentmotion.editor.cacheFrameSize(scene.width, scene.height, scale, divisor).first <= (PreviewCache.player?.width ?: 0) * 1.25f
@@ -628,6 +667,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         if (state.drawing == null && !editingText) {
             RenderPreviewNotes(state, cachedPlaying, Modifier.align(Alignment.TopCenter))
             PreRenderBadge(cachedPlaying, Modifier.align(Alignment.TopEnd))
+            PreviewQualityPill(state, autoScale, reserveEnd, Modifier.align(Alignment.BottomEnd))
         }
         Presence(state.cameraTip && !LocalWide.current) { CameraTip(state, Modifier.align(Alignment.BottomEnd).presence()) }
         EyedropperLoupe(state, Modifier.fillMaxSize())
@@ -645,6 +685,52 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
             val handle = if (state.selected?.textAlign == "right") (points[0] + points[3]) / 2f else (points[1] + points[2]) / 2f
             drawCircle(Am.AccentDeep, 8.dp.toPx(), handle)
             drawCircle(Am.Accent, 7.dp.toPx(), handle)
+        }
+    }
+}
+
+private val AutoScaleSteps = floatArrayOf(1.0f, 0.75f, 0.50f, 0.38f, 0.25f)
+private val PreviewDrawerWidth = 55.dp
+
+@Composable
+private fun PreviewQualityPill(state: EditorState, autoScale: Float, reserveEnd: Dp, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val quality = state.settings.previewQuality
+    val scaled = quality == PreviewQuality.Auto && autoScale < 0.99f
+    val animateShown = !deskLayout && state.selectedId?.let { state.scene.layer(it) }?.canAnimate == true &&
+        state.panel == EditorPanel.Tools && !state.addOpen && !state.volumeOpen && !MultiSelect.active
+    val endTarget = reserveEnd + (if (state.previewPanelOpen && reserveEnd == 0.dp && !LocalWide.current) PreviewDrawerWidth else 0.dp) + 10.dp
+    val bottomTarget = if (animateShown) 68.dp else 10.dp
+    val endPad by animateDpAsState(endTarget, label = "pill-end")
+    val bottomPad by animateDpAsState(bottomTarget, label = "pill-bottom")
+    val text = if (scaled) stringResource(R.string.preview_auto_scaled, (autoScale * 100f).roundToInt()) else stringResource(quality.label)
+    val a11y = stringResource(R.string.a11y_preview_quality)
+    Box(modifier.padding(end = endPad, bottom = bottomPad)) {
+        Row(
+            Modifier.clip(RoundedCornerShape(10.dp))
+                .background(Color(0xB31A1B1F))
+                .border(1.dp, if (scaled) Am.Accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                .semantics { contentDescription = a11y }
+                .clickable { open = true }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (quality == PreviewQuality.Auto) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(if (scaled) Am.Accent else Am.Accent.copy(alpha = 0.7f)))
+            }
+            Text(text, color = if (scaled || quality != PreviewQuality.Full && quality != PreviewQuality.Auto) Am.Accent else Am.OnDark, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+        val colors = MenuDefaults.itemColors(textColor = Am.OnDark)
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Am.Field) {
+            PreviewQuality.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(option.label), fontSize = 13.sp) },
+                    trailingIcon = { if (quality == option) Text("✓", color = Am.Accent) },
+                    colors = colors,
+                    onClick = { state.settings.previewQuality = option; open = false },
+                )
+            }
         }
     }
 }

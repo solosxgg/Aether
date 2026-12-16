@@ -88,17 +88,19 @@
 // sRGB → luz linear. A parte reta perto do zero não é capricho: sem ela a
 // curva tem derivada infinita na origem e o ruído da sombra explode.
 vec3 paraLinear(vec3 c) {
+    c = max(c, vec3(0.0));
     return mix(
         c / 12.92,
-        pow((c + 0.055) / 1.055, vec3(2.4)),
+        pow(max((c + 0.055) / 1.055, vec3(1e-6)), vec3(2.4)),
         step(0.04045, c)
     );
 }
 
 vec3 paraSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
     return mix(
         c * 12.92,
-        1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,
+        1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055,
         step(0.0031308, c)
     );
 }
@@ -108,14 +110,14 @@ void main() {
 
     vec3 cor = clamp(color.rgb, 0.0, 1.0);
     // Medido no After Effects: a "luz linear" de lá é a cor elevada a 2,4, sem o trecho reto do sRGB.
-    vec3 luz = espaco == 0 ? paraLinear(cor) : espaco == 1 ? pow(cor, vec3(2.4)) : cor;
+    vec3 luz = espaco == 0 ? paraLinear(cor) : espaco == 1 ? mix(vec3(0.0), pow(max(cor, vec3(1e-6)), vec3(2.4)), greaterThan(cor, vec3(0.0))) : cor;
 
     // Um ponto de exposição é um FATOR DOIS. É por isso que a conta é uma
     // potência de dois, e não uma multiplicação direta pelo valor do slider.
     luz *= pow(2.0, stops);
     luz += offset;
     luz = max(luz, 0.0);
-    if (gama != 1.0) luz = pow(luz, vec3(1.0 / max(gama, 0.1)));
+    if (gama != 1.0) luz = mix(vec3(0.0), pow(max(luz, vec3(1e-6)), vec3(1.0 / max(gama, 0.1))), greaterThan(luz, vec3(0.0)));
 
     if (rolloff) {
         // Compressão assintótica: abaixo de ~0,8 quase nada muda; daí para
@@ -140,7 +142,7 @@ void main() {
         }
     }
 
-    vec3 saida = espaco == 0 ? paraSrgb(luz) : espaco == 1 ? pow(luz, vec3(1.0 / 2.4)) : luz;
+    vec3 saida = espaco == 0 ? paraSrgb(luz) : espaco == 1 ? mix(vec3(0.0), pow(max(luz, vec3(1e-6)), vec3(1.0 / 2.4)), greaterThan(luz, vec3(0.0))) : luz;
     fragColor = vec4(clamp(saida, 0.0, 1.0), color.a);
 }
 

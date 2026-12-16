@@ -73,7 +73,8 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
     ): Int = nativeRenderScene(
         handle, target, timeMs, scale, dx, dy, background, selectedId, handles,
         view.pixels, view.divisor, view.gridSpacing, view.solo, view.soloIds.takeIf { it.isNotEmpty() }?.toLongArray(),
-        view.guides.flatMap { listOf(if (it.vertical) 1f else 0f, it.at, if (it.wide) 1f else 0f) }.toFloatArray(), view.refPx,
+        view.guides.flatMap { listOf(if (it.vertical) 1f else 0f, it.at, if (it.wide) 1f else 0f) }.toFloatArray(),
+        view.refPx, view.surfaceWidth, view.renderScale,
     )
 
     fun setCameraView(on: Boolean) = nativeSetCameraView(handle, on)
@@ -192,7 +193,7 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
         @JvmStatic private external fun nativeRenderScene(
             engine: Long, target: Long, timeMs: Double, scale: Float, dx: Float, dy: Float, background: Int,
             selectedId: Long, handles: Int, pixels: Boolean, pixelDivisor: Int, gridSpacing: Float, solo: Int, soloIds: LongArray?,
-            guides: FloatArray, refPx: Float,
+            guides: FloatArray, refPx: Float, surfaceWidth: Int, renderScale: Float,
         ): Int
         @JvmStatic private external fun nativeSetCameraView(engine: Long, on: Boolean)
         @JvmStatic private external fun nativeSetAccurateBlur(engine: Long, on: Boolean)
