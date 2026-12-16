@@ -1711,6 +1711,7 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
     hdr.reserve(2600 + bodySrc.size());
     hdr += "#version 300 es\n";
     hdr += "precision highp float;\n";
+    hdr += "precision highp sampler3D;\n";
     hdr += "precision highp int;\n";
     hdr += "in vec2 acScreenNorm;\n";
     if (def.maxOutputs <= 1) {
@@ -1787,7 +1788,7 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         "    return vec2(q.x, acEntradaDePe == 1 ? (1.0 - q.y) : q.y);\n"
         "}\n";
     for (const auto& t : def.textures) {
-        hdr += t.is3D ? "uniform sampler3D " : "uniform sampler2D ";
+        hdr += t.is3D ? "uniform highp sampler3D " : "uniform sampler2D ";
         hdr += t.id;
         hdr += ";\n";
     }
@@ -1796,7 +1797,7 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         for (const auto& lutId : def.lutIds) {
             hdr += "const int " + lutId + "Tipo = 0;\n";
             hdr += "const int " + lutId + "Tamanho = 0;\n";
-            hdr += "uniform sampler3D " + lutId + ";\n";
+            hdr += "uniform highp sampler3D " + lutId + ";\n";
             hdr += "vec3 " + lutId + "Aplicar(vec3 c, bool t) { return c; }\n";
             if (!emittedLutCanto) {
                 hdr += "vec3 acLutCanto(sampler3D s, ivec3 i) { return vec3(0.0); }\n";
@@ -3016,7 +3017,10 @@ TexBuffer* GenerateSpectrumTex(
 
     for (int b = 0; b < quantas; ++b) {
         const float u = (quantas > 1) ? static_cast<float>(b) / static_cast<float>(quantas - 1) : 0.0f;
-        const float mag = EvalProceduralAudioLevel(u, timeSec) * 0.48f;
+        // Taper mid/high frequencies so sigmoid-compressed node visualizers (e.g. Vertical Line)
+        // stay in an active non-saturated range [0.5, 0.7] while bass peaks remain strong.
+        const float falloff = std::exp(-u * 12.0f);
+        const float mag = EvalProceduralAudioLevel(u, timeSec) * (0.004f + 0.35f * falloff);
         const uint32_t v24 = static_cast<uint32_t>(std::lround(std::clamp(mag, 0.0f, 1.0f) * 16777215.0f));
 
         const size_t t1 = static_cast<size_t>(1 + 3 * b) * 4;
