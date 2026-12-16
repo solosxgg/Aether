@@ -305,7 +305,13 @@ private:
         fx.wraps = [this](const Layer& layer) { return fEffects.wraps(layer); };
         fx.steady = [this](const Layer& layer, float from, float to) { return fEffects.steady(layer, from, to); };
         fx.turn = [this](const Layer& layer, double time, SkPoint* corners) { return fEffects.turnCorners(layer, time, corners); };
-        if (++fDraws % kUploadIdle == 0) std::erase_if(fUploads, [&](const auto& kept) { return kept.second.seen + kUploadIdle < fDraws; });
+        if (++fDraws % kUploadIdle == 0) {
+            std::erase_if(fUploads, [&](const auto& kept) {
+                if (kept.second.seen + kUploadIdle >= fDraws) return false;
+                fUploadBytes = kept.second.bytes < fUploadBytes ? fUploadBytes - kept.second.bytes : 0;
+                return true;
+            });
+        }
         fx.upload = [this](const sk_sp<SkImage>& image, bool mipmapped) { return this->upload(image, mipmapped); };
         fx.past = [this](const std::string& uri, int64_t id, int copy, float gain) { return fTrails.at(uri, id, copy, gain); };
         fx.draw = [this](SkCanvas* canvas, const Scene& scene, const Layer& layer, double time, const SkRect& area, const SkMatrix& placed,
@@ -391,8 +397,11 @@ private:
     struct Uploaded {
         sk_sp<SkImage> image;
         uint64_t seen = 0;
+        size_t bytes = 0;
     };
     static constexpr uint64_t kUploadIdle = 32;
+    static constexpr size_t kMaxUploadBytes = 16u << 20;
+    size_t fUploadBytes = 0;
     static constexpr uint64_t kEncoderWaitNs = 5'000'000'000ull;
     std::map<std::pair<uint32_t, bool>, Uploaded> fUploads;
     uint64_t fDraws = 0;
@@ -1127,12 +1136,31 @@ bool EngineImpl::setVideoFrame(const std::string& uri, int64_t layerId, int64_t 
 
 sk_sp<SkImage> EngineImpl::upload(const sk_sp<SkImage>& image, bool mipmapped) {
     if (!fRecorder || !image) return image;
-    Uploaded& kept = fUploads[{image->uniqueID(), mipmapped}];
+    const auto key = std::make_pair(image->uniqueID(), mipmapped);
+    Uploaded& kept = fUploads[key];
     const bool again = kept.seen != 0 && kept.seen != fDraws;
     kept.seen = fDraws;
     if (kept.image) return kept.image;
     sk_sp<SkImage> made = SkImages::TextureFromImage(fRecorder.get(), image.get(), {mipmapped});
-    if (again) kept.image = made;
+    if (again && made) {
+        size_t bytes = static_cast<size_t>(image->width()) * static_cast<size_t>(image->height()) * 4u;
+        if (mipmapped) bytes += bytes / 3u;
+        while (fUploadBytes + bytes > kMaxUploadBytes) {
+            auto victim = fUploads.end();
+            for (auto it = fUploads.begin(); it != fUploads.end(); ++it) {
+                if (!it->second.image || it->first == key) continue;
+                if (victim == fUploads.end() || it->second.seen < victim->second.seen) victim = it;
+            }
+            if (victim == fUploads.end()) break;
+            fUploadBytes = victim->second.bytes < fUploadBytes ? fUploadBytes - victim->second.bytes : 0;
+            fUploads.erase(victim);
+        }
+        if (fUploadBytes + bytes <= kMaxUploadBytes) {
+            kept.image = made;
+            kept.bytes = bytes;
+            fUploadBytes += bytes;
+        }
+    }
     return made;
 }
 
@@ -1502,7 +1530,9 @@ void EngineImpl::releaseBuffers() {
 void EngineImpl::flushPartial(bool force) {
     if (fGpuFailed) return;
     if (fGanesh) {
-        if (force || ++fPartialFlushes % 4 == 0) fGanesh->flushAndSubmit(GrSyncCpu::kYes);
+        // Periodic partial flushes stay async (kNo) so scrubbing never stalls the
+        // CPU on GPU completion; only an explicit forced settle waits (kYes).
+        if (force || ++fPartialFlushes % 4 == 0) fGanesh->flushAndSubmit(force ? GrSyncCpu::kYes : GrSyncCpu::kNo);
         return;
     }
     if (!fGraphite) return;
@@ -1529,6 +1559,7 @@ void EngineImpl::trim(bool purgePrograms) {
     fTrails.clear();
     fEffects.forgetHeld();
     fUploads.clear();
+    fUploadBytes = 0;
     for (auto& [key, video] : fVideoFrames) video.flows.clear();
     for (auto& [key, mosh] : fMosh) mosh.marks.clear();
     while (!fImported.empty()) this->forgetImported(fImported.begin()->first);
