@@ -120,7 +120,7 @@ internal fun recommendedEffects(
     now: Long = 0L,
 ): List<EffectDefinition> {
     if (targets.isEmpty()) return emptyList()
-    val available = definitions.filter { it.available && it.shortcut == null }.associateBy { it.id }
+    val available = definitions.filter { it.available && !it.hidden && it.shortcut == null }.associateBy { it.id }
     val applied = targets.flatMapTo(mutableSetOf()) { it.effects + it.hiddenEffects }
     val allText = targets.all { it.kind == EffectTargetKind.Text }
     val animated = targets.all { it.animated || it.effects.any(MotionEffects::contains) }

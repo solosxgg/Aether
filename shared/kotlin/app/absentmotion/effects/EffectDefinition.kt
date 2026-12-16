@@ -134,6 +134,7 @@ data class EffectDefinition(
     val xmlAsset: String? = null,
     val xmlThumb: String? = null,
     val xmlPack: String? = null,
+    val hidden: Boolean = false,
 ) {
     val available: Boolean get() = status == "ok"
     val isAdded: Boolean get() = id.startsWith(AddedEffectPrefix)
@@ -345,6 +346,7 @@ data class EffectDefinition(
                 xmlAsset = "xml_effects/$file",
                 xmlThumb = thumb,
                 xmlPack = pack,
+                hidden = json.optBoolean("hidden", false),
             )
         }.getOrNull()
 
@@ -362,6 +364,7 @@ data class EffectDefinition(
             var name = ""
             var desc = ""
             var category: String? = null
+            var hidden = false
             var tags = emptyList<String>()
             val params = mutableListOf<EffectParam>()
             var inParams = false
@@ -417,6 +420,7 @@ data class EffectDefinition(
                             name = attr("name-en") ?: attr("name") ?: fileKey
                             desc = attr("desc-en") ?: attr("desc") ?: ""
                             category = attr("category")?.takeIf { it.isNotBlank() }
+                            hidden = attr("hidden") == "true"
                             tags = attr("tags")
                                 ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
                         }
@@ -604,6 +608,7 @@ data class EffectDefinition(
                 aliases = tags,
                 rawXml = rawXml,
                 xmlAsset = xmlAsset,
+                hidden = hidden,
             )
         }.getOrNull()
     }

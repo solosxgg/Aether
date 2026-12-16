@@ -45,11 +45,12 @@
     desc="A aberração cromática do Red Giant Universe: cada canal torcido e escalado, desfoque radial e nas bordas, textura de lente — igual ao After Effects."
     desc-en="Red Giant Universe's Chromatic Aberration: each channel distorted and scaled, radial and edge blur, lens texture — as in After Effects."
     category="distort"
-    stage="unichromab"
     tags="universe,red giant,uni,chromatic aberration,aberracao cromatica,aberração cromática,rgb,lente,lens,distorcer,distort,desfoque,blur,after effects">
 
     <params>
         <texture id="inputImg" src="content" />
+        <texture id="chromaBuf" src="buffer" />
+        <texture id="blurBuf" src="buffer" />
 
         <slider id="masterDistortion" label="Master Distortion" default="1.0" min="0.0" max="8.0" step="0.01" snap="1.0" />
         <slider id="masterScale" label="Master Scale" default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
@@ -81,10 +82,99 @@
         <switch id="stretchMap" group="Lens Texture" label="Stretch Map to Fit" default="true" />
     </params>
 
-    <!-- A cópia da entrada: quem desenha é o `PasseDaAberracaoDoUniverse` (ver o comentário do topo). -->
+    <passes>
+        <pass target="chromaBuf" />
+        <pass target="blurBuf" />
+        <pass />
+    </passes>
+
     <shader><![CDATA[
+vec2 mirrorUv(vec2 uv) {
+    vec2 m = mod(uv, 2.0);
+    return vec2(m.x > 1.0 ? 2.0 - m.x : m.x, m.y > 1.0 ? 2.0 - m.y : m.y);
+}
+
+vec2 distortUv(vec2 uv, float distAmt, float sc, float asp) {
+    vec2 p = (uv - 0.5) * vec2(asp, 1.0);
+    float r2 = dot(p, p);
+    float k = distAmt * 0.008;
+    float s = 1.0 / max(sc, 0.01);
+    vec2 q = p * s * (1.0 + k * r2);
+    return q / vec2(asp, 1.0) + 0.5;
+}
+
+float ellipseMask(vec2 uv, float radiusPx, float falloffPx, float asp) {
+    vec2 pxDist = (uv - 0.5) * acResolution * vec2(1.0 / max(asp, 0.05), 1.0);
+    float d = length(pxDist);
+    float r0 = max(radiusPx * (min(acResolution.x, acResolution.y) / 1080.0), 1.0);
+    float f0 = max(falloffPx * (min(acResolution.x, acResolution.y) / 1080.0), 1.0);
+    return smoothstep(r0 - f0 * 0.5, r0 + f0 * 0.5, d);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    float asp = acResolution.x / max(acResolution.y, 1.0);
+    float pxScale = min(acResolution.x, acResolution.y) / 1080.0;
+
+    if (acPass == 0) {
+        vec2 uvR = mirrorUv(distortUv(acScreenNorm, -redDistortion * masterDistortion, redScale * masterScale, asp));
+        vec2 uvG = mirrorUv(distortUv(acScreenNorm, -greenDistortion * masterDistortion, greenScale * masterScale, asp));
+        vec2 uvB = mirrorUv(distortUv(acScreenNorm, -blueDistortion * masterDistortion, blueScale * masterScale, asp));
+
+        vec4 sR = texture(inputImg, uvR);
+        vec4 sG = texture(inputImg, uvG);
+        vec4 sB = texture(inputImg, uvB);
+        vec4 orig = texture(inputImg, acScreenNorm);
+
+        vec3 rgb = vec3(sR.r, sG.g, sB.b);
+        if (flatten > 0.01) {
+            float fl = clamp(flatten / 100.0, 0.0, 1.0);
+            rgb = mix(rgb, orig.rgb, fl * 0.65);
+        }
+        float a = max(orig.a, max(sR.a, max(sG.a, sB.a)));
+        fragColor = vec4(rgb, a);
+        return;
+    }
+
+    if (acPass == 1) {
+        float m = ellipseMask(acScreenNorm, edgeRadius, edgeFalloff, aspect);
+        vec2 dir = acScreenNorm - 0.5;
+        float radAmt = clamp(radialBlur, 0.0, 20.0) * 0.0025 * m;
+        float edgeAmt = clamp(edgeBlur, 0.0, 8.0) * 2.5 * pxScale * m;
+
+        vec4 acc = vec4(0.0);
+        const int TAPS = 10;
+        for (int i = 0; i < TAPS; i++) {
+            float f = (float(i) / float(TAPS - 1)) - 0.5;
+            vec2 offR = dir * (f * radAmt);
+            float ang = float(i) * 0.6283185;
+            vec2 offE = vec2(cos(ang), sin(ang)) * edgeAmt * acTexelSize;
+            vec2 suv = clamp(acScreenNorm - offR + offE, vec2(0.0), vec2(1.0));
+            acc += texture(chromaBuf, suv);
+        }
+        fragColor = acc / float(TAPS);
+        return;
+    }
+
+    // Pass 2: final lens distortion + texture overlay
+    vec2 uvf = mirrorUv(distortUv(acScreenNorm, lensDistortion * 0.35, 1.0, asp));
+    float m = ellipseMask(uvf, edgeRadius, edgeFalloff, aspect);
+    vec4 sharp = texture(chromaBuf, uvf);
+    vec4 blurred = texture(blurBuf, uvf);
+    vec4 col = mix(sharp, blurred, clamp(m * 0.85, 0.0, 1.0));
+
+    if (lensTexture > 0 && textureAmount > 0.01) {
+        vec2 texUv = stretchMap ? uvf : ((uvf - 0.5) * vec2(asp, 1.0) + 0.5);
+        vec4 lt = texture(textureLayer, clamp(texUv, vec2(0.0), vec2(1.0)));
+        if (lt.a > 0.01) {
+            float tm = textureMask
+                ? ellipseMask(uvf, maskRadius, maskFalloff, linkAspect ? aspect : maskAspect)
+                : 1.0;
+            float luma = dot(lt.rgb, vec3(0.299, 0.587, 0.114));
+            col.rgb += lt.rgb * luma * (textureAmount / 100.0) * tm * lt.a;
+        }
+    }
+
+    fragColor = clamp(col, 0.0, 1.0);
 }
     ]]></shader>
 </effect>

@@ -34,12 +34,12 @@
     desc="O texto em 3D de verdade do Element: extrusão com bisel, material e luz, com a câmera da composição."
     desc-en="Real 3D text from Element: extrusion with bevel, material and lighting, seen by the composition camera."
     category="stylize"
-    stage="element3d"
     layer="text"
     tags="element 3d,element,video copilot,texto 3d,extrusão,bisel,bevel,3d,volume,metal,after effects">
 
     <params>
         <texture id="inputImg" src="content" />
+        <texture id="sdfBuf" src="buffer" />
 
         <!--
           O ambiente (o "Environment" das Render Settings do Element): uma camada com a imagem equiretangular
@@ -261,11 +261,248 @@
         </preset>
     </presets>
 
-    <shader><![CDATA[
+    <passes>
+        <pass target="sdfBuf" />
+        <pass />
+    </passes>
 
-void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    <shader><![CDATA[
+const float PI = 3.14159265359;
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
 }
 
+float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, -s, 0.0, s, c); }
+mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c); }
+mat3 rotZ(float a) { float c = cos(a), s = sin(a); return mat3(c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0); }
+
+void lightRig(int id, out vec3 dir1, out vec3 col1, out vec3 dir2, out vec3 col2, out vec3 amb) {
+    // 21 lighting rigs matching Element 3D's Add Lighting presets
+    dir1 = normalize(vec3(-0.55, 0.65, 0.85));
+    col1 = vec3(1.0, 0.98, 0.95);
+    dir2 = normalize(vec3(0.75, -0.35, 0.45));
+    col2 = vec3(0.28, 0.34, 0.44);
+    amb = vec3(0.22, 0.23, 0.26);
+    if (id == 0) { col1 *= 0.85; col2 *= 0.5; amb = vec3(0.28); }
+    else if (id == 2) { col1 = vec3(0.75, 0.90, 1.15); col2 = vec3(0.25, 0.45, 0.85); amb = vec3(0.16, 0.24, 0.36); }
+    else if (id == 3) { col1 = vec3(1.15, 0.90, 0.62); col2 = vec3(0.55, 0.32, 0.16); amb = vec3(0.28, 0.20, 0.14); }
+    else if (id == 4) { dir1 = normalize(vec3(0.0, 0.45, 1.0)); col1 = vec3(1.2, 1.18, 1.12); col2 = vec3(0.15); amb = vec3(0.10); }
+    else if (id == 5) { dir1 = normalize(vec3(0.1, 0.5, 1.0)); col1 = vec3(0.70, 0.92, 1.25); col2 = vec3(0.12, 0.22, 0.40); amb = vec3(0.10, 0.14, 0.24); }
+    else if (id == 6) { dir1 = normalize(vec3(-0.4, 0.85, 0.65)); col1 = vec3(1.25, 1.15, 0.95); col2 = vec3(0.30, 0.40, 0.55); amb = vec3(0.26, 0.28, 0.32); }
+    else if (id == 7) { dir1 = normalize(vec3(-0.7, 0.25, 0.55)); col1 = vec3(1.25, 0.62, 0.30); col2 = vec3(0.32, 0.26, 0.48); amb = vec3(0.22, 0.14, 0.18); }
+    else if (id == 8) { col1 = vec3(0.95); col2 = vec3(0.40); amb = vec3(0.30); }
+    else if (id == 9) { dir1 = normalize(vec3(-0.8, 0.55, 0.45)); col1 = vec3(1.30, 1.22, 1.12); col2 = vec3(0.12, 0.16, 0.24); amb = vec3(0.08, 0.09, 0.12); }
+    else if (id == 10) { dir1 = normalize(vec3(-0.65, 0.50, 0.70)); col1 = vec3(1.15, 1.02, 0.88); col2 = vec3(0.24, 0.44, 0.72); amb = vec3(0.14, 0.16, 0.22); }
+    else if (id == 11) { dir1 = normalize(vec3(-0.6, 0.7, 0.6)); col1 = vec3(1.15, 0.85, 1.05); col2 = vec3(0.25, 0.75, 0.90); amb = vec3(0.18, 0.16, 0.24); }
+    else if (id == 12) { dir1 = normalize(vec3(-0.5, 0.6, 0.8)); col1 = vec3(1.0); dir2 = normalize(vec3(0.6, -0.5, 0.6)); col2 = vec3(0.75); amb = vec3(0.35); }
+    else if (id == 13) { dir1 = normalize(vec3(0.0, 0.8, 0.8)); col1 = vec3(1.10); col2 = vec3(0.55, 0.60, 0.68); amb = vec3(0.32); }
+    else if (id == 14) { col1 = vec3(0.45, 1.05, 1.15); col2 = vec3(0.20, 0.65, 0.85); amb = vec3(0.12, 0.24, 0.30); }
+    else if (id == 15) { dir1 = normalize(vec3(0.0, 0.95, 0.45)); col1 = vec3(0.38, 0.90, 1.10); col2 = vec3(0.08, 0.30, 0.45); amb = vec3(0.10, 0.22, 0.30); }
+    else if (id == 16) { col1 = vec3(1.05, 1.02, 0.96); col2 = vec3(0.38, 0.44, 0.50); amb = vec3(0.32, 0.34, 0.36); }
+    else if (id == 17) { dir1 = normalize(vec3(-0.7, 0.5, 0.5)); col1 = vec3(0.85, 0.88, 0.95); col2 = vec3(0.08); amb = vec3(0.05); }
+    else if (id == 18) { col1 = vec3(1.25, 0.22, 0.18); col2 = vec3(0.50, 0.10, 0.16); amb = vec3(0.18, 0.05, 0.06); }
+    else if (id == 19) { col1 = vec3(0.0); col2 = vec3(0.0); amb = vec3(1.0); }
+    else if (id == 20) { col1 = vec3(1.10, 0.86, 0.78); col2 = vec3(0.65, 0.32, 0.28); amb = vec3(0.28, 0.18, 0.18); }
+}
+
+vec3 sampleEnv(vec3 r) {
+    vec2 envUv = vec2(atan(r.z, r.x) / (2.0 * PI) + 0.5, acos(clamp(r.y, -1.0, 1.0)) / PI);
+    vec4 env = texture(ambiente, envUv);
+    if (env.a > 0.01) return env.rgb;
+    float sky = clamp(r.y * 0.5 + 0.5, 0.0, 1.0);
+    return mix(vec3(0.10, 0.12, 0.16), vec3(0.75, 0.82, 0.92), pow(sky, 1.8));
+}
+
+vec3 shadeSurface(vec3 baseCol, vec3 normal, vec3 viewDir, float specAmt, float shinPow, float envAmt) {
+    vec3 d1, c1, d2, c2, amb;
+    lightRig(lighting, d1, c1, d2, c2, amb);
+    float bright = clamp(lightBrightness / 100.0, 0.0, 4.0);
+    vec3 n = normalize(normal);
+
+    float ndl1 = max(dot(n, d1), 0.0);
+    float ndl2 = max(dot(n, d2), 0.0);
+    vec3 h1 = normalize(d1 + viewDir);
+    vec3 h2 = normalize(d2 + viewDir);
+    float sp1 = pow(max(dot(n, h1), 0.0), shinPow) * specAmt;
+    float sp2 = pow(max(dot(n, h2), 0.0), shinPow) * specAmt * 0.5;
+    float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+
+    vec3 refl = reflect(-viewDir, n);
+    vec3 envCol = sampleEnv(refl) * mix(0.18, 0.65, fresnel) * envAmt;
+
+    vec3 lit = baseCol * (amb + (c1 * ndl1 + c2 * ndl2) * bright)
+             + (c1 * sp1 + c2 * sp2) * bright * 0.65
+             + envCol * bright;
+    return max(lit, vec3(0.0));
+}
+
+vec2 applyDeform(vec2 p) {
+    if (!deform) return p;
+    vec2 q = p;
+    if (twist) {
+        float ang = radians(twistZ) * q.y + radians(twistX) * q.x + radians(twistY) * (q.x - q.y);
+        float c = cos(ang), s = sin(ang);
+        q = vec2(q.x * c - q.y * s, q.x * s + q.y * c);
+    }
+    if (bend && abs(bendAngle) > 0.01) {
+        float b = radians(bendAngle) * 0.25;
+        if (bendAxis == 0) q.y += sin(q.x * 3.14159) * b * 0.25;
+        else if (bendAxis == 1) q.x += sin(q.y * 3.14159) * b * 0.25;
+        else q += vec2(sin(q.y * 2.0), cos(q.x * 2.0)) * b * 0.15;
+    }
+    if (taper && abs(taperAmount) > 0.001) {
+        float t = taperSymmetrical ? abs(q.y) : (q.y + 0.5);
+        float f = max(0.25, 1.0 + taperAmount * pow(clamp(t, 0.0, 2.0), max(0.25, 1.0 + taperCurve * 0.25)));
+        q.x /= f;
+    }
+    if (noise && abs(noiseIntensity) > 0.001) {
+        float ns = max(noiseScale, 1.0) * 0.08;
+        float ev = radians(noiseEvolution);
+        float nx = valueNoise(q * ns + vec2(ev * 0.2, 0.0)) - 0.5;
+        float ny = valueNoise(q * ns + vec2(0.0, ev * 0.2) + 17.3) - 0.5;
+        q += vec2(nx, ny) * clamp(noiseIntensity / 100.0, -0.5, 0.5) * 0.15;
+    }
+    return q;
+}
+
+void main() {
+    float pxScale = min(acResolution.x, acResolution.y) / 1080.0;
+    vec2 px = acTexelSize;
+
+    if (acPass == 0) {
+        float a0 = texture(inputImg, acScreenNorm).a;
+        float bevelPx = clamp(max(bevelSize, 0.15) * 14.0 * pxScale, 2.0, 32.0);
+        float minEdge = 1.0;
+        vec2 grad = vec2(0.0);
+
+        for (int dir = 0; dir < 8; dir++) {
+            float ang = float(dir) * (2.0 * PI / 8.0);
+            vec2 d = vec2(cos(ang), sin(ang));
+            for (int r = 1; r <= 4; r++) {
+                float frac = float(r) / 4.0;
+                vec2 off = d * (frac * bevelPx) * px;
+                float a = texture(inputImg, clamp(acScreenNorm + off, vec2(0.0), vec2(1.0))).a;
+                grad += d * (a - a0) / max(frac, 0.15);
+                if (a < 0.45 && a0 >= 0.45) {
+                    minEdge = min(minEdge, frac);
+                }
+            }
+        }
+
+        float gradLen = length(grad);
+        vec2 n2 = gradLen > 1e-4 ? (-grad / gradLen) : vec2(0.0);
+        fragColor = vec4(a0, a0 >= 0.45 ? minEdge : 0.0, n2.x * 0.5 + 0.5, n2.y * 0.5 + 0.5);
+        return;
+    }
+
+    // Pass 1: 3D bevel + perspective extrusion + lighting
+    vec2 center = acPontoNoBuffer(vec2(0.5, 0.5));
+    float scale = max((groupSize / 10.0) * worldScale, 0.05);
+    float aspect = acResolution.x / max(acResolution.y, 1.0);
+
+    mat3 R = rotZ(radians(worldRotZ)) * rotY(radians(worldRotY)) * rotX(radians(worldRotX));
+    mat3 invR = transpose(R);
+
+    vec2 pScreen = (acScreenNorm - center) / scale;
+    pScreen.x *= aspect;
+    pScreen = applyDeform(pScreen);
+
+    // Camera ray in local space (subtle perspective focal length = 2.2)
+    float focal = 2.2;
+    vec3 rayO = invR * vec3(0.0, 0.0, -focal);
+    vec3 rayD = normalize(invR * vec3(pScreen, focal));
+    if (abs(rayD.z) < 1e-4) rayD.z = 1e-4 * (rayD.z >= 0.0 ? 1.0 : -1.0);
+
+    float extrudePx = clamp(extrude * 24.0 * pxScale, 0.0, 150.0);
+    float extrudeZ = extrudePx * max(px.x * aspect, px.y) * 2.5;
+    float bevelAmt = clamp(bevelDepth * 0.65, -2.0, 2.0);
+    float specAmt = specular > 2.0 ? clamp(specular / 100.0, 0.0, 2.0) : clamp(specular, 0.0, 2.0);
+    float shinPow = shininess > 2.0 ? clamp(shininess, 2.0, 128.0) : mix(16.0, 96.0, clamp(shininess, 0.0, 1.0));
+    float envAmt = clamp(specAmt * 0.85, 0.0, 1.5);
+    vec3 viewDir = normalize(vec3(0.0, 0.0, 1.0));
+
+    // Check front face (z = 0)
+    float tFront = -rayO.z / rayD.z;
+    vec3 hitFront = rayO + rayD * tFront;
+    vec2 uvFront = vec2(hitFront.x / aspect, hitFront.y) + center;
+
+    vec4 frontColor = vec4(0.0);
+    bool inFrontBounds = (uvFront.x >= 0.0 && uvFront.x <= 1.0 && uvFront.y >= 0.0 && uvFront.y <= 1.0);
+    if (inFrontBounds) {
+        vec4 texC = texture(inputImg, uvFront);
+        vec4 sdfC = texture(sdfBuf, uvFront);
+        if (texC.a > 0.01) {
+            float edge = clamp(sdfC.g, 0.0, 1.0);
+            float segs = max(bevelSegments, 1.0);
+            float qEdge = segs < 8.0 ? floor(edge * segs + 0.5) / segs : edge;
+            float curved = bevelCurve >= 0.0
+                ? mix(qEdge, sqrt(max(qEdge, 0.0)), bevelCurve)
+                : mix(qEdge, qEdge * qEdge, -bevelCurve);
+            float slope = clamp((1.0 - curved) * bevelAmt * clamp(bevelSize, 0.0, 3.0), -2.5, 2.5);
+            vec2 n2 = (sdfC.ba * 2.0 - 1.0);
+            vec3 localN = normalize(vec3(n2 * slope * 1.35, 1.0));
+            vec3 worldN = normalize(R * localN);
+
+            vec3 albedo = mix(max(texC.rgb, vec3(0.14)) * diffuseColor.rgb, diffuseColor.rgb, 0.35);
+            vec3 shaded = shadeSurface(albedo, worldN, viewDir, specAmt, shinPow, envAmt);
+            frontColor = vec4(shaded, texC.a);
+        }
+    }
+
+    // Raymarch extruded 3D side walls from z = 0 to z = extrudeZ
+    vec4 sideColor = vec4(0.0);
+    if (extrudeZ > 1e-5) {
+        // Subtle parallax shift even at 0 rotation so extrusion reads clearly on centered text
+        vec2 autoShift = (abs(worldRotX) + abs(worldRotY) < 0.5)
+            ? vec2(0.0, -0.35) * (extrudePx * px.y * 0.45)
+            : vec2(0.0);
+        const int STEPS = 28;
+        for (int s = 1; s <= STEPS; s++) {
+            float frac = float(s) / float(STEPS);
+            float zTarget = frac * extrudeZ;
+            float tHit = (zTarget - rayO.z) / rayD.z;
+            vec3 hitP = rayO + rayD * tHit;
+            vec2 uvS = vec2(hitP.x / aspect, hitP.y) + center + autoShift * frac;
+            if (uvS.x < 0.0 || uvS.x > 1.0 || uvS.y < 0.0 || uvS.y > 1.0) continue;
+
+            vec4 sdfS = texture(sdfBuf, uvS);
+            if (sdfS.r > 0.25) {
+                vec4 texS = texture(inputImg, uvS);
+                vec2 n2 = sdfS.ba * 2.0 - 1.0;
+                float nLen = length(n2);
+                vec3 sideLocalN = nLen > 0.05 ? normalize(vec3(n2 / nLen, 0.22)) : vec3(0.0, 0.0, 1.0);
+                vec3 sideWorldN = normalize(R * sideLocalN);
+
+                vec3 sideAlbedo = mix(max(texS.rgb, vec3(0.14)) * diffuseColor.rgb, diffuseColor.rgb, 0.40);
+                float depthAO = mix(0.88, 0.26, frac);
+                vec3 shadedSide = shadeSurface(sideAlbedo * depthAO, sideWorldN, viewDir, specAmt * 0.8, shinPow * 0.7, envAmt * 0.6);
+                sideColor = vec4(shadedSide, sdfS.r);
+                break;
+            }
+        }
+    }
+
+    vec3 outRgb = frontColor.rgb * frontColor.a + sideColor.rgb * sideColor.a * (1.0 - frontColor.a);
+    float outA = frontColor.a + sideColor.a * (1.0 - frontColor.a);
+    if (outA > 1e-4) outRgb /= outA;
+
+    float invG = 2.2 / max(gamma, 0.1);
+    outRgb = pow(clamp(outRgb, 0.0, 1.0), vec3(invG));
+    fragColor = vec4(outRgb, clamp(outA, 0.0, 1.0));
+}
     ]]></shader>
 </effect>

@@ -387,7 +387,7 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
         val counts = HashMap<String, Int>()
         var total = 0
         for (d in definitions) {
-            if (d.isAdded) continue
+            if (d.isAdded || d.hidden) continue
             total++
             EffectCatalog.packIdFor(d)?.let { pid -> counts[pid] = (counts[pid] ?: 0) + 1 }
         }
@@ -598,7 +598,7 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
         } else if (searching || category != null || selectedPack != null) {
             val (byName, byPreset) = remember(catalog, query, audio, searching) {
                 val found = if (audio || !searching) emptyList() else catalog.search(query)
-                found to if (audio || !searching || query.isBlank()) emptyList() else catalog.definitions.filter { d -> d.presets.any { matchesSearch(query, it.name) } && d !in found }
+                found to if (audio || !searching || query.isBlank()) emptyList() else catalog.definitions.filter { d -> !d.hidden && d.presets.any { matchesSearch(query, it.name) } && d !in found }
             }
             val addedPage = !searching && category == AddedEffectCategory
             val packView = !searching && category == null && selectedPack != null
@@ -614,7 +614,7 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
                 else {
                     val order = catalog.categories.mapIndexed { idx, (k, _) -> k to idx }.toMap()
                     catalog.definitions
-                        .filter { !it.isAdded && EffectCatalog.packIdFor(it) == selectedPack }
+                        .filter { !it.isAdded && !it.hidden && EffectCatalog.packIdFor(it) == selectedPack }
                         .sortedBy { it.name.lowercase() }
                         .groupBy { it.category ?: "other" }
                         .entries

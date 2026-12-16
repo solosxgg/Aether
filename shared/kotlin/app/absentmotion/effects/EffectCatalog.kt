@@ -32,7 +32,7 @@ data class EffectCatalog(
     private val tiles: List<EffectDefinition> by lazy(LazyThreadSafetyMode.PUBLICATION) { definitions + definitions.flatMap { it.shortcutTiles() } }
 
     fun listed(category: String? = null): List<EffectDefinition> = tiles.filter {
-        when {
+        !it.hidden && when {
             category == null -> true
             category == AddedEffectCategory -> it.isAdded
             it.isAdded -> category == it.category && isShownInCategory(it)
@@ -78,7 +78,8 @@ data class EffectCatalog(
     }
 
     fun search(query: String): List<EffectDefinition> {
-        val (named, rest) = tiles.partition { e -> matchesSearch(query, e.name) || e.aliases.any { matchesSearch(query, it) } }
+        val visible = tiles.filterNot { it.hidden }
+        val (named, rest) = visible.partition { e -> matchesSearch(query, e.name) || e.aliases.any { matchesSearch(query, it) } }
         val byName = named.map { e -> Triple(e, (e.aliases + e.name).minOf { searchRank(query, it) }, e.name.lowercase()) }
             .sortedWith(compareBy({ it.second }, { it.third })).map { it.first }
         return byName + rest.filter { e ->
@@ -93,12 +94,12 @@ data class EffectCatalog(
     }
 
     val categories: List<Pair<String, String>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val hasXml = definitions.any { it.isXmlEffect }
+        val hasXml = definitions.any { it.isXmlEffect && !it.hidden }
         val extraXml = if (hasXml) {
-            XmlCategories.entries.filter { (k, _) -> definitions.any { it.category == k } }.map { it.key to it.value }
+            XmlCategories.entries.filter { (k, _) -> definitions.any { !it.hidden && it.category == k } }.map { it.key to it.value }
         } else emptyList()
         (EffectCategories.take(Categories.size) + extraXml +
-            (if (definitions.any(::isNew)) listOf("new" to "New") else emptyList()) +
+            (if (definitions.any { !it.hidden && isNew(it) }) listOf("new" to "New") else emptyList()) +
             EffectCategories.drop(Categories.size))
             .map { (k, v) -> k to (categoryNames[k] ?: v) }
     }

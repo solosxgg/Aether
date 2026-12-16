@@ -191,9 +191,9 @@ internal fun QuickEffectsPalette(state: EditorState, onDismiss: () -> Unit) {
             }
             val defs = if (query.isBlank()) {
                 val seen = HashSet<String>()
-                val rec = recent.mapNotNull(catalog::find).filter { it.usable(blocked) && seen.add(it.id) }
-                val fav = favourites.mapNotNull(catalog::find).filter { it.usable(blocked) && seen.add(it.id) }.sortedBy { it.name.lowercase() }
-                val rest = catalog.definitions.filter { it.usable(blocked) && seen.add(it.id) }.sortedBy { it.name.lowercase() }
+                val rec = recent.mapNotNull(catalog::find).filter { !it.hidden && it.usable(blocked) && seen.add(it.id) }
+                val fav = favourites.mapNotNull(catalog::find).filter { !it.hidden && it.usable(blocked) && seen.add(it.id) }.sortedBy { it.name.lowercase() }
+                val rest = catalog.definitions.filter { !it.hidden && it.usable(blocked) && seen.add(it.id) }.sortedBy { it.name.lowercase() }
                 rec + fav + rest
             } else {
                 catalog.search(query).filter { it.usable(blocked) }

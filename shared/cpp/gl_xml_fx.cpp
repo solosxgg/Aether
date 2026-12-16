@@ -146,6 +146,7 @@ struct TexBuffer {
 struct CachedProgram {
     GLuint program = 0;
     GLint locAcPass = -1;
+    GLint locAcZero = -1;
     GLint locAcResolution = -1;
     GLint locAcTexelSize = -1;
     GLint locAcEscalaDePixel = -1;
@@ -316,6 +317,8 @@ GLuint LinkProgram(const char* vertSrc, const char* fragSrc, const char* label) 
     glAttachShader(prog, vs);
     glAttachShader(prog, fs);
     glLinkProgram(prog);
+    glDetachShader(prog, vs);
+    glDetachShader(prog, fs);
     glDeleteShader(vs);
     glDeleteShader(fs);
     GLint ok = 0;
@@ -397,6 +400,475 @@ bool EnsureCommonResources(GlRunnerState& st) {
     return true;
 }
 
+bool IsIdentChar(char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+}
+
+bool IsIdentStart(char c) {
+    return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
+}
+
+size_t SkipWsAndComments(const std::string& s, size_t i) {
+    const size_t n = s.size();
+    while (i < n) {
+        if (std::isspace(static_cast<unsigned char>(s[i]))) {
+            ++i;
+        } else if (i + 1 < n && s[i] == '/' && s[i + 1] == '/') {
+            i += 2;
+            while (i < n && s[i] != '\n') ++i;
+        } else if (i + 1 < n && s[i] == '/' && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < n && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+            i = (i + 1 < n) ? i + 2 : n;
+        } else {
+            break;
+        }
+    }
+    return i;
+}
+
+size_t FindMatchingParen(const std::string& s, size_t openPos) {
+    const size_t n = s.size();
+    int depth = 1;
+    size_t i = openPos + 1;
+    while (i < n && depth > 0) {
+        if (i + 1 < n && s[i] == '/' && s[i + 1] == '/') {
+            i += 2;
+            while (i < n && s[i] != '\n') ++i;
+            continue;
+        }
+        if (i + 1 < n && s[i] == '/' && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < n && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+            i = (i + 1 < n) ? i + 2 : n;
+            continue;
+        }
+        if (s[i] == '(') ++depth;
+        else if (s[i] == ')') --depth;
+        ++i;
+    }
+    return depth == 0 ? (i - 1) : std::string::npos;
+}
+
+std::string StripCommentsAndTrim(const std::string& s) {
+    std::string clean;
+    clean.reserve(s.size());
+    const size_t n = s.size();
+    for (size_t i = 0; i < n;) {
+        if (i + 1 < n && s[i] == '/' && s[i + 1] == '/') {
+            i += 2;
+            while (i < n && s[i] != '\n') ++i;
+        } else if (i + 1 < n && s[i] == '/' && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < n && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+            i = (i + 1 < n) ? i + 2 : n;
+        } else {
+            clean.push_back(s[i++]);
+        }
+    }
+    return TrimStr(clean.data(), clean.size());
+}
+
+bool ContainsLoopKeyword(const std::string& s, size_t start, size_t end) {
+    const size_t limit = std::min(end, s.size());
+    for (size_t i = start; i < limit;) {
+        if (i + 1 < limit && s[i] == '/' && s[i + 1] == '/') {
+            i += 2;
+            while (i < limit && s[i] != '\n') ++i;
+            continue;
+        }
+        if (i + 1 < limit && s[i] == '/' && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < limit && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+            i = (i + 1 < limit) ? i + 2 : limit;
+            continue;
+        }
+        if (s[i] == '#') {
+            while (i < limit && s[i] != '\n') {
+                if (s[i] == '\\' && i + 1 < limit && s[i + 1] == '\n') i += 2;
+                else ++i;
+            }
+            continue;
+        }
+        if (IsIdentStart(s[i])) {
+            size_t j = i + 1;
+            while (j < limit && IsIdentChar(s[j])) ++j;
+            const size_t len = j - i;
+            if ((len == 3 && s.compare(i, 3, "for") == 0) ||
+                (len == 5 && s.compare(i, 5, "while") == 0)) {
+                size_t after = SkipWsAndComments(s, j);
+                if (after < limit && s[after] == '(') return true;
+            }
+            i = j;
+        } else {
+            ++i;
+        }
+    }
+    return false;
+}
+
+size_t FindLoopBodyEnd(const std::string& s, size_t afterParen) {
+    const size_t n = s.size();
+    size_t i = SkipWsAndComments(s, afterParen);
+    if (i >= n) return n;
+    if (s[i] == '{') {
+        int depth = 1;
+        ++i;
+        while (i < n && depth > 0) {
+            if (i + 1 < n && s[i] == '/' && s[i + 1] == '/') {
+                i += 2;
+                while (i < n && s[i] != '\n') ++i;
+                continue;
+            }
+            if (i + 1 < n && s[i] == '/' && s[i + 1] == '*') {
+                i += 2;
+                while (i + 1 < n && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+                i = (i + 1 < n) ? i + 2 : n;
+                continue;
+            }
+            if (s[i] == '{') ++depth;
+            else if (s[i] == '}') --depth;
+            ++i;
+        }
+        return i;
+    }
+    int parenDepth = 0;
+    while (i < n) {
+        if (i + 1 < n && s[i] == '/' && s[i + 1] == '/') {
+            i += 2;
+            while (i < n && s[i] != '\n') ++i;
+            continue;
+        }
+        if (i + 1 < n && s[i] == '/' && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < n && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+            i = (i + 1 < n) ? i + 2 : n;
+            continue;
+        }
+        if (s[i] == '(') ++parenDepth;
+        else if (s[i] == ')') parenDepth = std::max(0, parenDepth - 1);
+        else if (s[i] == '{') return FindLoopBodyEnd(s, i);
+        else if (s[i] == ';' && parenDepth == 0) return i + 1;
+        ++i;
+    }
+    return n;
+}
+
+bool ParseIntLiteralStrict(const std::string& tok, long long* out) {
+    if (tok.empty()) return false;
+    size_t i = 0;
+    if (tok[i] == '+' || tok[i] == '-') ++i;
+    if (i >= tok.size() || !std::isdigit(static_cast<unsigned char>(tok[i]))) return false;
+    for (size_t k = i; k < tok.size(); ++k) {
+        if (!std::isdigit(static_cast<unsigned char>(tok[k]))) return false;
+    }
+    char* end = nullptr;
+    long long val = std::strtoll(tok.c_str(), &end, 10);
+    if (end != tok.c_str() + tok.size()) return false;
+    *out = val;
+    return true;
+}
+
+bool IsTinyLeafForLoop(
+    const std::string& initClean,
+    const std::string& condClean,
+    const std::string& bodySrc,
+    size_t bodyStart,
+    size_t bodyEnd) {
+    if (ContainsLoopKeyword(bodySrc, bodyStart, bodyEnd)) return false;
+
+    std::string rem = initClean;
+    if (rem.rfind("int", 0) == 0 && rem.size() > 3 && std::isspace(static_cast<unsigned char>(rem[3]))) {
+        rem = TrimStr(rem.data() + 3, rem.size() - 3);
+    } else if (rem.rfind("uint", 0) == 0 && rem.size() > 4 && std::isspace(static_cast<unsigned char>(rem[4]))) {
+        rem = TrimStr(rem.data() + 4, rem.size() - 4);
+    } else {
+        return false;
+    }
+    size_t eqPos = rem.find('=');
+    if (eqPos == std::string::npos) return false;
+    std::string var = TrimStr(rem.data(), eqPos);
+    std::string startStr = TrimStr(rem.data() + eqPos + 1, rem.size() - eqPos - 1);
+    if (var.empty() || !IsIdentStart(var[0])) return false;
+    for (char c : var) if (!IsIdentChar(c)) return false;
+    long long startVal = 0;
+    if (!ParseIntLiteralStrict(startStr, &startVal)) return false;
+
+    if (condClean.rfind(var, 0) != 0) return false;
+    std::string afterVar = TrimStr(condClean.data() + var.size(), condClean.size() - var.size());
+    size_t opLen = 0;
+    if (afterVar.rfind("<=", 0) == 0 || afterVar.rfind(">=", 0) == 0) opLen = 2;
+    else if (afterVar.rfind("<", 0) == 0 || afterVar.rfind(">", 0) == 0) opLen = 1;
+    else return false;
+    std::string endStr = TrimStr(afterVar.data() + opLen, afterVar.size() - opLen);
+    long long endVal = 0;
+    if (!ParseIntLiteralStrict(endStr, &endVal)) return false;
+
+    const long long diff = endVal >= startVal ? (endVal - startVal) : (startVal - endVal);
+    return diff <= 5;
+}
+
+enum class LoopVarKind { Int, Float, Uint };
+
+bool HasFloatLiteral(const std::string& s) {
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '.') {
+            bool prevDigit = (i > 0 && std::isdigit(static_cast<unsigned char>(s[i - 1])));
+            bool nextDigit = (i + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[i + 1])));
+            if (prevDigit || nextDigit) return true;
+        }
+    }
+    return false;
+}
+
+bool HasUintLiteral(const std::string& s) {
+    for (size_t i = 1; i < s.size(); ++i) {
+        if ((s[i] == 'u' || s[i] == 'U') && std::isdigit(static_cast<unsigned char>(s[i - 1]))) {
+            if (i + 1 >= s.size() || !IsIdentChar(s[i + 1])) return true;
+        }
+    }
+    return false;
+}
+
+LoopVarKind InferLoopVarKind(const std::string& initClean, const std::string& condClean, const std::string& stepClean) {
+    auto startsWithType = [&](const char* kw, size_t kwLen) {
+        return initClean.size() > kwLen &&
+               initClean.compare(0, kwLen, kw) == 0 &&
+               std::isspace(static_cast<unsigned char>(initClean[kwLen]));
+    };
+    if (startsWithType("float", 5)) return LoopVarKind::Float;
+    if (startsWithType("uint", 4)) return LoopVarKind::Uint;
+    if (startsWithType("int", 3)) return LoopVarKind::Int;
+    if (HasFloatLiteral(stepClean) || HasFloatLiteral(initClean)) return LoopVarKind::Float;
+    if (HasUintLiteral(stepClean) || HasUintLiteral(condClean) || HasUintLiteral(initClean)) return LoopVarKind::Uint;
+    return LoopVarKind::Int;
+}
+
+bool IsSimpleIdent(const std::string& s) {
+    if (s.empty() || !IsIdentStart(s[0])) return false;
+    for (char c : s) if (!IsIdentChar(c)) return false;
+    return true;
+}
+
+bool HasTopLevelComma(const std::string& s) {
+    int depth = 0;
+    for (char c : s) {
+        if (c == '(') ++depth;
+        else if (c == ')') depth = std::max(0, depth - 1);
+        else if (c == ',' && depth == 0) return true;
+    }
+    return false;
+}
+
+bool GuardForStep(const std::string& stepClean, LoopVarKind kind, std::string* outStep) {
+    if (stepClean.empty() || HasTopLevelComma(stepClean)) return false;
+    const char* zeroExpr = (kind == LoopVarKind::Float) ? "float(acZero)" :
+                           (kind == LoopVarKind::Uint) ? "uint(acZero)" : "acZero";
+    const char* oneExpr = (kind == LoopVarKind::Float) ? "1.0" :
+                          (kind == LoopVarKind::Uint) ? "1u" : "1";
+
+    if (stepClean.size() > 2 && (stepClean.compare(stepClean.size() - 2, 2, "++") == 0 ||
+                                 stepClean.compare(stepClean.size() - 2, 2, "--") == 0)) {
+        const bool inc = (stepClean[stepClean.size() - 1] == '+');
+        std::string var = TrimStr(stepClean.data(), stepClean.size() - 2);
+        if (IsSimpleIdent(var)) {
+            *outStep = var + (inc ? " += (" : " -= (") + oneExpr + " + " + zeroExpr + ")";
+            return true;
+        }
+    }
+    if (stepClean.size() > 2 && (stepClean.compare(0, 2, "++") == 0 ||
+                                 stepClean.compare(0, 2, "--") == 0)) {
+        const bool inc = (stepClean[0] == '+');
+        std::string var = TrimStr(stepClean.data() + 2, stepClean.size() - 2);
+        if (IsSimpleIdent(var)) {
+            *outStep = var + (inc ? " += (" : " -= (") + oneExpr + " + " + zeroExpr + ")";
+            return true;
+        }
+    }
+
+    for (const char* op : {"+=", "-=", ">>=", "<<="}) {
+        const size_t opLen = std::strlen(op);
+        size_t pos = stepClean.find(op);
+        if (pos != std::string::npos) {
+            std::string var = TrimStr(stepClean.data(), pos);
+            std::string rhs = TrimStr(stepClean.data() + pos + opLen, stepClean.size() - pos - opLen);
+            if (IsSimpleIdent(var) && !rhs.empty()) {
+                const char* z = (op[0] == '>' || op[0] == '<') ? "acZero" : zeroExpr;
+                *outStep = var + " " + op + " ((" + rhs + ") + " + z + ")";
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+std::string GuardWhileCond(const std::string& cond) {
+    // Guard integer upper-bound comparisons like `k < 30` inside `while (...)` against Mali loop_unroll.
+    std::string out;
+    out.reserve(cond.size() + 32);
+    const size_t n = cond.size();
+    bool changed = false;
+    for (size_t i = 0; i < n;) {
+        if ((cond[i] == '<' || cond[i] == '>') && i + 1 < n) {
+            size_t opLen = (cond[i + 1] == '=') ? 2 : 1;
+            if (cond[i] == '<' && cond[i + 1] == '<') {
+                out.append(cond, i, 2);
+                i += 2;
+                continue;
+            }
+            if (cond[i] == '>' && cond[i + 1] == '>') {
+                out.append(cond, i, 2);
+                i += 2;
+                continue;
+            }
+            size_t j = i + opLen;
+            while (j < n && std::isspace(static_cast<unsigned char>(cond[j]))) ++j;
+            if (j < n && std::isdigit(static_cast<unsigned char>(cond[j]))) {
+                size_t k = j;
+                while (k < n && std::isdigit(static_cast<unsigned char>(cond[k]))) ++k;
+                bool isPlainInt = (k == n || (cond[k] != '.' && cond[k] != 'u' && cond[k] != 'U' && !IsIdentChar(cond[k])));
+                if (isPlainInt) {
+                    long long val = 0;
+                    if (ParseIntLiteralStrict(cond.substr(j, k - j), &val) && val >= 6) {
+                        out.append(cond, i, opLen);
+                        out += " (";
+                        out.append(cond, j, k - j);
+                        out += " + acZero)";
+                        i = k;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push_back(cond[i++]);
+    }
+    return changed ? out : cond;
+}
+
+std::string GuardLoopsForMali(const std::string& src) {
+    std::string out;
+    out.reserve(src.size() + 256);
+    const size_t n = src.size();
+    size_t i = 0;
+    while (i < n) {
+        if (i + 1 < n && src[i] == '/' && src[i + 1] == '/') {
+            size_t start = i;
+            i += 2;
+            while (i < n && src[i] != '\n') ++i;
+            out.append(src, start, i - start);
+            continue;
+        }
+        if (i + 1 < n && src[i] == '/' && src[i + 1] == '*') {
+            size_t start = i;
+            i += 2;
+            while (i + 1 < n && !(src[i] == '*' && src[i + 1] == '/')) ++i;
+            i = (i + 1 < n) ? i + 2 : n;
+            out.append(src, start, i - start);
+            continue;
+        }
+        if (src[i] == '#') {
+            size_t start = i;
+            while (i < n && src[i] != '\n') {
+                if (src[i] == '\\' && i + 1 < n && src[i + 1] == '\n') i += 2;
+                else ++i;
+            }
+            out.append(src, start, i - start);
+            continue;
+        }
+        if (IsIdentStart(src[i])) {
+            size_t idEnd = i + 1;
+            while (idEnd < n && IsIdentChar(src[idEnd])) ++idEnd;
+            const size_t idLen = idEnd - i;
+            if (idLen == 3 && src.compare(i, 3, "for") == 0) {
+                size_t openParen = SkipWsAndComments(src, idEnd);
+                if (openParen < n && src[openParen] == '(') {
+                    size_t closeParen = FindMatchingParen(src, openParen);
+                    if (closeParen != std::string::npos) {
+                        std::string header = src.substr(openParen + 1, closeParen - openParen - 1);
+                        std::vector<size_t> semis;
+                        int pDepth = 0;
+                        for (size_t k = 0; k < header.size(); ++k) {
+                            if (k + 1 < header.size() && header[k] == '/' && header[k + 1] == '/') {
+                                k += 2;
+                                while (k < header.size() && header[k] != '\n') ++k;
+                                continue;
+                            }
+                            if (k + 1 < header.size() && header[k] == '/' && header[k + 1] == '*') {
+                                k += 2;
+                                while (k + 1 < header.size() && !(header[k] == '*' && header[k + 1] == '/')) ++k;
+                                ++k;
+                                continue;
+                            }
+                            if (header[k] == '(') ++pDepth;
+                            else if (header[k] == ')') pDepth = std::max(0, pDepth - 1);
+                            else if (header[k] == ';' && pDepth == 0) semis.push_back(k);
+                        }
+                        if (semis.size() == 2) {
+                            std::string initRaw = header.substr(0, semis[0]);
+                            std::string condRaw = header.substr(semis[0] + 1, semis[1] - semis[0] - 1);
+                            std::string stepRaw = header.substr(semis[1] + 1);
+                            std::string initClean = StripCommentsAndTrim(initRaw);
+                            std::string condClean = StripCommentsAndTrim(condRaw);
+                            std::string stepClean = StripCommentsAndTrim(stepRaw);
+                            size_t bodyEnd = FindLoopBodyEnd(src, closeParen + 1);
+                            if (!IsTinyLeafForLoop(initClean, condClean, src, closeParen + 1, bodyEnd)) {
+                                LoopVarKind kind = InferLoopVarKind(initClean, condClean, stepClean);
+                                std::string guardedStep;
+                                if (GuardForStep(stepClean, kind, &guardedStep)) {
+                                    out.append(src, i, openParen + 1 - i);
+                                    out += initRaw;
+                                    out.push_back(';');
+                                    out += condRaw;
+                                    out += "; ";
+                                    out += guardedStep;
+                                    out.push_back(')');
+                                    i = closeParen + 1;
+                                    continue;
+                                } else {
+                                    std::string guardedCond = condClean.empty()
+                                        ? std::string("acZero == 0")
+                                        : ("((" + condClean + ") && acZero == 0)");
+                                    out.append(src, i, openParen + 1 - i);
+                                    out += initRaw;
+                                    out += "; ";
+                                    out += guardedCond;
+                                    out.push_back(';');
+                                    out += stepRaw;
+                                    out.push_back(')');
+                                    i = closeParen + 1;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (idLen == 5 && src.compare(i, 5, "while") == 0) {
+                size_t openParen = SkipWsAndComments(src, idEnd);
+                if (openParen < n && src[openParen] == '(') {
+                    size_t closeParen = FindMatchingParen(src, openParen);
+                    if (closeParen != std::string::npos) {
+                        std::string condRaw = src.substr(openParen + 1, closeParen - openParen - 1);
+                        std::string guardedCond = GuardWhileCond(condRaw);
+                        if (guardedCond != condRaw) {
+                            out.append(src, i, openParen + 1 - i);
+                            out += guardedCond;
+                            out.push_back(')');
+                            i = closeParen + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+            out.append(src, i, idEnd - i);
+            i = idEnd;
+        } else {
+            out.push_back(src[i++]);
+        }
+    }
+    return out;
+}
+
 std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bodySrc, int fixedPassIdx) {
     std::string hdr;
     hdr.reserve(2600 + bodySrc.size());
@@ -416,6 +888,9 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         hdr += "const int acPass = " + std::to_string(fixedPassIdx) + ";\n";
     } else {
         hdr += "uniform int acPass;\n";
+    }
+    if (bodySrc.find("acZero") == std::string::npos) {
+        hdr += "uniform int acZero;\n";
     }
     hdr +=
         "uniform vec2 acResolution;\n"
@@ -522,8 +997,8 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         bodySrc.find("uniform vec3 _WorldSpaceCameraPos") == std::string::npos) {
         hdr += "#define _WorldSpaceCameraPos vec3(0.0, 0.0, -1.0)\n";
     }
-    if (bodySrc.find(".texture") != std::string::npos) {
-        std::string body = bodySrc;
+    std::string body = bodySrc;
+    if (body.find(".texture") != std::string::npos) {
         for (const auto& t : def.textures) {
             const std::string needle = t.id + ".texture";
             size_t pos = 0;
@@ -532,10 +1007,8 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
                 pos += t.id.size();
             }
         }
-        hdr += body;
-    } else {
-        hdr += bodySrc;
     }
+    hdr += GuardLoopsForMali(body);
     return hdr;
 }
 
@@ -552,12 +1025,14 @@ CachedProgram* GetOrCompileProgram(
     CachedProgram cp;
     std::string fragSrc = BuildFragmentShader(def, bodySrc, fixedPassIdx);
     cp.program = LinkProgram(kFullscreenVert, fragSrc.c_str(), cacheKey.c_str());
+    glReleaseShaderCompiler();
     if (!cp.program) {
         cp.failed = true;
         st.programs[cacheKey] = cp;
         return nullptr;
     }
     cp.locAcPass = glGetUniformLocation(cp.program, "acPass");
+    cp.locAcZero = glGetUniformLocation(cp.program, "acZero");
     cp.locAcResolution = glGetUniformLocation(cp.program, "acResolution");
     cp.locAcTexelSize = glGetUniformLocation(cp.program, "acTexelSize");
     cp.locAcEscalaDePixel = glGetUniformLocation(cp.program, "acEscalaDePixel");
@@ -1249,6 +1724,7 @@ sk_sp<SkImage> RunGlXmlEffect(
     }
 
     auto bindProgramUniforms = [&](const CachedProgram* prog, int iterIdx, int iterCount) {
+        if (prog->locAcZero >= 0) glUniform1i(prog->locAcZero, 0);
         if (prog->locAcEscalaDePixel >= 0) glUniform1f(prog->locAcEscalaDePixel, 1.0f);
         if (prog->locAcTime >= 0) glUniform1f(prog->locAcTime, frame.localTimeMs / 1000.0f);
         if (prog->locAcAspect >= 0) glUniform1f(prog->locAcAspect, static_cast<float>(baseW) / static_cast<float>(baseH));
