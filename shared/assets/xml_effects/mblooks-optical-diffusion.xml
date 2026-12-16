@@ -87,7 +87,7 @@ void main() {
         wAcc += w;
     }
     vec3 diff = wAcc > 1e-5 ? glowAcc / wAcc : vec3(0.0);
-    if (filterOn || filterType >= 0) {
+    if (filterOn || filterType >= 0.0) {
         diff *= vec3(red, green, blue);
     }
     diff *= exp2(glow);

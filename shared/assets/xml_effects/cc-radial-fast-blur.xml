@@ -64,7 +64,7 @@ void main() {
     for (int i = 0; i < 24; i++) {
         float fi = float(i) / 23.0;
         vec2 uv = acScreenNorm + dir * (fi * span);
-        vec4 s = sampleLayer(uv);
+        vec4 s = sampleLayer(inputImg, uv);
         float w = 1.0 - fi * 0.65;
         if (zoom == 1) {
             acc += vec4(s.rgb * s.a, s.a) * w;
