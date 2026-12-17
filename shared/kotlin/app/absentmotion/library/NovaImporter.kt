@@ -16,6 +16,7 @@ import app.absentmotion.model.Keyframe
 import app.absentmotion.model.Layer
 import app.absentmotion.model.NATIVE_AMVER
 import app.absentmotion.model.Scene
+import app.absentmotion.model.TimeInterpolation
 import app.absentmotion.model.XmlNode
 import app.absentmotion.model.cameraFovOf
 import app.absentmotion.model.cameraZoomOf
@@ -372,6 +373,9 @@ internal object NovaImporter {
                             val speedObj = content.optJSONObject("speed")
                             val speedVal = staticFloat(speedObj, 0, 1f)
                             if (abs(speedVal - 1f) > 1e-4f) attrs["speed"] = formatFloats(floatArrayOf(speedVal))
+                            val timeInterp = TimeInterpolation.of(
+                                content.optStr("timeInterpolation").ifBlank { content.optStr("time_interpolation") })
+                            if (timeInterp.active) attrs["timeInterp"] = timeInterp.xml
 
                             val hw = if (probe != null && probe.displayWidth > 0) probe.displayWidth / 2f else sceneW / 2f
                             val hh = if (probe != null && probe.displayHeight > 0) probe.displayHeight / 2f else sceneH / 2f

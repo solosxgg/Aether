@@ -6,14 +6,18 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorSpace.h"
+#include "include/core/SkImage.h"
 #include "include/core/SkM44.h"
 #include "include/core/SkPaint.h"
+#include "include/core/SkPixmap.h"
 #include "include/core/SkShader.h"
 #include "include/core/SkSurface.h"
 #include "include/effects/SkRuntimeEffect.h"
@@ -22,6 +26,7 @@
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
+#include "include/gpu/ganesh/SkImageGanesh.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 
 #ifdef AM_DESKTOP
@@ -168,6 +173,35 @@ uniform float t;
 half4 main(float2 p) { return mix(a.eval(p), b.eval(p), half(t)); }
 )";
 
+// Averages the dense field over one cell, for the prepared (Optical Flow) cache.
+const char* const kCellsDown = R"(
+uniform shader field;
+uniform float cell;
+uniform float2 size;
+half4 main(float2 p) {
+    float2 base = p * cell;
+    float4 sum = float4(0);
+    for (int y = 0; y < 2; y++) {
+        for (int x = 0; x < 2; x++) {
+            float2 q = clamp(base + (float2(x, y) + 0.5) * 0.5 * cell, float2(0.5), size - float2(0.5));
+            sum += float4(field.eval(q));
+        }
+    }
+    return half4(sum * 0.25);
+}
+)";
+
+// Expands the cells of a prepared field back into a dense field the warping shader reads.
+const char* const kCellsUp = R"(
+uniform shader cells;
+uniform float cell;
+uniform float2 size;
+half4 main(float2 p) {
+    float2 q = floor(p / cell) + 0.5;
+    return half4(float4(cells.eval(clamp(q, float2(0), size))));
+}
+)";
+
 const char* const kSoft = R"(
 uniform shader p;
 uniform shader a;
@@ -264,9 +298,10 @@ std::string JacobiSource(int steps) {
 }
 
 struct Effects {
-    sk_sp<SkRuntimeEffect> grey, down, derivatives, warp, blend;
+    sk_sp<SkRuntimeEffect> grey, down, derivatives, warp, blend, cellsDown, cellsUp;
     sk_sp<SkRuntimeEffect> jacobi[3];
     bool ok() const { return grey && down && derivatives && warp && blend && jacobi[0] && jacobi[1] && jacobi[2]; }
+    bool cells() const { return cellsDown && cellsUp; }
 };
 
 sk_sp<SkRuntimeEffect> Compile(const std::string& sksl) {
@@ -277,6 +312,7 @@ sk_sp<SkRuntimeEffect> Compile(const std::string& sksl) {
 
 const Effects& Shaders() {
     static const Effects effects{Compile(kGrey), Compile(kDown), Compile(kDerivatives), Compile(WarpSource()), Compile(kBlend),
+                                 Compile(kCellsDown), Compile(kCellsUp),
                                  {Compile(JacobiSource(kFused[0])), Compile(JacobiSource(kFused[1])), Compile(JacobiSource(kFused[2]))}};
     return effects;
 }
@@ -462,6 +498,93 @@ sk_sp<SkImage> SynthesizeFrame(const GpuContext& context, const sk_sp<SkImage>& 
     }
     if (ms) *ms = Since(start);
     return out;
+}
+
+float HalfToFloat(uint16_t h) {
+    const uint32_t sign = (uint32_t)(h >> 15) << 31;
+    const int exp = (h >> 10) & 31;
+    const uint32_t frac = h & 1023;
+    uint32_t bits;
+    if (exp == 31) bits = sign | (0xFFu << 23) | (frac << 13);
+    else if (exp == 0) bits = sign | (frac << 13);
+    else bits = sign | ((uint32_t)(exp + 112) << 23) | (frac << 13);
+    float out;
+    std::memcpy(&out, &bits, sizeof(out));
+    return out;
+}
+
+uint16_t FloatToHalf(float value) {
+    uint32_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    const uint32_t sign = (bits >> 16) & 0x8000u;
+    const int exp = (int)((bits >> 23) & 255) - 112;
+    const uint32_t frac = bits & 0x7FFFFFu;
+    if (exp >= 31) return (uint16_t)(sign | 0x7C00u | (frac != 0 ? 0x200u : 0));
+    if (exp <= 0) return (uint16_t)sign;
+    return (uint16_t)(sign | ((uint32_t)exp << 10) | (frac >> 13));
+}
+
+// Cell values travel as fixed point with 8 fractional bits, in dense-grid pixels as EstimateFlow wrote them.
+std::vector<int16_t> ReadFlowCells(const GpuContext& context, const sk_sp<SkImage>& flow, int divisor, int cell,
+                                   int* width, int* height) {
+    (void)divisor;
+    const Effects& fx = Shaders();
+    if (!flow || !fx.cells() || cell <= 0) return {};
+    if (context.ganesh) context.ganesh->flushAndSubmit(GrSyncCpu::kYes);
+#ifndef AM_DESKTOP
+    else if (context.graphite) context.graphite->submit(skgpu::graphite::SyncToCpu::kYes);
+#endif
+    Gpu gpu(context);
+    const int fw = flow->width(), fh = flow->height();
+    const int cw = std::max(1, (fw + cell - 1) / cell), ch = std::max(1, (fh + cell - 1) / cell);
+    SkRuntimeShaderBuilder down(fx.cellsDown);
+    down.child("field") = Sample(flow);
+    down.uniform("cell") = (float)cell;
+    down.uniform("size") = SkV2{(float)fw, (float)fh};
+    const sk_sp<SkImage> cells = gpu.draw(gpu.field(cw, ch), down);
+    if (!cells || !gpu.submit()) {
+        LOGE("flow cells failed");
+        return {};
+    }
+    const SkImageInfo info = SkImageInfo::Make(cw, ch, kRGBA_F16_SkColorType, kPremul_SkAlphaType, nullptr);
+    std::vector<uint16_t> pixels((size_t)cw * ch * 4);
+    if (!cells->readPixels(info, pixels.data(), (size_t)cw * 8, 0, 0)) {
+        LOGE("flow cells could not be read");
+        return {};
+    }
+    std::vector<int16_t> out(pixels.size());
+    for (size_t i = 0; i < pixels.size(); i++) {
+        const float value = HalfToFloat(pixels[i]) * 256.0f;
+        out[i] = (int16_t)std::clamp((int)std::lround(value), -32768, 32767);
+    }
+    *width = cw;
+    *height = ch;
+    return out;
+}
+
+sk_sp<SkImage> FlowFromCells(const GpuContext& context, const int16_t* values, int width, int height, int cell) {
+    const Effects& fx = Shaders();
+    if (!values || width <= 0 || height <= 0 || cell <= 0 || !fx.cells()) return nullptr;
+    std::vector<uint16_t> pixels((size_t)width * height * 4);
+    for (size_t i = 0; i < pixels.size(); i++) pixels[i] = FloatToHalf((float)values[i] / 256.0f);
+    const SkImageInfo info = SkImageInfo::Make(width, height, kRGBA_F16_SkColorType, kPremul_SkAlphaType, nullptr);
+    sk_sp<SkImage> held = SkImages::RasterFromPixmapCopy(SkPixmap(info, pixels.data(), (size_t)width * 8));
+    Gpu gpu(context);
+    if (held && context.ganesh) held = SkImages::TextureFromImage(context.ganesh, held.get(), {});
+#ifndef AM_DESKTOP
+    else if (held && context.recorder) held = SkImages::TextureFromImage(context.recorder, held.get(), {});
+#endif
+    if (!held) return nullptr;
+    SkRuntimeShaderBuilder up(fx.cellsUp);
+    up.child("cells") = Sample(held);
+    up.uniform("cell") = (float)cell;
+    up.uniform("size") = SkV2{(float)width, (float)height};
+    sk_sp<SkImage> flow = gpu.draw(gpu.field(width * cell, height * cell), up);
+    if (!flow || !gpu.submit()) {
+        LOGE("flow cells could not be expanded");
+        return nullptr;
+    }
+    return flow;
 }
 
 sk_sp<SkImage> MotionBlur(const GpuContext& context, const sk_sp<SkImage>& image,

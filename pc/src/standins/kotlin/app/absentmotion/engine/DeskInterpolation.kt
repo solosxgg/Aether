@@ -14,6 +14,7 @@ import app.absentmotion.model.videoTimeUs
 import app.absentmotion.model.exportFrameMs
 import app.absentmotion.model.moshPlan
 import app.absentmotion.model.layerTracks
+import app.absentmotion.model.smoothingAt
 import app.absentmotion.media.MediaEngine
 import app.absentmotion.pc.engine.VideoSource
 import java.io.Closeable
@@ -33,6 +34,7 @@ internal class DeskInterpolation(private val context: Context, private val smoot
             val childScene = track.scene
             val position = track.timeAt(exportFrameMs(timeMs, fps), true) ?: continue
             val fill = layer.mediaFill?.takeIf { it.video } ?: continue
+            val layerSmoothing = layer.smoothingAt(smoothing)
             if (layer.moshPlan(position.ms, childScene) != null) continue
             val file = Uri.parse(fill.uri).toFile()?.takeIf { it.isFile } ?: continue
             val times = stamps.getOrPut(fill.uri) { VideoSources.timestamps(context, fill.uri) }
@@ -40,7 +42,7 @@ internal class DeskInterpolation(private val context: Context, private val smoot
             val timing = layer.videoTiming
             val mapped = position.ms
             val shown = track.timeAt(timeMs.toDouble(), true)?.ms?.toInt()
-            val frame = layer.smoothFrame(mapped, childScene, times, fps, position.rate, smoothing) {
+            val frame = layer.smoothFrame(mapped, childScene, times, fps, position.rate, layerSmoothing) {
                 shown?.let { times.ptsAt(layer.videoTimeUs(it, childScene, timing)) }
             } ?: continue
             used += fill.uri
@@ -79,7 +81,7 @@ internal class DeskInterpolation(private val context: Context, private val smoot
             if (second.width != width || second.height != height) continue
             val after = second.rgba
             val blur = frame.blur
-            if (interpolate && smoothing.method == FrameInterpolation.Ai && net != null && t > 0.001f && t < 0.999f) {
+            if (interpolate && layerSmoothing.method == FrameInterpolation.Ai && net != null && t > 0.001f && t < 0.999f) {
                 val result = try { net?.between(argbOf(first), argbOf(second), width, height, t) }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (_: Exception) { net?.close(); net = null; null }
@@ -90,15 +92,15 @@ internal class DeskInterpolation(private val context: Context, private val smoot
                         rgba[4*i] = (result[i] shr 16).toByte(); rgba[4*i+1] = (result[i] shr 8).toByte()
                         rgba[4*i+2] = result[i].toByte(); rgba[4*i+3] = (result[i] ushr 24).toByte()
                     }
-                    check(engine.interpolate(fill.uri, layer.id, width, height, before, after, null, null, rgba, t, 3, blur, smoothing.flowParams(floatArrayOf(4f, 5f, 6f, 1f, 0.15f, 4f))))
+                    check(engine.interpolate(fill.uri, layer.id, width, height, before, after, null, null, rgba, t, 3, blur, layerSmoothing.flowParams(floatArrayOf(4f, 5f, 6f, 1f, 0.15f, 4f))))
                     continue
                 }
             }
             fun extra(stamp: Long): ByteArray? = read(stamp)?.takeIf { it.width == width && it.height == height }?.rgba?.copyOf()
             val previous = if (frame.soft) extra(frame.before) else null
             val following = if (frame.soft) extra(frame.after) else null
-            val mode = if (!interpolate) 0 else when (smoothing.method) { FrameInterpolation.Blend -> 1; else -> 2 }
-            val params = smoothing.flowParams(floatArrayOf(4f, 5f, 6f, 1f, 0.15f, 4f))
+            val mode = if (!interpolate) 0 else when (layerSmoothing.method) { FrameInterpolation.Blend -> 1; else -> 2 }
+            val params = layerSmoothing.flowParams(floatArrayOf(4f, 5f, 6f, 1f, 0.15f, 4f))
             check(engine.interpolate(fill.uri, layer.id, width, height, before, after, previous, following, null, t, mode, blur, params))
         }
         if (!app.absentmotion.platform.PlatformFeatures.desktop) (readers.keys - used).forEach { uri -> readers.remove(uri)?.close(); frameCache.remove(uri) }

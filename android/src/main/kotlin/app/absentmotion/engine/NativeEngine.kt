@@ -50,8 +50,16 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
     fun setVideoFrame(uri: String, layerId: Long, pts: Long, buffer: HardwareBuffer, standard: Int = 0, range: Int = 0, crop: Rect? = null): Boolean =
         nativeSetVideoFrame(handle, uri.toByteArray(), layerId, pts, buffer, standard, range, crop?.left ?: 0, crop?.top ?: 0, crop?.right ?: 0, crop?.bottom ?: 0)
 
-    fun interpolateVideo(uri: String, layerId: Long, frames: LongArray, t: Float, mode: Int, soft: Boolean, blur: Float, params: FloatArray, made: Bitmap? = null): Boolean =
-        nativeInterpolateVideo(handle, uri.toByteArray(), layerId, frames, t, mode, soft, blur, params, made)
+    fun interpolateVideo(uri: String, layerId: Long, frames: LongArray, t: Float, mode: Int, soft: Boolean, blur: Float, params: FloatArray, made: Bitmap? = null, cells: ShortArray? = null): Boolean =
+        nativeInterpolateVideo(handle, uri.toByteArray(), layerId, frames, t, mode, soft, blur, params, made, cells)
+
+    fun videoFlowCells(uri: String, layerId: Long, a: Long, b: Long, cell: Int, params: FloatArray): ShortArray? =
+        nativeVideoFlowCells(handle, uri.toByteArray(), layerId, a, b, cell, params)
+
+    fun setVideoPixels(uri: String, layerId: Long, pts: Long, argb: IntArray, width: Int, height: Int): Boolean =
+        nativeSetVideoPixels(handle, uri.toByteArray(), layerId, pts, argb, width, height)
+
+    fun forgetVideoFrames(uri: String, layerId: Long) = nativeForgetVideoFrames(handle, uri.toByteArray(), layerId)
 
     fun moshStart(uri: String, layerId: Long, pts: LongArray, mosh: FloatArray, flow: FloatArray): Int =
         nativeMoshStart(handle, uri.toByteArray(), layerId, pts, mosh, flow)
@@ -184,7 +192,10 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
                                                         bitmap: Bitmap?, buffer: HardwareBuffer?, opaque: Boolean, standard: Int, range: Int, left: Int, top: Int, right: Int, bottom: Int): Boolean
         @JvmStatic private external fun nativeSetVideoFrame(engine: Long, uri: ByteArray, layerId: Long, pts: Long, buffer: HardwareBuffer, standard: Int, range: Int, left: Int, top: Int, right: Int, bottom: Int): Boolean
         @JvmStatic private external fun nativeInterpolateVideo(engine: Long, uri: ByteArray, layerId: Long, frames: LongArray, t: Float,
-                                                               mode: Int, soft: Boolean, blur: Float, params: FloatArray, made: Bitmap?): Boolean
+                                                               mode: Int, soft: Boolean, blur: Float, params: FloatArray, made: Bitmap?, cells: ShortArray?): Boolean
+        @JvmStatic private external fun nativeVideoFlowCells(engine: Long, uri: ByteArray, layerId: Long, a: Long, b: Long, cell: Int, params: FloatArray): ShortArray?
+        @JvmStatic private external fun nativeSetVideoPixels(engine: Long, uri: ByteArray, layerId: Long, pts: Long, argb: IntArray, width: Int, height: Int): Boolean
+        @JvmStatic private external fun nativeForgetVideoFrames(engine: Long, uri: ByteArray, layerId: Long)
         @JvmStatic private external fun nativeMoshStart(engine: Long, uri: ByteArray, layerId: Long, pts: LongArray, mosh: FloatArray, flow: FloatArray): Int
         @JvmStatic private external fun nativeMoshFrame(engine: Long, uri: ByteArray, layerId: Long, step: Int, buffer: HardwareBuffer, standard: Int, range: Int, left: Int, top: Int, right: Int, bottom: Int): Boolean
         @JvmStatic private external fun nativeVideoTrail(engine: Long, uri: ByteArray, layerId: Long, shown: Long, tags: LongArray, step: Float): LongArray?

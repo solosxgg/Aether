@@ -179,6 +179,23 @@ internal fun PreRenderBadge(cachedPlaying: State<Boolean>, modifier: Modifier) {
 }
 
 @Composable
+internal fun OpticalFlowPill(state: EditorState, modifier: Modifier) {
+    val prepare = app.absentmotion.editor.FlowPrepares.active
+    val running = prepare?.running == true && prepare.layerId == state.selectedId
+    Presence(running) {
+        if (prepare != null) {
+            Row(
+                modifier.presence().padding(10.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xB3222222)).padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Am.Accent))
+                Text(stringResource(app.absentmotion.R.string.time_interp_preparing_pill, prepare.progress), Modifier.padding(start = 5.dp), color = Am.OnDark, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun CachedFrame(state: EditorState, usable: Boolean, live: LiveHandoff, left: Float, top: Float, width: Float, height: Float) {
     val player = PreviewCache.player
     if (!usable || player == null) return

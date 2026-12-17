@@ -46,6 +46,13 @@ struct InterpolationParams {
 
 enum class SmoothMode { Off = 0, Blend = 1, Flow = 2, Ai = 3 };
 
+// Prepared (Optical Flow) cells: forward x, y then backward x, y per cell, in quarter pixels.
+struct FlowCells {
+    const int16_t* values = nullptr;
+    int width = 0, height = 0;
+    bool ok() const { return values && width > 0 && height > 0; }
+};
+
 struct SmoothRequest {
     int64_t before = 0, a = 0, b = 0, after = 0;
     float t = 0;
@@ -55,6 +62,7 @@ struct SmoothRequest {
     const void* pixels = nullptr;
     int width = 0, height = 0;
     size_t rowBytes = 0;
+    FlowCells cells;
 };
 
 struct MoshParams {
@@ -91,7 +99,14 @@ public:
     virtual bool setPicture(const std::string& uri, int64_t layerId, AHardwareBuffer* buffer,
                             const void* pixels, int width, int height, size_t rowBytes, bool opaque, int colorStandard = 0, int colorRange = 0, const FrameCrop& crop = {}) = 0;
     virtual bool setVideoFrame(const std::string& uri, int64_t layerId, int64_t pts, AHardwareBuffer* buffer, int colorStandard = 0, int colorRange = 0, const FrameCrop& crop = {}) = 0;
+    // Imports a decoded frame that is already in memory, for the Prepare Optical Flow job.
+    virtual bool setVideoPixels(const std::string& uri, int64_t layerId, int64_t pts, const void* pixels, int width, int height, size_t rowBytes) = 0;
+    virtual void forgetVideoFrames(const std::string& uri, int64_t layerId) = 0;
     virtual bool interpolateVideo(const std::string& uri, int64_t layerId, const SmoothRequest& request, const InterpolationParams& params) = 0;
+
+    // The dense flow of a pair of imported frames, quantised into cells, for the prepared (Optical Flow) cache.
+    virtual std::vector<int16_t> videoFlowCells(const std::string& uri, int64_t layerId, int64_t a, int64_t b,
+                                                int cell, const InterpolationParams& params, int* width, int* height) = 0;
     virtual int moshStart(const std::string& uri, int64_t layerId, const std::vector<int64_t>& pts, const MoshParams& params) = 0;
     virtual bool moshFrame(const std::string& uri, int64_t layerId, int step, AHardwareBuffer* buffer, int colorStandard, int colorRange,
                            const FrameCrop& crop) = 0;

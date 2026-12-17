@@ -103,6 +103,8 @@ namespace {
 
 constexpr size_t kImportedPerMedia = 6;
 constexpr size_t kMaxPipelineBytes = 32u << 20;
+// The prepared flow cache stores one motion value per cell of this many dense grid pixels.
+constexpr int kFlowCell = 8;
 
 std::mutex gPipelineMutex;
 std::string gPipelineDir;
@@ -222,7 +224,11 @@ public:
     bool setPicture(const std::string& uri, int64_t layerId, AHardwareBuffer* buffer,
                     const void* pixels, int width, int height, size_t rowBytes, bool opaque, int colorStandard, int colorRange, const FrameCrop& crop) override;
     bool setVideoFrame(const std::string& uri, int64_t layerId, int64_t pts, AHardwareBuffer* buffer, int colorStandard, int colorRange, const FrameCrop& crop) override;
+    bool setVideoPixels(const std::string& uri, int64_t layerId, int64_t pts, const void* pixels, int width, int height, size_t rowBytes) override;
+    void forgetVideoFrames(const std::string& uri, int64_t layerId) override;
     bool interpolateVideo(const std::string& uri, int64_t layerId, const SmoothRequest& request, const InterpolationParams& params) override;
+    std::vector<int16_t> videoFlowCells(const std::string& uri, int64_t layerId, int64_t a, int64_t b, int cell,
+                                        const InterpolationParams& params, int* width, int* height) override;
     int moshStart(const std::string& uri, int64_t layerId, const std::vector<int64_t>& pts, const MoshParams& params) override;
     bool moshFrame(const std::string& uri, int64_t layerId, int step, AHardwareBuffer* buffer, int colorStandard, int colorRange,
                    const FrameCrop& crop) override;
@@ -1170,6 +1176,25 @@ bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBu
     return true;
 }
 
+bool EngineImpl::setVideoPixels(const std::string& uri, int64_t layerId, int64_t pts, const void* pixels, int width, int height, size_t rowBytes) {
+    if (!pixels || width <= 0 || height <= 0 || width > maxPictureSize() || height > maxPictureSize()) return false;
+    const SkImageInfo info = SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
+    sk_sp<SkImage> image = SkImages::RasterFromPixmapCopy(SkPixmap(info, pixels, rowBytes));
+    if (image && fRecorder) image = SkImages::TextureFromImage(fRecorder.get(), image.get(), {});
+    else if (image && fGanesh) image = SkImages::TextureFromImage(fGanesh.get(), image.get(), {});
+    if (!image) return false;
+    fVideoFrames[{uri, layerId}].frames[pts] = std::move(image);
+    return true;
+}
+
+void EngineImpl::forgetVideoFrames(const std::string& uri, int64_t layerId) {
+    const auto key = std::make_pair(uri, layerId);
+    auto found = fVideoFrames.find(key);
+    if (found == fVideoFrames.end()) return;
+    found->second.frames.clear();
+    found->second.flows.clear();
+}
+
 bool EngineImpl::setVideoFrame(const std::string& uri, int64_t layerId, int64_t pts, AHardwareBuffer* buffer, int colorStandard, int colorRange, const FrameCrop& crop) {
     const auto start = std::chrono::steady_clock::now();
     const auto key = std::make_pair(uri, layerId);
@@ -1296,7 +1321,11 @@ bool EngineImpl::interpolateVideo(const std::string& uri, int64_t layerId, const
             LOGE("interpolation failed: GPU is unavailable");
             return false;
         }
-        const sk_sp<SkImage> field = flow ? this->flowFor(video, r.a, r.b, params) : nullptr;
+        const sk_sp<SkImage> estimated = flow ? this->flowFor(video, r.a, r.b, params) : nullptr;
+        const sk_sp<SkImage> prepared = flow && r.cells.ok()
+            ? FlowFromCells(this->gpuContext(), r.cells.values, r.cells.width, r.cells.height, kFlowCell)
+            : nullptr;
+        const sk_sp<SkImage> field = prepared ? prepared : estimated;
         if (flow && !field) return fail("optical flow could not be estimated");
         if (mix) {
             double ms = 0;
@@ -1335,8 +1364,32 @@ bool EngineImpl::interpolateVideo(const std::string& uri, int64_t layerId, const
     return true;
 }
 
-int EngineImpl::moshStart(const std::string& uri, int64_t layerId, const std::vector<int64_t>& pts, const MoshParams& params) {
-    if ((!fGraphite && !fGanesh) || fGpuFailed || pts.empty()) return -1;
+std::vector<int16_t> EngineImpl::videoFlowCells(const std::string& uri, int64_t layerId, int64_t a, int64_t b, int cell,
+                                               const InterpolationParams& params, int* width, int* height) {
+    if (width) *width = 0;
+    if (height) *height = 0;
+    if ((!fGraphite && !fGanesh) || fGpuFailed) return {};
+    auto found = fVideoFrames.find(std::make_pair(uri, layerId));
+    if (found == fVideoFrames.end()) return {};
+    VideoFrames& video = found->second;
+    auto frame = [&](int64_t pts) {
+        auto it = video.frames.find(pts);
+        return it == video.frames.end() ? nullptr : it->second;
+    };
+    const sk_sp<SkImage> first = frame(a), second = frame(b);
+    if (!first || !second || a == b) return {};
+    const sk_sp<SkImage> flow = this->flowFor(video, a, b, params);
+    if (!flow) return {};
+    int w = 0, h = 0;
+    std::vector<int16_t> cells = ReadFlowCells(this->gpuContext(), flow, params.divisor, std::max(cell, 1), &w, &h);
+    if (cells.empty() || w <= 0 || h <= 0) return {};
+    if (width) *width = w;
+    if (height) *height = h;
+    __android_log_print(ANDROID_LOG_INFO, "AMInterp", "prepared cells a=%" PRId64 " b=%" PRId64 " cells=%dx%d", a, b, w, h);
+    return cells;
+}
+
+int EngineImpl::moshStart(const std::string& uri, int64_t layerId, const std::vector<int64_t>& pts, const MoshParams& params) {    if ((!fGraphite && !fGanesh) || fGpuFailed || pts.empty()) return -1;
     const auto key = std::make_pair(uri, layerId);
     Mosh& m = fMosh[key];
     if (!(m.params == params)) m = Mosh{params};

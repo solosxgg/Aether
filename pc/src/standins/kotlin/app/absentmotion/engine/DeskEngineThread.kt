@@ -42,6 +42,7 @@ import app.absentmotion.model.moshPlan
 import app.absentmotion.model.imageUris
 import app.absentmotion.model.modelUris
 import app.absentmotion.model.layerTracks
+import app.absentmotion.model.timeInterpolation
 import app.absentmotion.model.mediaName
 import app.absentmotion.media.loadModel
 import app.absentmotion.model.videoTimeUs
@@ -806,7 +807,8 @@ class EngineThread(private val background: Int, private val context: Context? = 
 
     suspend fun <T> exportSession(document: Scene, smoothing: Smoothing = Smoothing(), fps: Int = 0, block: suspend ExportSession.() -> T): T =
         withDocument(document, 0) {
-            val interpolation = if (smoothing.active) DeskInterpolation.open(checkNotNull(context), smoothing, fps) else null
+            val clipSmooth = document.layerTracks().any { it.layer.timeInterpolation.active }
+            val interpolation = if (smoothing.active || clipSmooth) DeskInterpolation.open(checkNotNull(context), smoothing, fps) else null
             val session = ExportSession(document, interpolation)
             try { session.block() } finally {
                 interpolation?.close()
@@ -816,6 +818,13 @@ class EngineThread(private val background: Int, private val context: Context? = 
                 }
             }
         }
+
+    // Prepare Optical Flow has no desktop reader yet; it reports failure and the clip falls back to Pixel Motion.
+    internal suspend fun importFlowFrame(uri: String, layerId: Long, pts: Long): Boolean = false
+
+    internal suspend fun videoFlowCells(uri: String, layerId: Long, a: Long, b: Long, cell: Int, params: FloatArray): ShortArray? = null
+
+    internal suspend fun forgetFlowFrames(uri: String, layerId: Long) = Unit
 
     suspend fun shapeIcon(xml: String, size: Int, color: Int): Bitmap? {
         awaitMedia()

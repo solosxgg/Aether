@@ -17,6 +17,7 @@ struct GpuContext {
     GrDirectContext* ganesh = nullptr;
 };
 
+// Stats of one estimate: passes, pyramid levels and the time it took.
 struct FlowStats {
     int passes = 0;
     int levels = 0;
@@ -25,6 +26,13 @@ struct FlowStats {
 
 sk_sp<SkImage> EstimateFlow(const GpuContext& context, const sk_sp<SkImage>& a,
                             const sk_sp<SkImage>& b, const InterpolationParams& params, FlowStats* stats);
+
+// The dense field of a pair cut into cells, as quarter pixels, for the prepared (Optical Flow) cache.
+std::vector<int16_t> ReadFlowCells(const GpuContext& context, const sk_sp<SkImage>& flow, int divisor, int cell,
+                                   int* width, int* height);
+
+// The prepared cells back into a field the warping shader reads, for the prepared (Optical Flow) preview and export.
+sk_sp<SkImage> FlowFromCells(const GpuContext& context, const int16_t* values, int width, int height, int cell);
 
 sk_sp<SkImage> MoshStep(const GpuContext& context, const sk_sp<SkImage>& state,
                         const sk_sp<SkImage>& prior, const sk_sp<SkImage>& frame, const sk_sp<SkImage>& flow, const MoshParams& params,

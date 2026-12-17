@@ -68,6 +68,7 @@ import app.absentmotion.ai.AiTools
 import app.absentmotion.ai.aiMarks
 import app.absentmotion.ai.withoutAiMark
 import app.absentmotion.editor.EditorState
+import app.absentmotion.editor.FlowPrepare
 import app.absentmotion.editor.applySpeedCurve
 import app.absentmotion.model.CURVE_FASTEST
 import app.absentmotion.model.CURVE_MOST_POINTS
@@ -105,7 +106,7 @@ private val Flat = flatCurve(1f)
 private const val SNAP_DP = 3f
 
 @Composable
-internal fun CurvePresets(state: EditorState, layer: Layer, modifier: Modifier, edit: (List<CurvePoint>) -> Unit) {
+internal fun CurvePresets(state: EditorState, layer: Layer, prepare: FlowPrepare, modifier: Modifier, edit: (List<CurvePoint>) -> Unit) {
     val curve = remember(layer.node) { layer.speedCurve() }
     val ramp = curve?.ramp()
     val custom = curve != null && ramp == null
@@ -119,6 +120,10 @@ internal fun CurvePresets(state: EditorState, layer: Layer, modifier: Modifier, 
             }
         }
         Text(stringResource(R.string.speed_curve_edit_hint), Modifier.padding(horizontal = 15.dp), color = PanelCaption, fontSize = deskSp(11f), maxLines = 2)
+        Row(Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 15.dp), Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.weight(1f).fillMaxHeight())
+            SmoothChip(state, layer, prepare)
+        }
     }
 }
 

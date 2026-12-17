@@ -158,9 +158,25 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeSetVideoFrame)(JNIEnv* env, jclass, jlon
     return engineOf(engine)->setVideoFrame(text, layerId, pts, AHardwareBuffer_fromHardwareBuffer(env, hardwareBuffer), standard, range, {left, top, right, bottom});
 }
 
+JNIEXPORT jboolean JNICALL JNI_FN(nativeSetVideoPixels)(JNIEnv* env, jclass, jlong engine, jbyteArray uri, jlong layerId, jlong pts,
+                                                        jintArray argb, jint width, jint height) {
+    std::string text((size_t)env->GetArrayLength(uri), '\0');
+    env->GetByteArrayRegion(uri, 0, (jsize)text.size(), reinterpret_cast<jbyte*>(text.data()));
+    if (width <= 0 || height <= 0 || env->GetArrayLength(argb) < width * height) return false;
+    std::vector<uint32_t> pixels((size_t)width * height);
+    env->GetIntArrayRegion(argb, 0, width * height, reinterpret_cast<jint*>(pixels.data()));
+    return engineOf(engine)->setVideoPixels(text, layerId, pts, pixels.data(), width, height, (size_t)width * 4);
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeForgetVideoFrames)(JNIEnv* env, jclass, jlong engine, jbyteArray uri, jlong layerId) {
+    std::string text((size_t)env->GetArrayLength(uri), '\0');
+    env->GetByteArrayRegion(uri, 0, (jsize)text.size(), reinterpret_cast<jbyte*>(text.data()));
+    engineOf(engine)->forgetVideoFrames(text, layerId);
+}
+
 JNIEXPORT jboolean JNICALL JNI_FN(nativeInterpolateVideo)(JNIEnv* env, jclass, jlong engine, jbyteArray uri, jlong layerId,
                                                           jlongArray frames, jfloat t, jint mode, jboolean soft, jfloat blur, jfloatArray params,
-                                                          jobject made) {
+                                                          jobject made, jobject cells) {
     std::string text((size_t)env->GetArrayLength(uri), '\0');
     env->GetByteArrayRegion(uri, 0, (jsize)text.size(), reinterpret_cast<jbyte*>(text.data()));
     jlong f[4] = {0, 0, 0, 0};
@@ -176,9 +192,37 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeInterpolateVideo)(JNIEnv* env, jclass, j
         request.height = (int)info.height;
         request.rowBytes = info.stride;
     }
+    // The prepared (Optical Flow) cells travel as a short array: width, height, then four values per cell.
+    std::vector<int16_t> prepared;
+    if (cells) {
+        const jsize size = env->GetArrayLength(static_cast<jshortArray>(cells));
+        if (size > 2) {
+            prepared.resize((size_t)size);
+            env->GetShortArrayRegion(static_cast<jshortArray>(cells), 0, size, reinterpret_cast<jshort*>(prepared.data()));
+            request.cells = {prepared.data() + 2, (int)prepared[0], (int)prepared[1]};
+        }
+    }
     const bool ok = engineOf(engine)->interpolateVideo(text, layerId, request, interpolationParams(env, params));
     if (made) AndroidBitmap_unlockPixels(env, made);
     return ok;
+}
+
+JNIEXPORT jshortArray JNICALL JNI_FN(nativeVideoFlowCells)(JNIEnv* env, jclass, jlong engine, jbyteArray uri, jlong layerId,
+                                                           jlong a, jlong b, jint cell, jfloatArray params) {
+    std::string text((size_t)env->GetArrayLength(uri), '\0');
+    env->GetByteArrayRegion(uri, 0, (jsize)text.size(), reinterpret_cast<jbyte*>(text.data()));
+    int width = 0, height = 0;
+    std::vector<int16_t> values = engineOf(engine)->videoFlowCells(text, layerId, a, b, cell, interpolationParams(env, params), &width, &height);
+    if (values.empty() || width <= 0 || height <= 0) return nullptr;
+    const size_t size = (size_t)values.size() + 2;
+    std::vector<jshort> packed(size);
+    packed[0] = (jshort)width;
+    packed[1] = (jshort)height;
+    for (size_t i = 0; i < values.size(); i++) packed[i + 2] = (jshort)values[i];
+    jshortArray out = env->NewShortArray((jsize)size);
+    if (!out) return nullptr;
+    env->SetShortArrayRegion(out, 0, (jsize)size, packed.data());
+    return out;
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeMoshStart)(JNIEnv* env, jclass, jlong engine, jbyteArray uri, jlong layerId, jlongArray pts,

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import app.absentmotion.R
+import app.absentmotion.ai.argb
 import app.absentmotion.audio.AudioEngine
 import app.absentmotion.export.exportCheck
 import app.absentmotion.i18n.AppText
@@ -656,8 +657,46 @@ class EngineThread(private val background: Int, context: Context? = null, privat
     }
 
     internal suspend fun interpolateVideo(uri: String, layerId: Long, frames: LongArray, t: Float, mode: Int, soft: Boolean, blur: Float,
-                                          params: FloatArray, made: android.graphics.Bitmap? = null): Boolean = withContext(dispatcher) {
-        !closed && engine().interpolateVideo(uri, layerId, frames, t, mode, soft, blur, params, made)
+                                          params: FloatArray, made: android.graphics.Bitmap? = null, cells: ShortArray? = null): Boolean = withContext(dispatcher) {
+        !closed && engine().interpolateVideo(uri, layerId, frames, t, mode, soft, blur, params, made, cells)
+    }
+
+    internal suspend fun videoFlowCells(uri: String, layerId: Long, a: Long, b: Long, cell: Int, params: FloatArray): ShortArray? = withContext(dispatcher) {
+        if (closed) null else engine().videoFlowCells(uri, layerId, a, b, cell, params)
+    }
+
+    /** Imports one decoded frame for the Prepare Optical Flow job, scaled down to keep the job small. */
+    internal suspend fun importFlowFrame(uri: String, layerId: Long, pts: Long): Boolean = withContext(dispatcher) {
+        if (closed) return@withContext false
+        val appCtx = appContext ?: return@withContext false
+        var made: IntArray? = null
+        var size = 0 to 0
+        withContext(Dispatchers.IO) {
+            val reader = flowReader?.takeIf { it.first == uri }?.second ?: app.absentmotion.media.FrameReader(appCtx).also {
+                flowReader?.second?.close()
+                flowReader = uri to it
+            }
+            val target = pts
+            reader.read(listOf(target)) { _, yuv ->
+                val width = yuv.width.coerceAtMost(FLOW_MAX_SIDE)
+                val height = (yuv.height * width / yuv.width.coerceAtLeast(1)).coerceAtMost(FLOW_MAX_SIDE)
+                made = yuv.argb(width, height, reader.colorStandard, reader.fullRange)
+                size = width to height
+            }
+        }
+        val pixels = made ?: return@withContext false
+        val (width, height) = size
+        width > 0 && height > 0 && engine().setVideoPixels(uri, layerId, pts, pixels, width, height)
+    }
+
+    internal suspend fun forgetFlowFrames(uri: String, layerId: Long) = withContext(dispatcher) {
+        if (!closed) engine().forgetVideoFrames(uri, layerId)
+    }
+
+    private var flowReader: Pair<String, app.absentmotion.media.FrameReader>? = null
+
+    private companion object {
+        const val FLOW_MAX_SIDE = 720
     }
 
     internal suspend fun moshStart(uri: String, layerId: Long, pts: LongArray, mosh: FloatArray, flow: FloatArray, exact: Boolean): Int = withContext(dispatcher) {

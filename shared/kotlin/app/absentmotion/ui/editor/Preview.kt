@@ -683,6 +683,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         if (state.drawing == null && !editingText) {
             RenderPreviewNotes(state, cachedPlaying, Modifier.align(Alignment.TopCenter))
             PreRenderBadge(cachedPlaying, Modifier.align(Alignment.TopEnd))
+            OpticalFlowPill(state, Modifier.align(Alignment.TopEnd).padding(top = 34.dp))
             PreviewQualityPill(state, autoScale, reserveEnd, Modifier.align(Alignment.BottomEnd))
         }
         Presence(state.cameraTip && !LocalWide.current) { CameraTip(state, Modifier.align(Alignment.BottomEnd).presence()) }
