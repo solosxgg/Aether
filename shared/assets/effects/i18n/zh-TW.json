@@ -9326,6 +9326,46 @@
     "typewriter": "打字機"
    }
   },
+  "textexplosion": {
+   "name": "文字爆炸",
+   "description": "將每個字母從中心向外炸開，帶有隨機旋轉、縮放、空氣阻力緩動、平滑淡出以及可選的逐字獨立閃爍。",
+   "params": {
+    "progress": {
+     "label": "進度"
+    },
+    "spread": {
+     "label": "擴散"
+    },
+    "randomness": {
+     "label": "隨機性"
+    },
+    "rotation": {
+     "label": "旋轉"
+    },
+    "scale": {
+     "label": "縮放"
+    },
+    "fadeOut": {
+     "label": "淡出"
+    },
+    "drag": {
+     "label": "爆炸緩動"
+    },
+    "seed": {
+     "label": "種子"
+    },
+    "flicker": {
+     "label": "閃爍"
+    },
+    "flickerSpeed": {
+     "label": "閃爍速度"
+    }
+   },
+   "presets": {
+    "classic-explosion": "經典爆炸",
+    "flicker-explosion": "閃爍爆炸"
+   }
+  },
   "textpath": {
    "description": "將文字逐字沿弧線、圓形或正下方圖層的輪廓排列，保留文字的字形、字型和表情符號。",
    "name": "路徑文字",

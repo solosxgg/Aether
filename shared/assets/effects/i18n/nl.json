@@ -9326,6 +9326,46 @@
     "typewriter": "Typemachine"
    }
   },
+  "textexplosion": {
+   "name": "Tekstexplosie",
+   "description": "Schiet elke letter vanuit het midden naar buiten met willekeurige rotatie, schaal, luchtweerstand-easing, vloeiende fade-out en optioneel onafhankelijk flikkeren per letter.",
+   "params": {
+    "progress": {
+     "label": "Voortgang"
+    },
+    "spread": {
+     "label": "Spreiding"
+    },
+    "randomness": {
+     "label": "Willekeur"
+    },
+    "rotation": {
+     "label": "Rotatie"
+    },
+    "scale": {
+     "label": "Schaal"
+    },
+    "fadeOut": {
+     "label": "Uitfaden"
+    },
+    "drag": {
+     "label": "Explosie-ease"
+    },
+    "seed": {
+     "label": "Seed"
+    },
+    "flicker": {
+     "label": "Flikkeren"
+    },
+    "flickerSpeed": {
+     "label": "Flikkersnelheid"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Klassieke explosie",
+    "flicker-explosion": "Flikkerexplosie"
+   }
+  },
   "textpath": {
    "description": "Zet de tekst letter voor letter langs een boog, een cirkel of de omtrek van de laag direct eronder, met behoud van vormgeving, lettertypen en emoji van de tekst.",
    "name": "Tekst langs pad",

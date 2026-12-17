@@ -9326,6 +9326,46 @@
     "typewriter": "타자기"
    }
   },
+  "textexplosion": {
+   "name": "텍스트 폭발",
+   "description": "각 글자를 중심에서 바깥쪽으로 무작위 회전, 크기, 공기 저항 이징, 부드러운 페이드아웃 및 선택적 글자별 독립 깜빡임과 함께 흩날립니다.",
+   "params": {
+    "progress": {
+     "label": "진행률"
+    },
+    "spread": {
+     "label": "퍼짐"
+    },
+    "randomness": {
+     "label": "무작위성"
+    },
+    "rotation": {
+     "label": "회전"
+    },
+    "scale": {
+     "label": "크기"
+    },
+    "fadeOut": {
+     "label": "페이드 아웃"
+    },
+    "drag": {
+     "label": "폭발 이즈"
+    },
+    "seed": {
+     "label": "시드"
+    },
+    "flicker": {
+     "label": "깜빡임"
+    },
+    "flickerSpeed": {
+     "label": "깜빡임 속도"
+    }
+   },
+   "presets": {
+    "classic-explosion": "클래식 폭발",
+    "flicker-explosion": "깜빡임 폭발"
+   }
+  },
   "textpath": {
    "description": "텍스트를 호, 원, 또는 바로 아래 레이어의 윤곽을 따라 한 글자씩 배치합니다. 텍스트의 서식, 글꼴, 이모지는 그대로 유지됩니다.",
    "name": "경로를 따르는 텍스트",

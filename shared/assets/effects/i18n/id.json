@@ -9326,6 +9326,46 @@
     "typewriter": "Mesin Tik"
    }
   },
+  "textexplosion": {
+   "name": "Ledakan Teks",
+   "description": "Melontarkan setiap huruf keluar dari tengah dengan putaran acak, skala, perlambatan hambatan udara, pudar halus, dan kedipan acak mandiri opsional per huruf.",
+   "params": {
+    "progress": {
+     "label": "Progres"
+    },
+    "spread": {
+     "label": "Sebaran"
+    },
+    "randomness": {
+     "label": "Keacakan"
+    },
+    "rotation": {
+     "label": "Rotasi"
+    },
+    "scale": {
+     "label": "Skala"
+    },
+    "fadeOut": {
+     "label": "Pudar Keluar"
+    },
+    "drag": {
+     "label": "Kemudahan Ledakan"
+    },
+    "seed": {
+     "label": "Seed"
+    },
+    "flicker": {
+     "label": "Kedip"
+    },
+    "flickerSpeed": {
+     "label": "Kecepatan Kedip"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Ledakan Klasik",
+    "flicker-explosion": "Ledakan Kedip"
+   }
+  },
   "textpath": {
    "description": "Menempatkan teks di sepanjang busur, lingkaran, atau garis luar lapisan tepat di bawahnya, huruf demi huruf, dengan bentuk huruf, font, dan emoji teks tetap terjaga.",
    "name": "Teks Mengikuti Jalur",

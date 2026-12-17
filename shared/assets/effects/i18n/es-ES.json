@@ -9326,6 +9326,46 @@
     "typewriter": "Máquina de escribir"
    }
   },
+  "textexplosion": {
+   "name": "Explosión de texto",
+   "description": "Lanza cada letra hacia fuera desde el centro con giro y escala aleatorios, desaceleración por arrastre, desvanecimiento suave y parpadeo independiente opcional por letra.",
+   "params": {
+    "progress": {
+     "label": "Progreso"
+    },
+    "spread": {
+     "label": "Dispersión"
+    },
+    "randomness": {
+     "label": "Aleatoriedad"
+    },
+    "rotation": {
+     "label": "Rotación"
+    },
+    "scale": {
+     "label": "Escala"
+    },
+    "fadeOut": {
+     "label": "Desvanecer"
+    },
+    "drag": {
+     "label": "Curva de estallido"
+    },
+    "seed": {
+     "label": "Semilla"
+    },
+    "flicker": {
+     "label": "Parpadeo"
+    },
+    "flickerSpeed": {
+     "label": "Velocidad de parpadeo"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Explosión clásica",
+    "flicker-explosion": "Explosión con parpadeo"
+   }
+  },
   "textpath": {
    "description": "Coloca el texto a lo largo de un arco, un círculo o el contorno de la capa justo debajo, letra a letra, manteniendo la forma, las fuentes y los emoji del texto.",
    "name": "Texto en trazado",

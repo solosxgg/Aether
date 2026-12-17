@@ -9326,6 +9326,46 @@
     "typewriter": "Typewriter"
    }
   },
+  "textexplosion": {
+   "name": "Text Explosion",
+   "description": "Pinasasabog ang bawat letra palabas mula sa gitna na may random na ikot, laki, air-drag easing, banayad na paglaho, at opsyonal na hiwalay na pagkislap ng bawat letra.",
+   "params": {
+    "progress": {
+     "label": "Progreso"
+    },
+    "spread": {
+     "label": "Kalat"
+    },
+    "randomness": {
+     "label": "Pagka-random"
+    },
+    "rotation": {
+     "label": "Rotation"
+    },
+    "scale": {
+     "label": "Scale"
+    },
+    "fadeOut": {
+     "label": "Paglaho"
+    },
+    "drag": {
+     "label": "Burst Ease"
+    },
+    "seed": {
+     "label": "Seed"
+    },
+    "flicker": {
+     "label": "Kumikislap"
+    },
+    "flickerSpeed": {
+     "label": "Bilis ng Kislap"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Classic Explosion",
+    "flicker-explosion": "Flicker Explosion"
+   }
+  },
   "textpath": {
    "description": "Inilalagay ang teksto sa kahabaan ng arko, bilog, o outline ng layer na nasa ilalim mismo nito, titik por titik, habang napapanatili ang hugis ng mga titik, font, at emoji ng teksto.",
    "name": "Teksto sa Path",

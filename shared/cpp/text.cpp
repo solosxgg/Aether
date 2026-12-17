@@ -706,7 +706,7 @@ const SkRect& InkBounds(TextLayout& text) {
 namespace {
 const char* const kTextIds[] = {"absent.textprogress", "absent.texttransform", "absent.textrandomizer", "absent.countupdown",
                                 "absent.timecode", "absent.textpath", "absent.textshake", "absent.textblips", "absent.fontweight", "absent.textspacing",
-                                "absent.ransomnote"};
+                                "absent.ransomnote", "absent.textexplosion"};
 
 const LayerEffect* RansomEffect(const Layer& l) {
     const LayerEffect* found = nullptr;
@@ -938,6 +938,116 @@ void Type(const LayerEffect& e, float t, float seconds, const std::string& shown
     }
 }
 
+float ExplodeHash01(uint64_t seed, int index, uint64_t salt) {
+    const uint64_t h = textanim::Mix(seed ^ textanim::Mix((static_cast<uint64_t>(index) + 1ULL) * 0x9e3779b97f4a7c15ULL ^ salt));
+    return static_cast<float>(h >> 40) * (1.0f / 16777216.0f);
+}
+
+void ApplyTextExplosion(const Layer& l, const LayerEffect& e, float t, float seconds, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
+    const float progress = std::clamp(e.value("progress", t, 0.0f), 0.0f, 1.0f);
+    if (!(progress > 1e-5f)) return;
+
+    const float spread = std::max(0.0f, e.value("spread", t, 340.0f));
+    const float randomness = std::clamp(e.value("randomness", t, 0.45f), 0.0f, 1.0f);
+    const float maxRotation = std::max(0.0f, e.value("rotation", t, 200.0f));
+    const float targetScale = std::max(0.0f, e.value("scale", t, 0.82f));
+    const float fadeOut = std::clamp(e.value("fadeOut", t, 1.0f), 0.0f, 1.0f);
+    const float drag = std::clamp(e.value("drag", t, 0.75f), 0.0f, 1.0f);
+    const int64_t seedVal = static_cast<int64_t>(std::llround(static_cast<double>(e.value("seed", t, 0.0f))));
+    const uint64_t baseSeed = textanim::Mix(static_cast<uint64_t>(l.id) ^ textanim::Mix(static_cast<uint64_t>(seedVal)));
+    const float flicker = std::clamp(e.value("flicker", t, 0.0f), 0.0f, 1.0f);
+    const float flickerSpeed = std::clamp(e.value("flickerSpeed", t, 14.0f), 1.0f, 40.0f);
+
+    int count = 0;
+    const std::vector<int> unit = Units(*glyphs, seg, 0, false, &count);
+    if (count <= 0) return;
+
+    std::vector<SkRect> box(static_cast<size_t>(count), SkRect::MakeEmpty());
+    std::vector<SkPoint> fallback(static_cast<size_t>(count), {0.0f, 0.0f});
+    for (size_t i = 0; i < glyphs->size(); ++i) {
+        const int u = unit[i];
+        if (u < 0) continue;
+        const SkRect b = (*glyphs)[i].bounds;
+        if (b.isFinite() && !b.isEmpty()) box[static_cast<size_t>(u)].join(b);
+        fallback[static_cast<size_t>(u)] = (*glyphs)[i].at;
+    }
+
+    SkRect totalBox = SkRect::MakeEmpty();
+    for (int u = 0; u < count; ++u) {
+        const SkRect& b = box[static_cast<size_t>(u)];
+        if (!b.isEmpty() && b.isFinite()) totalBox.join(b);
+    }
+    const SkPoint blockCenter = (!totalBox.isEmpty() && totalBox.isFinite()) ? totalBox.center() : SkPoint{0.0f, 0.0f};
+
+    float maxRadius = 0.0f;
+    for (int u = 0; u < count; ++u) {
+        const SkRect& b = box[static_cast<size_t>(u)];
+        const SkPoint c = b.isEmpty() ? fallback[static_cast<size_t>(u)] : b.center();
+        maxRadius = std::max(maxRadius, std::hypot(c.fX - blockCenter.fX, c.fY - blockCenter.fY));
+    }
+
+    const float tPos = 1.0f - std::pow(1.0f - progress, 1.0f + 3.5f * drag);
+    const float tRot = 1.0f - std::pow(1.0f - progress, 1.0f + 2.5f * drag);
+    const float uFade = std::clamp((progress - 0.30f) / 0.70f, 0.0f, 1.0f);
+    const float smoothFade = uFade * uFade * (3.0f - 2.0f * uFade);
+    const float baseAlpha = std::clamp(1.0f - fadeOut * smoothFade, 0.0f, 1.0f);
+    const float flickerDepth = flicker * std::min(1.0f, progress * 20.0f);
+    constexpr float kTwoPi = 6.28318530718f;
+
+    std::vector<SkMatrix> matrices(static_cast<size_t>(count), SkMatrix::I());
+    std::vector<float> alphas(static_cast<size_t>(count), 1.0f);
+    for (int u = 0; u < count; ++u) {
+        const SkRect& b = box[static_cast<size_t>(u)];
+        const SkPoint c = b.isEmpty() ? fallback[static_cast<size_t>(u)] : b.center();
+        const float vx = c.fX - blockCenter.fX;
+        const float vy = c.fY - blockCenter.fY;
+        const float dist = std::hypot(vx, vy);
+        const float baseAngle = (dist > 1e-3f) ? std::atan2(vy, vx) : (ExplodeHash01(baseSeed, u, 1ULL) * kTwoPi);
+        const float angleJitter = (ExplodeHash01(baseSeed, u, 2ULL) * 2.0f - 1.0f) * randomness * 1.35f;
+        const float angle = baseAngle + angleJitter;
+
+        const float normDist = (maxRadius > 1e-3f) ? (dist / maxRadius) : 0.0f;
+        const float radialGain = 0.65f + 0.55f * normDist;
+        const float speedJitter = 1.0f + (ExplodeHash01(baseSeed, u, 4ULL) * 2.0f - 1.0f) * 0.55f * randomness;
+        const float disp = spread * radialGain * speedJitter * tPos;
+        const float dx = std::cos(angle) * disp;
+        const float dy = std::sin(angle) * disp;
+
+        const float spinDir = (ExplodeHash01(baseSeed, u, 5ULL) < 0.5f) ? -1.0f : 1.0f;
+        const float spinRate = 0.35f + 0.65f * ExplodeHash01(baseSeed, u, 6ULL);
+        const float rotDeg = spinDir * spinRate * maxRotation * tRot;
+        const float letterScale = std::max(0.0f, 1.0f + (targetScale - 1.0f) * tPos);
+
+        SkMatrix m = SkMatrix::Translate(-c.fX, -c.fY);
+        m.postScale(letterScale, letterScale);
+        m.postRotate(rotDeg);
+        m.postTranslate(c.fX + dx, c.fY + dy);
+        matrices[static_cast<size_t>(u)] = m;
+
+        float flickerMod = 1.0f;
+        if (flickerDepth > 1e-4f) {
+            const float speedMult = 0.35f + (2.40f - 0.35f) * ExplodeHash01(baseSeed, u, 7ULL);
+            const float charSpeed = flickerSpeed * speedMult;
+            const float phase = ExplodeHash01(baseSeed, u, 13ULL) * kTwoPi;
+            const double cycle = static_cast<double>(seconds) * static_cast<double>(charSpeed) + static_cast<double>(phase) / static_cast<double>(kTwoPi);
+            const int64_t tick = static_cast<int64_t>(std::floor(cycle));
+            const uint64_t tickSalt = static_cast<uint64_t>(tick) * 0x9e3779b97f4a7c15ULL ^ 19ULL;
+            const float r = ExplodeHash01(baseSeed, u, tickSalt);
+            const float pulse = (r < 0.42f) ? 0.0f : ((r < 0.62f) ? 0.35f : 1.0f);
+            flickerMod = 1.0f - flickerDepth * (1.0f - pulse);
+        }
+        alphas[static_cast<size_t>(u)] = std::clamp(baseAlpha * flickerMod, 0.0f, 1.0f);
+    }
+
+    for (size_t i = 0; i < glyphs->size(); ++i) {
+        const int u = unit[i];
+        if (u < 0) continue;
+        Glyph& g = (*glyphs)[i];
+        g.matrix.postConcat(matrices[static_cast<size_t>(u)]);
+        g.alpha *= alphas[static_cast<size_t>(u)];
+    }
+}
+
 void Apply(const Layer& l, float t, float seconds, const std::string& shown, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
     const LayerEffect* blips = nullptr;
     for (const LayerEffect& e : l.effects) {
@@ -946,6 +1056,10 @@ void Apply(const Layer& l, float t, float seconds, const std::string& shown, con
     for (const LayerEffect& e : l.effects) {
         if (&e == blips) {
             Type(e, t, seconds, shown, seg, glyphs);
+            continue;
+        }
+        if (!e.hidden && e.id == "absent.textexplosion") {
+            ApplyTextExplosion(l, e, t, seconds, seg, glyphs);
             continue;
         }
         const bool progress = e.id == "absent.textprogress", shake = e.id == "absent.textshake";

@@ -9326,6 +9326,46 @@
     "typewriter": "Daktilo"
    }
   },
+  "textexplosion": {
+   "name": "Metin Patlaması",
+   "description": "Her harfi merkezden dışa doğru rastgele dönme, ölçek, hava direnci yumuşatması, akıcı solma ve isteğe bağlı harf başına bağımsız titreme ile savurur.",
+   "params": {
+    "progress": {
+     "label": "İlerleme"
+    },
+    "spread": {
+     "label": "Yayılım"
+    },
+    "randomness": {
+     "label": "Rastgelelik"
+    },
+    "rotation": {
+     "label": "Döndürme"
+    },
+    "scale": {
+     "label": "Ölçek"
+    },
+    "fadeOut": {
+     "label": "Solma"
+    },
+    "drag": {
+     "label": "Patlama Yumuşatma"
+    },
+    "seed": {
+     "label": "Tohum"
+    },
+    "flicker": {
+     "label": "Titreme"
+    },
+    "flickerSpeed": {
+     "label": "Titreme Hızı"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Klasik Patlama",
+    "flicker-explosion": "Titreyen Patlama"
+   }
+  },
   "textpath": {
    "description": "Metni bir yay, bir daire veya hemen altındaki katmanın dış çizgisi boyunca harf harf yerleştirir; metnin harf biçimleri, yazı tipleri ve emojileri korunur.",
    "name": "Yol Boyunca Metin",

@@ -9326,6 +9326,46 @@
     "typewriter": "タイプライター"
    }
   },
+  "textexplosion": {
+   "name": "テキスト爆発",
+   "description": "各文字を中心から外側へランダムな回転・拡大縮小・空気抵抗イージング・滑らかなフェードアウト・任意の文字ごとの独立フリッカー付きで弾き飛ばします。",
+   "params": {
+    "progress": {
+     "label": "進行"
+    },
+    "spread": {
+     "label": "広がり"
+    },
+    "randomness": {
+     "label": "ランダム性"
+    },
+    "rotation": {
+     "label": "回転"
+    },
+    "scale": {
+     "label": "スケール"
+    },
+    "fadeOut": {
+     "label": "フェードアウト"
+    },
+    "drag": {
+     "label": "バーストイーズ"
+    },
+    "seed": {
+     "label": "シード"
+    },
+    "flicker": {
+     "label": "フリッカー"
+    },
+    "flickerSpeed": {
+     "label": "フリッカー速度"
+    }
+   },
+   "presets": {
+    "classic-explosion": "クラシック爆発",
+    "flicker-explosion": "フリッカー爆発"
+   }
+  },
   "textpath": {
    "description": "テキストを円弧、円、またはすぐ下のレイヤーの輪郭に沿って1文字ずつ配置します。シェイピング、フォント、絵文字はそのまま保たれます。",
    "name": "パスに沿ったテキスト",

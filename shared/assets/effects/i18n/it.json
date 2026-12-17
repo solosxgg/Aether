@@ -9326,6 +9326,46 @@
     "typewriter": "Macchina da scrivere"
    }
   },
+  "textexplosion": {
+   "name": "Esplosione testo",
+   "description": "Scaglia ogni lettera verso l'esterno dal centro con rotazione e scala casuali, decelerazione fluida, dissolvenza in uscita e sfarfallio indipendente opzionale per lettera.",
+   "params": {
+    "progress": {
+     "label": "Avanzamento"
+    },
+    "spread": {
+     "label": "Dispersione"
+    },
+    "randomness": {
+     "label": "Casualità"
+    },
+    "rotation": {
+     "label": "Rotazione"
+    },
+    "scale": {
+     "label": "Scala"
+    },
+    "fadeOut": {
+     "label": "Dissolvenza"
+    },
+    "drag": {
+     "label": "Curva esplosione"
+    },
+    "seed": {
+     "label": "Seme"
+    },
+    "flicker": {
+     "label": "Sfarfallio"
+    },
+    "flickerSpeed": {
+     "label": "Velocità sfarfallio"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Esplosione classica",
+    "flicker-explosion": "Esplosione sfarfallante"
+   }
+  },
   "textpath": {
    "description": "Dispone il testo lungo un arco, un cerchio o il contorno del livello subito sotto, lettera per lettera, mantenendo la composizione, i font e le emoji del testo.",
    "name": "Testo su tracciato",

@@ -1,0 +1,158 @@
+{
+ "id": "textexplosion",
+ "name": "Text Explosion",
+ "category": "text",
+ "since": "5.6.3",
+ "native": true,
+ "description": "Blasts each letter outward from the center with random spin, scale, air-drag easing, smooth fade-out, and optional independent per-letter flicker.",
+ "params": [
+  {
+   "id": "progress",
+   "label": "Progress",
+   "type": "float",
+   "default": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "spread",
+   "label": "Spread",
+   "type": "float",
+   "default": 340,
+   "min": 0,
+   "max": 1200,
+   "step": 1,
+   "pixels": true
+  },
+  {
+   "id": "randomness",
+   "label": "Randomness",
+   "type": "float",
+   "default": 0.45,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true
+  },
+  {
+   "id": "rotation",
+   "label": "Rotation",
+   "type": "angle",
+   "default": 200,
+   "min": 0,
+   "max": 720,
+   "step": 1
+  },
+  {
+   "id": "scale",
+   "label": "Scale",
+   "type": "float",
+   "default": 0.82,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "percent": true
+  },
+  {
+   "id": "fadeOut",
+   "label": "Fade Out",
+   "type": "float",
+   "default": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true
+  },
+  {
+   "id": "drag",
+   "label": "Burst Ease",
+   "type": "float",
+   "default": 0.75,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true
+  },
+  {
+   "id": "seed",
+   "label": "Seed",
+   "type": "float",
+   "default": 0,
+   "min": 0,
+   "max": 10000,
+   "step": 1,
+   "drag": 1
+  },
+  {
+   "id": "flicker",
+   "label": "Flicker",
+   "type": "float",
+   "default": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true
+  },
+  {
+   "id": "flickerSpeed",
+   "label": "Flicker Speed",
+   "type": "float",
+   "default": 14,
+   "min": 1,
+   "max": 40,
+   "step": 0.5,
+   "unit": "Hz"
+  }
+ ],
+ "presets": [
+  {
+   "name": "Classic Explosion",
+   "params": {
+    "progress": [
+     [
+      1.0,
+      0
+     ],
+     [
+      2.0,
+      1
+     ]
+    ],
+    "spread": 340,
+    "randomness": 0.45,
+    "rotation": 200,
+    "scale": 0.82,
+    "fadeOut": 1,
+    "drag": 0.75,
+    "flicker": 0,
+    "flickerSpeed": 14
+   }
+  },
+  {
+   "name": "Flicker Explosion",
+   "params": {
+    "progress": [
+     [
+      1.0,
+      0
+     ],
+     [
+      2.0,
+      1
+     ]
+    ],
+    "spread": 340,
+    "randomness": 0.45,
+    "rotation": 200,
+    "scale": 0.82,
+    "fadeOut": 1,
+    "drag": 0.75,
+    "flicker": 0.85,
+    "flickerSpeed": 16
+   }
+  }
+ ]
+}

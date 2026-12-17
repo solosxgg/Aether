@@ -9326,6 +9326,46 @@
     "typewriter": "Maszyna do pisania"
    }
   },
+  "textexplosion": {
+   "name": "Eksplozja tekstu",
+   "description": "Rozrzuca każdą literę od środka na zewnątrz z losowym obrotem, skalą, wyhamowaniem oporu powietrza, płynnym zanikaniem i opcjonalnym niezależnym migotaniem każdej litery.",
+   "params": {
+    "progress": {
+     "label": "Postęp"
+    },
+    "spread": {
+     "label": "Rozpiętość"
+    },
+    "randomness": {
+     "label": "Losowość"
+    },
+    "rotation": {
+     "label": "Obrót"
+    },
+    "scale": {
+     "label": "Skala"
+    },
+    "fadeOut": {
+     "label": "Zanikanie"
+    },
+    "drag": {
+     "label": "Wyhamowanie"
+    },
+    "seed": {
+     "label": "Ziarno"
+    },
+    "flicker": {
+     "label": "Migotanie"
+    },
+    "flickerSpeed": {
+     "label": "Szybkość migotania"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Klasyczna eksplozja",
+    "flicker-explosion": "Migocząca eksplozja"
+   }
+  },
   "textpath": {
    "description": "Układa tekst wzdłuż łuku, okręgu lub konturu warstwy tuż pod nim, litera po literze, z zachowaniem kształtowania, czcionek i emoji tekstu.",
    "name": "Tekst wzdłuż ścieżki",

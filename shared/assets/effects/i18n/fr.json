@@ -9326,6 +9326,46 @@
     "typewriter": "Machine à écrire"
    }
   },
+  "textexplosion": {
+   "name": "Explosion de texte",
+   "description": "Projette chaque lettre vers l’extérieur depuis le centre avec rotation et échelle aléatoires, décélération fluide, fondu sortant et scintillement indépendant par lettre en option.",
+   "params": {
+    "progress": {
+     "label": "Progression"
+    },
+    "spread": {
+     "label": "Dispersion"
+    },
+    "randomness": {
+     "label": "Aléatoire"
+    },
+    "rotation": {
+     "label": "Rotation"
+    },
+    "scale": {
+     "label": "Échelle"
+    },
+    "fadeOut": {
+     "label": "Fondu sortant"
+    },
+    "drag": {
+     "label": "Amorti d’explosion"
+    },
+    "seed": {
+     "label": "Graine"
+    },
+    "flicker": {
+     "label": "Scintillement"
+    },
+    "flickerSpeed": {
+     "label": "Vitesse de scintillement"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Explosion classique",
+    "flicker-explosion": "Explosion scintillante"
+   }
+  },
   "textpath": {
    "description": "Dispose le texte lettre par lettre sur un arc, un cercle ou le contour du calque juste en dessous, en conservant sa mise en forme, ses polices et ses émojis.",
    "name": "Texte sur tracé",

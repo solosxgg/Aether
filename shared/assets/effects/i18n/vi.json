@@ -9326,6 +9326,46 @@
     "typewriter": "Máy đánh chữ"
    }
   },
+  "textexplosion": {
+   "name": "Nổ chữ",
+   "description": "Bắn từng chữ cái ra ngoài từ tâm với độ xoay, tỉ lệ ngẫu nhiên, giảm tốc cản gió, mờ dần mượt mà và nhấp nháy độc lập tùy chọn cho từng chữ.",
+   "params": {
+    "progress": {
+     "label": "Tiến độ"
+    },
+    "spread": {
+     "label": "Độ lan"
+    },
+    "randomness": {
+     "label": "Ngẫu nhiên"
+    },
+    "rotation": {
+     "label": "Xoay"
+    },
+    "scale": {
+     "label": "Tỉ lệ"
+    },
+    "fadeOut": {
+     "label": "Mờ dần"
+    },
+    "drag": {
+     "label": "Độ mượt nổ"
+    },
+    "seed": {
+     "label": "Hạt giống"
+    },
+    "flicker": {
+     "label": "Nhấp nháy"
+    },
+    "flickerSpeed": {
+     "label": "Tốc độ nhấp nháy"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Nổ cổ điển",
+    "flicker-explosion": "Nổ nhấp nháy"
+   }
+  },
   "textpath": {
    "description": "Đặt chữ dọc theo một cung, một đường tròn hoặc đường viền của lớp ngay bên dưới, từng chữ một, vẫn giữ nguyên hình dạng chữ, phông chữ và emoji của văn bản.",
    "name": "Chữ theo đường",

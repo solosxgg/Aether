@@ -9326,6 +9326,46 @@
     "typewriter": "Máquina de escrever"
    }
   },
+  "textexplosion": {
+   "name": "Explosão de texto",
+   "description": "Lança cada letra para fora a partir do centro com rotação e escala aleatórias, desaceleração de arrasto, esmaecimento suave e cintilação independente opcional por letra.",
+   "params": {
+    "progress": {
+     "label": "Progresso"
+    },
+    "spread": {
+     "label": "Dispersão"
+    },
+    "randomness": {
+     "label": "Aleatoriedade"
+    },
+    "rotation": {
+     "label": "Rotação"
+    },
+    "scale": {
+     "label": "Escala"
+    },
+    "fadeOut": {
+     "label": "Esmaecer"
+    },
+    "drag": {
+     "label": "Curva da explosão"
+    },
+    "seed": {
+     "label": "Semente"
+    },
+    "flicker": {
+     "label": "Cintilação"
+    },
+    "flickerSpeed": {
+     "label": "Velocidade da cintilação"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Explosão clássica",
+    "flicker-explosion": "Explosão cintilante"
+   }
+  },
   "textpath": {
    "description": "Coloca o texto ao longo de um arco, de um círculo ou do contorno da camada logo abaixo, letra por letra, mantendo a forma das letras, as fontes e os emojis do texto.",
    "name": "Texto ao longo do caminho",

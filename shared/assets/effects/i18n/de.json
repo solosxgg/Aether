@@ -9326,6 +9326,46 @@
     "typewriter": "Schreibmaschine"
    }
   },
+  "textexplosion": {
+   "name": "Text-Explosion",
+   "description": "Sprengt jeden Buchstaben aus der Mitte nach außen mit zufälliger Drehung, Skalierung, Luftwiderstand-Easing, sanftem Ausblenden und optionalem unabhängigem Buchstaben-Flackern.",
+   "params": {
+    "progress": {
+     "label": "Fortschritt"
+    },
+    "spread": {
+     "label": "Streuung"
+    },
+    "randomness": {
+     "label": "Zufälligkeit"
+    },
+    "rotation": {
+     "label": "Rotation"
+    },
+    "scale": {
+     "label": "Skalierung"
+    },
+    "fadeOut": {
+     "label": "Ausblenden"
+    },
+    "drag": {
+     "label": "Explosions-Ease"
+    },
+    "seed": {
+     "label": "Seed"
+    },
+    "flicker": {
+     "label": "Flackern"
+    },
+    "flickerSpeed": {
+     "label": "Flackergeschwindigkeit"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Klassische Explosion",
+    "flicker-explosion": "Flacker-Explosion"
+   }
+  },
   "textpath": {
    "description": "Setzt den Text Buchstabe für Buchstabe entlang eines Bogens, eines Kreises oder der Kontur der Ebene direkt darunter, wobei Satz, Schriftarten und Emojis des Textes erhalten bleiben.",
    "name": "Text entlang Pfad",

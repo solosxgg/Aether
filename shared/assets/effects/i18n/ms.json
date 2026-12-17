@@ -9326,6 +9326,46 @@
     "typewriter": "Mesin Taip"
    }
   },
+  "textexplosion": {
+   "name": "Letupan Teks",
+   "description": "Melontarkan setiap huruf keluar dari tengah dengan putaran rawak, skala, pelungsuran seretan udara, pudar keluar lancar dan kelipan bebas pilihan bagi setiap huruf.",
+   "params": {
+    "progress": {
+     "label": "Kemajuan"
+    },
+    "spread": {
+     "label": "Sebaran"
+    },
+    "randomness": {
+     "label": "Kerawakan"
+    },
+    "rotation": {
+     "label": "Putaran"
+    },
+    "scale": {
+     "label": "Skala"
+    },
+    "fadeOut": {
+     "label": "Pudar Keluar"
+    },
+    "drag": {
+     "label": "Kelembutan Letupan"
+    },
+    "seed": {
+     "label": "Benih"
+    },
+    "flicker": {
+     "label": "Kelip"
+    },
+    "flickerSpeed": {
+     "label": "Kelajuan Kelip"
+    }
+   },
+   "presets": {
+    "classic-explosion": "Letupan Klasik",
+    "flicker-explosion": "Letupan Kelip"
+   }
+  },
   "textpath": {
    "description": "Meletakkan teks di sepanjang lengkok, bulatan atau garis luar lapisan betul-betul di bawahnya, huruf demi huruf, dengan bentuk huruf, fon dan emoji teks dikekalkan.",
    "name": "Teks Ikut Laluan",

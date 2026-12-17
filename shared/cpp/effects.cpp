@@ -2706,6 +2706,17 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                 const float padX = std::clamp(area.width() * 0.35f, 256.0f, 384.0f);
                 const float padY = std::clamp(area.height() * 0.5f, 256.0f, 384.0f);
                 SkRect workRect = area.makeOutset(padX, padY);
+                if (const LayerEffect* exp = layer.text ? layer.effect("absent.textexplosion") : nullptr; exp && !exp->hidden) {
+                    const float lt = layer.localTime(timeMs);
+                    const float prog = std::clamp(exp->value("progress", lt, 0.0f), 0.0f, 1.0f);
+                    if (prog > 1e-5f) {
+                        const float drag = std::clamp(exp->value("drag", lt, 0.75f), 0.0f, 1.0f);
+                        const float tPos = 1.0f - std::pow(1.0f - prog, 1.0f + 3.5f * drag);
+                        const float spread = std::max(0.0f, exp->value("spread", lt, 340.0f));
+                        const float extra = spread * 1.4f * tPos;
+                        if (std::isfinite(extra) && extra > 0.0f) workRect.outset(extra, extra);
+                    }
+                }
                 SkRect clipBounds;
                 const bool hasClip = canvas->getLocalClipBounds(&clipBounds) && clipBounds.isFinite() && !clipBounds.isEmpty();
                 if (hasClip && !workRect.intersects(clipBounds)) {

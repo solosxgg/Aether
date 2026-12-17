@@ -16,10 +16,22 @@ class TextEffectsTest {
     @Test fun theTextCategoryHoldsTheTextAnimators() {
         assertEquals("Text", EffectCatalog.Categories["text"])
         val animators = catalog.listed("text").filter { it.shortcut == null }
-        assertEquals(setOf("textprogress", "texttransform", "textrandomizer", "textshake", "fontweight", "textspacing", "textblips", "countupdown", "timecode", "textpath", "ransomnote"), animators.map { it.key }.toSet())
+        assertEquals(setOf("textprogress", "texttransform", "textrandomizer", "textshake", "fontweight", "textspacing", "textblips", "countupdown", "timecode", "textpath", "ransomnote", "textexplosion"), animators.map { it.key }.toSet())
         assertEquals(listOf("text3d"), catalog.listed("text").mapNotNull { it.shortcut })
-        assertTrue(animators.all { it.native && it.sksl == null && it.since == when (it.key) { "textpath" -> "4.2.0"; "textshake", "textblips", "fontweight" -> "5.0.0"; "textspacing" -> "5.3.2"; "ransomnote" -> "5.6.3"; else -> "3.0.0" } })
+        assertTrue(animators.all { it.native && it.sksl == null && it.since == when (it.key) { "textpath" -> "4.2.0"; "textshake", "textblips", "fontweight" -> "5.0.0"; "textspacing" -> "5.3.2"; "ransomnote", "textexplosion" -> "5.6.3"; else -> "3.0.0" } })
         assertTrue(listOf("absent.drawingprogress", "absent.stroketaper").all { catalog.find(it)?.native == true })
+    }
+
+    @Test fun textExplosionHasClassicAndFlickerPresets() {
+        val explosion = catalog.find("absent.textexplosion")!!
+        assertEquals(listOf("Classic Explosion", "Flicker Explosion"), explosion.presets.map { it.name })
+        val classic = explosion.instance(explosion.presets[0], 2000)
+        assertEquals(listOf(0.5f to 0f, 1f to 1f), property(classic, "progress").keyframes.map { it.t to it.v.toFloat() })
+        assertEquals(0f, property(classic, "flicker")["value"]!!.toFloat(), 1e-5f)
+        val flicker = explosion.instance(explosion.presets[1], 2000)
+        assertEquals(listOf(0.5f to 0f, 1f to 1f), property(flicker, "progress").keyframes.map { it.t to it.v.toFloat() })
+        assertEquals(0.85f, property(flicker, "flicker")["value"]!!.toFloat(), 1e-5f)
+        assertEquals(16f, property(flicker, "flickerSpeed")["value"]!!.toFloat(), 1e-5f)
     }
 
     @Test fun theOneTapPresetsAreThere() {
