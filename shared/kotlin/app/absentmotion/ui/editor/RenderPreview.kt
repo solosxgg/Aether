@@ -193,9 +193,10 @@ internal fun OpticalFlowPill(state: EditorState, modifier: Modifier) {
     val running = prepare != null && prepare.running
     val ready = prepare != null && !prepare.running && prepare.finished
     LaunchedEffect(prepare, ready) {
-        if (ready && prepare != null) {
+        val shown = prepare
+        if (ready && shown != null) {
             delay(1500)
-            prepare.clearFinished()
+            shown.clearFinished()
         }
     }
     Presence(running || ready) {

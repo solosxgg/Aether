@@ -32,8 +32,6 @@ object FlowPrepares {
     var active by mutableStateOf<FlowPrepare?>(null)
         private set
 
-    fun note(prepare: FlowPrepare) { active = prepare }
-
     fun forEngine(context: Context, engine: EngineThread): FlowPrepare {
         val current = active
         if (current != null && current.belongsTo(engine)) return current

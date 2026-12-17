@@ -107,8 +107,6 @@ internal class FlowCache private constructor(private val root: File) {
         misses += key
     }
 
-    private fun isMissed(key: String) = synchronized(misses) { misses.contains(key) }
-
     private fun folder(key: String) = File(dir, key)
 
     private fun file(key: String, a: Long, b: Long) = File(folder(key), String.format(Locale.US, "%012x-%012x.flow", a, b))

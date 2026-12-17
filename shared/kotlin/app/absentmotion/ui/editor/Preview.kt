@@ -7,7 +7,6 @@ import app.absentmotion.ui.theme.pressShape
 import android.graphics.Rect
 import android.os.Build
 import app.absentmotion.platform.SystemClock
-import app.absentmotion.platform.ViewConfiguration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -99,8 +98,6 @@ import app.absentmotion.model.effects
 import app.absentmotion.editor.withWorldLocation
 import app.absentmotion.editor.movedTogether
 import app.absentmotion.editor.setCrop
-import app.absentmotion.model.cropBox
-import app.absentmotion.model.cropIndex
 import app.absentmotion.model.cropRatio
 import app.absentmotion.editor.inverseMap
 import app.absentmotion.editor.LayerPoints

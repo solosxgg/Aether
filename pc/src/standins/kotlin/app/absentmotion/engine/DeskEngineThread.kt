@@ -2,12 +2,10 @@ package app.absentmotion.engine
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Rect
 import android.hardware.HardwareBuffer
 import android.view.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.unit.IntSize
@@ -69,7 +67,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors

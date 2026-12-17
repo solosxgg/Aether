@@ -12,7 +12,6 @@ import app.absentmotion.export.ExportError
 import app.absentmotion.export.exportCheck
 import app.absentmotion.i18n.txt
 import app.absentmotion.export.FrameInterpolation
-import app.absentmotion.export.MotionBlur
 import app.absentmotion.export.SmoothLevel
 import app.absentmotion.export.Smoothing
 import app.absentmotion.model.FramePair
@@ -25,12 +24,8 @@ import app.absentmotion.model.Scene
 import app.absentmotion.model.exportFrameMs
 import app.absentmotion.model.feedbackStep
 import app.absentmotion.model.feedbackTrail
-import app.absentmotion.model.localMs
 import app.absentmotion.model.loopStart
 import app.absentmotion.model.mediaName
-import app.absentmotion.model.needs
-import app.absentmotion.model.pairAround
-import app.absentmotion.model.VideoTiming
 import app.absentmotion.model.videoTimeUs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException

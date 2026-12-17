@@ -46,11 +46,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import app.absentmotion.media.MediaLibrary
 import app.absentmotion.media.Mesh
-import app.absentmotion.model.modelUris
 import app.absentmotion.fonts.FontLibrary
 import app.absentmotion.fonts.prepareText
 import app.absentmotion.model.fontNames
-import app.absentmotion.model.font
 import app.absentmotion.model.Scene
 import app.absentmotion.model.walkForEngine
 import app.absentmotion.model.imageUris
