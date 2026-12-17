@@ -18,4 +18,9 @@ SkRect TextInkBounds(const Layer& layer);
 std::vector<SkRect> TextGlyphBounds(const Layer& layer, float t = 0, int fps = 30);
 sk_sp<SkTypeface> MonoFace(int32_t character);
 bool FontOpens(const void* data, size_t size, int faces);
+void SetAssetRoot(const std::string& dir);
+#ifdef __ANDROID__
+void SetAndroidAssetManager(void* mgr);
+#endif
+void TrimRansomCache();
 }

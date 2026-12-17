@@ -44,6 +44,7 @@ object DesktopNative {
     external fun subjectLabels(pixels: IntArray, width: Int, height: Int): ByteArray?
     external fun warpPointer(x: Int, y: Int): Boolean
     external fun create(): Long
+    external fun setAssetRoot(path: String)
     external fun gpuState(): Int
     external fun useSoftware(on: Boolean)
     external fun gpuLost(handle: Long): Boolean

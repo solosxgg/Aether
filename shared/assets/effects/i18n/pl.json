@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Zamienia każdą literę w wycinek z gazety z losowym obrotem, skalą, przesunięciem, opcjonalnymi kolorowymi skrawkami papieru i zmianą poklatkową.",
+   "name": "List z żądaniem okupu",
+   "params": {
+    "interval": {
+     "label": "Zmiana co"
+    },
+    "letterSpacing": {
+     "label": "Odstęp między literami"
+    },
+    "maxOffset": {
+     "label": "Maks. przesunięcie"
+    },
+    "maxRotation": {
+     "label": "Maks. obrót"
+    },
+    "paperScraps": {
+     "label": "Kolorowe skrawki papieru"
+    },
+    "scaleVariation": {
+     "label": "Zmienność skali"
+    },
+    "seed": {
+     "label": "Ziarno"
+    },
+    "stopMotion": {
+     "label": "Animacja poklatkowa"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Wypycha obraz warstwy w pełny blok; boki przyjmują kolor wnętrza.",
    "name": "Wytłoczenie rastra",

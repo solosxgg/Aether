@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Verwandelt jeden Buchstaben in einen ausgeschnittenen Zeitschriftenbuchstaben mit zufälliger Drehung, Größe, Versatz, optionalen bunten Papierschnipseln und Stop-Motion-Wechsel.",
+   "name": "Erpresserbrief",
+   "params": {
+    "interval": {
+     "label": "Wechselt alle"
+    },
+    "letterSpacing": {
+     "label": "Zeichenabstand"
+    },
+    "maxOffset": {
+     "label": "Max. Versatz"
+    },
+    "maxRotation": {
+     "label": "Max. Drehung"
+    },
+    "paperScraps": {
+     "label": "Bunte Papierschnipsel"
+    },
+    "scaleVariation": {
+     "label": "Größenvariation"
+    },
+    "seed": {
+     "label": "Seed"
+    },
+    "stopMotion": {
+     "label": "Stop-Motion"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Extrudiert das Bild der Ebene zu einem festen Block; die Seiten erhalten die Innenfarbe.",
    "name": "Raster extrudieren",

@@ -27,6 +27,7 @@ class DesktopEngine(val assets: File, private val repo: File?, private val bundl
     private var scene = Scene.parse("<scene width=\"1920\" height=\"1080\" fps=\"30\" totalTime=\"10000\"/>")
 
     init {
+        DesktopNative.setAssetRoot(assets.absolutePath)
         val effects = assets.resolve("effects")
         val keys = JSONArray(effects.resolve("index.json").readText())
         definitions = (0 until keys.length()).mapNotNull { index ->

@@ -1659,6 +1659,7 @@ void EngineImpl::syncPipelines() {
 }
 
 void EngineImpl::trim(bool purgePrograms) {
+    TrimRansomCache();
     fTrails.clear();
     fEffects.forgetHeld();
     fLayerRefCache.clear();
@@ -1687,6 +1688,7 @@ void EngineImpl::trim(bool purgePrograms) {
 }
 
 void EngineImpl::clearScene() {
+    TrimRansomCache();
     fScene = Scene{};
     fSceneKeys.layers.clear();
     fPictures.clear();

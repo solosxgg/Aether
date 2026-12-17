@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "将每个字符替换为风格各异的杂志剪贴字母，支持随机旋转、缩放、偏移、可选彩色撕纸背景和定格动画切换。",
+   "name": "剪贴信",
+   "params": {
+    "interval": {
+     "label": "切换间隔"
+    },
+    "letterSpacing": {
+     "label": "字符间距"
+    },
+    "maxOffset": {
+     "label": "最大偏移"
+    },
+    "maxRotation": {
+     "label": "最大旋转"
+    },
+    "paperScraps": {
+     "label": "彩色纸片"
+    },
+    "scaleVariation": {
+     "label": "缩放变化"
+    },
+    "seed": {
+     "label": "随机种子"
+    },
+    "stopMotion": {
+     "label": "定格动画"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "将图层画面挤出为立体块，侧面使用内部颜色。",
    "name": "栅格挤出",

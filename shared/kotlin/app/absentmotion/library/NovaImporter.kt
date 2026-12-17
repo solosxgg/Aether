@@ -55,6 +55,8 @@ internal object NovaImporter {
     private val EffectAliases = mapOf(
         "com.alightcreative.effects.gaussianblurplus" to "absent.gaussianblur",
         "com.alightcreative.effects.solid_color_wipe" to "absent.wipe",
+        "nova.effect.ransomnote" to "absent.ransomnote",
+        "nova.effect.notaderesgate" to "absent.ransomnote",
     )
 
     private val VideoExtensions = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "avi", "ts")
@@ -393,7 +395,9 @@ internal object NovaImporter {
                                 "RIGHT" -> "right"
                                 else -> "left"
                             }
-                            val letterSpacing = staticFloat(content.optJSONObject("letterSpacing"), 0, 0f)
+                            val ransomObj = content.optJSONObject("notaDeResgate")
+                            val letterSpacingObj = content.optJSONObject("letterSpacing")
+                            val letterSpacing = staticFloat(letterSpacingObj, 0, if (ransomObj != null) 0.25f else 0f)
                             val lineHeight = staticFloat(content.optJSONObject("lineHeight"), 0, 1f)
                             attrs["fillType"] = "color"
                             attrs["mediaFillMode"] = "fill"
@@ -402,7 +406,7 @@ internal object NovaImporter {
                             attrs["font"] = resolveFont(content.optStr("fontFamily"))
                             attrs["align"] = align
                             attrs["wrapWidth"] = "${sceneW.coerceAtLeast(512)}"
-                            if (abs(letterSpacing) > 1e-4f) attrs["_letterSpacing"] = formatFloats(floatArrayOf(letterSpacing))
+                            if (ransomObj == null && abs(letterSpacing) > 1e-4f) attrs["_letterSpacing"] = formatFloats(floatArrayOf(letterSpacing))
                             if (abs(lineHeight - 1f) > 1e-4f) attrs["_lineSpacing"] = formatFloats(floatArrayOf(lineHeight))
 
                             val children = ArrayList<XmlNode>()
@@ -421,14 +425,19 @@ internal object NovaImporter {
                                     ),
                                 )
                             }
-                            if ((abs(letterSpacing) > 1e-4f || abs(lineHeight - 1f) > 1e-4f) &&
+                            if (ransomObj != null && convertedEffects.none { it["id"] == "absent.ransomnote" }) {
+                                children += convertRansomNoteEffect(ransomObj, letterSpacingObj, durUs)
+                            }
+                            val needLineSpacing = abs(lineHeight - 1f) > 1e-4f
+                            val needLetterSpacing = ransomObj == null && abs(letterSpacing) > 1e-4f
+                            if ((needLetterSpacing || needLineSpacing) &&
                                 convertedEffects.none { it["id"] in setOf("absent.textspacing", "com.alightcreative.effects.textspacing") }
                             ) {
                                 children += XmlNode(
                                     "effect",
                                     linkedMapOf("id" to "absent.textspacing"),
                                     listOf(
-                                        XmlNode("property", linkedMapOf("name" to "letterspacing", "type" to "float", "value" to formatFloats(floatArrayOf(letterSpacing)))),
+                                        XmlNode("property", linkedMapOf("name" to "letterspacing", "type" to "float", "value" to formatFloats(floatArrayOf(if (ransomObj == null) letterSpacing else 0f)))),
                                         XmlNode("property", linkedMapOf("name" to "linespacing", "type" to "float", "value" to formatFloats(floatArrayOf(lineHeight)))),
                                     ),
                                 )
@@ -548,6 +557,31 @@ internal object NovaImporter {
             }
             throw t
         }
+    }
+
+    private fun convertRansomNoteEffect(nota: JSONObject, letterSpacingObj: JSONObject?, durUs: Long): XmlNode {
+        val seedObj = nota.optJSONObject("sementeAnimada") ?: nota.optJSONObject("semente")
+        val seedFallback = nota.optDouble("semente", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f
+        val maxRot = nota.optDouble("rotacaoMaxGraus", 12.0).toFloat().takeIf { it.isFinite() } ?: 12f
+        val scaleVar = nota.optDouble("escalaVariacao", 0.15).toFloat().takeIf { it.isFinite() } ?: 0.15f
+        val maxOff = nota.optDouble("deslocamentoMaxPx", 6.0).toFloat().takeIf { it.isFinite() } ?: 6f
+        val paperScraps = nota.optBoolean("mostrarRetalho", true)
+        val stopMotion = nota.optBoolean("animado", true)
+        val intervalSec = nota.optLong("intervaloUs", 200_000L).coerceAtLeast(10_000L) / 1_000_000f
+        return XmlNode(
+            "effect",
+            linkedMapOf("id" to "absent.ransomnote", "hidden" to "false"),
+            listOf(
+                convertScalarProperty("seed", "float", seedObj, durUs, seedFallback),
+                convertScalarProperty("letterSpacing", "float", letterSpacingObj, durUs, 0.25f),
+                XmlNode("property", linkedMapOf("name" to "maxRotation", "type" to "float", "value" to formatFloats(floatArrayOf(maxRot)))),
+                XmlNode("property", linkedMapOf("name" to "scaleVariation", "type" to "float", "value" to formatFloats(floatArrayOf(scaleVar)))),
+                XmlNode("property", linkedMapOf("name" to "maxOffset", "type" to "float", "value" to formatFloats(floatArrayOf(maxOff)))),
+                XmlNode("property", linkedMapOf("name" to "paperScraps", "type" to "bool", "value" to paperScraps.toString())),
+                XmlNode("property", linkedMapOf("name" to "stopMotion", "type" to "bool", "value" to stopMotion.toString())),
+                XmlNode("property", linkedMapOf("name" to "interval", "type" to "float", "value" to formatFloats(floatArrayOf(intervalSec)))),
+            ),
+        )
     }
 
     private fun convertShapeLayer(

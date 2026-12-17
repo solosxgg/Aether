@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Trasforma ogni lettera in un ritaglio di rivista con rotazione, scala e spostamento casuali, ritagli di carta colorata opzionali e cambio stop-motion.",
+   "name": "Lettera di riscatto",
+   "params": {
+    "interval": {
+     "label": "Cambia ogni"
+    },
+    "letterSpacing": {
+     "label": "Spaziatura lettere"
+    },
+    "maxOffset": {
+     "label": "Spostamento max"
+    },
+    "maxRotation": {
+     "label": "Rotazione max"
+    },
+    "paperScraps": {
+     "label": "Ritagli di carta colorata"
+    },
+    "scaleVariation": {
+     "label": "Variazione scala"
+    },
+    "seed": {
+     "label": "Seme"
+    },
+    "stopMotion": {
+     "label": "Stop motion"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Estrude l’immagine del livello in un blocco solido; i lati assumono il colore interno.",
    "name": "Estrusione raster",

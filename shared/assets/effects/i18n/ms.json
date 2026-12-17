@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Menukar setiap huruf menjadi keratan huruf majalah dengan putaran, skala, anjakan rawak, cebisan kertas berwarna pilihan, dan pertukaran gerak pegun.",
+   "name": "Nota Tebusan",
+   "params": {
+    "interval": {
+     "label": "Berubah Setiap"
+    },
+    "letterSpacing": {
+     "label": "Jarak Huruf"
+    },
+    "maxOffset": {
+     "label": "Anjakan Maks"
+    },
+    "maxRotation": {
+     "label": "Putaran Maks"
+    },
+    "paperScraps": {
+     "label": "Cebisan Kertas Berwarna"
+    },
+    "scaleVariation": {
+     "label": "Variasi Skala"
+    },
+    "seed": {
+     "label": "Benih"
+    },
+    "stopMotion": {
+     "label": "Gerak Pegun"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Menolak gambar lapisan keluar menjadi blok padu; sisinya mengambil warna dalaman.",
    "name": "Ekstrud raster",

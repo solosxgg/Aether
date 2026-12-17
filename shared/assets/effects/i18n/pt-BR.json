@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Transforma cada letra em um recorte de revista com rotação, escala e deslocamento aleatórios, retalhos de papel colorido opcionais e troca em stop motion.",
+   "name": "Nota de resgate",
+   "params": {
+    "interval": {
+     "label": "Muda a cada"
+    },
+    "letterSpacing": {
+     "label": "Espaçamento"
+    },
+    "maxOffset": {
+     "label": "Deslocamento máx."
+    },
+    "maxRotation": {
+     "label": "Rotação máx."
+    },
+    "paperScraps": {
+     "label": "Retalho de papel colorido"
+    },
+    "scaleVariation": {
+     "label": "Variação de escala"
+    },
+    "seed": {
+     "label": "Semente"
+    },
+    "stopMotion": {
+     "label": "Stop motion"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Projeta a imagem da camada para fora em um bloco sólido; as laterais recebem a cor interna.",
    "name": "Extrusão raster",

@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "各文字をランダムな回転・サイズ・ずれ、オプションの破れた色紙片、コマ撮り切り替え付きの雑誌切り抜き文字に置き換えます。",
+   "name": "脅迫状風テキスト",
+   "params": {
+    "interval": {
+     "label": "切り替え間隔"
+    },
+    "letterSpacing": {
+     "label": "文字間隔"
+    },
+    "maxOffset": {
+     "label": "最大オフセット"
+    },
+    "maxRotation": {
+     "label": "最大回転"
+    },
+    "paperScraps": {
+     "label": "色付きの紙片"
+    },
+    "scaleVariation": {
+     "label": "スケール変化"
+    },
+    "seed": {
+     "label": "シード"
+    },
+    "stopMotion": {
+     "label": "ストップモーション"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "レイヤーの画像を押し出して立体ブロックにします。側面は内部色になります。",
    "name": "ラスター押し出し",

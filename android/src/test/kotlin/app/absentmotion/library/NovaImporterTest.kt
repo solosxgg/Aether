@@ -565,4 +565,78 @@ class NovaImporterTest {
         assertEquals(listOf("-0.994582", "0.100000"), propKeys("moDisplace"))
         assertEquals(listOf("-189.000000", "38.000000"), propKeys("moRotRandom"))
     }
+
+    @Test fun importsRansomNoteTextEffectBeforeDownstreamEffects() {
+        val projectJson = """
+        {
+          "name": "New project 7",
+          "width": 1080,
+          "height": 1350,
+          "fpsNumerator": 60,
+          "fpsDenominator": 1,
+          "durationUs": 2000000,
+          "background": [0.0, 0.0, 0.0, 1.0],
+          "layers": [
+            {
+              "id": "r1",
+              "name": "WIZARD AMZ",
+              "startUs": 0,
+              "endUs": 2000000,
+              "visible": true,
+              "locked": false,
+              "blendMode": 0,
+              "content": {
+                "kind": "text",
+                "text": "WIZARD AMZ",
+                "fontSize": {"kind": "FLOAT", "staticValue": [96.0], "keys": []},
+                "fontFamily": "arquivo:/data/user/0/com.novavision.editor.apk/files/fontes/Helvetica-Bold.ttf",
+                "alignment": "CENTER",
+                "color": {"kind": "COLOR", "staticValue": [1.0, 1.0, 1.0, 1.0], "keys": []},
+                "letterSpacing": {"kind": "FLOAT", "staticValue": [0.25], "keys": []},
+                "lineHeight": {"kind": "FLOAT", "staticValue": [1.15], "keys": []},
+                "notaDeResgate": {
+                  "semente": null,
+                  "sementeAnimada": {"kind": "FLOAT", "staticValue": [3.0], "keys": []},
+                  "rotacaoMaxGraus": 12.0,
+                  "escalaVariacao": 0.15,
+                  "deslocamentoMaxPx": 6.0,
+                  "mostrarRetalho": true,
+                  "animado": true,
+                  "intervaloUs": 200000
+                }
+              },
+              "transform": {
+                "position": {"kind": "VEC2", "staticValue": [0.0, 0.0], "keys": []},
+                "scale": {"kind": "VEC2", "staticValue": [1.0, 1.0], "keys": []},
+                "rotation": {"kind": "ANGLE", "staticValue": [0.0], "keys": []},
+                "opacity": {"kind": "FLOAT", "staticValue": [1.0], "keys": []}
+              },
+              "effects": [
+                {"manifestId": "absent.turbulentdisplace", "enabled": true, "values": {}},
+                {"manifestId": "absent.deepglow", "enabled": true, "values": {}}
+              ]
+            }
+          ]
+        }
+        """.trimIndent()
+        val archive = zip(listOf("nova-project" to ByteArray(0), "projeto.json" to projectJson.toByteArray()))
+        val store = ProjectStore(tmp.newFolder())
+        val supported = setOf("absent.ransomnote", "absent.turbulentdisplace", "absent.deepglow", "absent.textspacing")
+        val importer = Importer(store, exists = { true }, canRun = { it in supported }, hasFont = { true })
+        val report = importer.import { ByteArrayInputStream(archive) }.single()
+        val scene = store.load(report.id)!!.node
+        val textNode = scene.children.first { it.name == "text" }
+        val effects = textNode.children.filter { it.name == "effect" }
+        assertEquals(listOf("absent.ransomnote", "absent.textspacing", "absent.turbulentdisplace", "absent.deepglow"), effects.map { it["id"] })
+        val ransom = effects.first()
+        fun prop(name: String): String? = ransom.children.firstOrNull { it["name"] == name }?.get("value")
+        assertEquals("3.000000", prop("seed"))
+        assertEquals("0.250000", prop("letterSpacing"))
+        assertEquals("12.000000", prop("maxRotation"))
+        assertEquals("0.150000", prop("scaleVariation"))
+        assertEquals("6.000000", prop("maxOffset"))
+        assertEquals("true", prop("paperScraps"))
+        assertEquals("true", prop("stopMotion"))
+        assertEquals("0.200000", prop("interval"))
+    }
 }

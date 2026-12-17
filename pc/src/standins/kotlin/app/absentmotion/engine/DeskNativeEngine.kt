@@ -7,6 +7,9 @@ class NativeEngine(backend: Backend = Backend.GANESH, processor: Boolean = false
     enum class Backend { GRAPHITE, GANESH, GL }
 
     private var handle = GpuGuard.create(processor).also { app.absentmotion.library.CrashLogs.gpu = runCatching { if (DesktopNative.gpuState() == 1) DesktopNative.gpuName() else "none, drawing on the CPU" }.getOrDefault("") }
+    init {
+        DesktopNative.setAssetRoot(app.absentmotion.pc.platform.DesktopPlatform.assets().absolutePath)
+    }
     val failed: Boolean get() = false
     val info: String get() = "{\"backend\":\"desktop\"}"
     val displayTiming: Boolean get() = false

@@ -1,16 +1,22 @@
 #include "text.h"
 #include <algorithm>
-#include <cctype>
+#include <array>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <list>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <unordered_map>
+#ifdef __ANDROID__
+#include <android/asset_manager.h>
+#endif
 #include "drawing.h"
 #include "textanim.h"
 #include "warp.h"
@@ -21,8 +27,10 @@
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkFont.h"
 #include "include/core/SkFontMetrics.h"
+#include "include/core/SkImage.h"
 #include "include/core/SkBlurTypes.h"
 #include "include/core/SkMaskFilter.h"
+#include "include/core/SkSamplingOptions.h"
 #include "include/core/SkTypeface.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/effects/SkImageFilters.h"
@@ -231,14 +239,16 @@ std::vector<std::pair<size_t, size_t>> EmojiRuns(SkUnicode* unicode, const std::
     return runs;
 }
 std::unique_ptr<Paragraph> paragraph(TextLayout& text, const std::string& content,
-                                     bool rtl, float wordSpacing, bool prepared, bool tabular = false) {
+                                     bool rtl, float wordSpacing, bool prepared, bool tabular = false,
+                                     const float* letterSpacingOverride = nullptr) {
+    const float ls = letterSpacingOverride ? *letterSpacingOverride : text.letterSpacing;
     TextStyle style;
     style.setColor(SK_ColorWHITE);
     style.setFontSize(text.size);
     style.setFontStyle(SkFontStyle(text.weight, SkFontStyle::kNormal_Width,
         text.italic ? SkFontStyle::kItalic_Slant : SkFontStyle::kUpright_Slant));
     style.setFontFamilies({SkString(text.family)});
-    style.setLetterSpacing(text.pixel ? std::round(text.letterSpacing * text.size) : text.letterSpacing * text.size);
+    style.setLetterSpacing(text.pixel ? std::round(ls * text.size) : ls * text.size);
     style.setWordSpacing(wordSpacing);
     if (!text.locale.empty()) style.setLocale(SkString(text.locale));
     if (tabular) style.addFontFeature(SkString("tnum"), 1);
@@ -265,8 +275,8 @@ std::unique_ptr<Paragraph> paragraph(TextLayout& text, const std::string& conten
     }
     builder->addText(content.data() + done, content.size() - done);
     auto result = builder->Build();
-    result->layout(prepared ? std::max(text.width, (text.size * 2 + std::fabs(text.letterSpacing * text.size)) * content.size())
-                            : text.width + text.letterSpacing * text.size);
+    result->layout(prepared ? std::max(text.width, (text.size * 2 + std::fabs(ls * text.size)) * content.size())
+                            : text.width + ls * text.size);
     return result;
 }
 float Natural(TextLayout& text, const std::string& content, bool rtl) {
@@ -581,6 +591,7 @@ std::shared_ptr<TextLayout> ParseText(const XmlNode& n) {
 }
 namespace {
 bool OnPathBounds(const Layer& layer, float t, SkRect* bounds);
+const LayerEffect* RansomEffect(const Layer& l);
 }
 SkPath TextPath(const Layer& layer, float t) {
     auto& text = *layer.text;
@@ -589,11 +600,13 @@ SkPath TextPath(const Layer& layer, float t) {
     if (OnPathBounds(layer, t, &placed)) return SkPath::Rect(placed);
     const float w = std::isfinite(text.width) && text.width > 0.0f ? text.width : 1.0f;
     const float h = std::isfinite(text.height) && text.height > 0.0f ? text.height : std::max(1.0f, text.size);
-    return SkPath::Rect(SkRect::MakeXYWH(-w / 2, -h / 2, w, h));
+    SkRect box = SkRect::MakeXYWH(-w / 2, -h / 2, w, h);
+    if (RansomEffect(layer)) box.join(TextInkBounds(layer));
+    return SkPath::Rect(box);
 }
 namespace {
-float Run(const TextLayout& text, const TextLine& line, Paragraph& p) {
-    if (line.rtl || !(text.letterSpacing < 0)) return p.getMaxIntrinsicWidth();
+float Run(const TextLayout& text, const TextLine& line, Paragraph& p, float ls) {
+    if (line.rtl || !(ls < 0)) return p.getMaxIntrinsicWidth();
     float run = 0;
     bool drawn = false;
     p.visit([&](int, const Paragraph::VisitorInfo* info) {
@@ -601,11 +614,12 @@ float Run(const TextLayout& text, const TextLine& line, Paragraph& p) {
         run += info->advanceX;
         drawn = drawn || info->count > 0;
     });
-    return drawn ? run - text.letterSpacing * text.size / 2 : 0;
+    return drawn ? run - ls * text.size / 2 : 0;
 }
-float LineX(const TextLayout& text, const TextLine& line, Paragraph& p) {
+float LineX(const TextLayout& text, const TextLine& line, Paragraph& p, const float* letterSpacingOverride = nullptr) {
+    const float ls = letterSpacingOverride ? *letterSpacingOverride : text.letterSpacing;
     float x = -text.width / 2;
-    const float run = Run(text, line, p);
+    const float run = Run(text, line, p, ls);
     if (text.align == "center") x += (text.width - (text.androidLayout ? (float)((int)run & ~1) : run)) / 2;
     else if (text.align == "right") x += text.width - run;
     return line.split && line.rtl ? x + run - p.getLongestLine() : x;
@@ -691,7 +705,16 @@ const SkRect& InkBounds(TextLayout& text) {
 }
 namespace {
 const char* const kTextIds[] = {"absent.textprogress", "absent.texttransform", "absent.textrandomizer", "absent.countupdown",
-                                "absent.timecode", "absent.textpath", "absent.textshake", "absent.textblips", "absent.fontweight", "absent.textspacing"};
+                                "absent.timecode", "absent.textpath", "absent.textshake", "absent.textblips", "absent.fontweight", "absent.textspacing",
+                                "absent.ransomnote"};
+
+const LayerEffect* RansomEffect(const Layer& l) {
+    const LayerEffect* found = nullptr;
+    for (const LayerEffect& e : l.effects) {
+        if (!e.hidden && e.id == "absent.ransomnote") found = &e;
+    }
+    return found;
+}
 
 struct Piece {
     Paragraph* paragraph;
@@ -760,10 +783,11 @@ std::string Shown(const Layer& l, float t, int fps, std::string text, bool* tabu
     return text;
 }
 
-Paragraph* Laid(TextLayout& text, int index, const std::string& content, bool tabular) {
-    if (!tabular && content == text.lines[index].content) return text.lines[index].paragraph.get();
-    auto& slot = text.shown[std::to_string(index) + (tabular ? "t" : "p") + content];
-    if (!slot) slot = paragraph(text, content, text.lines[index].rtl, text.lines[index].wordSpacing, true, tabular);
+Paragraph* Laid(TextLayout& text, int index, const std::string& content, bool tabular, const float* letterSpacingOverride = nullptr) {
+    if (!tabular && !letterSpacingOverride && content == text.lines[index].content) return text.lines[index].paragraph.get();
+    const std::string lsTag = letterSpacingOverride ? ":" + std::to_string((long long)std::llround(*letterSpacingOverride * 1000.0)) : "";
+    auto& slot = text.shown[std::to_string(index) + (tabular ? "t" : "p") + lsTag + ":" + content];
+    if (!slot) slot = paragraph(text, content, text.lines[index].rtl, text.lines[index].wordSpacing, true, tabular, letterSpacingOverride);
     return slot.get();
 }
 
@@ -773,12 +797,15 @@ std::vector<Piece> Pieces(TextLayout& text, const Layer& l, float t, int fps, st
     for (size_t i = 0; i < text.lines.size(); i++) all += (i ? "\n" : "") + text.lines[i].content;
     bool tabular = false;
     *shown = Shown(l, t, fps, all, &tabular);
+    const LayerEffect* ransom = RansomEffect(l);
+    const float ransomLs = ransom ? text.letterSpacing + ransom->value("letterSpacing", t, 0.25f) : text.letterSpacing;
+    const float* lsOverride = ransom && std::fabs(ransomLs - text.letterSpacing) > 1e-5f ? &ransomLs : nullptr;
     std::vector<Piece> pieces;
     size_t base = 0;
     for (size_t i = 0; i < text.lines.size() && base <= shown->size(); i++) {
         const size_t end = std::min(shown->find('\n', base), shown->size());
-        Paragraph* p = Laid(text, (int)i, shown->substr(base, end - base), tabular);
-        pieces.push_back({p, LineX(text, text.lines[i], *p), text.lines[i].baseline - text.height / 2 - Baseline(text, *p), (int)base, (int)i});
+        Paragraph* p = Laid(text, (int)i, shown->substr(base, end - base), tabular, lsOverride);
+        pieces.push_back({p, LineX(text, text.lines[i], *p, lsOverride), text.lines[i].baseline - text.height / 2 - Baseline(text, *p), (int)base, (int)i});
         base = end + 1;
     }
     return pieces;
@@ -1195,13 +1222,377 @@ void Cut(const Layer& l, float t, std::vector<Glyph>* glyphs) {
     *glyphs = std::move(cut);
 }
 
-std::vector<Glyph> Animate(const Layer& l, float t, int fps) {
+std::vector<Glyph> Animate(const Layer& l, float t, int fps, std::string* shownOut = nullptr) {
     std::string shown;
     std::vector<Glyph> glyphs = Collect(Pieces(*l.text, l, t, fps, &shown));
     Cut(l, t, &glyphs);
     Apply(l, t, (float)(t * std::max(0, l.endTime - l.startTime) / 1000.0), shown, textanim::Split(shown, WordBreaks(shown)), &glyphs);
     OnPath(l, t, &glyphs);
+    if (shownOut) *shownOut = std::move(shown);
     return glyphs;
+}
+
+// --- Nova NotaDeResgate (Ransom Note) 1:1 implementation & bounded sprite cache ---
+
+std::mutex gRansomAssetMutex;
+std::string gRansomAssetRoot;
+#ifdef __ANDROID__
+AAssetManager* gRansomAssetManager = nullptr;
+#endif
+
+struct RansomCacheEntry {
+    sk_sp<SkImage> image;
+    size_t bytes = 0;
+    bool missing = false;
+    std::list<std::string>::iterator it;
+};
+
+struct RansomSpriteCache {
+    static constexpr size_t kMaxSprites = 120;
+    static constexpr size_t kMaxBytes = 24ULL * 1024ULL * 1024ULL;
+    std::mutex mutex;
+    std::list<std::string> lru;
+    std::unordered_map<std::string, RansomCacheEntry> map;
+    size_t totalBytes = 0;
+
+    void clear() {
+        std::lock_guard<std::mutex> lock(mutex);
+        map.clear();
+        lru.clear();
+        totalBytes = 0;
+    }
+
+    void evictLocked() {
+        while ((map.size() > kMaxSprites || totalBytes > kMaxBytes) && !lru.empty()) {
+            const std::string oldest = lru.back();
+            lru.pop_back();
+            auto it = map.find(oldest);
+            if (it != map.end()) {
+                totalBytes -= std::min(totalBytes, it->second.bytes);
+                map.erase(it);
+            }
+        }
+    }
+
+    sk_sp<SkImage> get(const std::string& relPath) {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            auto found = map.find(relPath);
+            if (found != map.end()) {
+                lru.splice(lru.begin(), lru, found->second.it);
+                return found->second.image;
+            }
+        }
+        sk_sp<SkData> encoded;
+        std::string root;
+#ifdef __ANDROID__
+        AAssetManager* mgr = nullptr;
+#endif
+        {
+            std::lock_guard<std::mutex> lock(gRansomAssetMutex);
+            root = gRansomAssetRoot;
+#ifdef __ANDROID__
+            mgr = gRansomAssetManager;
+#endif
+        }
+        if (!root.empty()) {
+            encoded = SkData::MakeFromFileName((root + "/" + relPath).c_str());
+        }
+#ifdef __ANDROID__
+        if (!encoded && mgr) {
+            AAsset* asset = AAssetManager_open(mgr, relPath.c_str(), AASSET_MODE_BUFFER);
+            if (asset) {
+                const off64_t len = AAsset_getLength64(asset);
+                if (len > 0 && len <= 4 * 1024 * 1024) {
+                    sk_sp<SkData> buf = SkData::MakeUninitialized(static_cast<size_t>(len));
+                    const int read = AAsset_read(asset, buf->writable_data(), static_cast<size_t>(len));
+                    if (read == len) encoded = std::move(buf);
+                }
+                AAsset_close(asset);
+            }
+        }
+#endif
+        sk_sp<SkImage> decoded;
+        if (encoded) {
+            sk_sp<SkImage> lazy = SkImages::DeferredFromEncodedData(std::move(encoded));
+            if (lazy) decoded = lazy->makeRasterImage();
+        }
+        const size_t bytes = decoded ? static_cast<size_t>(decoded->width()) * static_cast<size_t>(decoded->height()) * 4ULL : 0ULL;
+        std::lock_guard<std::mutex> lock(mutex);
+        auto existing = map.find(relPath);
+        if (existing != map.end()) {
+            lru.splice(lru.begin(), lru, existing->second.it);
+            return existing->second.image;
+        }
+        lru.push_front(relPath);
+        RansomCacheEntry entry;
+        entry.image = decoded;
+        entry.bytes = bytes;
+        entry.missing = !decoded;
+        entry.it = lru.begin();
+        totalBytes += bytes;
+        map.emplace(relPath, std::move(entry));
+        evictLocked();
+        return decoded;
+    }
+};
+
+RansomSpriteCache& RansomCache() {
+    static RansomSpriteCache cache;
+    return cache;
+}
+
+int64_t MixRansomSeed(int32_t seed, int32_t charIndex, int64_t step) {
+    uint64_t x = static_cast<uint64_t>(static_cast<int64_t>(seed)) * 0x9e3779b97f4a7c15ULL;
+    x = (x + static_cast<uint64_t>(static_cast<int64_t>(charIndex))) * 0x9e3779b97f4a7c15ULL;
+    x += static_cast<uint64_t>(step);
+    x ^= x >> 33;
+    x *= 0x9e3779b97f4a7c15ULL;
+    x ^= x >> 29;
+    return static_cast<int64_t>(x);
+}
+
+struct KotlinXorWow {
+    uint32_t x, y, z, w, v, addend;
+    explicit KotlinXorWow(int64_t seed) {
+        const uint64_t u = static_cast<uint64_t>(seed);
+        x = static_cast<uint32_t>(u);
+        y = static_cast<uint32_t>(u >> 32);
+        z = 0;
+        w = 0;
+        v = ~x;
+        addend = (x << 10) ^ (y >> 4);
+        for (int i = 0; i < 64; ++i) nextU32();
+    }
+    uint32_t nextU32() {
+        uint32_t t = x;
+        t ^= t >> 2;
+        x = y;
+        y = z;
+        z = w;
+        const uint32_t v0 = v;
+        w = v0;
+        t = (t ^ (t << 1)) ^ v0 ^ (v0 << 4);
+        v = t;
+        addend += 362437u;
+        return t + addend;
+    }
+    uint32_t nextBits(int bitCount) { return bitCount <= 0 ? 0 : (nextU32() >> (32 - bitCount)); }
+    float nextFloat() { return static_cast<float>(nextBits(24)) / 16777216.0f; }
+    int nextInt(int until) {
+        if (until <= 0) return 0;
+        const uint32_t u = static_cast<uint32_t>(until);
+        if ((u & (0u - u)) == u) {
+            return static_cast<int>(nextBits(31 - std::countl_zero(u)));
+        }
+        uint32_t bits = 0, r = 0;
+        do {
+            bits = nextBits(31);
+            r = bits % u;
+        } while (static_cast<int32_t>(bits - r + (u - 1u)) < 0);
+        return static_cast<int>(r);
+    }
+};
+
+constexpr std::array<uint32_t, 10> kRansomScrapColors = {
+    0xFFE91E8C, 0xFF00BCD4, 0xFF1A1A1A, 0xFFFFFFFF, 0xFFF44336,
+    0xFF4CAF50, 0xFF3F51B5, 0xFF9C27B0, 0xFFFFC107, 0xFFFF7043,
+};
+constexpr std::array<uint32_t, 2> kRansomInkColors = {0xFF1A2744, 0xFF7A1F2B};
+
+const SkPath& RansomScrapShape(int shapeIndex) {
+    static const std::array<SkPath, 4> shapes = [] {
+        std::array<SkPath, 4> out;
+        for (int s = 0; s < 4; ++s) {
+            KotlinXorWow rng(static_cast<int64_t>(s * 104729 + 1));
+            std::vector<SkPoint> pts;
+            pts.reserve(32);
+            const auto jitter = [&](float lo, float hi) { return lo + (hi - lo) * rng.nextFloat(); };
+            for (int i = 0; i < 6; ++i) {
+                pts.push_back({(4.48f + (112.64f / 6.0f) * i + jitter(0.0f, 5.5f)) / 128.0f - 0.5f,
+                               (4.48f + jitter(-3.8f, 3.8f)) / 128.0f - 0.5f});
+            }
+            for (int i = 0; i < 6; ++i) {
+                pts.push_back({(120.32f + jitter(-3.8f, 3.8f)) / 128.0f - 0.5f,
+                               (4.48f + (112.64f / 6.0f) * i + jitter(0.0f, 5.5f)) / 128.0f - 0.5f});
+            }
+            for (int i = 0; i < 6; ++i) {
+                pts.push_back({(120.32f - (112.64f / 6.0f) * i - jitter(0.0f, 5.5f)) / 128.0f - 0.5f,
+                               (120.32f + jitter(-3.8f, 3.8f)) / 128.0f - 0.5f});
+            }
+            for (int i = 0; i < 6; ++i) {
+                pts.push_back({(4.48f + jitter(-3.8f, 3.8f)) / 128.0f - 0.5f,
+                               (120.32f - (112.64f / 6.0f) * i - jitter(0.0f, 5.5f)) / 128.0f - 0.5f});
+            }
+            SkPathBuilder b;
+            b.moveTo(pts[0]);
+            for (size_t i = 1; i < pts.size(); ++i) b.lineTo(pts[i]);
+            b.close();
+            out[static_cast<size_t>(s)] = b.detach();
+        }
+        return out;
+    }();
+    return shapes[static_cast<size_t>(std::clamp(shapeIndex, 0, 3))];
+}
+
+uint32_t Utf8CodepointAt(const std::string& s, int offset) {
+    if (offset < 0 || static_cast<size_t>(offset) >= s.size()) return 0;
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(s.data() + offset);
+    const size_t rem = s.size() - static_cast<size_t>(offset);
+    const unsigned char c = p[0];
+    if (c < 0x80) return c;
+    if ((c & 0xE0) == 0xC0 && rem >= 2) return ((c & 0x1F) << 6) | (p[1] & 0x3F);
+    if ((c & 0xF0) == 0xE0 && rem >= 3) return ((c & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+    if ((c & 0xF8) == 0xF0 && rem >= 4) return ((c & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+    return c;
+}
+
+bool IsRansomWhitespace(uint32_t cp) {
+    return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0x00A0 || cp == 0x3000;
+}
+
+char RansomFolderChar(uint32_t cp) {
+    if (cp >= 'A' && cp <= 'Z') return static_cast<char>(cp);
+    if (cp >= 'a' && cp <= 'z') return static_cast<char>(cp - 'a' + 'A');
+    if (cp >= '0' && cp <= '9') return static_cast<char>(cp);
+    return 0;
+}
+
+void DrawRansomNote(SkCanvas* canvas, const Layer& layer, const LayerEffect& ransom,
+                    const std::vector<Glyph>& glyphs, const std::string& shown, float t,
+                    SkColor4f color, int fps, TextPart part) {
+    const double begin = textanim::FrameMs(layer.startTime, fps);
+    const double now = textanim::FrameMs(layer.startTime + (double)t * std::max(0, layer.endTime - layer.startTime), fps);
+    const double localSec = std::max(0.0, (now - (std::floor(begin) == layer.startTime ? begin : layer.startTime)) / 1000.0);
+
+    const int32_t seed = static_cast<int32_t>(std::llround(ransom.value("seed", t, 0.0f)));
+    const float maxRot = ransom.value("maxRotation", t, 12.0f);
+    const float scaleVar = std::max(0.0f, ransom.value("scaleVariation", t, 0.15f));
+    const float maxOff = std::max(0.0f, ransom.value("maxOffset", t, 6.0f));
+    const bool paperScraps = ransom.value("paperScraps", t, 1.0f) >= 0.5f;
+    const bool stopMotion = ransom.value("stopMotion", t, 1.0f) >= 0.5f;
+    const float interval = std::max(0.01f, ransom.value("interval", t, 0.20f));
+    const int64_t step = stopMotion ? static_cast<int64_t>(std::floor(localSec / static_cast<double>(interval) + 1e-6)) : 0;
+
+    const float opacity = std::clamp(color.fA, 0.0f, 1.0f);
+    SkColor4f layerColor = color;
+    layerColor.fA = 1.0f;
+    if (opacity < 1.0f) canvas->saveLayerAlphaf(nullptr, opacity);
+
+    const textanim::Segments seg = textanim::Split(shown);
+    const float textSize = layer.text ? layer.text->size : 54.0f;
+    const SkSamplingOptions sampling(SkFilterMode::kLinear, SkMipmapMode::kLinear);
+
+    for (const Glyph& g : glyphs) {
+        if (!(g.alpha > 0.002f)) continue;
+        const uint32_t cp = Utf8CodepointAt(shown, g.offset);
+        if (IsRansomWhitespace(cp)) continue;
+        const int32_t charIdx = (g.offset >= 0 && static_cast<size_t>(g.offset) < seg.character.size() && seg.character[static_cast<size_t>(g.offset)] >= 0)
+            ? static_cast<int32_t>(seg.character[static_cast<size_t>(g.offset)])
+            : static_cast<int32_t>(g.offset);
+
+        KotlinXorWow rng(MixRansomSeed(seed, charIdx, step));
+        (void)rng.nextInt(12);
+        const float rotDeg = (rng.nextFloat() * 2.0f - 1.0f) * maxRot;
+        const float randScale = std::max(0.05f, 1.0f + (rng.nextFloat() * 2.0f - 1.0f) * scaleVar);
+        const float dx = (rng.nextFloat() * 2.0f - 1.0f) * maxOff;
+        const float dy = (rng.nextFloat() * 2.0f - 1.0f) * maxOff;
+        const int scrapColorIdx = rng.nextInt(10);
+        const int scrapShapeIdx = rng.nextInt(4);
+        const int inkIdx = rng.nextInt(5);
+        const int spriteIdx = rng.nextInt(10) + 1;
+
+        const bool hasBounds = g.bounds.isFinite() && !g.bounds.isEmpty();
+        const float cx = hasBounds ? g.bounds.centerX() : (g.at.fX + g.advance * 0.5f);
+        const float cy = hasBounds ? g.bounds.centerY() : (g.at.fY - textSize * 0.35f);
+        const float glyphAlpha = std::min(g.alpha, 1.0f);
+
+        sk_sp<SkImage> sprite;
+        if (const char folder = RansomFolderChar(cp)) {
+            const std::string rel = std::string("ransom-letters/") + folder + "/" + std::to_string(spriteIdx) + ".webp";
+            sprite = RansomCache().get(rel);
+        }
+
+        if (sprite) {
+            if (part == TextPart::kPlain) continue;
+            const float targetH = std::max(1.0f, textSize * 0.9f * randScale);
+            const float aspect = static_cast<float>(sprite->width()) / static_cast<float>(std::max(1, sprite->height()));
+            const float targetW = std::max(1.0f, targetH * aspect);
+            SkPaint p;
+            p.setAntiAlias(true);
+            p.setAlphaf(glyphAlpha);
+            if (g.tint.fA > 0) p.setColorFilter(SkColorFilters::Blend(g.tint, nullptr, SkBlendMode::kSrcATop));
+            if (g.blur > 0.05f) p.setImageFilter(SkImageFilters::Blur(g.blur, g.blur, nullptr));
+            canvas->save();
+            canvas->concat(g.matrix);
+            canvas->translate(cx + dx, cy + dy);
+            canvas->rotate(rotDeg);
+            canvas->drawImageRect(sprite, SkRect::MakeXYWH(-targetW * 0.5f, -targetH * 0.5f, targetW, targetH), sampling, &p);
+            canvas->restore();
+            continue;
+        }
+
+        const bool colored = Colored(g.font, g.id);
+        const bool selfColored = paperScraps || colored;
+        if (part != TextPart::kAll && selfColored != (part == TextPart::kColor)) continue;
+
+        canvas->save();
+        canvas->concat(g.matrix);
+        canvas->translate(cx + dx, cy + dy);
+        canvas->rotate(rotDeg);
+
+        if (paperScraps) {
+            const float boxW = std::max(hasBounds ? g.bounds.width() : 0.0f, textSize * 0.52f) * 1.3f * randScale;
+            const float boxH = std::max(hasBounds ? g.bounds.height() : 0.0f, textSize * 0.85f) * 1.3f * randScale;
+            SkPaint scrapPaint;
+            scrapPaint.setAntiAlias(true);
+            const uint32_t scrapRgb = kRansomScrapColors[static_cast<size_t>(scrapColorIdx)];
+            SkColor4f scrapCol = SkColor4f::FromColor(scrapRgb);
+            scrapCol.fA = glyphAlpha;
+            scrapPaint.setColor4f(scrapCol);
+            canvas->save();
+            canvas->scale(boxW, boxH);
+            canvas->drawPath(RansomScrapShape(scrapShapeIdx), scrapPaint);
+            canvas->restore();
+        }
+
+        SkPaint glyphPaint;
+        glyphPaint.setAntiAlias(true);
+        if (paperScraps && !colored) {
+            const uint32_t scrapRgb = kRansomScrapColors[static_cast<size_t>(scrapColorIdx)];
+            const float sr = ((scrapRgb >> 16) & 0xFF) / 255.0f;
+            const float sg = ((scrapRgb >> 8) & 0xFF) / 255.0f;
+            const float sb = (scrapRgb & 0xFF) / 255.0f;
+            const float luma = 0.2126f * sr + 0.7152f * sg + 0.0722f * sb;
+            const uint32_t inkRgb = luma < 0.42f ? 0xFFFFFFFFu : kRansomInkColors[inkIdx < 2 ? inkIdx : 0];
+            SkColor4f ink = SkColor4f::FromColor(inkRgb);
+            if (g.tint.fA > 0) ink = Blend(ink, g.tint);
+            ink.fA = 1.0f;
+            glyphPaint.setColorFilter(SkColorFilters::Blend(ink, nullptr, SkBlendMode::kSrcIn));
+        } else if (colored) {
+            glyphPaint.setColor4f(layerColor);
+            if (g.tint.fA > 0) glyphPaint.setColorFilter(SkColorFilters::Blend(g.tint, nullptr, SkBlendMode::kSrcATop));
+        } else {
+            SkColor4f c = g.tint.fA > 0 ? Blend(layerColor, g.tint) : layerColor;
+            c.fA = 1.0f;
+            glyphPaint.setColorFilter(SkColorFilters::Blend(c, nullptr, SkBlendMode::kSrcIn));
+        }
+        glyphPaint.setAlphaf(glyphAlpha);
+        if (g.blur > 0.05f && colored) glyphPaint.setImageFilter(SkImageFilters::Blur(g.blur, g.blur, nullptr));
+        else if (g.blur > 0.05f) glyphPaint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, g.blur));
+
+        canvas->scale(randScale, randScale);
+        canvas->translate(-cx, -cy);
+        if (g.part >= 0) {
+            canvas->translate(g.at.fX, g.at.fY);
+            canvas->drawPath(g.piece, glyphPaint);
+        } else {
+            canvas->drawGlyphs({&g.id, 1}, {&g.at, 1}, {0, 0}, g.font, glyphPaint);
+        }
+        canvas->restore();
+    }
+
+    if (opacity < 1.0f) canvas->restore();
 }
 
 bool OnPathBounds(const Layer& layer, float t, SkRect* bounds) {
@@ -1320,7 +1711,12 @@ void DrawText(SkCanvas* canvas, const Layer& layer, float t, const SkPaint& pain
         return;
     }
     if (TextAnimated(layer)) {
-        const std::vector<Glyph> glyphs = Animate(layer, t, fps);
+        std::string shown;
+        const std::vector<Glyph> glyphs = Animate(layer, t, fps, &shown);
+        if (const LayerEffect* ransom = RansomEffect(layer)) {
+            DrawRansomNote(canvas, layer, *ransom, glyphs, shown, t, paint.getColor4f(), fps, part);
+            return;
+        }
         const bool alight = layer.alight && part != TextPart::kColor;
         if (alight) {
             SkPaint edges;
@@ -1382,6 +1778,18 @@ sk_sp<SkTypeface> MonoFace(int32_t character) {
 SkRect TextInkBounds(const Layer& layer) {
     auto& text = *layer.text;
     layout(text);
+    if (const LayerEffect* ransom = RansomEffect(layer)) {
+        SkRect out = InkBounds(text);
+        const float maxOff = std::max(0.0f, ransom->value("maxOffset", 0.0f, 6.0f));
+        const float scaleVar = std::max(0.0f, ransom->value("scaleVariation", 0.0f, 0.15f));
+        const float pad = maxOff + text.size * 0.75f * (1.0f + scaleVar) * 1.35f;
+        for (const Glyph& g : Animate(layer, 0.0f, ProjectFps())) {
+            SkRect b = g.bounds.isFinite() && !g.bounds.isEmpty() ? g.bounds : SkRect::MakeXYWH(g.at.fX, g.at.fY - text.size, std::max(text.size * 0.6f, g.advance), text.size);
+            b = g.matrix.mapRect(b).makeOutset(pad, pad);
+            if (b.isFinite() && !b.isEmpty()) out.join(b);
+        }
+        return out;
+    }
     return InkBounds(text);
 }
 std::vector<SkRect> TextGlyphBounds(const Layer& layer, float t, int fps) {
@@ -1419,5 +1827,18 @@ bool FontOpens(const void* data, size_t size, int faces) {
         if (!face || face->countGlyphs() <= 0) return false;
     }
     return faces > 0;
+}
+void SetAssetRoot(const std::string& dir) {
+    std::lock_guard<std::mutex> lock(gRansomAssetMutex);
+    gRansomAssetRoot = dir;
+}
+#ifdef __ANDROID__
+void SetAndroidAssetManager(void* mgr) {
+    std::lock_guard<std::mutex> lock(gRansomAssetMutex);
+    gRansomAssetManager = static_cast<AAssetManager*>(mgr);
+}
+#endif
+void TrimRansomCache() {
+    RansomCache().clear();
 }
 }

@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Biến mỗi chữ cái thành mảnh cắt tạp chí với góc xoay, tỷ lệ, độ lệch ngẫu nhiên, mẩu giấy màu rách tùy chọn và chuyển động stop-motion.",
+   "name": "Thư cắt ghép",
+   "params": {
+    "interval": {
+     "label": "Thay đổi mỗi"
+    },
+    "letterSpacing": {
+     "label": "Khoảng cách chữ"
+    },
+    "maxOffset": {
+     "label": "Độ lệch tối đa"
+    },
+    "maxRotation": {
+     "label": "Xoay tối đa"
+    },
+    "paperScraps": {
+     "label": "Mẩu giấy màu"
+    },
+    "scaleVariation": {
+     "label": "Biến thiên tỷ lệ"
+    },
+    "seed": {
+     "label": "Hạt giống"
+    },
+    "stopMotion": {
+     "label": "Stop motion"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Đẩy hình ảnh của lớp ra thành một khối đặc; các mặt bên lấy màu bên trong.",
    "name": "Đùn raster",

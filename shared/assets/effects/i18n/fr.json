@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Transforme chaque lettre en découpe de magazine avec rotation, taille et décalage aléatoires, bouts de papier colorés déchirés en option et animation image par image.",
+   "name": "Lettre anonyme",
+   "params": {
+    "interval": {
+     "label": "Change toutes les"
+    },
+    "letterSpacing": {
+     "label": "Espacement des lettres"
+    },
+    "maxOffset": {
+     "label": "Décalage max"
+    },
+    "maxRotation": {
+     "label": "Rotation max"
+    },
+    "paperScraps": {
+     "label": "Papiers colorés"
+    },
+    "scaleVariation": {
+     "label": "Variation d'échelle"
+    },
+    "seed": {
+     "label": "Graine"
+    },
+    "stopMotion": {
+     "label": "Image par image"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Extrude l’image du calque en un bloc solide dont les côtés prennent la couleur intérieure.",
    "name": "Extrusion matricielle",

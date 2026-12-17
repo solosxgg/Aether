@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Her harfi rastgele döndürme, ölçek, kayma, isteğe bağlı yırtık renkli kağıt parçaları ve stop-motion değişimiyle dergi kupürüne dönüştürür.",
+   "name": "Fidye Notu",
+   "params": {
+    "interval": {
+     "label": "Değişim Aralığı"
+    },
+    "letterSpacing": {
+     "label": "Harf Aralığı"
+    },
+    "maxOffset": {
+     "label": "Maks. Kayma"
+    },
+    "maxRotation": {
+     "label": "Maks. Döndürme"
+    },
+    "paperScraps": {
+     "label": "Renkli Kağıt Parçaları"
+    },
+    "scaleVariation": {
+     "label": "Ölçek Değişimi"
+    },
+    "seed": {
+     "label": "Tohum"
+    },
+    "stopMotion": {
+     "label": "Stop Motion"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Katmanın görüntüsünü dolu bir bloğa dönüştürerek dışa iter; yan yüzler iç rengi alır.",
    "name": "Raster ekstrüzyon",

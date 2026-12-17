@@ -233,6 +233,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         private set
 
     init {
+        appContext?.assets?.let(NativeEngine::setAssetManager)
         fonts?.let { library -> mediaScope.launch {
             library.revision.collect {
                 pendingScene.fontsChanged(); pictureRevision.update { it + 1 }; requestRender()

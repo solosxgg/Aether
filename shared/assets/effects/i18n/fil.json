@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Pinapalitan ang bawat letra ng ginupit na letra mula sa magasin na may random na ikot, laki, galaw, opsyonal na may kulay na piraso ng papel, at stop-motion.",
+   "name": "Ransom Note",
+   "params": {
+    "interval": {
+     "label": "Nagbabago Tuwing"
+    },
+    "letterSpacing": {
+     "label": "Agwat ng Letra"
+    },
+    "maxOffset": {
+     "label": "Pinakamalaking Layo"
+    },
+    "maxRotation": {
+     "label": "Pinakamalaking Ikot"
+    },
+    "paperScraps": {
+     "label": "May Kulay na Papel"
+    },
+    "scaleVariation": {
+     "label": "Pagkakaiba ng Laki"
+    },
+    "seed": {
+     "label": "Seed"
+    },
+    "stopMotion": {
+     "label": "Stop Motion"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Itinutulak palabas ang larawan ng layer para maging solid na block; kinukuha ng mga gilid ang kulay sa loob.",
    "name": "Raster Extrude",

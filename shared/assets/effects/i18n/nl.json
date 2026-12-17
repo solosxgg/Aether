@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Verandert elke letter in een tijdschriftknipsel met willekeurige draaiing, schaal, verschuiving, optionele gekleurde papiersnippers en stop-motion.",
+   "name": "Losgeldbrief",
+   "params": {
+    "interval": {
+     "label": "Verandert elke"
+    },
+    "letterSpacing": {
+     "label": "Letterspatiëring"
+    },
+    "maxOffset": {
+     "label": "Max. verschuiving"
+    },
+    "maxRotation": {
+     "label": "Max. rotatie"
+    },
+    "paperScraps": {
+     "label": "Gekleurde papiersnippers"
+    },
+    "scaleVariation": {
+     "label": "Schaalvariatie"
+    },
+    "seed": {
+     "label": "Seed"
+    },
+    "stopMotion": {
+     "label": "Stop-motion"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Duwt het beeld van de laag naar buiten tot een massief blok; de zijkanten krijgen de binnenkleur.",
    "name": "Raster-extrusie",

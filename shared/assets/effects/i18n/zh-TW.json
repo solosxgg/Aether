@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "將每個字元替換為風格各異的雜誌剪貼字母，支援隨機旋轉、縮放、偏移、可選彩色撕紙背景與定格動畫切換。",
+   "name": "剪貼信",
+   "params": {
+    "interval": {
+     "label": "切換間隔"
+    },
+    "letterSpacing": {
+     "label": "字元間距"
+    },
+    "maxOffset": {
+     "label": "最大偏移"
+    },
+    "maxRotation": {
+     "label": "最大旋轉"
+    },
+    "paperScraps": {
+     "label": "彩色紙片"
+    },
+    "scaleVariation": {
+     "label": "縮放變化"
+    },
+    "seed": {
+     "label": "隨機種子"
+    },
+    "stopMotion": {
+     "label": "定格動畫"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "將圖層畫面擠出成立體方塊，側面採用內部顏色。",
    "name": "點陣擠出",

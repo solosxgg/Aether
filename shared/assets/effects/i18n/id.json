@@ -7103,6 +7103,36 @@
     }
    }
   },
+  "ransomnote": {
+   "description": "Mengubah setiap huruf menjadi potongan huruf majalah dengan rotasi, skala, geseran acak, potongan kertas berwarna opsional, dan perubahan stop-motion.",
+   "name": "Catatan Tebusan",
+   "params": {
+    "interval": {
+     "label": "Berubah Setiap"
+    },
+    "letterSpacing": {
+     "label": "Jarak Huruf"
+    },
+    "maxOffset": {
+     "label": "Geseran Maks"
+    },
+    "maxRotation": {
+     "label": "Rotasi Maks"
+    },
+    "paperScraps": {
+     "label": "Potongan Kertas Berwarna"
+    },
+    "scaleVariation": {
+     "label": "Variasi Skala"
+    },
+    "seed": {
+     "label": "Seed"
+    },
+    "stopMotion": {
+     "label": "Stop Motion"
+    }
+   }
+  },
   "rasterextrude": {
    "description": "Mendorong gambar lapisan menjadi blok padat; sisinya mengambil warna bagian dalam.",
    "name": "Ekstrusi Raster",

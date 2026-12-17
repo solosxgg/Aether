@@ -1,0 +1,80 @@
+{
+ "id": "ransomnote",
+ "name": "Ransom Note",
+ "category": "text",
+ "since": "5.6.3",
+ "native": true,
+ "description": "Turns each letter into a mismatched magazine cutout with random tilt, scale, jitter, optional torn colored paper scraps, and stop-motion frame changes.",
+ "params": [
+  {
+   "id": "seed",
+   "label": "Seed",
+   "type": "float",
+   "default": 0,
+   "min": 0,
+   "max": 10000,
+   "step": 1,
+   "drag": 1
+  },
+  {
+   "id": "letterSpacing",
+   "label": "Letter Spacing",
+   "type": "float",
+   "default": 0.25,
+   "min": -1,
+   "max": 5,
+   "step": 0.01
+  },
+  {
+   "id": "maxRotation",
+   "label": "Max Rotation",
+   "type": "angle",
+   "default": 12,
+   "min": 0,
+   "max": 180,
+   "step": 0.5
+  },
+  {
+   "id": "scaleVariation",
+   "label": "Scale Variation",
+   "type": "float",
+   "default": 0.15,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true
+  },
+  {
+   "id": "maxOffset",
+   "label": "Max Offset",
+   "type": "float",
+   "default": 6,
+   "min": 0,
+   "max": 200,
+   "step": 0.5,
+   "pixels": true
+  },
+  {
+   "id": "paperScraps",
+   "label": "Colored Paper Scraps",
+   "type": "switch",
+   "default": true
+  },
+  {
+   "id": "stopMotion",
+   "label": "Stop Motion",
+   "type": "switch",
+   "default": true
+  },
+  {
+   "id": "interval",
+   "label": "Changes Every",
+   "type": "float",
+   "default": 0.2,
+   "min": 0.01,
+   "max": 5,
+   "step": 0.01,
+   "unit": "s"
+  }
+ ]
+}

@@ -1,3 +1,4 @@
+#include <android/asset_manager_jni.h>
 #include <android/hardware_buffer_jni.h>
 #include <android/bitmap.h>
 #include <android/native_window_jni.h>
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -49,6 +51,19 @@ JNIEXPORT void JNICALL JNI_FN(nativeSetPipelineDir)(JNIEnv* env, jclass, jstring
     const char* chars = env->GetStringUTFChars(dir, nullptr);
     am::SetPipelineDir(chars ? chars : "");
     if (chars) env->ReleaseStringUTFChars(dir, chars);
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeSetAssetManager)(JNIEnv* env, jclass, jobject assetManager) {
+    static std::mutex lock;
+    static jobject gAssets = nullptr;
+    std::lock_guard<std::mutex> hold(lock);
+    if (!assetManager) {
+        am::SetAndroidAssetManager(nullptr);
+        return;
+    }
+    if (gAssets) env->DeleteGlobalRef(gAssets);
+    gAssets = env->NewGlobalRef(assetManager);
+    am::SetAndroidAssetManager(AAssetManager_fromJava(env, gAssets));
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(nativeVulkanDevice)(JNIEnv* env, jclass) {
