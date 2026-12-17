@@ -181,7 +181,7 @@ internal fun PreRenderBadge(cachedPlaying: State<Boolean>, modifier: Modifier) {
 @Composable
 internal fun OpticalFlowPill(state: EditorState, modifier: Modifier) {
     val prepare = app.absentmotion.editor.FlowPrepares.active
-    val running = prepare?.running == true && prepare.layerId == state.selectedId
+    val running = prepare != null && prepare.running && prepare.layerId == state.selectedId
     Presence(running) {
         if (prepare != null) {
             Row(

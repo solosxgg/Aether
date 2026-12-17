@@ -26,7 +26,7 @@ enum class TimeInterpolation(@StringRes val label: Int, @StringRes val help: Int
 
     companion object {
         private val Names = HashMap<String, TimeInterpolation>().apply {
-            for (mode in entries) {
+            for (mode in TimeInterpolation.entries) {
                 put(mode.xml, mode)
                 put(mode.name.lowercase(java.util.Locale.ROOT), mode)
             }
