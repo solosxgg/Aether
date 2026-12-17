@@ -2,13 +2,18 @@ package app.absentmotion.ui.editor
 
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -40,10 +46,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -181,15 +190,72 @@ internal fun PreRenderBadge(cachedPlaying: State<Boolean>, modifier: Modifier) {
 @Composable
 internal fun OpticalFlowPill(state: EditorState, modifier: Modifier) {
     val prepare = app.absentmotion.editor.FlowPrepares.active
-    val running = prepare != null && prepare.running && prepare.layerId == state.selectedId
-    Presence(running) {
+    val running = prepare != null && prepare.running
+    val ready = prepare != null && !prepare.running && prepare.finished
+    LaunchedEffect(prepare, ready) {
+        if (ready && prepare != null) {
+            delay(1500)
+            prepare.clearFinished()
+        }
+    }
+    Presence(running || ready) {
         if (prepare != null) {
-            Row(
-                modifier.presence().padding(10.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xB3222222)).padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(Am.Accent))
-                Text(stringResource(app.absentmotion.R.string.time_interp_preparing_pill, prepare.progress), Modifier.padding(start = 5.dp), color = Am.OnDark, fontSize = 11.sp, maxLines = 1)
+            val fraction = if (ready) 1f else prepare.progress.coerceIn(0, 100) / 100f
+            val animated by animateFloatAsState(fraction, label = "flow-progress")
+            val shape = RoundedCornerShape(10.dp)
+            val border = if (ready) Am.Accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.14f)
+            val label = if (ready) stringResource(R.string.time_interp_ready_pill)
+            else stringResource(R.string.time_interp_preparing_pill, prepare.progress.coerceIn(0, 100))
+            val cancelLabel = stringResource(R.string.cancel)
+            Box(modifier.presence().padding(start = 10.dp, bottom = 10.dp)) {
+                Box(
+                    Modifier.clip(shape)
+                        .background(Color(0xB31A1B1F))
+                        .border(1.dp, border, shape)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                ) {
+                    if (running && animated > 0.005f) {
+                        Box(Modifier.matchParentSize()) {
+                            Box(Modifier.fillMaxWidth(animated).fillMaxHeight().background(Am.Accent.copy(alpha = 0.16f)))
+                        }
+                    }
+                    Row(
+                        Modifier.padding(start = 8.dp, end = if (running) 4.dp else 8.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (ready) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(Am.Accent))
+                        } else {
+                            val track = Color.White.copy(alpha = 0.22f)
+                            val accent = Am.Accent
+                            Canvas(Modifier.size(10.dp)) {
+                                val stroke = 1.6.dp.toPx()
+                                drawArc(track, 0f, 360f, false, style = Stroke(stroke))
+                                drawArc(accent, -90f, animated * 360f, false, style = Stroke(stroke, cap = StrokeCap.Round))
+                            }
+                        }
+                        Text(label, color = if (ready) Am.Accent else Am.OnDark, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        if (running) {
+                            val dim = Am.OnDarkDim
+                            Box(
+                                Modifier.size(16.dp).clip(CircleShape)
+                                    .semantics { contentDescription = cancelLabel }
+                                    .clickable(role = Role.Button) {
+                                        prepare.cancel()
+                                        state.hint(R.string.time_interp_cancelled)
+                                    },
+                                Alignment.Center,
+                            ) {
+                                Canvas(Modifier.size(7.dp)) {
+                                    val w = 1.4.dp.toPx()
+                                    drawLine(dim, Offset(0f, 0f), Offset(size.width, size.height), w, StrokeCap.Round)
+                                    drawLine(dim, Offset(size.width, 0f), Offset(0f, size.height), w, StrokeCap.Round)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

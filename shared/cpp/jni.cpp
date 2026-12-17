@@ -199,7 +199,11 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeInterpolateVideo)(JNIEnv* env, jclass, j
         if (size > 2) {
             prepared.resize((size_t)size);
             env->GetShortArrayRegion(static_cast<jshortArray>(cells), 0, size, reinterpret_cast<jshort*>(prepared.data()));
-            request.cells = {prepared.data() + 2, (int)prepared[0], (int)prepared[1]};
+            const int cw = (int)prepared[0];
+            const int ch = (int)prepared[1];
+            if (cw > 0 && ch > 0 && (size_t)size == (size_t)cw * (size_t)ch * 4 + 2) {
+                request.cells = {prepared.data() + 2, cw, ch};
+            }
         }
     }
     const bool ok = engineOf(engine)->interpolateVideo(text, layerId, request, interpolationParams(env, params));

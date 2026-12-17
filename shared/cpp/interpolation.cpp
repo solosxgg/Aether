@@ -97,9 +97,14 @@ float4 relax(float2 q, float4 m) {
     float2 c = clamp(q, float2(0.5), size - float2(0.5));
     float3 f = terms.eval(c).rgb;
     float3 g = terms.eval(c + float2(size.x, 0)).rgb;
-    float kf = (f.x * m.x + f.y * m.y + f.z) / (alpha2 + f.x * f.x + f.y * f.y);
-    float kb = (g.x * m.z + g.y * m.w + g.z) / (alpha2 + g.x * g.x + g.y * g.y);
-    return float4(m.xy - f.xy * kf, m.zw - g.xy * kb);
+    float gradF = f.x * f.x + f.y * f.y;
+    float gradG = g.x * g.x + g.y * g.y;
+    float kf = (f.x * m.x + f.y * m.y + f.z) / (alpha2 + gradF);
+    float kb = (g.x * m.z + g.y * m.w + g.z) / (alpha2 + gradG);
+    float df = mix(0.88, 1.0, smoothstep(0.0, 1e-4, gradF + f.z * f.z));
+    float db = mix(0.88, 1.0, smoothstep(0.0, 1e-4, gradG + g.z * g.z));
+    float2 limit = size * 0.4;
+    return float4(clamp((m.xy - f.xy * kf) * df, -limit, limit), clamp((m.zw - g.xy * kb) * db, -limit, limit));
 }
 half4 main(float2 p) {
 )";
@@ -135,8 +140,15 @@ uniform float2 size;
 )";
 
 const char* const kWarp = R"(
-float2 fwd(float2 x) { return flow.eval(x / d).rg * d; }
-float2 bwd(float2 x) { return flow.eval(x / d).ba * d; }
+float2 maxFlow() { return size * 0.4; }
+float2 fwd(float2 x) {
+    float2 q = clamp(x / d, float2(0.5), max(size / d - float2(0.5), float2(0.5)));
+    return clamp(flow.eval(q).rg * d, -maxFlow(), maxFlow());
+}
+float2 bwd(float2 x) {
+    float2 q = clamp(x / d, float2(0.5), max(size / d - float2(0.5), float2(0.5)));
+    return clamp(flow.eval(q).ba * d, -maxFlow(), maxFlow());
+}
 float inside(float2 x) { return step(0, x.x) * step(0, x.y) * step(x.x, size.x) * step(x.y, size.y); }
 half4 main(float2 p) {
     float2 pa = p - t * fwd(p);
@@ -162,7 +174,9 @@ half4 main(float2 p) {
     float wb = max(t, 0.01) * cb;
     if (wa + wb <= 1e-5) { return blend; }
     float inv = 1 / (wa + wb);
-    half4 warped = sharpa(pa) * half(wa * inv) + sharpb(pb) * half(wb * inv);
+    float2 ca_p = clamp(pa, float2(0.5), size - float2(0.5));
+    float2 cb_p = clamp(pb, float2(0.5), size - float2(0.5));
+    half4 warped = sharpa(ca_p) * half(wa * inv) + sharpb(cb_p) * half(wb * inv);
     return mix(blend, warped, half(max(ca, cb)));
 }
 )";
@@ -177,14 +191,15 @@ half4 main(float2 p) { return mix(a.eval(p), b.eval(p), half(t)); }
 // Averages the dense field over one cell, for the prepared (Optical Flow) cache.
 const char* const kCellsDown = R"(
 uniform shader field;
-uniform float cell;
+uniform float2 gridSize;
 uniform float2 size;
 half4 main(float2 p) {
-    float2 base = p * cell;
+    float2 cellSize = size / max(gridSize, float2(1.0));
+    float2 base = (p - 0.5) * cellSize;
     float4 sum = float4(0);
     for (int y = 0; y < 2; y++) {
         for (int x = 0; x < 2; x++) {
-            float2 q = clamp(base + (float2(x, y) + 0.5) * 0.5 * cell, float2(0.5), size - float2(0.5));
+            float2 q = clamp(base + (float2(x, y) + 0.5) * 0.5 * cellSize, float2(0.5), size - float2(0.5));
             sum += float4(field.eval(q));
         }
     }
@@ -192,14 +207,16 @@ half4 main(float2 p) {
 }
 )";
 
-// Expands the cells of a prepared field back into a dense field the warping shader reads.
+// Expands normalized cells back into a dense field scaled for the target frame size.
 const char* const kCellsUp = R"(
 uniform shader cells;
-uniform float cell;
-uniform float2 size;
+uniform float2 srcSize;
+uniform float2 dstSize;
+uniform float2 gain;
 half4 main(float2 p) {
-    float2 q = floor(p / cell) + 0.5;
-    return half4(float4(cells.eval(clamp(q, float2(0), size))));
+    float2 q = clamp((p / max(dstSize, float2(1.0))) * srcSize, float2(0.5), max(srcSize - float2(0.5), float2(0.5)));
+    float4 v = float4(cells.eval(q));
+    return half4(v.x * gain.x, v.y * gain.y, v.z * gain.x, v.w * gain.y);
 }
 )";
 
@@ -505,9 +522,17 @@ float HalfToFloat(uint16_t h) {
     const uint32_t sign = (uint32_t)(h >> 15) << 31;
     const int exp = (h >> 10) & 31;
     const uint32_t frac = h & 1023;
+    if (exp == 0) {
+        if (frac == 0) {
+            float zero;
+            std::memcpy(&zero, &sign, sizeof(zero));
+            return zero;
+        }
+        const float mag = std::ldexp((float)frac, -24);
+        return sign ? -mag : mag;
+    }
     uint32_t bits;
     if (exp == 31) bits = sign | (0xFFu << 23) | (frac << 13);
-    else if (exp == 0) bits = sign | (frac << 13);
     else bits = sign | ((uint32_t)(exp + 112) << 23) | (frac << 13);
     float out;
     std::memcpy(&out, &bits, sizeof(out));
@@ -525,7 +550,9 @@ uint16_t FloatToHalf(float value) {
     return (uint16_t)(sign | ((uint32_t)exp << 10) | (frac >> 13));
 }
 
-// Cell values travel as fixed point with 8 fractional bits, in dense-grid pixels as EstimateFlow wrote them.
+constexpr float kFlowCellScale = 16384.0f;
+
+// Cell values travel as fixed point normalized by flow dimensions so preview/export resolutions match cleanly.
 std::vector<int16_t> ReadFlowCells(const GpuContext& context, const sk_sp<SkImage>& flow, int divisor, int cell,
                                    int* width, int* height) {
     (void)divisor;
@@ -540,7 +567,7 @@ std::vector<int16_t> ReadFlowCells(const GpuContext& context, const sk_sp<SkImag
     const int cw = std::max(1, (fw + cell - 1) / cell), ch = std::max(1, (fh + cell - 1) / cell);
     SkRuntimeShaderBuilder down(fx.cellsDown);
     down.child("field") = Sample(flow);
-    down.uniform("cell") = (float)cell;
+    down.uniform("gridSize") = SkV2{(float)cw, (float)ch};
     down.uniform("size") = SkV2{(float)fw, (float)fh};
     const sk_sp<SkImage> cells = gpu.draw(gpu.field(cw, ch), down);
     if (!cells || !gpu.submit()) {
@@ -554,20 +581,29 @@ std::vector<int16_t> ReadFlowCells(const GpuContext& context, const sk_sp<SkImag
         return {};
     }
     std::vector<int16_t> out(pixels.size());
+    const float invW = 1.0f / (float)std::max(fw, 1);
+    const float invH = 1.0f / (float)std::max(fh, 1);
     for (size_t i = 0; i < pixels.size(); i++) {
-        const float value = HalfToFloat(pixels[i]) * 256.0f;
-        out[i] = (int16_t)std::clamp((int)std::lround(value), -32768, 32767);
+        const float raw = HalfToFloat(pixels[i]);
+        if (!std::isfinite(raw)) {
+            out[i] = 0;
+            continue;
+        }
+        const float norm = std::clamp(raw * ((i & 1u) ? invH : invW), -1.0f, 1.0f);
+        out[i] = (int16_t)std::clamp((int)std::lround(norm * kFlowCellScale), -32768, 32767);
     }
     *width = cw;
     *height = ch;
     return out;
 }
 
-sk_sp<SkImage> FlowFromCells(const GpuContext& context, const int16_t* values, int width, int height, int cell) {
+sk_sp<SkImage> FlowFromCells(const GpuContext& context, const int16_t* values, int width, int height, int cell,
+                             int frameWidth, int frameHeight, int divisor) {
+    (void)cell;
     const Effects& fx = Shaders();
-    if (!values || width <= 0 || height <= 0 || cell <= 0 || !fx.cells()) return nullptr;
+    if (!values || width <= 0 || height <= 0 || frameWidth <= 0 || frameHeight <= 0 || divisor <= 0 || !fx.cells()) return nullptr;
     std::vector<uint16_t> pixels((size_t)width * height * 4);
-    for (size_t i = 0; i < pixels.size(); i++) pixels[i] = FloatToHalf((float)values[i] / 256.0f);
+    for (size_t i = 0; i < pixels.size(); i++) pixels[i] = FloatToHalf((float)values[i] / kFlowCellScale);
     const SkImageInfo info = SkImageInfo::Make(width, height, kRGBA_F16_SkColorType, kPremul_SkAlphaType, nullptr);
     sk_sp<SkImage> held = SkImages::RasterFromPixmapCopy(SkPixmap(info, pixels.data(), (size_t)width * 8));
     Gpu gpu(context);
@@ -576,11 +612,15 @@ sk_sp<SkImage> FlowFromCells(const GpuContext& context, const int16_t* values, i
     else if (held && context.recorder) held = SkImages::TextureFromImage(context.recorder, held.get(), {});
 #endif
     if (!held) return nullptr;
+    const int fw = std::max(1, (frameWidth + divisor - 1) / divisor);
+    const int fh = std::max(1, (frameHeight + divisor - 1) / divisor);
+    const SkV2 dstSize{(float)frameWidth / (float)divisor, (float)frameHeight / (float)divisor};
     SkRuntimeShaderBuilder up(fx.cellsUp);
-    up.child("cells") = Sample(held);
-    up.uniform("cell") = (float)cell;
-    up.uniform("size") = SkV2{(float)width, (float)height};
-    sk_sp<SkImage> flow = gpu.draw(gpu.field(width * cell, height * cell), up);
+    up.child("cells") = Sample(held, SkFilterMode::kLinear);
+    up.uniform("srcSize") = SkV2{(float)width, (float)height};
+    up.uniform("dstSize") = dstSize;
+    up.uniform("gain") = dstSize;
+    sk_sp<SkImage> flow = gpu.draw(gpu.field(fw, fh), up);
     if (!flow || !gpu.submit()) {
         LOGE("flow cells could not be expanded");
         return nullptr;

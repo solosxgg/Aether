@@ -1178,7 +1178,7 @@ bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBu
 
 bool EngineImpl::setVideoPixels(const std::string& uri, int64_t layerId, int64_t pts, const void* pixels, int width, int height, size_t rowBytes) {
     if (!pixels || width <= 0 || height <= 0 || width > maxPictureSize() || height > maxPictureSize()) return false;
-    const SkImageInfo info = SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
+    const SkImageInfo info = SkImageInfo::Make(width, height, kBGRA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
     sk_sp<SkImage> image = SkImages::RasterFromPixmapCopy(SkPixmap(info, pixels, rowBytes));
     if (image && fRecorder) image = SkImages::TextureFromImage(fRecorder.get(), image.get(), {});
     else if (image && fGanesh) image = SkImages::TextureFromImage(fGanesh.get(), image.get(), {});
@@ -1321,11 +1321,11 @@ bool EngineImpl::interpolateVideo(const std::string& uri, int64_t layerId, const
             LOGE("interpolation failed: GPU is unavailable");
             return false;
         }
-        const sk_sp<SkImage> estimated = flow ? this->flowFor(video, r.a, r.b, params) : nullptr;
         const sk_sp<SkImage> prepared = flow && r.cells.ok()
-            ? FlowFromCells(this->gpuContext(), r.cells.values, r.cells.width, r.cells.height, kFlowCell)
+            ? FlowFromCells(this->gpuContext(), r.cells.values, r.cells.width, r.cells.height, kFlowCell,
+                            first->width(), first->height(), std::max(params.divisor, 1))
             : nullptr;
-        const sk_sp<SkImage> field = prepared ? prepared : estimated;
+        const sk_sp<SkImage> field = prepared ? prepared : (flow ? this->flowFor(video, r.a, r.b, params) : nullptr);
         if (flow && !field) return fail("optical flow could not be estimated");
         if (mix) {
             double ms = 0;

@@ -27,12 +27,13 @@ struct FlowStats {
 sk_sp<SkImage> EstimateFlow(const GpuContext& context, const sk_sp<SkImage>& a,
                             const sk_sp<SkImage>& b, const InterpolationParams& params, FlowStats* stats);
 
-// The dense field of a pair cut into cells, as quarter pixels, for the prepared (Optical Flow) cache.
+// The dense field of a pair cut into cells, normalized to frame size, for the prepared (Optical Flow) cache.
 std::vector<int16_t> ReadFlowCells(const GpuContext& context, const sk_sp<SkImage>& flow, int divisor, int cell,
                                    int* width, int* height);
 
-// The prepared cells back into a field the warping shader reads, for the prepared (Optical Flow) preview and export.
-sk_sp<SkImage> FlowFromCells(const GpuContext& context, const int16_t* values, int width, int height, int cell);
+// The prepared cells back into a field the warping shader reads at the target frame size and divisor.
+sk_sp<SkImage> FlowFromCells(const GpuContext& context, const int16_t* values, int width, int height, int cell,
+                             int frameWidth, int frameHeight, int divisor);
 
 sk_sp<SkImage> MoshStep(const GpuContext& context, const sk_sp<SkImage>& state,
                         const sk_sp<SkImage>& prior, const sk_sp<SkImage>& frame, const sk_sp<SkImage>& flow, const MoshParams& params,

@@ -826,6 +826,10 @@ class EngineThread(private val background: Int, private val context: Context? = 
 
     internal suspend fun forgetFlowFrames(uri: String, layerId: Long) = Unit
 
+    internal fun refreshVideo() = Unit
+
+    internal fun closeFlowReader() = Unit
+
     suspend fun shapeIcon(xml: String, size: Int, color: Int): Bitmap? {
         awaitMedia()
         return withContext(dispatcher) {

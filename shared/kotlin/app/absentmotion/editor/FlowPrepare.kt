@@ -17,6 +17,7 @@ import app.absentmotion.media.OpticalFlowClip
 import app.absentmotion.media.VideoSources
 import app.absentmotion.media.fileVersion
 import app.absentmotion.model.Layer
+import app.absentmotion.model.loopStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,12 +27,24 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** The prepare job the panel started, read by the preview's status pill. */
+/** The prepare job the editor started, read by the preview's status pill. */
 object FlowPrepares {
     var active by mutableStateOf<FlowPrepare?>(null)
         private set
 
     fun note(prepare: FlowPrepare) { active = prepare }
+
+    fun forEngine(context: Context, engine: EngineThread): FlowPrepare {
+        val current = active
+        if (current != null && current.belongsTo(engine)) return current
+        current?.cancel()
+        return FlowPrepare(context.applicationContext, engine).also { active = it }
+    }
+
+    fun cancel(engine: EngineThread) {
+        val current = active ?: return
+        if (current.belongsTo(engine)) current.cancel()
+    }
 }
 
 /**
@@ -55,6 +68,12 @@ class FlowPrepare(private val context: Context, private val engine: EngineThread
         private set
     var stage by mutableStateOf("")
         private set
+    var finished by mutableStateOf(false)
+        private set
+
+    internal fun belongsTo(other: EngineThread): Boolean = engine === other
+
+    fun clearFinished() { finished = false }
 
     fun isReady(layer: Layer): Boolean = layer.mediaFill?.video == true && FlowCache.of(context).isReady(clipOf(layer))
 
@@ -70,14 +89,17 @@ class FlowPrepare(private val context: Context, private val engine: EngineThread
         val uri = fill?.uri ?: ""
         val inTime = fill?.inTime ?: 0
         val outTime = fill?.outTime ?: Int.MAX_VALUE
-        return OpticalFlowClip(layer.id, uri, fileVersion(context.contentResolver, Uri.parse(uri)) ?: "", inTime, outTime)
+        val loopIn = layer.loopStart ?: inTime
+        return OpticalFlowClip(layer.id, uri, fileVersion(context.contentResolver, Uri.parse(uri)) ?: "", inTime, outTime, loopIn)
     }
 
     fun cancel() {
         job?.cancel()
         job = null
         running = false
+        finished = false
         stage = ""
+        engine.closeFlowReader()
     }
 
     /** Starts a job for [layer]; a newer request cancels the older one, so two clips never prepare at once. */
@@ -87,6 +109,7 @@ class FlowPrepare(private val context: Context, private val engine: EngineThread
             mutex.withLock {
                 layerId = layer.id
                 running = true
+                finished = false
                 progress = 0
                 pair = 0
                 total = 0
@@ -103,7 +126,11 @@ class FlowPrepare(private val context: Context, private val engine: EngineThread
                     stage = ""
                 } finally {
                     running = false
-                    if (!isReady(layer)) progress = 0
+                    engine.closeFlowReader()
+                    if (!isReady(layer)) {
+                        progress = 0
+                        finished = false
+                    }
                 }
             }
         }
@@ -133,6 +160,8 @@ class FlowPrepare(private val context: Context, private val engine: EngineThread
         FlowCache.of(context).prepare(plan, EngineSource(uri, layer.id))
         stage = ""
         progress = 100
+        finished = true
+        engine.refreshVideo()
     }
 
     /** Imports one frame and asks the engine for the motion of a pair. Every step is allowed to fail harmlessly. */

@@ -58,6 +58,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 import java.util.concurrent.atomic.AtomicReference
 
 object EngineDebug {
@@ -665,34 +666,60 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         if (closed) null else engine().videoFlowCells(uri, layerId, a, b, cell, params)
     }
 
-    /** Imports one decoded frame for the Prepare Optical Flow job, scaled down to keep the job small. */
-    internal suspend fun importFlowFrame(uri: String, layerId: Long, pts: Long): Boolean = withContext(dispatcher) {
-        if (closed) return@withContext false
-        val appCtx = appContext ?: return@withContext false
-        var made: IntArray? = null
-        var size = 0 to 0
-        withContext(Dispatchers.IO) {
-            val reader = flowReader?.takeIf { it.first == uri }?.second ?: app.absentmotion.media.FrameReader(appCtx, uri).also {
-                flowReader?.second?.close()
-                flowReader = uri to it
+    /** Imports one decoded frame for the Prepare Optical Flow job, scaled down uniformly to keep the job small. */
+    internal suspend fun importFlowFrame(uri: String, layerId: Long, pts: Long): Boolean {
+        if (closed) return false
+        val appCtx = appContext ?: return false
+        val cached = synchronized(flowLock) { lastFlowFrame?.takeIf { it.uri == uri && it.pts == pts } }
+        val frame = cached ?: withContext(Dispatchers.IO) {
+            flowIoLock.withLock {
+                if (closed) return@withLock null
+                val reader = flowReader?.takeIf { it.first == uri }?.second ?: app.absentmotion.media.FrameReader(appCtx, uri).also {
+                    flowReader?.second?.close()
+                    flowReader = uri to it
+                }
+                var made: IntArray? = null
+                var width = 0
+                var height = 0
+                reader.read(listOf(pts)) { _, yuv ->
+                    val longest = maxOf(yuv.width, yuv.height).coerceAtLeast(1)
+                    val fit = minOf(1f, FLOW_MAX_SIDE.toFloat() / longest)
+                    width = (yuv.width * fit).roundToInt().coerceAtLeast(1)
+                    height = (yuv.height * fit).roundToInt().coerceAtLeast(1)
+                    made = yuv.argb(width, height, reader.colorStandard, reader.fullRange)
+                }
+                val pixels = made ?: return@withLock null
+                if (width <= 0 || height <= 0) return@withLock null
+                FlowDecoded(uri, pts, pixels, width, height).also { decoded ->
+                    synchronized(flowLock) { lastFlowFrame = decoded }
+                }
             }
-            val target = pts
-            reader.read(listOf(target)) { _, yuv ->
-                val width = yuv.width.coerceAtMost(FLOW_MAX_SIDE)
-                val height = (yuv.height * width / yuv.width.coerceAtLeast(1)).coerceAtMost(FLOW_MAX_SIDE)
-                made = yuv.argb(width, height, reader.colorStandard, reader.fullRange)
-                size = width to height
-            }
+        } ?: return false
+        return withContext(dispatcher) {
+            !closed && engine().setVideoPixels(uri, layerId, pts, frame.pixels, frame.width, frame.height)
         }
-        val pixels = made ?: return@withContext false
-        val (width, height) = size
-        width > 0 && height > 0 && engine().setVideoPixels(uri, layerId, pts, pixels, width, height)
     }
 
     internal suspend fun forgetFlowFrames(uri: String, layerId: Long) = withContext(dispatcher) {
         if (!closed) engine().forgetVideoFrames(uri, layerId)
     }
 
+    internal fun refreshVideo() { videos?.refresh() }
+
+    internal fun closeFlowReader() {
+        synchronized(flowLock) { lastFlowFrame = null }
+        mediaScope.launch {
+            flowIoLock.withLock {
+                flowReader?.second?.close()
+                flowReader = null
+            }
+        }
+    }
+
+    private class FlowDecoded(val uri: String, val pts: Long, val pixels: IntArray, val width: Int, val height: Int)
+    private val flowLock = Any()
+    private val flowIoLock = Mutex()
+    private var lastFlowFrame: FlowDecoded? = null
     private var flowReader: Pair<String, app.absentmotion.media.FrameReader>? = null
 
     private companion object {
@@ -1142,11 +1169,18 @@ class EngineThread(private val background: Int, context: Context? = null, privat
     @Synchronized fun close() {
         if (closed) return
         closed = true
+        synchronized(flowLock) { lastFlowFrame = null }
         if (playing) app.absentmotion.media.VideoProxies.playing = false
         audio?.close()
         mediaJob?.cancel()
         mediaScope.launch {
-            try { videos?.close() }
+            try {
+                flowIoLock.withLock {
+                    flowReader?.second?.close()
+                    flowReader = null
+                }
+                videos?.close()
+            }
             finally {
                 handler.post {
                     try {

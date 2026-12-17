@@ -26,6 +26,7 @@ import app.absentmotion.model.exportFrameMs
 import app.absentmotion.model.feedbackStep
 import app.absentmotion.model.feedbackTrail
 import app.absentmotion.model.localMs
+import app.absentmotion.model.loopStart
 import app.absentmotion.model.mediaName
 import app.absentmotion.model.needs
 import app.absentmotion.model.pairAround
@@ -327,7 +328,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         @Volatile private var stopped = false
         @Volatile private var keepDecoder = false
         private var publishedPts: Long? = null
-        private var publishedMix: Pair<SmoothFrame, Smoothing>? = null
+        private var publishedMix: Triple<SmoothFrame, Smoothing, Boolean>? = null
         private var publishedMosh: Pair<List<Long>, List<Float>>? = null
         private val held = mutableSetOf<Long>()
         private var trailing = false
@@ -550,7 +551,8 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             val frame = layer.smoothFrame(mapped.ms, sample.scene, stamps, request.fps, mapped.rate, smoothing) {
                 source.wantedPts(layer.videoTimeUs(sample.timeMs.toInt(), sample.scene))
             } ?: return false
-            val key = frame to smoothing
+            val cells = preparedCells(layer, smoothing, frame.pair)
+            val key = Triple(frame, smoothing, cells != null)
             if (publishedMix == key) return true
             val wanted = setOf(frame.before, frame.pair.a, frame.pair.b, frame.after)
             for (pts in wanted) {
@@ -563,7 +565,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             val ai = smoothing.method == FrameInterpolation.Ai && frame.pair.a != frame.pair.b && frame.pair.t > 0f && !aiFailed
             val made = if (ai) aiFrameOrNull(this.source ?: uri, frame.pair.a, frame.pair.b, frame.pair.t, smoothing.level, stamps) else null
             val method = if (smoothing.method == FrameInterpolation.Ai && made == null) FrameInterpolation.Flow else smoothing.method
-            if (!render(layer, source, frame, method, smoothing, made)) {
+            if (!render(frame, method, smoothing, made, cells)) {
                 held.clear()
                 throw ExportError(txt(R.string.media_error_interp_render, txt(request.smoothing.label)))
             }
@@ -575,10 +577,9 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         }
 
         /** Draws the in-between frame into the engine, first from the prepared cells and then from a fresh estimate. */
-        private suspend fun render(layer: Layer, source: VideoDecoder, frame: SmoothFrame, method: FrameInterpolation, smoothing: Smoothing, made: Bitmap?): Boolean {
+        private suspend fun render(frame: SmoothFrame, method: FrameInterpolation, smoothing: Smoothing, made: Bitmap?, cells: ShortArray?): Boolean {
             val params = smoothing.flowParams(DebugFrameInterpolation.params())
             val frames = longArrayOf(frame.before, frame.pair.a, frame.pair.b, frame.after)
-            val cells = preparedCells(layer, smoothing, frame.pair)
             if (cells != null && engine.interpolateVideo(uri, id, frames, frame.pair.t, method.ordinal, frame.soft, frame.blur, params, made, cells)) return true
             return engine.interpolateVideo(uri, id, frames, frame.pair.t, method.ordinal, frame.soft, frame.blur, params, made)
         }
@@ -597,7 +598,8 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             val frame = layer.smoothFrame(mapped.ms, sample.scene, stamps, fps, mapped.rate, smoothing) {
                 source.wantedPts(layer.videoTimeUs(sample.timeMs.toInt(), sample.scene))
             } ?: return false
-            val key = frame to smoothing
+            val cells = preparedCells(layer, smoothing, frame.pair)
+            val key = Triple(frame, smoothing, cells != null)
             if (publishedMix == key) return true
             if (frame.pair.a == frame.pair.b || frame.pair.t <= 0f) return false
             val wanted = setOf(frame.pair.a, frame.pair.b)
@@ -610,9 +612,9 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 }
                 held += pts
             }
+            val method = if (smoothing.method == FrameInterpolation.Ai) FrameInterpolation.Flow else smoothing.method
             if (!engine.interpolateVideo(uri, id, longArrayOf(frame.pair.a, frame.pair.a, frame.pair.b, frame.pair.b), frame.pair.t,
-                    FrameInterpolation.Flow.ordinal, false, 0f, smoothing.flowParams(DebugFrameInterpolation.params()), null,
-                    preparedCells(layer, smoothing, frame.pair))) {
+                    method.ordinal, false, 0f, smoothing.flowParams(DebugFrameInterpolation.params()), null, cells)) {
                 held.clear()
                 return false
             }
@@ -631,7 +633,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
 
         private fun clipOf(layer: Layer): OpticalFlowClip {
             val fill = layer.mediaFill ?: return OpticalFlowClip(layer.id, uri, version ?: "", 0, Int.MAX_VALUE)
-            return OpticalFlowClip(layer.id, fill.uri, version ?: "", fill.inTime, fill.outTime)
+            return OpticalFlowClip(layer.id, fill.uri, version ?: "", fill.inTime, fill.outTime, layer.loopStart ?: fill.inTime)
         }
 
         private suspend fun moshed(source: VideoDecoder, sample: VideoSample, plan: MoshPlan, exact: Boolean, abandoned: () -> Boolean): Boolean {

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -83,6 +82,7 @@ import app.absentmotion.model.steppedSpeed
 import app.absentmotion.model.tickSpeed
 import app.absentmotion.platform.BackHandler
 import app.absentmotion.ui.AppDialog
+import app.absentmotion.ui.editor.LocalEditorScope
 import app.absentmotion.ui.editor.PanelIcons
 import app.absentmotion.ui.home.DialogPill
 import kotlinx.coroutines.CoroutineScope
@@ -100,7 +100,7 @@ fun SpeedPanel(state: EditorState, layer: Layer, modifier: Modifier = Modifier) 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ai = remember(state, context, scope) { AiTools(context.applicationContext, state, scope) }
-    val prepare = remember(context, state) { FlowPrepare(context.applicationContext, state.engine).also { FlowPrepares.note(it) } }
+    val prepare = remember(context, state.engine) { FlowPrepares.forEngine(context.applicationContext, state.engine) }
     val video = layer.mediaFill?.video == true
     var tab by remember(layer.id) { mutableIntStateOf(if (layer.remapped && video) 2 else if (layer.node.child("speedMap")?.isKeyframed == true) 1 else 0) }
     var editing by remember(layer.id) { mutableStateOf<List<CurvePoint>?>(null) }
@@ -123,7 +123,6 @@ fun SpeedPanel(state: EditorState, layer: Layer, modifier: Modifier = Modifier) 
                     else -> NormalSpeed(state, layer, ai, prepare, Modifier.fillMaxSize())
                 }
             }
-            PrepareCard(state, layer, prepare)
         }
     }
     AiProgressDialog(ai)
@@ -233,7 +232,7 @@ internal fun SpeedValue(speed: Float, modifier: Modifier, onClick: (() -> Unit)?
 internal fun RampChip(label: String, enabled: Boolean, active: Boolean = false, modifier: Modifier = Modifier, typed: Boolean = false, onClick: () -> Unit) {
     Box(modifier.fillMaxHeight().alpha(if (enabled) 1f else 0.35f).clip(RoundedCornerShape(4.dp)).background(if (active) Am.Accent else Am.Button)
         .then(if (typed && PlatformFeatures.desktop) Modifier.typeOnDoubleTap(enabled, onSelect = onClick, onType = onClick) else Modifier.clickable(enabled = enabled, onClick = onClick))
-        .padding(horizontal = 10.dp), Alignment.Center) {
+        .padding(horizontal = 8.dp), Alignment.Center) {
         Text(label, color = if (active) Am.OnAccent else Am.OnDark, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(8.sp, 12.sp, 0.5.sp))
     }
 }
@@ -301,16 +300,16 @@ private fun RetimeGlyph(index: Int, modifier: Modifier) {
 internal fun SmoothChip(state: EditorState, layer: Layer, prepare: FlowPrepare, modifier: Modifier = Modifier) {
     val mode = layer.timeInterpolation
     var open by remember(layer.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val scope = LocalEditorScope.current
     val video = layer.mediaFill?.video == true
-    val label = if (mode.active) stringResource(R.string.speed_smooth_active, stringResource(mode.label)) else stringResource(R.string.speed_smooth)
+    val label = if (mode.active) stringResource(R.string.speed_smooth_active, stringResource(mode.shortLabel)) else stringResource(R.string.speed_smooth)
     RampChip(label, video, mode.active, modifier) { open = true }
     if (open) TimeInterpolationPicker(state, layer, prepare, scope) { open = false }
 }
 
 @Composable
 private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: FlowPrepare, scope: CoroutineScope, close: () -> Unit) {
-    val mode = layer.timeInterpolation
+    var picked by remember(layer.id) { mutableStateOf(layer.timeInterpolation) }
     AppDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.time_interp_title), color = Am.OnDark, fontSize = 16.sp) },
@@ -318,10 +317,10 @@ private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: F
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.time_interp_about), color = Am.OnDarkDim, fontSize = 12.sp)
                 for (option in TimeInterpolation.entries) {
-                    val chosen = option == mode
+                    val chosen = option == picked
                     Box(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (chosen) Am.Accent else Am.Field)
-                            .clickable { state.editSelected { it.withTimeInterpolation(option) } }
+                            .clickable { picked = option }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         Column {
@@ -330,64 +329,24 @@ private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: F
                         }
                     }
                 }
-                if (mode == TimeInterpolation.OpticalFlow) OpticalFlowPrepareRow(state, layer, prepare, scope)
             }
         },
-        confirmButton = { DialogPill(stringResource(R.string.ok), editor = true) { close() } },
+        confirmButton = {
+            DialogPill(stringResource(R.string.ok), editor = true) {
+                val updated = layer.withTimeInterpolation(picked)
+                if (picked != layer.timeInterpolation) state.editSelected { it.withTimeInterpolation(picked) }
+                close()
+                if (picked == TimeInterpolation.OpticalFlow) {
+                    if (!prepare.isReady(updated) && !(prepare.running && prepare.layerId == updated.id)) {
+                        prepare.start(updated, scope)
+                    }
+                } else if (prepare.running && prepare.layerId == layer.id) {
+                    prepare.cancel()
+                }
+            }
+        },
         containerColor = Am.Field,
     )
-}
-
-@Composable
-private fun OpticalFlowPrepareRow(state: EditorState, layer: Layer, prepare: FlowPrepare, scope: CoroutineScope) {
-    if (prepare.running && prepare.layerId == layer.id) {
-        PrepareProgress(state, prepare)
-        return
-    }
-    val ready = prepare.isReady(layer)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                if (ready) stringResource(R.string.time_interp_ready) else stringResource(R.string.time_interp_needs_prepare),
-                Modifier.weight(1f), color = Am.OnDark, fontSize = 12.sp,
-            )
-            RampChip(stringResource(if (ready) R.string.time_interp_prepare_again else R.string.time_interp_prepare), true) {
-                prepare.start(layer, scope)
-            }
-        }
-        if (prepare.stage.isNotBlank() && prepare.layerId == layer.id) {
-            Text(prepare.stage, color = Am.OnDarkDim, fontSize = 11.sp)
-        }
-    }
-}
-
-@Composable
-private fun PrepareProgress(state: EditorState, prepare: FlowPrepare) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Am.Field).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(stringResource(R.string.time_interp_prepare), color = Am.OnDark, fontSize = 13.sp)
-        Text(
-            if (prepare.pair > 0 && prepare.total > 0) stringResource(R.string.time_interp_pair, prepare.pair, prepare.total)
-            else prepare.stage.ifBlank { stringResource(R.string.time_interp_reading) },
-            color = Am.OnDarkDim, fontSize = 12.sp,
-        )
-        LinearProgressIndicator(progress = { prepare.progress.coerceIn(0, 100) / 100f }, Modifier.fillMaxWidth(), color = Am.Accent)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            RampChip(stringResource(R.string.cancel), true) {
-                prepare.cancel()
-                state.hint(R.string.time_interp_cancelled)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrepareCard(state: EditorState, layer: Layer, prepare: FlowPrepare) {
-    if (prepare.running && prepare.layerId == layer.id) {
-        Box(Modifier.padding(horizontal = 15.dp, vertical = 8.dp)) { PrepareProgress(state, prepare) }
-    }
 }
 
 @Composable

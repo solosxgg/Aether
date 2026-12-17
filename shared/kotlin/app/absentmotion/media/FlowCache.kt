@@ -14,7 +14,7 @@ import java.security.MessageDigest
 import java.util.Locale
 
 /** A clip whose motion is prepared, named by what it was prepared from so an edited clip is prepared again. */
-internal data class OpticalFlowClip(val id: Long, val uri: String, val version: String, val inTimeMs: Int, val outTimeMs: Int)
+internal data class OpticalFlowClip(val id: Long, val uri: String, val version: String, val inTimeMs: Int, val outTimeMs: Int, val loopInMs: Int = inTimeMs)
 
 /** The frame pairs of one clip that a Prepare job walks, in order. */
 internal class OpticalFlowJob(
@@ -45,12 +45,14 @@ internal interface FlowSource {
 internal class FlowCache private constructor(private val root: File) {
     private val dir = File(root, "optical_flow")
     private val misses = HashSet<String>()
+    private val readyKeys = HashSet<String>()
     private val written = HashMap<String, Long>()
 
     companion object {
-        private const val MAGIC = 1
+        private const val MAGIC = 2
         private const val HEADER = 16
         private const val LIMIT_BYTES = 320L * 1024 * 1024
+        private const val READY_PREFIX = "v$MAGIC:"
 
         @Volatile private var shared: FlowCache? = null
 
@@ -59,7 +61,7 @@ internal class FlowCache private constructor(private val root: File) {
         }
 
         fun keyOf(clip: OpticalFlowClip): String {
-            val text = "${clip.uri}|${clip.version}|${clip.inTimeMs}|${clip.outTimeMs}"
+            val text = "${clip.uri}|${clip.version}|${clip.inTimeMs}|${clip.outTimeMs}|${clip.loopInMs}"
             val digest = MessageDigest.getInstance("SHA-1").digest(text.toByteArray())
             return buildString(24) {
                 append(clip.id)
@@ -70,7 +72,8 @@ internal class FlowCache private constructor(private val root: File) {
 
         fun plan(clip: OpticalFlowClip, context: Context, stamps: LongArray, layerId: Long): OpticalFlowJob? {
             if (stamps.size < 2) return null
-            val first = stamps.indexOfFirst { it >= clip.inTimeMs * 1000L - 500 }.coerceAtLeast(0)
+            val startMs = minOf(clip.inTimeMs, clip.loopInMs)
+            val first = stamps.indexOfFirst { it >= startMs * 1000L - 500 }.coerceAtLeast(0)
             val found = stamps.indexOfLast { it <= clip.outTimeMs * 1000L - 500 }
             val last = if (found >= 0) found else stamps.size - 1
             if (last - first < 1) return null
@@ -80,13 +83,29 @@ internal class FlowCache private constructor(private val root: File) {
 
     fun isReady(clip: OpticalFlowClip): Boolean = isReady(keyOf(clip))
 
-    fun isReady(key: String): Boolean = !isMissed(key) && File(folder(key), "ready").isFile
+    fun isReady(key: String): Boolean {
+        synchronized(misses) {
+            if (misses.contains(key)) return false
+            if (readyKeys.contains(key)) return true
+        }
+        val ready = File(folder(key), "ready")
+        if (!ready.isFile) return false
+        val ok = runCatching { ready.readText().startsWith(READY_PREFIX) }.getOrDefault(false)
+        if (ok) synchronized(misses) { if (!misses.contains(key)) readyKeys += key }
+        return ok
+    }
 
-    fun noteReady(key: String) = synchronized(misses) { misses.remove(key) }
+    fun noteReady(key: String) = synchronized(misses) {
+        misses.remove(key)
+        readyKeys += key
+    }
 
-    fun has(key: String, a: Long, b: Long): Boolean = !isMissed(key) && file(key, a, b).let { it.isFile && it.length() > HEADER }
+    fun has(key: String, a: Long, b: Long): Boolean = isReady(key) && file(key, a, b).let { it.isFile && it.length() > HEADER }
 
-    fun miss(key: String) = synchronized(misses) { misses += key }
+    fun miss(key: String) = synchronized(misses) {
+        readyKeys.remove(key)
+        misses += key
+    }
 
     private fun isMissed(key: String) = synchronized(misses) { misses.contains(key) }
 
@@ -94,9 +113,9 @@ internal class FlowCache private constructor(private val root: File) {
 
     private fun file(key: String, a: Long, b: Long) = File(folder(key), String.format(Locale.US, "%012x-%012x.flow", a, b))
 
-    /** The cells of a pair as `width, height, values...`; `null` when the cache was evicted, so the caller uses Pixel Motion. */
+    /** The cells of a pair as `width, height, values...`; `null` when unprepared or evicted, so the caller uses Pixel Motion. */
     fun read(key: String, a: Long, b: Long): ShortArray? {
-        if (isMissed(key)) return null
+        if (!isReady(key)) return null
         val target = file(key, a, b)
         if (!target.isFile) { miss(key); return null }
         return try {
@@ -107,12 +126,13 @@ internal class FlowCache private constructor(private val root: File) {
             val width = header.int
             val height = header.int
             val cell = header.int
-            if (width <= 0 || height <= 0 || cell <= 0 || bytes.size != HEADER + width * height * 4) { miss(key); return null }
+            val shortsCount = width * height * 4
+            if (width <= 0 || height <= 0 || cell <= 0 || bytes.size != HEADER + shortsCount * 2) { miss(key); return null }
             val shorts = ByteBuffer.wrap(bytes, HEADER, bytes.size - HEADER).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-            ShortArray(width * height + 2).also { out ->
+            ShortArray(shortsCount + 2).also { out ->
                 out[0] = width.toShort()
                 out[1] = height.toShort()
-                shorts.get(out, 2, width * height)
+                shorts.get(out, 2, shortsCount)
             }
         } catch (_: IOException) {
             miss(key)
@@ -126,6 +146,12 @@ internal class FlowCache private constructor(private val root: File) {
      */
     suspend fun prepare(job: OpticalFlowJob, source: FlowSource) {
         val folder = folder(job.key)
+        synchronized(misses) { readyKeys.remove(job.key); misses.remove(job.key) }
+        if (folder.isDirectory) {
+            val ready = File(folder, "ready")
+            val sameVersion = ready.isFile && runCatching { ready.readText().startsWith(READY_PREFIX) }.getOrDefault(false)
+            if (!sameVersion) folder.deleteRecursively()
+        }
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Cannot create ${folder.path}")
         File(folder, "ready").delete()
         val span = job.total.coerceAtLeast(1)
@@ -144,12 +170,13 @@ internal class FlowCache private constructor(private val root: File) {
                         source.drop()
                         // Re-import the current frame for the next pair; the engine forgot it with the pair it completed.
                         if (!source.importFrame(stamp)) throw IOException("Cannot read frame $stamp of ${job.uri}")
+                        kotlinx.coroutines.yield()
                     }
                     earlier = stamp
                     job.report(at - job.first + 1, span)
                 }
             }
-            File(folder, "ready").writeText("${job.first}:${job.last}")
+            File(folder, "ready").writeText("$READY_PREFIX${job.first}:${job.last}")
             synchronized(written) { written[job.key] = System.currentTimeMillis() }
             noteReady(job.key)
             prune()
@@ -160,7 +187,10 @@ internal class FlowCache private constructor(private val root: File) {
     }
 
     fun forget(key: String) {
-        synchronized(misses) { misses.remove(key) }
+        synchronized(misses) {
+            misses.remove(key)
+            readyKeys.remove(key)
+        }
         synchronized(written) { written.remove(key) }
         folder(key).deleteRecursively()
     }
@@ -168,13 +198,20 @@ internal class FlowCache private constructor(private val root: File) {
     private fun write(folder: File, a: Long, b: Long, values: ShortArray) {
         val width = values[0].toInt()
         val height = values[1].toInt()
-        if (width <= 0 || height <= 0) return
-        val bytes = ByteArray(HEADER + width * height * 4)
+        val shortsCount = width * height * 4
+        if (width <= 0 || height <= 0 || values.size < 2 + shortsCount) return
+        val bytes = ByteArray(HEADER + shortsCount * 2)
         val header = ByteBuffer.wrap(bytes, 0, HEADER).order(ByteOrder.LITTLE_ENDIAN)
         header.putInt(MAGIC).putInt(width).putInt(height).putInt(8)
         val body = ByteBuffer.wrap(bytes, HEADER, bytes.size - HEADER).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        body.put(values, 2, width * height)
-        file(folder, a, b).writeBytes(bytes)
+        body.put(values, 2, shortsCount)
+        val target = file(folder, a, b)
+        val tmp = File(folder, target.name + ".tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(target)) {
+            target.writeBytes(bytes)
+            tmp.delete()
+        }
     }
 
     private fun file(folder: File, a: Long, b: Long) = File(folder, String.format(Locale.US, "%012x-%012x.flow", a, b))

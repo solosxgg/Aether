@@ -9,11 +9,11 @@ import app.absentmotion.export.Smoothing
  * Nova's Time Interpolation for a clip, stored as the `timeInterp` attribute of the layer node.
  * Absent means [Off], so projects written before this existed load unchanged.
  */
-enum class TimeInterpolation(@StringRes val label: Int, @StringRes val help: Int, val xml: String) {
-    Off(R.string.time_interp_off, R.string.time_interp_off_help, "off"),
-    FrameMix(R.string.time_interp_frame_mix, R.string.time_interp_frame_mix_help, "frame_mix"),
-    PixelMotion(R.string.time_interp_pixel_motion, R.string.time_interp_pixel_motion_help, "pixel_motion"),
-    OpticalFlow(R.string.time_interp_optical_flow, R.string.time_interp_optical_flow_help, "optical_flow");
+enum class TimeInterpolation(@StringRes val label: Int, @StringRes val shortLabel: Int, @StringRes val help: Int, val xml: String) {
+    Off(R.string.time_interp_off, R.string.time_interp_off, R.string.time_interp_off_help, "off"),
+    FrameMix(R.string.time_interp_frame_mix, R.string.time_interp_mix_short, R.string.time_interp_frame_mix_help, "frame_mix"),
+    PixelMotion(R.string.time_interp_pixel_motion, R.string.time_interp_motion_short, R.string.time_interp_pixel_motion_help, "pixel_motion"),
+    OpticalFlow(R.string.time_interp_optical_flow, R.string.time_interp_flow_short, R.string.time_interp_optical_flow_help, "optical_flow");
 
     val active: Boolean get() = this != Off
 
