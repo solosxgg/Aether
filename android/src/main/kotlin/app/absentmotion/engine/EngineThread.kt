@@ -672,7 +672,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         var made: IntArray? = null
         var size = 0 to 0
         withContext(Dispatchers.IO) {
-            val reader = flowReader?.takeIf { it.first == uri }?.second ?: app.absentmotion.media.FrameReader(appCtx).also {
+            val reader = flowReader?.takeIf { it.first == uri }?.second ?: app.absentmotion.media.FrameReader(appCtx, uri).also {
                 flowReader?.second?.close()
                 flowReader = uri to it
             }
