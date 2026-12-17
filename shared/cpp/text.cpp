@@ -592,6 +592,16 @@ std::shared_ptr<TextLayout> ParseText(const XmlNode& n) {
 namespace {
 bool OnPathBounds(const Layer& layer, float t, SkRect* bounds);
 const LayerEffect* RansomEffect(const Layer& l);
+float ExplosionPad(const Layer& layer, float t) {
+    const LayerEffect* exp = layer.effect("absent.textexplosion");
+    if (!exp || exp->hidden) return 0.0f;
+    const float progress = std::clamp(exp->value("progress", t, 0.0f), 0.0f, 1.0f);
+    if (!(progress > 1e-5f)) return 0.0f;
+    const float drag = std::clamp(exp->value("drag", t, 0.75f), 0.0f, 1.0f);
+    const float tPos = 1.0f - std::pow(1.0f - progress, 1.0f + 3.5f * drag);
+    const float spread = std::max(0.0f, exp->value("spread", t, 340.0f));
+    return spread * 1.5f * tPos;
+}
 }
 SkPath TextPath(const Layer& layer, float t) {
     auto& text = *layer.text;
@@ -601,6 +611,8 @@ SkPath TextPath(const Layer& layer, float t) {
     const float w = std::isfinite(text.width) && text.width > 0.0f ? text.width : 1.0f;
     const float h = std::isfinite(text.height) && text.height > 0.0f ? text.height : std::max(1.0f, text.size);
     SkRect box = SkRect::MakeXYWH(-w / 2, -h / 2, w, h);
+    const float pad = ExplosionPad(layer, t);
+    if (pad > 1e-3f) box.outset(pad, pad);
     if (RansomEffect(layer)) box.join(TextInkBounds(layer));
     return SkPath::Rect(box);
 }
@@ -943,6 +955,13 @@ float ExplodeHash01(uint64_t seed, int index, uint64_t salt) {
     return static_cast<float>(h >> 40) * (1.0f / 16777216.0f);
 }
 
+// Strongly mixes the seed value into every per-letter property so a seed change of 1
+// reshuffles the whole explosion. SplitMix64-style avalanche on (seed, salt).
+float ExplodeSeed01(uint64_t seed, uint64_t salt) {
+    const uint64_t h = textanim::Mix(seed ^ textanim::Mix(salt * 0xd1b54a32d192ed03ULL + 0x9e3779b97f4a7c15ULL));
+    return static_cast<float>(h >> 40) * (1.0f / 16777216.0f);
+}
+
 void ApplyTextExplosion(const Layer& l, const LayerEffect& e, float t, float seconds, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
     const float progress = std::clamp(e.value("progress", t, 0.0f), 0.0f, 1.0f);
     if (!(progress > 1e-5f)) return;
@@ -993,6 +1012,11 @@ void ApplyTextExplosion(const Layer& l, const LayerEffect& e, float t, float sec
     const float baseAlpha = std::clamp(1.0f - fadeOut * smoothFade, 0.0f, 1.0f);
     const float flickerDepth = flicker * std::min(1.0f, progress * 20.0f);
     constexpr float kTwoPi = 6.28318530718f;
+    constexpr float kPi = 3.14159265359f;
+    // Golden angle keeps the "no randomness" starburst evenly spread over all 360°.
+    constexpr float kGoldenAngle = 2.39996322973f;
+    const float seedSpin = ExplodeSeed01(baseSeed, 0x51ULL) * kTwoPi;
+    const float seedSpread = 0.82f + 0.36f * ExplodeSeed01(baseSeed, 0x52ULL);
 
     std::vector<SkMatrix> matrices(static_cast<size_t>(count), SkMatrix::I());
     std::vector<float> alphas(static_cast<size_t>(count), 1.0f);
@@ -1002,19 +1026,27 @@ void ApplyTextExplosion(const Layer& l, const LayerEffect& e, float t, float sec
         const float vx = c.fX - blockCenter.fX;
         const float vy = c.fY - blockCenter.fY;
         const float dist = std::hypot(vx, vy);
-        const float baseAngle = (dist > 1e-3f) ? std::atan2(vy, vx) : (ExplodeHash01(baseSeed, u, 1ULL) * kTwoPi);
-        const float angleJitter = (ExplodeHash01(baseSeed, u, 2ULL) * 2.0f - 1.0f) * randomness * 1.35f;
-        const float angle = baseAngle + angleJitter;
 
+        // Crisp 360° starburst: golden-angle spiral around the block centre, nudged by the
+        // letter's own offset so multi-line blocks still read as radial. Independent of dy.
+        const float radialBias = (dist > 1e-3f) ? std::atan2(vy, vx) : 0.0f;
+        const float starburst = seedSpin + static_cast<float>(u) * kGoldenAngle + radialBias * 0.35f;
+        // Independent uniform 360° direction; wrapped delta gives full ±π freedom at 100%.
+        const float randAngle = ExplodeHash01(baseSeed, u, 0x53ULL) * kTwoPi;
+        float delta = randAngle - starburst;
+        delta -= kTwoPi * std::floor((delta + kPi) / kTwoPi);
+        const float angle = starburst + randomness * delta;
+
+        // Varied velocity/distance so letters scatter organically instead of a hollow ring.
         const float normDist = (maxRadius > 1e-3f) ? (dist / maxRadius) : 0.0f;
-        const float radialGain = 0.65f + 0.55f * normDist;
-        const float speedJitter = 1.0f + (ExplodeHash01(baseSeed, u, 4ULL) * 2.0f - 1.0f) * 0.55f * randomness;
-        const float disp = spread * radialGain * speedJitter * tPos;
+        const float speedMult = 1.0f + (0.35f + 1.15f * ExplodeHash01(baseSeed, u, 0x54ULL) - 1.0f) * randomness;
+        const float radialGain = 0.75f + 0.45f * normDist;
+        const float disp = spread * seedSpread * radialGain * speedMult * tPos;
         const float dx = std::cos(angle) * disp;
         const float dy = std::sin(angle) * disp;
 
-        const float spinDir = (ExplodeHash01(baseSeed, u, 5ULL) < 0.5f) ? -1.0f : 1.0f;
-        const float spinRate = 0.35f + 0.65f * ExplodeHash01(baseSeed, u, 6ULL);
+        const float spinDir = (ExplodeSeed01(baseSeed, 0x55ULL + static_cast<uint64_t>(u)) < 0.5f) ? -1.0f : 1.0f;
+        const float spinRate = 0.35f + 0.65f * ExplodeHash01(baseSeed, u, 0x56ULL);
         const float rotDeg = spinDir * spinRate * maxRotation * tRot;
         const float letterScale = std::max(0.0f, 1.0f + (targetScale - 1.0f) * tPos);
 
@@ -1026,9 +1058,9 @@ void ApplyTextExplosion(const Layer& l, const LayerEffect& e, float t, float sec
 
         float flickerMod = 1.0f;
         if (flickerDepth > 1e-4f) {
-            const float speedMult = 0.35f + (2.40f - 0.35f) * ExplodeHash01(baseSeed, u, 7ULL);
-            const float charSpeed = flickerSpeed * speedMult;
-            const float phase = ExplodeHash01(baseSeed, u, 13ULL) * kTwoPi;
+            const float speedMult2 = 0.35f + (2.40f - 0.35f) * ExplodeSeed01(baseSeed, 0x57ULL + static_cast<uint64_t>(u));
+            const float charSpeed = flickerSpeed * speedMult2;
+            const float phase = ExplodeSeed01(baseSeed, 0x58ULL + static_cast<uint64_t>(u)) * kTwoPi;
             const double cycle = static_cast<double>(seconds) * static_cast<double>(charSpeed) + static_cast<double>(phase) / static_cast<double>(kTwoPi);
             const int64_t tick = static_cast<int64_t>(std::floor(cycle));
             const uint64_t tickSalt = static_cast<uint64_t>(tick) * 0x9e3779b97f4a7c15ULL ^ 19ULL;
