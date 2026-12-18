@@ -163,11 +163,13 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
     var properties by remember(state.selectedId) { mutableStateOf(false) }
     var moving by remember(state.selectedId) { mutableStateOf(false) }
     var captions by remember(state.selectedId) { mutableStateOf(false) }
+    var lyricsFinder by remember(state.selectedId) { mutableStateOf(false) }
     var controls by remember(state.selectedId) { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ai = remember(state, context, scope) { app.absentmotion.ai.AiTools(context.applicationContext, state, scope) }
     if (captions) CaptionsSheet(state, clipId = state.selectedId) { captions = false }
+    if (lyricsFinder) LyricsFinderSheet(state) { lyricsFinder = false }
     androidx.compose.runtime.LaunchedEffect(state.selectedId) { state.loopOpen = false }
     if (state.loopOpen) still?.let { LoopSheet(state, it) { state.loopOpen = false } }
     if (properties) {
@@ -296,12 +298,13 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
         val extraTools = rememberToolButtons(state, still).map { button -> Tile(Tool(0, button.icon, 19.4f, button.label), enabled = !button.busy, onClick = button.press) }
         val textActive = still?.hasActiveTextAnimator == true
         val textAnimatorTile = if (kind == "text") Tile(TextAnimatorTool, active = textActive, badge = textActive) { state.panel = EditorPanel.TextAnimator } else null
-        val more = baseMore + listOfNotNull(textAnimatorTile) + extraTools
+        val lyricsFinderTile = if (kind == "text") Tile(LyricsFinderTool) { state.playing = false; lyricsFinder = true } else null
+        val more = baseMore + listOfNotNull(textAnimatorTile, lyricsFinderTile) + extraTools
         if (side) (rows.flatten() + more).let { tiles -> sideColumns(tiles.size, LocalSideHeight.current).let { TileRows(tiles.chunked(it), it) } }
         else if (more.isEmpty()) TileRows(rows, null)
         else key(state.selectedId) {
             val extraPages = if (textAnimatorTile != null) {
-                val textRows = listOf(baseMore, listOf(textAnimatorTile) + extraTools)
+                val textRows = listOf(baseMore, listOfNotNull(textAnimatorTile, lyricsFinderTile) + extraTools)
                 val packed = textRows.flatMap { r -> if (r.size <= 4) listOf(r) else r.chunked(4) }
                 packed.chunked(rows.size)
             } else {
@@ -446,6 +449,7 @@ private val ScreenshotTool = Tool(R.string.layer_tool_screenshot, PanelIcons.Scr
 private val TexturesTool = Tool(R.string.model_textures, PanelIcons.Textures, 19.4f)
 private val PoseTool = Tool(R.string.model_pose, PanelIcons.Bone, 19.4f)
 private val TextAnimatorTool = Tool(R.string.text_animator_title, TextIcons.AnimateText, 19.4f)
+private val LyricsFinderTool = Tool(R.string.lyrics_finder_title, TextIcons.Lyrics, 18.1f)
 
 @Composable
 private fun SmallTool(icon: ImageVector, description: String, modifier: Modifier, shape: RoundedCornerShape, enabled: Boolean = true, iconSize: Dp = 24.dp, onClick: () -> Unit = {}) {

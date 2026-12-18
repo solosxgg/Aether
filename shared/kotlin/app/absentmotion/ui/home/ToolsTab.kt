@@ -154,7 +154,7 @@ private val installScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.
 private var installPercent by mutableStateOf<Int?>(null)
 private val downloader = videoDownloader()
 
-internal val DefaultToolOrder = listOfNotNull("compress", "trim", "extract", "gif", "merge", "downloader", "enhance", "split", "slowmo", "convert", "importer",
+internal val DefaultToolOrder = listOfNotNull("compress", "trim", "extract", "gif", "merge", "downloader", "enhance", "split", "slowmo", "lyrics", "convert", "importer",
     "send".takeIf { app.absentmotion.platform.PlatformFeatures.deviceSend })
 
 internal val DefaultProjectToolOrder = DefaultToolOrder.toMutableList().apply { add(indexOf("slowmo") + 1, "framegrab") }.toList()
@@ -190,6 +190,7 @@ internal fun toolInfo(id: String): ToolInfo = when (id) {
     "slowmo" -> ToolInfo(HomeIcons.Slowmo, R.string.smooth_slowmo, R.string.smooth_slowmo_about, 11)
     "importer" -> ToolInfo(HomeIcons.ProjectImporter, R.string.tools_importer, R.string.tools_importer_about, 0)
     "framegrab" -> ToolInfo(HomeIcons.FrameGrab, R.string.tools_frame_grab, R.string.tools_frame_grab_about, 12)
+    "lyrics" -> ToolInfo(HomeIcons.Lyrics, R.string.lyrics_finder_title, R.string.lyrics_finder_about, 13)
     else -> ToolInfo(HomeIcons.Devices, R.string.tools_send, R.string.tools_send_about, 7)
 }
 
@@ -315,6 +316,7 @@ internal fun ToolsTab(modifier: Modifier, store: ProjectStore, settings: AppSett
         9 -> MergeScreen { open = 0 }
         10 -> SplitLayersScreen(null, null) { open = 0 }
         11 -> SmoothSlowmoScreen { open = 0 }
+        13 -> LyricsFinderScreen(store, onOpen = { id -> open = 0; onOpen(id) }) { open = 0 }
     }
     if (customizing) CustomizeToolsSheet(settings) { onCustomizing(false) }
     if (adding) AddToolsSheet(settings) { adding = false }

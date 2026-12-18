@@ -69,6 +69,7 @@ internal object HomeIcons {
     val Compress = icon("Compress", stroke = "M15 15L21 21M15 15L15 19.8M15 15L19.8 15M9 19.8L9 15M9 15L4.2 15M9 15L3 21M15 4.2L15 9M15 9L19.8 9M15 9L21 3M9 4.2L9 9M9 9L4.2 9" +
             "M9 9L3 3", width = 1.8f)
     val Audio = icon("Audio", stroke = "M9 18L9 5L21 3L21 16M3 18A3 3 0 1 0 9 18A3 3 0 1 0 3 18ZM15 16A3 3 0 1 0 21 16A3 3 0 1 0 15 16Z", width = 1.8f)
+    val Lyrics = icon("Lyrics", stroke = "M10 17L10 5L20 3.5L20 14.5M5.5 17A2.25 2.25 0 1 0 10 17A2.25 2.25 0 1 0 5.5 17ZM15.5 14.5A2.25 2.25 0 1 0 20 14.5A2.25 2.25 0 1 0 15.5 14.5ZM3 8L6 8M3 12L6 12", width = 1.8f)
     val Gif = icon("Gif", stroke = "M17 2L21 6L17 10M3 11L3 10A4 4 0 0 1 7 6L21 6M7 22L3 18L7 14M21 13L21 14A4 4 0 0 1 17 18L3 18", width = 1.8f)
     val ImageConvert = icon("ImageConvert", stroke = "M5 3L13 3A2 2 0 0 1 15 5L15 13A2 2 0 0 1 13 15L5 15A2 2 0 0 1 3 13L3 5A2 2 0 0 1 5 3ZM3 12L7 8.5L11 12L12.5 10.8L15 13" +
             "M10 6.6A0.6 0.6 0 1 0 11.2 6.6A0.6 0.6 0 1 0 10 6.6ZM19 9L19 17A2 2 0 0 1 17 19L10 19M16 12L19 9L22 12M13 16L10 19L13 22", width = 1.8f)

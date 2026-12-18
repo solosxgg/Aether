@@ -109,6 +109,15 @@ internal fun TextEditor(state: EditorState, ui: TextEditUi = remember { TextEdit
     val keyboard = LocalSoftwareKeyboardController.current
     var popup by remember { mutableStateOf("") }
     var leaving by remember { mutableStateOf(false) }
+    var caseIndex by remember(layer.id) { mutableIntStateOf(0) }
+    var caseHint by remember(layer.id) { mutableStateOf<String?>(null) }
+    var caseHintSeq by remember(layer.id) { mutableIntStateOf(0) }
+    LaunchedEffect(caseHintSeq) {
+        if (caseHintSeq > 0) {
+            kotlinx.coroutines.delay(1400L)
+            caseHint = null
+        }
+    }
     LaunchedEffect(ui.browser) { if (!ui.browser) popup = "" }
     DisposableEffect(ui) {
         ui.reset()
@@ -174,12 +183,35 @@ internal fun TextEditor(state: EditorState, ui: TextEditUi = remember { TextEdit
                         Icon(if (popup == "font") TextIcons.Up else TextIcons.Down, null, Modifier.padding(horizontal = 6.dp).size(16.dp),
                             tint = if (popup == "font") Am.Accent else Am.OnDark)
                     }
-                    Row(Modifier.padding(1.5.dp).width(80.dp).fillMaxHeight().background(TextControl).tutorialGuard().clickable {
+                    Row(Modifier.padding(1.5.dp).width(72.dp).fillMaxHeight().background(TextControl).tutorialGuard().clickable {
                         popup = if (popup == "size") "" else "size"
                     }, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${layer.textSize.roundToInt()}pt", Modifier.weight(1f).padding(start = 6.dp), color = if (popup == "size") Am.Accent else Am.OnDark, fontSize = 16.sp)
-                        Icon(if (popup == "size") TextIcons.DownOutline else TextIcons.Down, null, Modifier.padding(horizontal = 6.dp).size(16.dp),
+                        Text("${layer.textSize.roundToInt()}pt", Modifier.weight(1f).padding(start = 6.dp), color = if (popup == "size") Am.Accent else Am.OnDark, fontSize = 15.sp, maxLines = 1, softWrap = false)
+                        Icon(if (popup == "size") TextIcons.DownOutline else TextIcons.Down, null, Modifier.padding(horizontal = 4.dp).size(16.dp),
                             tint = if (popup == "size") Am.Accent else Am.OnDark)
+                    }
+                    val activeCase = TextCaseMode.entries[caseIndex % TextCaseMode.entries.size]
+                    val caseLabels = TextCaseMode.entries.map { stringResource(it.labelRes) }
+                    Box(
+                        Modifier.padding(1.5.dp).width(38.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(TextControl).tutorialGuard()
+                            .buttonLabel(stringResource(R.string.text_convert_case)).clickable {
+                                popup = ""
+                                val mode = TextCaseMode.entries[caseIndex % TextCaseMode.entries.size]
+                                val nextIndex = (caseIndex + 1) % TextCaseMode.entries.size
+                                caseIndex = nextIndex
+                                caseHint = caseLabels[mode.ordinal]
+                                caseHintSeq++
+                                state.editSelected { cur ->
+                                    val updated = convertTextCase(cur.content, mode)
+                                    if (updated == cur.content) cur else cur.withContent(updated)
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        DeskTip(stringResource(R.string.text_convert_case)) {
+                            Text(activeCase.glyph, color = if (caseHint != null) Am.Accent else Am.OnDark, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                        }
+                        HoldName(stringResource(R.string.text_convert_case))
                     }
                     Box(Modifier.padding(1.5.dp).width(38.dp).fillMaxHeight().background(TextControl).tutorialGuard().buttonLabel(stringResource(R.string.color)).clickable { popup = if (popup == "color") "" else "color" }, contentAlignment = Alignment.Center) {
                         ColourSwatch(layer.fillColor, 24.dp)
@@ -195,6 +227,16 @@ internal fun TextEditor(state: EditorState, ui: TextEditUi = remember { TextEdit
                 TextContent(state, layer, ui, Modifier.fillMaxWidth().height(if (embedded) 132.dp else 60.dp).tutorialTarget("text_field"))
             }
             if (popup.isNotEmpty() && state.eyedropper == null) Box(Modifier.fillMaxSize().padding(top = 42.dp).tutorialGuard().clickable(interactionSource = null, indication = null) { popup = "" })
+            caseHint?.let { hintText ->
+                Box(
+                    Modifier.align(Alignment.TopCenter).padding(top = 48.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(Am.Deepest.copy(alpha = 0.9f))
+                        .border(1.dp, Am.Accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(hintText, color = Am.OnDark, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1)
+                }
+            }
             Swap(popup, Modifier.fillMaxSize(), rise = (-8).dp) {
                 when (popup) {
                     "size" -> {
