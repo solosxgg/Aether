@@ -42,13 +42,13 @@ import app.absentmotion.library.TextAnimatorPresetStore
 import app.absentmotion.lyrics.LrcParser
 import app.absentmotion.lyrics.LyricAnimatorChoice
 import app.absentmotion.lyrics.LyricAudioSync
-import app.absentmotion.lyrics.LyricAudioSync
 import app.absentmotion.lyrics.LyricLine
 import app.absentmotion.lyrics.LyricSplitMode
 import app.absentmotion.lyrics.LyricsLayerBuilder
 import app.absentmotion.model.Scene
 import app.absentmotion.platform.LocalContext
 import app.absentmotion.platform.Toast
+import app.absentmotion.ui.AppDialog
 import app.absentmotion.ui.lyrics.LyricsFinderBody
 import app.absentmotion.ui.lyrics.LyricsFinderUiState
 import app.absentmotion.ui.theme.Am
