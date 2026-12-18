@@ -11,7 +11,6 @@ import app.absentmotion.model.XmlNode
 import app.absentmotion.model.defaultRangeSelectorNode
 import app.absentmotion.model.defaultTextAnimConfigNode
 import app.absentmotion.model.formatNumberLocale
-import app.absentmotion.model.withChild
 import app.absentmotion.model.withKeyframes
 import app.absentmotion.platform.Context
 import kotlinx.coroutines.Dispatchers

@@ -114,6 +114,7 @@ enum class TextAnimProp(
     StrokeOpacity("strokeOpacity", "float", "1.000000", 0f, 1f, 0.01f, percent = true, slider = 0f to 1f),
     StrokeWidth("strokeWidth", "float", "0.000000", -100f, 200f, 0.5f),
     TrackingAmount("trackingAmount", "float", "0.000000", -200f, 400f, 0.5f),
+    LineSpacing("lineSpacing", "float", "0.000000", -200f, 400f, 0.5f),
     CharacterOffset("characterOffset", "float", "0.000000", -200f, 200f, 1f),
     CharacterValue("characterValue", "float", "0.000000", 0f, 65535f, 1f),
     CharacterRange("characterRange", "choice", "0", 0f, 1f, 1f),

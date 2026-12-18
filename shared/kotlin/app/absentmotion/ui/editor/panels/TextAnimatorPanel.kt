@@ -56,9 +56,6 @@ import androidx.compose.ui.unit.sp
 import app.absentmotion.R
 import app.absentmotion.editor.EditorState
 import app.absentmotion.editor.KeyTarget
-import app.absentmotion.editor.editSelected
-import app.absentmotion.editor.hintEasing
-import app.absentmotion.editor.onKeyframe
 import app.absentmotion.editor.openEasing
 import app.absentmotion.editor.stepBack
 import app.absentmotion.editor.toggleKeyframe
@@ -76,12 +73,12 @@ import app.absentmotion.model.TextAnimProp
 import app.absentmotion.model.XmlNode
 import app.absentmotion.model.anchorPointGrouping
 import app.absentmotion.model.defaultTextAnimConfigNode
-import app.absentmotion.model.element
 import app.absentmotion.model.finiteFloat
 import app.absentmotion.model.formatFloats
 import app.absentmotion.model.isKeyframed
 import app.absentmotion.model.nextTextAnimatorName
 import app.absentmotion.model.perCharacter3D
+import app.absentmotion.model.textAnimConfig
 import app.absentmotion.model.textAnimGroupingAlignmentRef
 import app.absentmotion.model.textAnimPropRef
 import app.absentmotion.model.textAnimSelectorRef
@@ -101,7 +98,6 @@ import app.absentmotion.model.withTextPropsAdded
 import app.absentmotion.model.withTextSelectorAdded
 import app.absentmotion.model.withTextSelectorAttr
 import app.absentmotion.model.withTextSelectorRemoved
-import app.absentmotion.model.withValue
 import app.absentmotion.platform.LocalContext
 import app.absentmotion.ui.AppDialog
 import app.absentmotion.ui.HoldName
@@ -293,7 +289,6 @@ private fun TextAnimatorBody(
                     val groupingParam = EffectParam(
                         id = "anchorPointGrouping",
                         label = stringResource(R.string.text_animator_anchor_grouping),
-                        type = "choice",
                         kind = "choice",
                         default = "0",
                         options = listOf(
@@ -312,7 +307,6 @@ private fun TextAnimatorBody(
                     val alignParam = EffectParam(
                         id = "groupingAlignment",
                         label = stringResource(R.string.text_animator_grouping_alignment),
-                        type = "vec2",
                         kind = "point",
                         default = "0.000000,0.000000",
                         min = -1f,
@@ -334,7 +328,7 @@ private fun TextAnimatorBody(
                         val key = if (gesture) "textanim-group-align" else null
                         state.editSelected(key) { cur ->
                             val base = cur.textAnimConfig ?: defaultTextAnimConfigNode()
-                            cur.copy(node = cur.node.withChild(TEXT_ANIM_CONFIG, base)).withValue(alignRef, next, "vec2")
+                            cur.copy(node = cur.node.withChild(TEXT_ANIM_CONFIG, base)).withValue(alignRef, next)
                         }
                     }
                 }
@@ -836,7 +830,6 @@ private fun SelectorNumberRow(
     val param = EffectParam(
         id = "$animIdx-$selIdx-$paramKey",
         label = label,
-        type = if (kind == "angle") "angle" else "float",
         kind = kind,
         default = defaultVal,
         min = min,
@@ -855,13 +848,13 @@ private fun SelectorNumberRow(
         keyframed = childNode?.isKeyframed == true,
     ) { next, gesture ->
         val key = if (gesture) "textanim-$animIdx-$selIdx-$paramKey" else null
-        state.editSelected(key) { cur -> cur.withValue(ref, next, param.type) }
+        state.editSelected(key) { cur -> cur.withValue(ref, next) }
     }
 }
 
 @Composable
 private fun SelectorChoiceRow(label: String, options: List<String>, current: String, onPick: (String) -> Unit) {
-    val param = EffectParam(id = label, label = label, type = "choice", kind = "choice", default = "0", options = options)
+    val param = EffectParam(id = label, label = label, kind = "choice", default = "0", options = options)
     EffectChoice(param, current, true, "textanimator") { next ->
         onPick((next.finiteFloat() ?: 0f).toInt().toString())
     }
@@ -905,7 +898,6 @@ private fun AnimatorPropertyRow(
     val param = EffectParam(
         id = "$animIdx-${prop.key}",
         label = label,
-        type = prop.type,
         kind = kind,
         default = prop.defaultVal,
         min = prop.min,
@@ -933,10 +925,10 @@ private fun AnimatorPropertyRow(
                     select = { onSelectTarget(KeyTarget(ref, prop.defaultVal, prop.type)) },
                 ) { next, gesture ->
                     val key = if (gesture) "textanim-$animIdx-${prop.key}" else null
-                    state.editSelected(key) { cur -> cur.withValue(ref, next, prop.type) }
+                    state.editSelected(key) { cur -> cur.withValue(ref, next) }
                 }
                 "choice" -> EffectChoice(param, raw, true, "textanimator") { next ->
-                    state.editSelected { cur -> cur.withValue(ref, (next.finiteFloat() ?: 0f).toInt().toString(), prop.type) }
+                    state.editSelected { cur -> cur.withValue(ref, (next.finiteFloat() ?: 0f).toInt().toString()) }
                 }
                 else -> EffectNumbers(
                     state = state,
@@ -956,7 +948,7 @@ private fun AnimatorPropertyRow(
                         next
                     }
                     val key = if (gesture) "textanim-$animIdx-${prop.key}" else null
-                    state.editSelected(key) { cur -> cur.withValue(ref, stored, prop.type) }
+                    state.editSelected(key) { cur -> cur.withValue(ref, stored) }
                 }
             }
         }
