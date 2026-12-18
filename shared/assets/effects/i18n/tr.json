@@ -10897,6 +10897,181 @@
      "label": "Güç"
     }
    }
+  },
+  "textanimator": {
+   "name": "Text Animator",
+   "description": "Animates characters, words, or lines with a range selector, 3D rotation, anisotropic scaling, directional blur, tracking, opacity, and fill tint.",
+   "params": {
+    "basedOn": {
+     "label": "Bileşen",
+     "options": [
+      "Karakter",
+      "Karakter (- )",
+      "Kelime",
+      "Satır"
+     ]
+    },
+    "units": {
+     "label": "Units",
+     "options": [
+      "Percentage",
+      "Index"
+     ]
+    },
+    "start": {
+     "label": "Başlangıç"
+    },
+    "end": {
+     "label": "Bitiş"
+    },
+    "offset": {
+     "label": "Faz"
+    },
+    "startIndex": {
+     "label": "Başlangıç"
+    },
+    "endIndex": {
+     "label": "Bitiş"
+    },
+    "offsetIndex": {
+     "label": "Faz"
+    },
+    "mode": {
+     "label": "Mode",
+     "options": [
+      "Add",
+      "Subtract",
+      "Intersect",
+      "Min",
+      "Max",
+      "Difference"
+     ]
+    },
+    "shape": {
+     "label": "Şekil",
+     "options": [
+      "Kare",
+      "Pürüzsüz",
+      "Üçgen",
+      "Yükselen",
+      "Alçalan",
+      "Yuvarlak"
+     ]
+    },
+    "easeHigh": {
+     "label": "Yumuşak Çıkış"
+    },
+    "easeLow": {
+     "label": "Yumuşak Giriş"
+    },
+    "smoothness": {
+     "label": "Yumuşaklık"
+    },
+    "amount": {
+     "label": "Amount"
+    },
+    "randomOrder": {
+     "label": "Rastgele sıra"
+    },
+    "seed": {
+     "label": "Tohum"
+    },
+    "motionCurve": {
+     "label": "Motion Style",
+     "options": [
+      "Linear",
+      "Ease Out",
+      "Pop Overshoot",
+      "Bounce",
+      "Soft Bounce"
+     ]
+    },
+    "positionX": {
+     "label": "Ofset X"
+    },
+    "positionY": {
+     "label": "Ofset Y"
+    },
+    "positionZ": {
+     "label": "Ofset Z"
+    },
+    "anchorX": {
+     "label": "Çapa X"
+    },
+    "anchorY": {
+     "label": "Çapa Y"
+    },
+    "scaleX": {
+     "label": "Ölçek X"
+    },
+    "scaleY": {
+     "label": "Ölçek Y"
+    },
+    "rotateX": {
+     "label": "Açı X"
+    },
+    "rotateY": {
+     "label": "Açı Y"
+    },
+    "rotateZ": {
+     "label": "Açı Z"
+    },
+    "skew": {
+     "label": "Skew"
+    },
+    "skewAxis": {
+     "label": "Skew Axis"
+    },
+    "opacity": {
+     "label": "Opaklık"
+    },
+    "blurX": {
+     "label": "Bulanıklaştırma X"
+    },
+    "blurY": {
+     "label": "Bulanıklaştırma Y"
+    },
+    "tracking": {
+     "label": "Harf aralığı"
+    },
+    "lineSpacing": {
+     "label": "Satır aralığı"
+    },
+    "tintColor": {
+     "label": "Renk tonu"
+    },
+    "tintAmount": {
+     "label": "Tint Amount"
+    },
+    "hue": {
+     "label": "Fill Hue"
+    },
+    "saturation": {
+     "label": "Fill Saturation"
+    },
+    "brightness": {
+     "label": "Fill Brightness"
+    }
+   },
+   "presets": {
+    "3d-random-spike-tumble-in": "3D Random Spike Tumble In",
+    "word-by-word": "Word by Word",
+    "blur-word-by-word": "Blur Word by Word",
+    "fade-in": "Fade In",
+    "slide-up": "Slide Up",
+    "slide-down": "Slide Down",
+    "grow": "Grow",
+    "pop": "Pop",
+    "typewriter": "Typewriter",
+    "rotate": "Rotate",
+    "hero": "Hero",
+    "lift": "Lift",
+    "burst": "Burst",
+    "bounce-up": "Bounce Up",
+    "bounce-rotate": "Bounce Rotate",
+    "soft-bounce": "Soft Bounce",
+    "iris": "Iris"
+   }
   }
  }
 }

@@ -10897,6 +10897,181 @@
      "label": "Сила"
     }
    }
+  },
+  "textanimator": {
+   "name": "Text Animator",
+   "description": "Animates characters, words, or lines with a range selector, 3D rotation, anisotropic scaling, directional blur, tracking, opacity, and fill tint.",
+   "params": {
+    "basedOn": {
+     "label": "Компонент",
+     "options": [
+      "Символ",
+      "Символ (- )",
+      "Слово",
+      "Строка"
+     ]
+    },
+    "units": {
+     "label": "Units",
+     "options": [
+      "Percentage",
+      "Index"
+     ]
+    },
+    "start": {
+     "label": "Начало"
+    },
+    "end": {
+     "label": "Конец"
+    },
+    "offset": {
+     "label": "Фаза"
+    },
+    "startIndex": {
+     "label": "Начало"
+    },
+    "endIndex": {
+     "label": "Конец"
+    },
+    "offsetIndex": {
+     "label": "Фаза"
+    },
+    "mode": {
+     "label": "Mode",
+     "options": [
+      "Add",
+      "Subtract",
+      "Intersect",
+      "Min",
+      "Max",
+      "Difference"
+     ]
+    },
+    "shape": {
+     "label": "Фигура",
+     "options": [
+      "Квадрат",
+      "Плавный",
+      "Треугольник",
+      "Нарастание",
+      "Убывание",
+      "Круг"
+     ]
+    },
+    "easeHigh": {
+     "label": "Плавный выход"
+    },
+    "easeLow": {
+     "label": "Плавный вход"
+    },
+    "smoothness": {
+     "label": "Плавность"
+    },
+    "amount": {
+     "label": "Amount"
+    },
+    "randomOrder": {
+     "label": "Случайный порядок"
+    },
+    "seed": {
+     "label": "Сид"
+    },
+    "motionCurve": {
+     "label": "Motion Style",
+     "options": [
+      "Linear",
+      "Ease Out",
+      "Pop Overshoot",
+      "Bounce",
+      "Soft Bounce"
+     ]
+    },
+    "positionX": {
+     "label": "Смещение X"
+    },
+    "positionY": {
+     "label": "Смещение Y"
+    },
+    "positionZ": {
+     "label": "Смещение Z"
+    },
+    "anchorX": {
+     "label": "Привязка X"
+    },
+    "anchorY": {
+     "label": "Привязка Y"
+    },
+    "scaleX": {
+     "label": "Масштаб X"
+    },
+    "scaleY": {
+     "label": "Масштаб Y"
+    },
+    "rotateX": {
+     "label": "Угол X"
+    },
+    "rotateY": {
+     "label": "Угол Y"
+    },
+    "rotateZ": {
+     "label": "Угол Z"
+    },
+    "skew": {
+     "label": "Skew"
+    },
+    "skewAxis": {
+     "label": "Skew Axis"
+    },
+    "opacity": {
+     "label": "Непрозрачность"
+    },
+    "blurX": {
+     "label": "Размытие X"
+    },
+    "blurY": {
+     "label": "Размытие Y"
+    },
+    "tracking": {
+     "label": "Межбуквенный интервал"
+    },
+    "lineSpacing": {
+     "label": "Межстрочный интервал"
+    },
+    "tintColor": {
+     "label": "Оттенок"
+    },
+    "tintAmount": {
+     "label": "Tint Amount"
+    },
+    "hue": {
+     "label": "Fill Hue"
+    },
+    "saturation": {
+     "label": "Fill Saturation"
+    },
+    "brightness": {
+     "label": "Fill Brightness"
+    }
+   },
+   "presets": {
+    "3d-random-spike-tumble-in": "3D Random Spike Tumble In",
+    "word-by-word": "Word by Word",
+    "blur-word-by-word": "Blur Word by Word",
+    "fade-in": "Fade In",
+    "slide-up": "Slide Up",
+    "slide-down": "Slide Down",
+    "grow": "Grow",
+    "pop": "Pop",
+    "typewriter": "Typewriter",
+    "rotate": "Rotate",
+    "hero": "Hero",
+    "lift": "Lift",
+    "burst": "Burst",
+    "bounce-up": "Bounce Up",
+    "bounce-rotate": "Bounce Rotate",
+    "soft-bounce": "Soft Bounce",
+    "iris": "Iris"
+   }
   }
  }
 }

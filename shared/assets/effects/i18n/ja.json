@@ -10897,6 +10897,181 @@
      "label": "強さ"
     }
    }
+  },
+  "textanimator": {
+   "name": "Text Animator",
+   "description": "Animates characters, words, or lines with a range selector, 3D rotation, anisotropic scaling, directional blur, tracking, opacity, and fill tint.",
+   "params": {
+    "basedOn": {
+     "label": "コンポーネント",
+     "options": [
+      "文字",
+      "文字 (- )",
+      "単語",
+      "行"
+     ]
+    },
+    "units": {
+     "label": "Units",
+     "options": [
+      "Percentage",
+      "Index"
+     ]
+    },
+    "start": {
+     "label": "開始"
+    },
+    "end": {
+     "label": "終了"
+    },
+    "offset": {
+     "label": "位相"
+    },
+    "startIndex": {
+     "label": "開始"
+    },
+    "endIndex": {
+     "label": "終了"
+    },
+    "offsetIndex": {
+     "label": "位相"
+    },
+    "mode": {
+     "label": "Mode",
+     "options": [
+      "Add",
+      "Subtract",
+      "Intersect",
+      "Min",
+      "Max",
+      "Difference"
+     ]
+    },
+    "shape": {
+     "label": "形状",
+     "options": [
+      "四角",
+      "スムーズ",
+      "三角",
+      "ランプアップ",
+      "ランプダウン",
+      "丸"
+     ]
+    },
+    "easeHigh": {
+     "label": "イーズアウト"
+    },
+    "easeLow": {
+     "label": "イーズイン"
+    },
+    "smoothness": {
+     "label": "滑らかさ"
+    },
+    "amount": {
+     "label": "Amount"
+    },
+    "randomOrder": {
+     "label": "ランダム順"
+    },
+    "seed": {
+     "label": "シード"
+    },
+    "motionCurve": {
+     "label": "Motion Style",
+     "options": [
+      "Linear",
+      "Ease Out",
+      "Pop Overshoot",
+      "Bounce",
+      "Soft Bounce"
+     ]
+    },
+    "positionX": {
+     "label": "オフセット X"
+    },
+    "positionY": {
+     "label": "オフセット Y"
+    },
+    "positionZ": {
+     "label": "オフセット Z"
+    },
+    "anchorX": {
+     "label": "アンカー X"
+    },
+    "anchorY": {
+     "label": "アンカー Y"
+    },
+    "scaleX": {
+     "label": "スケール X"
+    },
+    "scaleY": {
+     "label": "スケール Y"
+    },
+    "rotateX": {
+     "label": "角度 X"
+    },
+    "rotateY": {
+     "label": "角度 Y"
+    },
+    "rotateZ": {
+     "label": "角度 Z"
+    },
+    "skew": {
+     "label": "Skew"
+    },
+    "skewAxis": {
+     "label": "Skew Axis"
+    },
+    "opacity": {
+     "label": "不透明度"
+    },
+    "blurX": {
+     "label": "ぼかし X"
+    },
+    "blurY": {
+     "label": "ぼかし Y"
+    },
+    "tracking": {
+     "label": "文字間隔"
+    },
+    "lineSpacing": {
+     "label": "行間隔"
+    },
+    "tintColor": {
+     "label": "色合い"
+    },
+    "tintAmount": {
+     "label": "Tint Amount"
+    },
+    "hue": {
+     "label": "Fill Hue"
+    },
+    "saturation": {
+     "label": "Fill Saturation"
+    },
+    "brightness": {
+     "label": "Fill Brightness"
+    }
+   },
+   "presets": {
+    "3d-random-spike-tumble-in": "3D Random Spike Tumble In",
+    "word-by-word": "Word by Word",
+    "blur-word-by-word": "Blur Word by Word",
+    "fade-in": "Fade In",
+    "slide-up": "Slide Up",
+    "slide-down": "Slide Down",
+    "grow": "Grow",
+    "pop": "Pop",
+    "typewriter": "Typewriter",
+    "rotate": "Rotate",
+    "hero": "Hero",
+    "lift": "Lift",
+    "burst": "Burst",
+    "bounce-up": "Bounce Up",
+    "bounce-rotate": "Bounce Rotate",
+    "soft-bounce": "Soft Bounce",
+    "iris": "Iris"
+   }
   }
  }
 }

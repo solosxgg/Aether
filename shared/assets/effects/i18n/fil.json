@@ -10897,6 +10897,181 @@
      "label": "Lakas"
     }
    }
+  },
+  "textanimator": {
+   "name": "Text Animator",
+   "description": "Animates characters, words, or lines with a range selector, 3D rotation, anisotropic scaling, directional blur, tracking, opacity, and fill tint.",
+   "params": {
+    "basedOn": {
+     "label": "Component",
+     "options": [
+      "Titik",
+      "Titik (- )",
+      "Salita",
+      "Linya"
+     ]
+    },
+    "units": {
+     "label": "Units",
+     "options": [
+      "Percentage",
+      "Index"
+     ]
+    },
+    "start": {
+     "label": "Simula"
+    },
+    "end": {
+     "label": "Wakas"
+    },
+    "offset": {
+     "label": "Phase"
+    },
+    "startIndex": {
+     "label": "Simula"
+    },
+    "endIndex": {
+     "label": "Wakas"
+    },
+    "offsetIndex": {
+     "label": "Phase"
+    },
+    "mode": {
+     "label": "Mode",
+     "options": [
+      "Add",
+      "Subtract",
+      "Intersect",
+      "Min",
+      "Max",
+      "Difference"
+     ]
+    },
+    "shape": {
+     "label": "Hugis",
+     "options": [
+      "Parisukat",
+      "Makinis",
+      "Tatsulok",
+      "Pataas",
+      "Pababa",
+      "Bilog"
+     ]
+    },
+    "easeHigh": {
+     "label": "Ease Out"
+    },
+    "easeLow": {
+     "label": "Ease In"
+    },
+    "smoothness": {
+     "label": "Pagkakinis"
+    },
+    "amount": {
+     "label": "Amount"
+    },
+    "randomOrder": {
+     "label": "Random na order"
+    },
+    "seed": {
+     "label": "Seed"
+    },
+    "motionCurve": {
+     "label": "Motion Style",
+     "options": [
+      "Linear",
+      "Ease Out",
+      "Pop Overshoot",
+      "Bounce",
+      "Soft Bounce"
+     ]
+    },
+    "positionX": {
+     "label": "Offset X"
+    },
+    "positionY": {
+     "label": "Offset Y"
+    },
+    "positionZ": {
+     "label": "Offset Z"
+    },
+    "anchorX": {
+     "label": "Anchor X"
+    },
+    "anchorY": {
+     "label": "Anchor Y"
+    },
+    "scaleX": {
+     "label": "Scale X"
+    },
+    "scaleY": {
+     "label": "Scale Y"
+    },
+    "rotateX": {
+     "label": "Anggulo X"
+    },
+    "rotateY": {
+     "label": "Anggulo Y"
+    },
+    "rotateZ": {
+     "label": "Anggulo Z"
+    },
+    "skew": {
+     "label": "Skew"
+    },
+    "skewAxis": {
+     "label": "Skew Axis"
+    },
+    "opacity": {
+     "label": "Opacity"
+    },
+    "blurX": {
+     "label": "Pag-blur X"
+    },
+    "blurY": {
+     "label": "Pag-blur Y"
+    },
+    "tracking": {
+     "label": "Espasyo ng letra"
+    },
+    "lineSpacing": {
+     "label": "Espasyo ng linya"
+    },
+    "tintColor": {
+     "label": "Tint"
+    },
+    "tintAmount": {
+     "label": "Tint Amount"
+    },
+    "hue": {
+     "label": "Fill Hue"
+    },
+    "saturation": {
+     "label": "Fill Saturation"
+    },
+    "brightness": {
+     "label": "Fill Brightness"
+    }
+   },
+   "presets": {
+    "3d-random-spike-tumble-in": "3D Random Spike Tumble In",
+    "word-by-word": "Word by Word",
+    "blur-word-by-word": "Blur Word by Word",
+    "fade-in": "Fade In",
+    "slide-up": "Slide Up",
+    "slide-down": "Slide Down",
+    "grow": "Grow",
+    "pop": "Pop",
+    "typewriter": "Typewriter",
+    "rotate": "Rotate",
+    "hero": "Hero",
+    "lift": "Lift",
+    "burst": "Burst",
+    "bounce-up": "Bounce Up",
+    "bounce-rotate": "Bounce Rotate",
+    "soft-bounce": "Soft Bounce",
+    "iris": "Iris"
+   }
   }
  }
 }

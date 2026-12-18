@@ -2717,6 +2717,12 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         if (std::isfinite(extra) && extra > 0.0f) workRect.outset(extra, extra);
                     }
                 }
+                if (layer.text) {
+                    const SkVector animPad = TextAnimatorPad(layer, layer.localTime(timeMs));
+                    if (std::isfinite(animPad.fX) && std::isfinite(animPad.fY) && (animPad.fX > 0.0f || animPad.fY > 0.0f)) {
+                        workRect.outset(animPad.fX, animPad.fY);
+                    }
+                }
                 SkRect clipBounds;
                 const bool hasClip = canvas->getLocalClipBounds(&clipBounds) && clipBounds.isFinite() && !clipBounds.isEmpty();
                 if (hasClip && !workRect.intersects(clipBounds)) {

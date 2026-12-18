@@ -10897,6 +10897,181 @@
      "label": "강도"
     }
    }
+  },
+  "textanimator": {
+   "name": "Text Animator",
+   "description": "Animates characters, words, or lines with a range selector, 3D rotation, anisotropic scaling, directional blur, tracking, opacity, and fill tint.",
+   "params": {
+    "basedOn": {
+     "label": "구성 요소",
+     "options": [
+      "글자",
+      "글자 (- )",
+      "단어",
+      "줄"
+     ]
+    },
+    "units": {
+     "label": "Units",
+     "options": [
+      "Percentage",
+      "Index"
+     ]
+    },
+    "start": {
+     "label": "시작"
+    },
+    "end": {
+     "label": "끝"
+    },
+    "offset": {
+     "label": "위상"
+    },
+    "startIndex": {
+     "label": "시작"
+    },
+    "endIndex": {
+     "label": "끝"
+    },
+    "offsetIndex": {
+     "label": "위상"
+    },
+    "mode": {
+     "label": "Mode",
+     "options": [
+      "Add",
+      "Subtract",
+      "Intersect",
+      "Min",
+      "Max",
+      "Difference"
+     ]
+    },
+    "shape": {
+     "label": "도형",
+     "options": [
+      "사각형",
+      "부드럽게",
+      "삼각형",
+      "상승 경사",
+      "하강 경사",
+      "둥글게"
+     ]
+    },
+    "easeHigh": {
+     "label": "이즈 아웃"
+    },
+    "easeLow": {
+     "label": "이즈 인"
+    },
+    "smoothness": {
+     "label": "부드러움"
+    },
+    "amount": {
+     "label": "Amount"
+    },
+    "randomOrder": {
+     "label": "무작위 순서"
+    },
+    "seed": {
+     "label": "시드"
+    },
+    "motionCurve": {
+     "label": "Motion Style",
+     "options": [
+      "Linear",
+      "Ease Out",
+      "Pop Overshoot",
+      "Bounce",
+      "Soft Bounce"
+     ]
+    },
+    "positionX": {
+     "label": "오프셋 X"
+    },
+    "positionY": {
+     "label": "오프셋 Y"
+    },
+    "positionZ": {
+     "label": "오프셋 Z"
+    },
+    "anchorX": {
+     "label": "기준점 X"
+    },
+    "anchorY": {
+     "label": "기준점 Y"
+    },
+    "scaleX": {
+     "label": "크기 X"
+    },
+    "scaleY": {
+     "label": "크기 Y"
+    },
+    "rotateX": {
+     "label": "각도 X"
+    },
+    "rotateY": {
+     "label": "각도 Y"
+    },
+    "rotateZ": {
+     "label": "각도 Z"
+    },
+    "skew": {
+     "label": "Skew"
+    },
+    "skewAxis": {
+     "label": "Skew Axis"
+    },
+    "opacity": {
+     "label": "불투명도"
+    },
+    "blurX": {
+     "label": "블러 X"
+    },
+    "blurY": {
+     "label": "블러 Y"
+    },
+    "tracking": {
+     "label": "자간"
+    },
+    "lineSpacing": {
+     "label": "행간"
+    },
+    "tintColor": {
+     "label": "색조"
+    },
+    "tintAmount": {
+     "label": "Tint Amount"
+    },
+    "hue": {
+     "label": "Fill Hue"
+    },
+    "saturation": {
+     "label": "Fill Saturation"
+    },
+    "brightness": {
+     "label": "Fill Brightness"
+    }
+   },
+   "presets": {
+    "3d-random-spike-tumble-in": "3D Random Spike Tumble In",
+    "word-by-word": "Word by Word",
+    "blur-word-by-word": "Blur Word by Word",
+    "fade-in": "Fade In",
+    "slide-up": "Slide Up",
+    "slide-down": "Slide Down",
+    "grow": "Grow",
+    "pop": "Pop",
+    "typewriter": "Typewriter",
+    "rotate": "Rotate",
+    "hero": "Hero",
+    "lift": "Lift",
+    "burst": "Burst",
+    "bounce-up": "Bounce Up",
+    "bounce-rotate": "Bounce Rotate",
+    "soft-bounce": "Soft Bounce",
+    "iris": "Iris"
+   }
   }
  }
 }

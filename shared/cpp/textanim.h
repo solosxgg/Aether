@@ -30,6 +30,7 @@ std::vector<int> Ranks(int count, int direction, uint64_t seed, int* steps);
 std::vector<int> ShuffledRanks(int count, float seed);
 float Reveal(float progress, int rank, int steps, float softness);
 float RangeWeight(int shape, int index, int count, float start, float end);
+float NovaRangeWeight(int shape, int index, int count, float start, float end, float easeHigh, float easeLow, float smoothness, int mode = 0);
 std::string CountNumbers(const std::string& text, double add, double multiply, int decimals, int separator);
 double FrameMs(double ms, int fps);
 std::string FormatTimecode(double seconds, double fps, int format);

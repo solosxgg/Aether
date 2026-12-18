@@ -220,6 +220,56 @@ float RangeWeight(int shape, int index, int count, float start, float end) {
     return 0.5f - 0.5f * std::cos(6.2831853f * u);
 }
 
+namespace {
+float SampleCubic(float a, float b, float u) {
+    const float inv = 1.0f - u;
+    return 3.0f * inv * inv * u * a + 3.0f * inv * u * u * b + u * u * u;
+}
+
+float EvalBezier(float x1, float y1, float x2, float y2, float x) {
+    if (x <= 0.0f) return 0.0f;
+    if (x >= 1.0f) return 1.0f;
+    float lo = 0.0f, hi = 1.0f;
+    for (int i = 0; i < 16; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        if (SampleCubic(x1, x2, mid) < x) lo = mid;
+        else hi = mid;
+    }
+    return std::clamp(SampleCubic(y1, y2, 0.5f * (lo + hi)), 0.0f, 1.0f);
+}
+}
+
+float NovaRangeWeight(int shape, int index, int count, float start, float end, float easeHigh, float easeLow, float smoothness, int mode) {
+    if (count <= 0) return 0.0f;
+    float a = start * (float)count, b = end * (float)count;
+    const float lo = std::min(a, b), hi = std::max(a, b), span = hi - lo;
+    const float x = (float)index;
+    float w = 0.0f;
+    if (shape == kSquare) {
+        w = std::clamp(std::min(hi, x + 1.0f) - std::max(lo, x), 0.0f, 1.0f);
+    } else if (shape == kRampUp || shape == kRampDown) {
+        const float u = span > 1e-6f ? std::clamp((x + 0.5f - lo) / span, 0.0f, 1.0f) : ((x + 0.5f >= hi) ? 1.0f : 0.0f);
+        w = (shape == kRampUp) ? u : (1.0f - u);
+    } else if (span > 1e-6f) {
+        const float u = std::clamp((x + 0.5f - lo) / span, 0.0f, 1.0f);
+        const float tri = u < 0.5f ? 2.0f * u : 2.0f - 2.0f * u;
+        if (shape == kTriangle) w = tri;
+        else if (shape == kRound) w = EvalBezier(0.0f, 0.5f, 0.5f, 1.0f, tri);
+        else w = EvalBezier(0.5f, 0.0f, 0.5f, 1.0f, tri);
+    }
+    const float low = std::clamp(easeLow, -1.0f, 1.0f), high = std::clamp(easeHigh, -1.0f, 1.0f);
+    if (low != 0.0f || high != 0.0f) {
+        w = EvalBezier(std::max(low, 0.0f), std::max(-low, 0.0f), 1.0f - std::max(high, 0.0f), 1.0f + std::min(high, 0.0f), w);
+    }
+    if (shape == kSquare && smoothness < 1.0f) {
+        const float sm = std::max(std::clamp(smoothness, 0.0f, 1.0f), 1e-8f);
+        const float edge = 0.5f - 0.5f * sm;
+        w = (w < edge) ? 0.0f : std::min(1.0f, (w - edge) / sm);
+    }
+    w = std::clamp(w, 0.0f, 1.0f);
+    return mode == 1 ? (1.0f - w) : w;
+}
+
 std::string CountNumbers(const std::string& text, double add, double multiply, int decimals, int separator) {
     CNumbers();
     const char point = separator == 2 ? ',' : '.';

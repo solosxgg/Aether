@@ -16,9 +16,9 @@ class TextEffectsTest {
     @Test fun theTextCategoryHoldsTheTextAnimators() {
         assertEquals("Text", EffectCatalog.Categories["text"])
         val animators = catalog.listed("text").filter { it.shortcut == null }
-        assertEquals(setOf("textprogress", "texttransform", "textrandomizer", "textshake", "fontweight", "textspacing", "textblips", "countupdown", "timecode", "textpath", "ransomnote", "textexplosion"), animators.map { it.key }.toSet())
+        assertEquals(setOf("textprogress", "texttransform", "textrandomizer", "textshake", "fontweight", "textspacing", "textblips", "countupdown", "timecode", "textpath", "ransomnote", "textexplosion", "textanimator"), animators.map { it.key }.toSet())
         assertEquals(listOf("text3d"), catalog.listed("text").mapNotNull { it.shortcut })
-        assertTrue(animators.all { it.native && it.sksl == null && it.since == when (it.key) { "textpath" -> "4.2.0"; "textshake", "textblips", "fontweight" -> "5.0.0"; "textspacing" -> "5.3.2"; "ransomnote", "textexplosion" -> "5.6.3"; else -> "3.0.0" } })
+        assertTrue(animators.all { it.native && it.sksl == null && it.since == when (it.key) { "textpath" -> "4.2.0"; "textshake", "textblips", "fontweight" -> "5.0.0"; "textspacing" -> "5.3.2"; "ransomnote", "textexplosion", "textanimator" -> "5.6.3"; else -> "3.0.0" } })
         assertTrue(listOf("absent.drawingprogress", "absent.stroketaper").all { catalog.find(it)?.native == true })
     }
 
@@ -72,5 +72,38 @@ class TextEffectsTest {
         val anchor = catalog.find("absent.texttransform")!!.params.first { it.id == "anchorTo" }
         assertEquals(listOf("Layer", "Component"), anchor.options)
         assertEquals("1.000000", anchor.default)
+    }
+
+    @Test fun textAnimatorHasNovaAndSignaturePresets() {
+        val animator = catalog.find("absent.textanimator")!!
+        val expected = listOf(
+            "3D Random Spike Tumble In",
+            "Word by Word",
+            "Blur Word by Word",
+            "Fade In",
+            "Slide Up",
+            "Slide Down",
+            "Grow",
+            "Pop",
+            "Typewriter",
+            "Rotate",
+            "Hero",
+            "Lift",
+            "Burst",
+            "Bounce Up",
+            "Bounce Rotate",
+            "Soft Bounce",
+            "Iris",
+        )
+        assertEquals(expected, animator.presets.map { it.name })
+        val spike = animator.instance(animator.presets.first { it.name == "3D Random Spike Tumble In" }, 2000)
+        assertEquals("0.300000", property(spike, "scaleX")["value"])
+        assertEquals("7.000000", property(spike, "scaleY")["value"])
+        assertEquals("35.000000", property(spike, "rotateX")["value"])
+        assertEquals("105.000000", property(spike, "rotateY")["value"])
+        assertEquals("2.000000", property(spike, "blurX")["value"])
+        assertEquals("38.000000", property(spike, "blurY")["value"])
+        assertEquals("0.650000", property(spike, "tintAmount")["value"])
+        assertEquals(listOf(0f to -0.4f, 0.75f to 1f), property(spike, "offset").keyframes.map { it.t to it.v.toFloat() })
     }
 }

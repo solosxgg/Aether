@@ -639,4 +639,92 @@ class NovaImporterTest {
         assertEquals("true", prop("stopMotion"))
         assertEquals("0.200000", prop("interval"))
     }
+
+    @Test fun textAnimatorsAndTextAnimationImportFromNova() {
+        val projectJson = """
+        {
+          "name": "Text Animator Nova Test",
+          "width": 1080,
+          "height": 1920,
+          "fps": 30,
+          "durationUs": 2000000,
+          "backgroundColor": [0, 0, 0, 1],
+          "layers": [
+            {
+              "uuid": "txt-1",
+              "name": "Title",
+              "kind": "text",
+              "startUs": 0,
+              "endUs": 2000000,
+              "transform": {
+                "position": {"kind": "VEC2", "staticValue": [540.0, 960.0], "keys": []},
+                "scale": {"kind": "VEC2", "staticValue": [1.0, 1.0], "keys": []},
+                "rotation": {"kind": "ANGLE", "staticValue": [0.0], "keys": []},
+                "opacity": {"kind": "FLOAT", "staticValue": [1.0], "keys": []}
+              },
+              "content": {
+                "text": "HELLO NOVA",
+                "fontFamily": "Inter",
+                "fontSize": {"kind": "FLOAT", "staticValue": [162.0], "keys": []},
+                "color": {"kind": "COLOR", "staticValue": [1.0, 1.0, 1.0, 1.0], "keys": []},
+                "animadoresDeTexto": [
+                  {
+                    "nome": "Spike",
+                    "ligado": true,
+                    "seletores": [
+                      {
+                        "tipo": "faixa",
+                        "base": "LETRAS",
+                        "unidade": "PORCENTAGEM",
+                        "modo": "SOMAR",
+                        "forma": "RAMPA_SOBE",
+                        "aleatorio": true,
+                        "inicio": {"kind": "FLOAT", "staticValue": [0.0], "keys": []},
+                        "fim": {"kind": "FLOAT", "staticValue": [40.0], "keys": []},
+                        "deslocamento": {"kind": "FLOAT", "staticValue": [0.0], "keys": [
+                          {"timeUs": 0, "value": [-40.0], "easing": {"kind": "bezier", "x1": 0.0, "y1": 0.0, "x2": 0.58, "y2": 1.0}},
+                          {"timeUs": 1500000, "value": [100.0]}
+                        ]},
+                        "facilidadeAlta": {"kind": "FLOAT", "staticValue": [50.0], "keys": []},
+                        "semente": {"kind": "FLOAT", "staticValue": [3.0], "keys": []}
+                      }
+                    ],
+                    "escala": {"kind": "VEC2", "staticValue": [30.0, 700.0], "keys": []},
+                    "rotacaoX": {"kind": "FLOAT", "staticValue": [35.0], "keys": []},
+                    "rotacaoY": {"kind": "FLOAT", "staticValue": [105.0], "keys": []},
+                    "desfoque": {"kind": "VEC2", "staticValue": [2.0, 38.0], "keys": []},
+                    "opacidade": {"kind": "FLOAT", "staticValue": [0.0], "keys": []},
+                    "corDoPreenchimento": {"kind": "COLOR", "staticValue": [0.847, 0.722, 0.416, 1.0], "keys": []}
+                  }
+                ]
+              }
+            }
+          ]
+        }
+        """.trimIndent()
+        val archive = zip(listOf("nova-project" to ByteArray(0), "projeto.json" to projectJson.toByteArray()))
+        val store = ProjectStore(tmp.newFolder())
+        val supported = setOf("absent.textanimator")
+        val importer = Importer(store, exists = { true }, canRun = { it in supported }, hasFont = { true })
+        val report = importer.import { ByteArrayInputStream(archive) }.single()
+        val scene = store.load(report.id)!!.node
+        val textNode = scene.children.first { it.name == "text" }
+        val fx = textNode.children.single { it.name == "effect" && it["id"] == "absent.textanimator" }
+        fun prop(name: String): String? = fx.children.firstOrNull { it["name"] == name }?.get("value")
+        assertEquals("1", prop("shape"))
+        assertEquals("true", prop("randomOrder"))
+        assertEquals("0.300000", prop("scaleX"))
+        assertEquals("7.000000", prop("scaleY"))
+        assertEquals("35.000000", prop("rotateX"))
+        assertEquals("105.000000", prop("rotateY"))
+        assertEquals("2.000000", prop("blurX"))
+        assertEquals("38.000000", prop("blurY"))
+        assertEquals("0.000000", prop("opacity"))
+        assertEquals("1.000000", prop("tintAmount"))
+        val offsetKfs = fx.children.first { it["name"] == "offset" }.children.filter { it.name == "kf" }
+        assertEquals(2, offsetKfs.size)
+        assertEquals("-0.400000", offsetKfs[0]["v"])
+        assertEquals("1.000000", offsetKfs[1]["v"])
+        assertEquals("cubicBezier 0.000000 0.000000 0.580000 1.000000", offsetKfs[1]["e"])
+    }
 }

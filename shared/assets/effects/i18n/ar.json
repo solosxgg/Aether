@@ -10897,6 +10897,181 @@
      "label": "القوة"
     }
    }
+  },
+  "textanimator": {
+   "name": "محرك النص",
+   "description": "يحرك الأحرف أو الكلمات أو الأسطر باستخدام محدد النطاق والدوران ثلاثي الأبعاد والتحجيم المتباين والتمويه الاتجاهي والتباعد والشفافية والتلوين.",
+   "params": {
+    "basedOn": {
+     "label": "مستند إلى",
+     "options": [
+      "الأحرف",
+      "الأحرف بدون مسافات",
+      "الكلمات",
+      "الأسطر"
+     ]
+    },
+    "units": {
+     "label": "الوحدات",
+     "options": [
+      "نسبة مئوية",
+      "فهرس"
+     ]
+    },
+    "start": {
+     "label": "البداية"
+    },
+    "end": {
+     "label": "النهاية"
+    },
+    "offset": {
+     "label": "الإزاحة"
+    },
+    "startIndex": {
+     "label": "البداية"
+    },
+    "endIndex": {
+     "label": "النهاية"
+    },
+    "offsetIndex": {
+     "label": "الإزاحة"
+    },
+    "mode": {
+     "label": "الوضع",
+     "options": [
+      "إضافة",
+      "طرح",
+      "تقاطع",
+      "الحد الأدنى",
+      "الحد الأقصى",
+      "الفرق"
+     ]
+    },
+    "shape": {
+     "label": "الشكل",
+     "options": [
+      "مربع",
+      "تصاعدي",
+      "تنازلي",
+      "مثلث",
+      "دائري",
+      "ناعم"
+     ]
+    },
+    "easeHigh": {
+     "label": "التسارع العلوي"
+    },
+    "easeLow": {
+     "label": "التسارع السفلي"
+    },
+    "smoothness": {
+     "label": "النعومة"
+    },
+    "amount": {
+     "label": "الكمية"
+    },
+    "randomOrder": {
+     "label": "ترتيب عشوائي"
+    },
+    "seed": {
+     "label": "بذرة عشوائية"
+    },
+    "motionCurve": {
+     "label": "نمط الحركة",
+     "options": [
+      "خطي",
+      "تباطؤ تدريجي",
+      "انبثاق مرتد",
+      "ارتداد",
+      "ارتداد ناعم"
+     ]
+    },
+    "positionX": {
+     "label": "الموضع X"
+    },
+    "positionY": {
+     "label": "الموضع Y"
+    },
+    "positionZ": {
+     "label": "الموضع Z"
+    },
+    "anchorX": {
+     "label": "الارتكاز X"
+    },
+    "anchorY": {
+     "label": "الارتكاز Y"
+    },
+    "scaleX": {
+     "label": "الحجم X"
+    },
+    "scaleY": {
+     "label": "الحجم Y"
+    },
+    "rotateX": {
+     "label": "دوران X"
+    },
+    "rotateY": {
+     "label": "دوران Y"
+    },
+    "rotateZ": {
+     "label": "دوران Z"
+    },
+    "skew": {
+     "label": "الإمالة"
+    },
+    "skewAxis": {
+     "label": "محور الإمالة"
+    },
+    "opacity": {
+     "label": "الشفافية"
+    },
+    "blurX": {
+     "label": "تمويه X"
+    },
+    "blurY": {
+     "label": "تمويه Y"
+    },
+    "tracking": {
+     "label": "تتبع الأحرف"
+    },
+    "lineSpacing": {
+     "label": "تباعد الأسطر"
+    },
+    "tintColor": {
+     "label": "صبغة التعبئة"
+    },
+    "tintAmount": {
+     "label": "كمية الصبغة"
+    },
+    "hue": {
+     "label": "درجة اللون"
+    },
+    "saturation": {
+     "label": "تشبع اللون"
+    },
+    "brightness": {
+     "label": "سطوع التعبئة"
+    }
+   },
+   "presets": {
+    "3d-random-spike-tumble-in": "شقلبة شوكية عشوائية 3D",
+    "word-by-word": "كلمة بكلمة",
+    "blur-word-by-word": "تمويه كلمة بكلمة",
+    "fade-in": "تلاشي للداخل",
+    "slide-up": "انزلاق للأعلى",
+    "slide-down": "انزلاق للأسفل",
+    "grow": "توسع",
+    "pop": "انبثاق",
+    "typewriter": "آلة كاتبة",
+    "rotate": "دوران",
+    "hero": "بطل",
+    "lift": "رفع",
+    "burst": "انفجار",
+    "bounce-up": "ارتداد للأعلى",
+    "bounce-rotate": "ارتداد مع دوران",
+    "soft-bounce": "ارتداد ناعم",
+    "iris": "قزحية"
+   }
   }
  }
 }

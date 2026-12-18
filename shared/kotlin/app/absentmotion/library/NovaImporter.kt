@@ -428,6 +428,18 @@ internal object NovaImporter {
                             if (ransomObj != null && convertedEffects.none { it["id"] == "absent.ransomnote" }) {
                                 children += convertRansomNoteEffect(ransomObj, letterSpacingObj, durUs)
                             }
+                            val animatorsArr = content.optJSONArray("animadoresDeTexto")
+                            if (animatorsArr != null && animatorsArr.length() > 0) {
+                                for (ai in 0 until animatorsArr.length()) {
+                                    val animObj = animatorsArr.optJSONObject(ai) ?: continue
+                                    children += convertTextAnimatorEffect(animObj, durUs)
+                                }
+                            } else {
+                                val textAnimObj = content.optJSONObject("textAnimation")
+                                if (textAnimObj != null) {
+                                    children += convertNovaTextAnimationEffect(textAnimObj, (fontSize / 3f).coerceAtLeast(1f), durUs)
+                                }
+                            }
                             val needLineSpacing = abs(lineHeight - 1f) > 1e-4f
                             val needLetterSpacing = ransomObj == null && abs(letterSpacing) > 1e-4f
                             if ((needLetterSpacing || needLineSpacing) &&
@@ -582,6 +594,244 @@ internal object NovaImporter {
                 XmlNode("property", linkedMapOf("name" to "interval", "type" to "float", "value" to formatFloats(floatArrayOf(intervalSec)))),
             ),
         )
+    }
+
+    private fun convertTextAnimatorEffect(anim: JSONObject, durUs: Long): XmlNode {
+        val enabled = anim.optBoolean("ligado", true)
+        val seletores = anim.optJSONArray("seletores")
+        var faixa: JSONObject? = null
+        var anySel: JSONObject? = null
+        if (seletores != null) {
+            for (i in 0 until seletores.length()) {
+                val s = seletores.optJSONObject(i) ?: continue
+                if (anySel == null) anySel = s
+                if (s.optStr("tipo").equals("faixa", ignoreCase = true) || s.has("inicio") || s.has("forma")) {
+                    faixa = s
+                    break
+                }
+            }
+        }
+        val sel = faixa ?: anySel
+        val basedOn = when ((sel?.optStr("base") ?: "LETRAS").uppercase(Locale.ROOT)) {
+            "LETRAS_SEM_ESPACO" -> 1
+            "PALAVRAS" -> 2
+            "LINHAS" -> 3
+            else -> 0
+        }
+        val isIndex = (sel?.optStr("unidade") ?: "PORCENTAGEM").equals("INDICE", ignoreCase = true)
+        val mode = when ((sel?.optStr("modo") ?: "SOMAR").uppercase(Locale.ROOT)) {
+            "SUBTRAIR" -> 1
+            "CRUZAR" -> 2
+            "MINIMO" -> 3
+            "MAXIMO" -> 4
+            "DIFERENCA" -> 5
+            else -> 0
+        }
+        val shape = when ((sel?.optStr("forma") ?: "QUADRADO").uppercase(Locale.ROOT)) {
+            "RAMPA_SOBE" -> 1
+            "RAMPA_DESCE" -> 2
+            "TRIANGULO" -> 3
+            "REDONDO" -> 4
+            "SUAVE" -> 5
+            else -> 0
+        }
+        val randomOrder = sel?.optBoolean("aleatorio", false) ?: false
+
+        val props = ArrayList<XmlNode>()
+        fun addChoice(name: String, value: Int) {
+            props += XmlNode("property", linkedMapOf("name" to name, "type" to "float", "value" to value.toString()))
+        }
+        fun addBool(name: String, value: Boolean) {
+            props += XmlNode("property", linkedMapOf("name" to name, "type" to "bool", "value" to value.toString()))
+        }
+
+        addChoice("basedOn", basedOn)
+        addChoice("units", if (isIndex) 1 else 0)
+        if (isIndex) {
+            props += convertScalarProperty("start", "float", null, durUs, 0f)
+            props += convertScalarProperty("end", "float", null, durUs, 1f)
+            props += convertScalarProperty("offset", "float", null, durUs, 0f)
+            props += convertScalarProperty("startIndex", "float", sel?.optJSONObject("inicio"), durUs, 0f)
+            props += convertScalarProperty("endIndex", "float", sel?.optJSONObject("fim"), durUs, 100f)
+            props += convertScalarProperty("offsetIndex", "float", sel?.optJSONObject("deslocamento"), durUs, 0f)
+        } else {
+            props += convertScalarProperty("start", "float", sel?.optJSONObject("inicio"), durUs, 0f, 0.01f)
+            props += convertScalarProperty("end", "float", sel?.optJSONObject("fim"), durUs, 100f, 0.01f)
+            props += convertScalarProperty("offset", "float", sel?.optJSONObject("deslocamento"), durUs, 0f, 0.01f)
+            props += convertScalarProperty("startIndex", "float", null, durUs, 0f)
+            props += convertScalarProperty("endIndex", "float", null, durUs, 100f)
+            props += convertScalarProperty("offsetIndex", "float", null, durUs, 0f)
+        }
+        addChoice("mode", mode)
+        addChoice("shape", shape)
+        props += convertScalarProperty("easeHigh", "float", sel?.optJSONObject("facilidadeAlta"), durUs, 0f, 0.01f)
+        props += convertScalarProperty("easeLow", "float", sel?.optJSONObject("facilidadeBaixa"), durUs, 0f, 0.01f)
+        props += convertScalarProperty("smoothness", "float", sel?.optJSONObject("suavidade"), durUs, 100f, 0.01f)
+        props += convertScalarProperty("amount", "float", sel?.optJSONObject("quantidade"), durUs, 100f, 0.01f)
+        addBool("randomOrder", randomOrder)
+        props += convertScalarProperty("seed", "float", sel?.optJSONObject("semente"), durUs, 0f)
+        addChoice("motionCurve", 0)
+
+        val posObj = anim.optJSONObject("posicao")
+        props += convertComponentProperty("positionX", posObj, 0, durUs, 0f)
+        props += convertComponentProperty("positionY", posObj, 1, durUs, 0f)
+        val hasPosZ = (posObj?.optJSONArray("staticValue")?.length() ?: 0) >= 3
+        props += if (hasPosZ) convertComponentProperty("positionZ", posObj, 2, durUs, 0f) else convertScalarProperty("positionZ", "float", null, durUs, 0f)
+
+        val anchorObj = anim.optJSONObject("ancora")
+        props += convertComponentProperty("anchorX", anchorObj, 0, durUs, 0f)
+        props += convertComponentProperty("anchorY", anchorObj, 1, durUs, 0f)
+
+        val scaleObj = anim.optJSONObject("escala")
+        props += convertComponentProperty("scaleX", scaleObj, 0, durUs, 100f, 0.01f)
+        props += convertComponentProperty("scaleY", scaleObj, 1, durUs, 100f, 0.01f)
+
+        props += convertScalarProperty("rotateX", "angle", anim.optJSONObject("rotacaoX"), durUs, 0f)
+        props += convertScalarProperty("rotateY", "angle", anim.optJSONObject("rotacaoY"), durUs, 0f)
+        props += convertScalarProperty("rotateZ", "angle", anim.optJSONObject("rotacao"), durUs, 0f)
+        props += convertScalarProperty("skew", "angle", anim.optJSONObject("inclinacao"), durUs, 0f)
+        props += convertScalarProperty("skewAxis", "angle", anim.optJSONObject("eixoDaInclinacao"), durUs, 0f)
+        props += convertScalarProperty("opacity", "float", anim.optJSONObject("opacidade"), durUs, 100f, 0.01f)
+
+        val blurObj = anim.optJSONObject("desfoque")
+        props += convertComponentProperty("blurX", blurObj, 0, durUs, 0f)
+        props += convertComponentProperty("blurY", blurObj, 1, durUs, 0f)
+        props += convertScalarProperty("tracking", "float", anim.optJSONObject("tracking"), durUs, 0f)
+        val spacingObj = anim.optJSONObject("espacamentoDasLinhas")
+        val spacingIdx = if ((spacingObj?.optJSONArray("staticValue")?.length() ?: 0) >= 2) 1 else 0
+        props += convertComponentProperty("lineSpacing", spacingObj, spacingIdx, durUs, 0f)
+
+        val fillColorObj = anim.optJSONObject("corDoPreenchimento")
+        val fillColorNode = convertColorNode("property", fillColorObj, durUs, "#ffffffff")
+        props += fillColorNode.copy(attrs = LinkedHashMap(fillColorNode.attrs).apply {
+            put("name", "tintColor")
+            put("type", "color")
+        })
+        val fillOpacityObj = anim.optJSONObject("opacidadeDoPreenchimento")
+        props += when {
+            fillOpacityObj != null -> convertScalarProperty("tintAmount", "float", fillOpacityObj, durUs, if (fillColorObj != null) 100f else 0f, 0.01f)
+            fillColorObj != null -> convertScalarProperty("tintAmount", "float", null, durUs, 1f)
+            else -> convertScalarProperty("tintAmount", "float", null, durUs, 0f)
+        }
+        props += convertScalarProperty("hue", "angle", anim.optJSONObject("matizDoPreenchimento"), durUs, 0f)
+        props += convertScalarProperty("saturation", "float", anim.optJSONObject("saturacaoDoPreenchimento"), durUs, 0f, 0.01f)
+        props += convertScalarProperty("brightness", "float", anim.optJSONObject("brilhoDoPreenchimento"), durUs, 0f, 0.01f)
+
+        return XmlNode(
+            "effect",
+            linkedMapOf("id" to "absent.textanimator", "hidden" to (!enabled).toString()),
+            props,
+        )
+    }
+
+    private fun convertNovaTextAnimationEffect(ta: JSONObject, textSize: Float, durUs: Long): XmlNode {
+        val kind = ta.optStr("animator").uppercase(Locale.ROOT)
+        val basedOn = when (ta.optStr("unit").uppercase(Locale.ROOT)) {
+            "WORD" -> 2
+            "LINE" -> 3
+            else -> 0
+        }
+        val durationUs = ta.optLong("durationUs", 400_000L).coerceAtLeast(10_000L)
+        val staggerUs = ta.optLong("staggerUs", 60_000L).coerceAtLeast(0L)
+        val delayUs = ta.optLong("delayUs", 0L).coerceAtLeast(0L)
+        val speed = ta.optDouble("velocidade", 1.0).toFloat().coerceIn(0.1f, 8.0f)
+        val extraBlur = ta.optDouble("blur", 0.0).toFloat().coerceAtLeast(0f) * 18f
+
+        val clipSec = durUs.coerceAtLeast(1L) / 1_000_000f
+        val startSec = (delayUs / 1_000_000f) / speed
+        val spanSec = ((durationUs + staggerUs * 6L) / 1_000_000f / speed).coerceIn(0.2f, max(0.2f, clipSec))
+        val t0 = (startSec / clipSec).coerceIn(0f, 0.98f)
+        val t1 = ((startSec + spanSec) / clipSec).coerceIn(t0 + 0.02f, 1f)
+
+        var shape = 1
+        var smoothness = 1f
+        var motionCurve = 0
+        var easeHigh = 0.6f
+        var posY = 0f
+        var scaleX = 1f
+        var scaleY = 1f
+        var rotateZ = 0f
+        var blur = extraBlur
+        when (kind) {
+            "FADE" -> easeHigh = 0.5f
+            "SLIDE_UP" -> posY = 1.2f * textSize
+            "SLIDE_DOWN" -> posY = -1.2f * textSize
+            "SCALE" -> { scaleX = 0f; scaleY = 0f }
+            "POP" -> { scaleX = 0f; scaleY = 0f; motionCurve = 2; easeHigh = 0f }
+            "TYPEWRITER" -> { shape = 0; smoothness = 0f; easeHigh = 0f }
+            "SPIN" -> { scaleX = 0f; scaleY = 0f; rotateZ = 180f }
+            "HERO_REVEAL" -> { scaleX = 0.6f; scaleY = 0.6f; blur += 14f }
+            "RISE" -> { posY = 0.85f * textSize; blur += 18f }
+            "BURST" -> { scaleX = 0.65f; scaleY = 0.65f; posY = 0.15f * textSize; blur += 6f }
+            "BOUNCE_UP" -> { posY = 0.6f * textSize; motionCurve = 3; easeHigh = 0f }
+            "BOUNCE_ROTATE" -> { rotateZ = 35f; motionCurve = 3; easeHigh = 0f }
+            "SOFT_BOUNCE" -> { posY = 0.8f * textSize; motionCurve = 4; easeHigh = 0f }
+            "IRIS" -> { scaleX = 1.4f; scaleY = 1.4f; blur += 12f }
+        }
+
+        val props = ArrayList<XmlNode>()
+        fun addFloat(name: String, v: Float) {
+            props += XmlNode("property", linkedMapOf("name" to name, "type" to "float", "value" to formatFloats(floatArrayOf(v))))
+        }
+        fun addAngle(name: String, v: Float) {
+            props += XmlNode("property", linkedMapOf("name" to name, "type" to "angle", "value" to formatFloats(floatArrayOf(v))))
+        }
+
+        props += XmlNode("property", linkedMapOf("name" to "basedOn", "type" to "float", "value" to basedOn.toString()))
+        props += XmlNode("property", linkedMapOf("name" to "units", "type" to "float", "value" to "0"))
+        if (kind == "TYPEWRITER") {
+            props += XmlNode("property", linkedMapOf("name" to "start", "type" to "float")).withKeyframes(
+                listOf(Keyframe(t0, formatFloats(floatArrayOf(0f))), Keyframe(t1, formatFloats(floatArrayOf(1f)))),
+            )
+            addFloat("end", 1f)
+            addFloat("offset", 0f)
+        } else {
+            val endEase = if (motionCurve == 0) "cubicBezier 0 0 0.58 1" else null
+            addFloat("start", 0f)
+            addFloat("end", 0.5f)
+            props += XmlNode("property", linkedMapOf("name" to "offset", "type" to "float")).withKeyframes(
+                listOf(Keyframe(t0, formatFloats(floatArrayOf(-0.5f))), Keyframe(t1, formatFloats(floatArrayOf(1f)), endEase)),
+            )
+        }
+        props += XmlNode("property", linkedMapOf("name" to "mode", "type" to "float", "value" to "0"))
+        props += XmlNode("property", linkedMapOf("name" to "shape", "type" to "float", "value" to shape.toString()))
+        addFloat("easeHigh", easeHigh)
+        addFloat("easeLow", 0f)
+        addFloat("smoothness", smoothness)
+        addFloat("amount", 1f)
+        props += XmlNode("property", linkedMapOf("name" to "randomOrder", "type" to "bool", "value" to "false"))
+        addFloat("seed", 0f)
+        props += XmlNode("property", linkedMapOf("name" to "motionCurve", "type" to "float", "value" to motionCurve.toString()))
+        addFloat("positionY", posY)
+        addFloat("scaleX", scaleX)
+        addFloat("scaleY", scaleY)
+        addAngle("rotateZ", rotateZ)
+        addFloat("opacity", 0f)
+        addFloat("blurX", blur)
+        addFloat("blurY", blur)
+
+        return XmlNode("effect", linkedMapOf("id" to "absent.textanimator", "hidden" to "false"), props)
+    }
+
+    private fun convertComponentProperty(
+        name: String,
+        paramObj: JSONObject?,
+        idx: Int,
+        durUs: Long,
+        fallback: Float,
+        scale: Float = 1f,
+    ): XmlNode {
+        val keys = parseKeys(paramObj, durUs, 1) { arr ->
+            floatArrayOf(arr.optDouble(idx, fallback.toDouble()).toFloat() * scale)
+        }
+        val staticArr = floatArrayOf(staticFloat(paramObj, idx, fallback) * scale)
+        val base = buildAnimNode("property", keys, staticArr)
+        return base.copy(attrs = LinkedHashMap(base.attrs).apply {
+            val old = remove("value")
+            put("name", name)
+            put("type", "float")
+            if (old != null) put("value", old)
+        })
     }
 
     private fun convertShapeLayer(

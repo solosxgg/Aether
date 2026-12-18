@@ -10897,6 +10897,181 @@
      "label": "Force"
     }
    }
+  },
+  "textanimator": {
+   "name": "Animateur de texte",
+   "description": "Anime caractères, mots ou lignes avec sélecteur de plage, rotation 3D, mise à l’échelle anisotrope, flou directionnel, approche, opacité et teinte.",
+   "params": {
+    "basedOn": {
+     "label": "Basé sur",
+     "options": [
+      "Caractères",
+      "Caractères hors espaces",
+      "Mots",
+      "Lignes"
+     ]
+    },
+    "units": {
+     "label": "Unités",
+     "options": [
+      "Pourcentage",
+      "Index"
+     ]
+    },
+    "start": {
+     "label": "Début"
+    },
+    "end": {
+     "label": "Fin"
+    },
+    "offset": {
+     "label": "Décalage"
+    },
+    "startIndex": {
+     "label": "Début"
+    },
+    "endIndex": {
+     "label": "Fin"
+    },
+    "offsetIndex": {
+     "label": "Décalage"
+    },
+    "mode": {
+     "label": "Mode",
+     "options": [
+      "Ajouter",
+      "Soustraire",
+      "Intersection",
+      "Min",
+      "Max",
+      "Différence"
+     ]
+    },
+    "shape": {
+     "label": "Forme",
+     "options": [
+      "Carré",
+      "Rampe montante",
+      "Rampe descendante",
+      "Triangle",
+      "Arrondi",
+      "Lisse"
+     ]
+    },
+    "easeHigh": {
+     "label": "Lissage haut"
+    },
+    "easeLow": {
+     "label": "Lissage bas"
+    },
+    "smoothness": {
+     "label": "Douceur"
+    },
+    "amount": {
+     "label": "Quantité"
+    },
+    "randomOrder": {
+     "label": "Ordre aléatoire"
+    },
+    "seed": {
+     "label": "Graine aléatoire"
+    },
+    "motionCurve": {
+     "label": "Style de mouvement",
+     "options": [
+      "Linéaire",
+      "Décélération",
+      "Rebond pop",
+      "Rebond",
+      "Rebond doux"
+     ]
+    },
+    "positionX": {
+     "label": "Position X"
+    },
+    "positionY": {
+     "label": "Position Y"
+    },
+    "positionZ": {
+     "label": "Position Z"
+    },
+    "anchorX": {
+     "label": "Ancrage X"
+    },
+    "anchorY": {
+     "label": "Ancrage Y"
+    },
+    "scaleX": {
+     "label": "Échelle X"
+    },
+    "scaleY": {
+     "label": "Échelle Y"
+    },
+    "rotateX": {
+     "label": "Rotation X"
+    },
+    "rotateY": {
+     "label": "Rotation Y"
+    },
+    "rotateZ": {
+     "label": "Rotation Z"
+    },
+    "skew": {
+     "label": "Inclinaison"
+    },
+    "skewAxis": {
+     "label": "Axe d’inclinaison"
+    },
+    "opacity": {
+     "label": "Opacité"
+    },
+    "blurX": {
+     "label": "Flou X"
+    },
+    "blurY": {
+     "label": "Flou Y"
+    },
+    "tracking": {
+     "label": "Approche"
+    },
+    "lineSpacing": {
+     "label": "Interligne"
+    },
+    "tintColor": {
+     "label": "Teinte de remplissage"
+    },
+    "tintAmount": {
+     "label": "Quantité de teinte"
+    },
+    "hue": {
+     "label": "Teinte du fond"
+    },
+    "saturation": {
+     "label": "Saturation du fond"
+    },
+    "brightness": {
+     "label": "Luminosité du fond"
+    }
+   },
+   "presets": {
+    "3d-random-spike-tumble-in": "Entrée 3D pics aléatoires",
+    "word-by-word": "Mot par mot",
+    "blur-word-by-word": "Flou mot par mot",
+    "fade-in": "Fondu d’entrée",
+    "slide-up": "Glisser vers le haut",
+    "slide-down": "Glisser vers le bas",
+    "grow": "Agrandir",
+    "pop": "Pop",
+    "typewriter": "Machine à écrire",
+    "rotate": "Pivoter",
+    "hero": "Héros",
+    "lift": "Élévation",
+    "burst": "Éclat",
+    "bounce-up": "Rebond haut",
+    "bounce-rotate": "Rebond rotatif",
+    "soft-bounce": "Rebond doux",
+    "iris": "Iris"
+   }
   }
  }
 }

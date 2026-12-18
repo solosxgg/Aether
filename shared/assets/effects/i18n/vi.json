@@ -10897,6 +10897,181 @@
      "label": "Cường độ"
     }
    }
+  },
+  "textanimator": {
+   "name": "Text Animator",
+   "description": "Animates characters, words, or lines with a range selector, 3D rotation, anisotropic scaling, directional blur, tracking, opacity, and fill tint.",
+   "params": {
+    "basedOn": {
+     "label": "Thành phần",
+     "options": [
+      "Ký tự",
+      "Ký tự (- )",
+      "Từ",
+      "Dòng"
+     ]
+    },
+    "units": {
+     "label": "Units",
+     "options": [
+      "Percentage",
+      "Index"
+     ]
+    },
+    "start": {
+     "label": "Bắt đầu"
+    },
+    "end": {
+     "label": "Kết thúc"
+    },
+    "offset": {
+     "label": "Pha"
+    },
+    "startIndex": {
+     "label": "Bắt đầu"
+    },
+    "endIndex": {
+     "label": "Kết thúc"
+    },
+    "offsetIndex": {
+     "label": "Pha"
+    },
+    "mode": {
+     "label": "Mode",
+     "options": [
+      "Add",
+      "Subtract",
+      "Intersect",
+      "Min",
+      "Max",
+      "Difference"
+     ]
+    },
+    "shape": {
+     "label": "Hình dạng",
+     "options": [
+      "Vuông",
+      "Mượt",
+      "Tam giác",
+      "Tăng dần",
+      "Giảm dần",
+      "Tròn"
+     ]
+    },
+    "easeHigh": {
+     "label": "Ra mượt"
+    },
+    "easeLow": {
+     "label": "Vào mượt"
+    },
+    "smoothness": {
+     "label": "Độ mượt"
+    },
+    "amount": {
+     "label": "Amount"
+    },
+    "randomOrder": {
+     "label": "Thứ tự ngẫu nhiên"
+    },
+    "seed": {
+     "label": "Hạt giống"
+    },
+    "motionCurve": {
+     "label": "Motion Style",
+     "options": [
+      "Linear",
+      "Ease Out",
+      "Pop Overshoot",
+      "Bounce",
+      "Soft Bounce"
+     ]
+    },
+    "positionX": {
+     "label": "Độ lệch X"
+    },
+    "positionY": {
+     "label": "Độ lệch Y"
+    },
+    "positionZ": {
+     "label": "Độ lệch Z"
+    },
+    "anchorX": {
+     "label": "Điểm neo X"
+    },
+    "anchorY": {
+     "label": "Điểm neo Y"
+    },
+    "scaleX": {
+     "label": "Tỷ lệ X"
+    },
+    "scaleY": {
+     "label": "Tỷ lệ Y"
+    },
+    "rotateX": {
+     "label": "Góc X"
+    },
+    "rotateY": {
+     "label": "Góc Y"
+    },
+    "rotateZ": {
+     "label": "Góc Z"
+    },
+    "skew": {
+     "label": "Skew"
+    },
+    "skewAxis": {
+     "label": "Skew Axis"
+    },
+    "opacity": {
+     "label": "Độ mờ"
+    },
+    "blurX": {
+     "label": "Làm mờ X"
+    },
+    "blurY": {
+     "label": "Làm mờ Y"
+    },
+    "tracking": {
+     "label": "Khoảng cách chữ"
+    },
+    "lineSpacing": {
+     "label": "Khoảng cách dòng"
+    },
+    "tintColor": {
+     "label": "Nhuộm màu"
+    },
+    "tintAmount": {
+     "label": "Tint Amount"
+    },
+    "hue": {
+     "label": "Fill Hue"
+    },
+    "saturation": {
+     "label": "Fill Saturation"
+    },
+    "brightness": {
+     "label": "Fill Brightness"
+    }
+   },
+   "presets": {
+    "3d-random-spike-tumble-in": "3D Random Spike Tumble In",
+    "word-by-word": "Word by Word",
+    "blur-word-by-word": "Blur Word by Word",
+    "fade-in": "Fade In",
+    "slide-up": "Slide Up",
+    "slide-down": "Slide Down",
+    "grow": "Grow",
+    "pop": "Pop",
+    "typewriter": "Typewriter",
+    "rotate": "Rotate",
+    "hero": "Hero",
+    "lift": "Lift",
+    "burst": "Burst",
+    "bounce-up": "Bounce Up",
+    "bounce-rotate": "Bounce Rotate",
+    "soft-bounce": "Soft Bounce",
+    "iris": "Iris"
+   }
   }
  }
 }

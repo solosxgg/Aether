@@ -284,6 +284,20 @@ int main() {
         check(SpaceRows(40, 10, 0, 100) == std::vector<int>{0}, "no spaces keeps the line");
         check(SpaceRows(40, 10.0f / 3, 18, 100) == std::vector<int>{18}, "rounding at the edge still fits");
     }
+    {
+        check(near(NovaRangeWeight(kSquare, 0, 4, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0), 1.0f), "nova square full start");
+        check(near(NovaRangeWeight(kSquare, 3, 4, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0), 1.0f), "nova square full end");
+        check(near(NovaRangeWeight(kSquare, 0, 4, 0.25f, 1.0f, 0.0f, 0.0f, 1.0f, 0), 0.0f), "nova square excludes first");
+        check(near(NovaRangeWeight(kSquare, 0, 4, 0.125f, 1.0f, 0.0f, 0.0f, 0.0f, 0), 0.0f), "nova square hard smoothness");
+        check(near(NovaRangeWeight(kRampUp, 0, 4, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0), 1.0f), "nova ramp up offset -100%");
+        check(near(NovaRangeWeight(kRampUp, 3, 4, 1.0f, 2.0f, 0.0f, 0.0f, 1.0f, 0), 0.0f), "nova ramp up offset +100%");
+        const float triMid = NovaRangeWeight(kTriangle, 2, 5, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0);
+        check(near(triMid, 1.0f), "nova triangle peaks at middle");
+        const float eased = NovaRangeWeight(kRampUp, 1, 4, 0.0f, 1.0f, 0.5f, 0.0f, 1.0f, 0);
+        const float plain = NovaRangeWeight(kRampUp, 1, 4, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0);
+        check(eased > plain && eased < 1.0f, "nova easeHigh lifts weight smoothly");
+        check(near(NovaRangeWeight(kSquare, 0, 4, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1), 0.0f), "nova subtract mode inverts full range");
+    }
     if (failures) return 1;
     printf("textanim: all checks passed\n");
     return 0;

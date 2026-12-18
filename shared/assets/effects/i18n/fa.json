@@ -10897,6 +10897,181 @@
      "label": "شدت"
     }
    }
+  },
+  "textanimator": {
+   "name": "Text Animator",
+   "description": "Animates characters, words, or lines with a range selector, 3D rotation, anisotropic scaling, directional blur, tracking, opacity, and fill tint.",
+   "params": {
+    "basedOn": {
+     "label": "مؤلفه",
+     "options": [
+      "کاراکتر",
+      "کاراکتر (- )",
+      "کلمه",
+      "خط"
+     ]
+    },
+    "units": {
+     "label": "Units",
+     "options": [
+      "Percentage",
+      "Index"
+     ]
+    },
+    "start": {
+     "label": "شروع"
+    },
+    "end": {
+     "label": "پایان"
+    },
+    "offset": {
+     "label": "فاز"
+    },
+    "startIndex": {
+     "label": "شروع"
+    },
+    "endIndex": {
+     "label": "پایان"
+    },
+    "offsetIndex": {
+     "label": "فاز"
+    },
+    "mode": {
+     "label": "Mode",
+     "options": [
+      "Add",
+      "Subtract",
+      "Intersect",
+      "Min",
+      "Max",
+      "Difference"
+     ]
+    },
+    "shape": {
+     "label": "شکل",
+     "options": [
+      "مربع",
+      "نرم",
+      "مثلث",
+      "شیب صعودی",
+      "شیب نزولی",
+      "گرد"
+     ]
+    },
+    "easeHigh": {
+     "label": "نرمی خروج"
+    },
+    "easeLow": {
+     "label": "نرمی ورود"
+    },
+    "smoothness": {
+     "label": "نرمی"
+    },
+    "amount": {
+     "label": "Amount"
+    },
+    "randomOrder": {
+     "label": "ترتیب تصادفی"
+    },
+    "seed": {
+     "label": "دانه"
+    },
+    "motionCurve": {
+     "label": "Motion Style",
+     "options": [
+      "Linear",
+      "Ease Out",
+      "Pop Overshoot",
+      "Bounce",
+      "Soft Bounce"
+     ]
+    },
+    "positionX": {
+     "label": "افست X"
+    },
+    "positionY": {
+     "label": "افست Y"
+    },
+    "positionZ": {
+     "label": "افست Z"
+    },
+    "anchorX": {
+     "label": "لنگر X"
+    },
+    "anchorY": {
+     "label": "لنگر Y"
+    },
+    "scaleX": {
+     "label": "مقیاس X"
+    },
+    "scaleY": {
+     "label": "مقیاس Y"
+    },
+    "rotateX": {
+     "label": "زاویه X"
+    },
+    "rotateY": {
+     "label": "زاویه Y"
+    },
+    "rotateZ": {
+     "label": "زاویه Z"
+    },
+    "skew": {
+     "label": "Skew"
+    },
+    "skewAxis": {
+     "label": "Skew Axis"
+    },
+    "opacity": {
+     "label": "شفافیت"
+    },
+    "blurX": {
+     "label": "بلور X"
+    },
+    "blurY": {
+     "label": "بلور Y"
+    },
+    "tracking": {
+     "label": "فاصله حروف"
+    },
+    "lineSpacing": {
+     "label": "فاصله سطرها"
+    },
+    "tintColor": {
+     "label": "رنگ‌آمیزی"
+    },
+    "tintAmount": {
+     "label": "Tint Amount"
+    },
+    "hue": {
+     "label": "Fill Hue"
+    },
+    "saturation": {
+     "label": "Fill Saturation"
+    },
+    "brightness": {
+     "label": "Fill Brightness"
+    }
+   },
+   "presets": {
+    "3d-random-spike-tumble-in": "3D Random Spike Tumble In",
+    "word-by-word": "Word by Word",
+    "blur-word-by-word": "Blur Word by Word",
+    "fade-in": "Fade In",
+    "slide-up": "Slide Up",
+    "slide-down": "Slide Down",
+    "grow": "Grow",
+    "pop": "Pop",
+    "typewriter": "Typewriter",
+    "rotate": "Rotate",
+    "hero": "Hero",
+    "lift": "Lift",
+    "burst": "Burst",
+    "bounce-up": "Bounce Up",
+    "bounce-rotate": "Bounce Rotate",
+    "soft-bounce": "Soft Bounce",
+    "iris": "Iris"
+   }
   }
  }
 }
