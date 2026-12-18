@@ -26,7 +26,7 @@
     desc="Magic Bullet Looks&#x27; Pop tool: boosts midtone local contrast (or, negative, smooths the image while keeping edges)."
     desc-en="Magic Bullet Looks' Pop tool: boosts midtone local contrast (or, negative, smooths the image while keeping edges)."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="pop2"
     tags="magic bullet,looks,red giant,pop,contraste local,local contrast,clarity,nitidez,detalhe">
 

@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; Lens Vignette tool: a lens&#x27;s edge darkening, protecting the highlights."
     desc-en="Magic Bullet Looks' Lens Vignette tool: a lens's edge darkening, protecting the highlights."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="lenv"
     tags="magic bullet,looks,red giant,lens vignette,vinheta,vignette">
 

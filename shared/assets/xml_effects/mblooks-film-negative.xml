@@ -26,7 +26,7 @@
     desc="Magic Bullet Looks&#x27; Film Negative tool: the color of a motion-picture negative (22 stocks), with temperature, tint, exposure, contrast, saturation, Vintage/Modern and the stock&#x27;s grain."
     desc-en="Magic Bullet Looks' Film Negative tool: the color of a motion-picture negative (22 stocks), with temperature, tint, exposure, contrast, saturation, Vintage/Modern and the stock's grain."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="filn"
     tags="magic bullet,looks,red giant,film,filme,negativo,negative,emulsão,stock,kodak,fuji,grão,grain,vintage,cinema">
 

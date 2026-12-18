@@ -25,7 +25,7 @@
     desc="Magic Bullet Looks&#x27; Grad Exposure tool: exposure in stops falling off along a line, like a graduated filter in front of the lens."
     desc-en="Magic Bullet Looks' Grad Exposure tool: exposure in stops falling off along a line, like a graduated filter in front of the lens."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="grex"
     tags="magic bullet,looks,red giant,grad exposure,gradient,exposição,exposure,degradê,degrade,filtro degradê,graduated filter,nd,céu,stops">
 

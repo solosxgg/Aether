@@ -18,7 +18,7 @@
     desc="Magic Bullet Looks&#x27; Lift-Gamma-Gain tool: the three color wheels (shadows, midtones and highlights) per channel, with strength and exposure compensation."
     desc-en="Magic Bullet Looks' Lift-Gamma-Gain tool: the three color wheels (shadows, midtones and highlights) per channel, with strength and exposure compensation."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="lggn"
     tags="magic bullet,looks,red giant,lift,gamma,gain,color wheels,rodas de cor,sombras,luzes">
 

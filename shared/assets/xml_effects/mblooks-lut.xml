@@ -12,7 +12,7 @@
     desc="Magic Bullet Looks' LUT tool: a 3D color lookup table (.cube / .nlut) applied with adjustable strength."
     desc-en="Magic Bullet Looks' LUT tool: a 3D color lookup table (.cube / .nlut) applied with adjustable strength."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="lutc"
     tags="magic bullet,looks,red giant,lut,cube,nlut,color grading,color table">
 

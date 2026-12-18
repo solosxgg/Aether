@@ -24,7 +24,7 @@
     desc="Magic Bullet Looks&#x27; Telecine Net tool: the image multiplied by its own blur, like a net in front of the lens — softens and darkens, with exposure to compensate."
     desc-en="Magic Bullet Looks' Telecine Net tool: the image multiplied by its own blur, like a net in front of the lens — softens and darkens, with exposure to compensate."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="tele"
     tags="magic bullet,looks,red giant,telecine,net,rede,difusão,diffusion,suavizar,filme,film">
 

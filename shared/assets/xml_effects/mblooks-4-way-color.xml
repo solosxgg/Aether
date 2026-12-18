@@ -26,7 +26,7 @@
     desc="Magic Bullet Looks&#x27; 4-Way Color tool: a color and a saturation for the highlights, midtones and shadows, a Global for all of them, with exposure, contrast and the split between the ranges."
     desc-en="Magic Bullet Looks' 4-Way Color tool: a color and a saturation for the highlights, midtones and shadows, a Global for all of them, with exposure, contrast and the split between the ranges."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="4way"
     tags="magic bullet,looks,red giant,4-way,4 way,four way,color wheels,rodas de cor,cor,sombras,meios-tons,realces,shadows,midtones,highlights">
 

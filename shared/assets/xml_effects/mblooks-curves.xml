@@ -26,7 +26,7 @@
     desc="Magic Bullet Looks&#x27; Curves tool: master and per-channel curves (red, green, blue) with contrast, shadows, midtones, highlights and five points."
     desc-en="Magic Bullet Looks' Curves tool: master and per-channel curves (red, green, blue) with contrast, shadows, midtones, highlights and five points."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="crv2"
     tags="magic bullet,looks,red giant,curves,curvas,curva,contraste,contrast,sombras,shadows,meios-tons,midtones,realces,highlights,rgb">
 

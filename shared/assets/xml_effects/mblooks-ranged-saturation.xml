@@ -27,7 +27,7 @@
     desc="Magic Bullet Looks&#x27; Ranged Saturation tool: one saturation for the shadows, one for the midtones and one for the highlights, with each range&#x27;s threshold."
     desc-en="Magic Bullet Looks' Ranged Saturation tool: one saturation for the shadows, one for the midtones and one for the highlights, with each range's threshold."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="dsat"
     tags="magic bullet,looks,red giant,ranged saturation,saturation,saturação,saturacao,sombras,realces,shadows,highlights,midtones">
 

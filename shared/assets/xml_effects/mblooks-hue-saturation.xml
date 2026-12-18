@@ -24,7 +24,7 @@
     desc="Magic Bullet Looks&#x27; Hue/Saturation tool: rotates the hue of every color and changes the saturation, with adjustable luma weights."
     desc-en="Magic Bullet Looks' Hue/Saturation tool: rotates the hue of every color and changes the saturation, with adjustable luma weights."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="husa"
     tags="magic bullet,looks,red giant,hue,saturation,matiz,saturação,saturacao">
 

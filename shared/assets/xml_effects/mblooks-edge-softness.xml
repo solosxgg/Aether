@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; Edge Softness tool: the image edges blurred gradually, outward from an ellipse."
     desc-en="Magic Bullet Looks' Edge Softness tool: the image edges blurred gradually, outward from an ellipse."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="edgs"
     tags="magic bullet,looks,red giant,edge softness,bordas,desfoque,blur,tilt">
 

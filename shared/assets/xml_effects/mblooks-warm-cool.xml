@@ -23,7 +23,7 @@
     desc="Magic Bullet Looks&#x27; Warm/Cool tool: warms or cools the image and corrects the tint, in linear light."
     desc-en="Magic Bullet Looks' Warm/Cool tool: warms or cools the image and corrects the tint, in linear light."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="wmcl"
     tags="magic bullet,looks,red giant,warm,cool,temperatura,temperature,tint,quente,frio,balanco de branco,white balance">
 

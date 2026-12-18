@@ -22,7 +22,7 @@
     desc="Magic Bullet Looks&#x27; Spot Exposure tool: brightens or darkens (in stops, with a color) only inside a soft-edged elliptical spot."
     desc-en="Magic Bullet Looks' Spot Exposure tool: brightens or darkens (in stops, with a color) only inside a soft-edged elliptical spot."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="spex"
     tags="magic bullet,looks,red giant,spot exposure,exposição,spot,luz,vinheta,clarear,escurecer,stops">
 

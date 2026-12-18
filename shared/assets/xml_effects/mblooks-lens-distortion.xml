@@ -25,7 +25,7 @@
     desc="Magic Bullet Looks&#x27; Lens Distortion tool: a lens&#x27;s barrel or pincushion distortion from the center, with Flatten keeping the middle undistorted."
     desc-en="Magic Bullet Looks' Lens Distortion tool: a lens's barrel or pincushion distortion from the center, with Flatten keeping the middle undistorted."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="lnsd"
     tags="magic bullet,looks,red giant,lens distortion,distorcao,distortion,lente,lens,barril,barrel,almofada,pincushion,olho de peixe,fisheye">
 

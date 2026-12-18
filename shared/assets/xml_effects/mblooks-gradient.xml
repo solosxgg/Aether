@@ -24,7 +24,7 @@
     desc="Magic Bullet Looks&#x27; Gradient tool: a color gradient along a line, like a graduated filter in front of the lens."
     desc-en="Magic Bullet Looks' Gradient tool: a color gradient along a line, like a graduated filter in front of the lens."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="grad"
     tags="magic bullet,looks,red giant,gradient,degradê,degrade,filtro degradê,graduated filter,céu,escurecer,cor">
 

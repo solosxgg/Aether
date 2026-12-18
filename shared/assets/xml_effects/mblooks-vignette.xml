@@ -23,7 +23,7 @@
     desc="Magic Bullet Looks&#x27; Vignette tool: darkens or tints the edges of the image with a color, in a soft-edged ellipse."
     desc-en="Magic Bullet Looks' Vignette tool: darkens or tints the edges of the image with a color, in a soft-edged ellipse."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="vign"
     tags="magic bullet,looks,red giant,vignette,vinheta,bordas,escurecer,elipse,cor">
 

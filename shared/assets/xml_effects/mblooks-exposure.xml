@@ -19,7 +19,7 @@
     desc="Magic Bullet Looks&#x27; Exposure tool: gain in stops, in linear light."
     desc-en="Magic Bullet Looks' Exposure tool: gain in stops, in linear light."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="expo"
     tags="magic bullet,looks,red giant,exposure,exposicao">
 

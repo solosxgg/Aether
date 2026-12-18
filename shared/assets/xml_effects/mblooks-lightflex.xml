@@ -25,7 +25,7 @@
     desc="Magic Bullet Looks&#x27; Lightflex tool: the flash of light in the film box — adds a faint colored light before the exposure and lifts the blacks toward its color."
     desc-en="Magic Bullet Looks' Lightflex tool: the flash of light in the film box — adds a faint colored light before the exposure and lifts the blacks toward its color."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="flex"
     tags="magic bullet,looks,red giant,lightflex,flash,flashing,film,filme,pretos,blacks,lift,fade,desbotar,cor,tint">
 

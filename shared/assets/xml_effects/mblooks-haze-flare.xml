@@ -29,7 +29,7 @@
     desc="Magic Bullet Looks&#x27; Haze/Flare tool: light leaking in from the sides and spreading as a tinted haze across the frame, with reflection and matte box."
     desc-en="Magic Bullet Looks' Haze/Flare tool: light leaking in from the sides and spreading as a tinted haze across the frame, with reflection and matte box."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="haze"
     tags="magic bullet,looks,red giant,haze,flare,névoa,nevoa,vazamento de luz,light leak,glow,brilho">
 

@@ -1,5 +1,7 @@
 #include "gl_xml_fx.h"
 #include "interpolation.h"
+#include "mblooks_math.h"
+#include "text.h"
 #include "xml.h"
 
 #include "include/core/SkAlphaType.h"
@@ -317,6 +319,88 @@ constexpr size_t kMaxTotalProgramEntries = 96;
 constexpr size_t kMaxLut3DCacheBytes = 8u * 1024u * 1024u;
 constexpr size_t kMaxLut3DCacheEntries = 16;
 
+#ifndef GL_R32F
+#define GL_R32F 0x822E
+#endif
+#ifndef GL_RGBA16F
+#define GL_RGBA16F 0x881A
+#endif
+#ifndef GL_RGBA32F
+#define GL_RGBA32F 0x8814
+#endif
+#ifndef GL_RGB32F
+#define GL_RGB32F 0x8815
+#endif
+#ifndef GL_COMPUTE_SHADER
+#define GL_COMPUTE_SHADER 0x91B9
+#endif
+#ifndef GL_WRITE_ONLY
+#define GL_WRITE_ONLY 0x88B9
+#endif
+#ifndef GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+#define GL_SHADER_IMAGE_ACCESS_BARRIER_BIT 0x00000020u
+#endif
+#ifndef GL_TEXTURE_FETCH_BARRIER_BIT
+#define GL_TEXTURE_FETCH_BARRIER_BIT 0x00000008u
+#endif
+
+using PfnGlDispatchCompute = void (GL_APIENTRY *)(GLuint numGroupsX, GLuint numGroupsY, GLuint numGroupsZ);
+using PfnGlBindImageTexture = void (GL_APIENTRY *)(GLuint unit, GLuint texture, GLint level, GLboolean layered, GLint layer, GLenum access, GLenum format);
+using PfnGlMemoryBarrier = void (GL_APIENTRY *)(GLbitfield barriers);
+
+struct MbLooksTex {
+    GLuint tex = 0;
+    GLuint fbo = 0;
+    int w = 0;
+    int h = 0;
+    GLenum fmt = 0;
+    bool inUse = false;
+};
+
+struct MbLooksTex2DSlot {
+    GLuint tex = 0;
+    int w = 0;
+    int h = 0;
+    std::vector<float> data;
+};
+
+struct MbLooksLut3DEntry {
+    GLuint tex = 0;
+    int size = 0;
+};
+
+struct MbLooksState {
+    bool computeProbed = false;
+    bool computeSupported = false;
+    PfnGlDispatchCompute dispatchCompute = nullptr;
+    PfnGlBindImageTexture bindImageTexture = nullptr;
+    PfnGlMemoryBarrier memoryBarrier = nullptr;
+
+    bool glslLoaded = false;
+    std::string meiaGlsl;
+    std::string comumGlsl;
+    std::unordered_map<std::string, GLuint> fragProgs;
+    std::unordered_set<std::string> failedShaders;
+    GLuint gaussComp4 = 0;
+    GLuint gaussComp1 = 0;
+    GLuint gaussSepFrag = 0;
+    GLuint potenciaTex = 0;
+
+    MbLooksTex2DSlot crv2Tex;
+    MbLooksTex2DSlot rhslTex;
+    MbLooksTex2DSlot cstaHslTex;
+    MbLooksTex2DSlot cstaCurvaCTex;
+    MbLooksTex2DSlot cstaCurvasTex;
+    MbLooksTex2DSlot cstaSatEqTex;
+    MbLooksTex2DSlot mjo2CurvasTex;
+    MbLooksTex2DSlot fwayFaixasTex;
+    float cached4WayMid = -1.0f;
+    float cached4WayWidth = -1.0f;
+
+    std::unordered_map<std::string, MbLooksLut3DEntry> lut3D;
+    std::vector<MbLooksTex> pool;
+};
+
 struct Lut3DCacheEntry {
     GLuint tex = 0;
     int size = 0;
@@ -357,6 +441,7 @@ struct GlRunnerState {
     std::unordered_map<std::string, LayerFxCacheEntry> fxCache;
     size_t fxCacheBytes = 0;
     uint64_t fxCacheSeq = 0;
+    MbLooksState mblooks;
 };
 
 std::mutex& StateMapMutex() {
@@ -532,6 +617,51 @@ void EvictIdlePoolToBudget(GlRunnerState& st, size_t maxBytes, size_t maxIdleCou
     }
 }
 
+void ReleaseMbLooksPool(MbLooksState& mb) {
+    for (auto& t : mb.pool) {
+        if (t.fbo != 0) glDeleteFramebuffers(1, &t.fbo);
+        if (t.tex != 0) glDeleteTextures(1, &t.tex);
+    }
+    mb.pool.clear();
+}
+
+void DestroyMbLooksState(MbLooksState& mb, bool purgePrograms) {
+    ReleaseMbLooksPool(mb);
+    if (!purgePrograms) return;
+    for (auto& kv : mb.fragProgs) {
+        if (kv.second != 0) glDeleteProgram(kv.second);
+    }
+    mb.fragProgs.clear();
+    mb.failedShaders.clear();
+    mb.glslLoaded = false;
+    mb.meiaGlsl.clear();
+    mb.comumGlsl.clear();
+    if (mb.gaussComp4 != 0) { glDeleteProgram(mb.gaussComp4); mb.gaussComp4 = 0; }
+    if (mb.gaussComp1 != 0) { glDeleteProgram(mb.gaussComp1); mb.gaussComp1 = 0; }
+    if (mb.gaussSepFrag != 0) { glDeleteProgram(mb.gaussSepFrag); mb.gaussSepFrag = 0; }
+    if (mb.potenciaTex != 0) { glDeleteTextures(1, &mb.potenciaTex); mb.potenciaTex = 0; }
+    auto delSlot = [](MbLooksTex2DSlot& s) {
+        if (s.tex != 0) { glDeleteTextures(1, &s.tex); s.tex = 0; }
+        s.w = 0;
+        s.h = 0;
+        s.data.clear();
+    };
+    delSlot(mb.crv2Tex);
+    delSlot(mb.rhslTex);
+    delSlot(mb.cstaHslTex);
+    delSlot(mb.cstaCurvaCTex);
+    delSlot(mb.cstaCurvasTex);
+    delSlot(mb.cstaSatEqTex);
+    delSlot(mb.mjo2CurvasTex);
+    delSlot(mb.fwayFaixasTex);
+    mb.cached4WayMid = -1.0f;
+    mb.cached4WayWidth = -1.0f;
+    for (auto& kv : mb.lut3D) {
+        if (kv.second.tex != 0) glDeleteTextures(1, &kv.second.tex);
+    }
+    mb.lut3D.clear();
+}
+
 void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
     std::lock_guard<std::mutex> lock(st.mutex);
     for (auto it = st.pool.begin(); it != st.pool.end();) {
@@ -570,6 +700,7 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
         st.lut3DCache.clear();
         st.lut3DCacheBytes = 0;
     }
+    DestroyMbLooksState(st.mblooks, purgePrograms);
     glReleaseShaderCompiler();
 }
 
@@ -617,6 +748,7 @@ void DestroyStateResources(GlRunnerState& st) {
     if (st.lutFallback3DTex != 0) { glDeleteTextures(1, &st.lutFallback3DTex); st.lutFallback3DTex = 0; }
     if (st.mrtFbo != 0) { glDeleteFramebuffers(1, &st.mrtFbo); st.mrtFbo = 0; }
     if (st.vao != 0) { glDeleteVertexArrays(1, &st.vao); st.vao = 0; }
+    DestroyMbLooksState(st.mblooks, true);
     glReleaseShaderCompiler();
 }
 
@@ -2495,6 +2627,8 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
 
     auto def = std::make_shared<GlXmlEffectDef>();
     def->id = id;
+    if (const char* stg = root.attr("stage"); stg && *stg) def->stage = stg;
+    if (const char* lk = root.attr("looks"); lk && *lk) def->looksCode = lk;
     def->shaderBody = orderedShaders[0];
     def->hasPerPassShaders = (orderedShaders.size() > 1);
     if (const XmlNode* iterNode = FindChild(root, "iterations")) {
@@ -3861,7 +3995,7 @@ void EvictLut3DCacheIfNeeded(GlRunnerState& st) {
     }
 }
 
-bool ParseNlutBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector<uint8_t>& outRgba) {
+bool ParseNlutBytesFloat(const std::vector<uint8_t>& bytes, int& outSize, std::vector<float>& outRgb) {
     if (bytes.size() < 44 || std::memcmp(bytes.data(), "NLUT", 4) != 0) return false;
     const uint32_t dims = ReadU32LE(bytes.data() + 8);
     const uint32_t size = ReadU32LE(bytes.data() + 12);
@@ -3875,22 +4009,20 @@ bool ParseNlutBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector
         if (!std::isfinite(domMin[c])) domMin[c] = 0.0f;
         if (!std::isfinite(domMax[c]) || domMax[c] <= domMin[c]) domMax[c] = domMin[c] + 1.0f;
     }
-    outRgba.resize(totalEntries * 4);
+    outRgb.resize(totalEntries * 3);
     const uint8_t* ptr = bytes.data() + 44;
     for (size_t i = 0; i < totalEntries; ++i) {
         for (int c = 0; c < 3; ++c) {
             float v = ReadF32LE(ptr + (i * 3 + static_cast<size_t>(c)) * 4);
             if (!std::isfinite(v)) v = 0.0f;
-            const float norm = std::clamp((v - domMin[c]) / (domMax[c] - domMin[c]), 0.0f, 1.0f);
-            outRgba[i * 4 + static_cast<size_t>(c)] = static_cast<uint8_t>(std::lround(norm * 255.0f));
+            outRgb[i * 3 + static_cast<size_t>(c)] = (v - domMin[c]) / (domMax[c] - domMin[c]);
         }
-        outRgba[i * 4 + 3] = 255;
     }
     outSize = static_cast<int>(size);
     return true;
 }
 
-bool ParseCubeBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector<uint8_t>& outRgba) {
+bool ParseCubeBytesFloat(const std::vector<uint8_t>& bytes, int& outSize, std::vector<float>& outRgb) {
     std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     int lutSize = 0;
     float domMin[3] = {0.0f, 0.0f, 0.0f};
@@ -3952,15 +4084,39 @@ bool ParseCubeBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector
     for (int c = 0; c < 3; ++c) {
         if (domMax[c] <= domMin[c]) domMax[c] = domMin[c] + 1.0f;
     }
+    outRgb.resize(totalEntries * 3);
+    for (size_t i = 0; i < totalEntries; ++i) {
+        for (int c = 0; c < 3; ++c) {
+            outRgb[i * 3 + static_cast<size_t>(c)] = (values[i * 3 + static_cast<size_t>(c)] - domMin[c]) / (domMax[c] - domMin[c]);
+        }
+    }
+    outSize = lutSize;
+    return true;
+}
+
+void RgbFloatToRgba8(const std::vector<float>& rgb, std::vector<uint8_t>& outRgba) {
+    const size_t totalEntries = rgb.size() / 3;
     outRgba.resize(totalEntries * 4);
     for (size_t i = 0; i < totalEntries; ++i) {
         for (int c = 0; c < 3; ++c) {
-            const float norm = std::clamp((values[i * 3 + static_cast<size_t>(c)] - domMin[c]) / (domMax[c] - domMin[c]), 0.0f, 1.0f);
+            const float norm = std::clamp(rgb[i * 3 + static_cast<size_t>(c)], 0.0f, 1.0f);
             outRgba[i * 4 + static_cast<size_t>(c)] = static_cast<uint8_t>(std::lround(norm * 255.0f));
         }
         outRgba[i * 4 + 3] = 255;
     }
-    outSize = lutSize;
+}
+
+bool ParseNlutBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector<uint8_t>& outRgba) {
+    std::vector<float> rgb;
+    if (!ParseNlutBytesFloat(bytes, outSize, rgb)) return false;
+    RgbFloatToRgba8(rgb, outRgba);
+    return true;
+}
+
+bool ParseCubeBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector<uint8_t>& outRgba) {
+    std::vector<float> rgb;
+    if (!ParseCubeBytesFloat(bytes, outSize, rgb)) return false;
+    RgbFloatToRgba8(rgb, outRgba);
     return true;
 }
 
@@ -4016,6 +4172,1559 @@ GLuint GetOrLoadLut3D(GlRunnerState& st, const std::string& rawPath) {
     st.lut3DCacheBytes += entry.byteSize;
     st.lut3DCache[path] = entry;
     return tex;
+}
+
+static const char* const kMbLooksSepGaussBody = R"(
+uniform ivec2 uEixo;
+uniform float uSigma;
+uniform int uCanais;
+out vec4 fragColor;
+
+float mbFinite(float v) {
+    return (floatBitsToUint(v) & 0x7F800000u) == 0x7F800000u ? 0.0 : v;
+}
+
+vec4 mbFinite4(vec4 v) {
+    return vec4(mbFinite(v.x), mbFinite(v.y), mbFinite(v.z), mbFinite(v.w));
+}
+
+void main() {
+    ivec2 p = pxMemoria();
+    float s = max(uSigma, 0.1);
+    int r = min(48, max(1, int(ceil(s * 3.0))));
+    float invTwoS2 = -0.5 / (s * s);
+    vec4 acc = vec4(0.0);
+    float wsum = 0.0;
+    for (int k = -r; k <= r; ++k) {
+        ivec2 q = clamp(p + uEixo * k, ivec2(0), uTamanho - 1);
+        vec4 v = mbFinite4(texelFetch(uEntrada, q, 0));
+        float w = exp(float(k * k) * invTwoS2);
+        acc += v * w;
+        wsum += w;
+    }
+    vec4 res = acc / max(wsum, 1e-6);
+    if (uCanais == 1) {
+        float lum = meiaPerto(res.r);
+        fragColor = vec4(lum, lum, lum, 1.0);
+    } else {
+        fragColor = vec4(meiaPerto(res.r), meiaPerto(res.g), meiaPerto(res.b), meiaPerto(res.a));
+    }
+}
+)";
+
+void ProbeMbLooksCompute(MbLooksState& mb) {
+    if (mb.computeProbed) return;
+    mb.computeProbed = true;
+    GLint maj = 0;
+    GLint minv = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &maj);
+    glGetIntegerv(GL_MINOR_VERSION, &minv);
+    if (maj > 3 || (maj == 3 && minv >= 1)) {
+        mb.dispatchCompute = reinterpret_cast<PfnGlDispatchCompute>(eglGetProcAddress("glDispatchCompute"));
+        mb.bindImageTexture = reinterpret_cast<PfnGlBindImageTexture>(eglGetProcAddress("glBindImageTexture"));
+        mb.memoryBarrier = reinterpret_cast<PfnGlMemoryBarrier>(eglGetProcAddress("glMemoryBarrier"));
+        mb.computeSupported = (mb.dispatchCompute != nullptr && mb.bindImageTexture != nullptr && mb.memoryBarrier != nullptr);
+    }
+}
+
+bool EnsureMbLooksHeaders(MbLooksState& mb) {
+    if (mb.glslLoaded) return true;
+    if (!ReadAssetText("mblooks/meia.glsl", mb.meiaGlsl)) return false;
+    if (!ReadAssetText("mblooks/comum.glsl", mb.comumGlsl)) return false;
+    mb.glslLoaded = true;
+    return true;
+}
+
+GLuint GetMbLooksFragProg(MbLooksState& mb, const std::string& filename) {
+    auto it = mb.fragProgs.find(filename);
+    if (it != mb.fragProgs.end()) return it->second;
+    if (mb.failedShaders.count(filename)) return 0;
+    if (!EnsureMbLooksHeaders(mb)) return 0;
+    std::string fragBody;
+    if (!ReadAssetText("mblooks/" + filename, fragBody)) {
+        mb.failedShaders.insert(filename);
+        return 0;
+    }
+    const std::string fullSrc = "#version 300 es\n" + mb.meiaGlsl + "\n" + mb.comumGlsl + "\n" + fragBody;
+    const std::string label = "mblooks/" + filename;
+    GLuint prog = LinkProgram(kFullscreenVert, fullSrc.c_str(), label.c_str());
+    if (prog == 0) {
+        mb.failedShaders.insert(filename);
+        return 0;
+    }
+    mb.fragProgs[filename] = prog;
+    return prog;
+}
+
+GLuint GetMbLooksComputeProg(MbLooksState& mb, int canais) {
+    ProbeMbLooksCompute(mb);
+    if (!mb.computeSupported) return 0;
+    GLuint& slot = (canais == 1) ? mb.gaussComp1 : mb.gaussComp4;
+    if (slot != 0) return slot;
+    const std::string failKey = std::string("gauss.comp#") + std::to_string(canais);
+    if (mb.failedShaders.count(failKey)) return 0;
+    if (!EnsureMbLooksHeaders(mb)) return 0;
+    std::string compBody;
+    if (!ReadAssetText("mblooks/gauss.comp", compBody)) {
+        mb.failedShaders.insert(failKey);
+        return 0;
+    }
+    const std::string fullSrc = "#version 310 es\n#define CANAIS " + std::to_string(canais) + "\n" +
+                                mb.meiaGlsl + "\n" + compBody;
+    GLuint cs = CompileShader(GL_COMPUTE_SHADER, fullSrc.c_str(), failKey.c_str());
+    if (cs == 0) {
+        mb.failedShaders.insert(failKey);
+        return 0;
+    }
+    GLuint prog = glCreateProgram();
+    if (prog == 0) {
+        glDeleteShader(cs);
+        mb.failedShaders.insert(failKey);
+        return 0;
+    }
+    glAttachShader(prog, cs);
+    glLinkProgram(prog);
+    glDetachShader(prog, cs);
+    glDeleteShader(cs);
+    GLint ok = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        glDeleteProgram(prog);
+        mb.failedShaders.insert(failKey);
+        return 0;
+    }
+    slot = prog;
+    return prog;
+}
+
+GLuint GetMbLooksSepGaussProg(MbLooksState& mb) {
+    if (mb.gaussSepFrag != 0) return mb.gaussSepFrag;
+    if (mb.failedShaders.count("gauss_sep_frag")) return 0;
+    if (!EnsureMbLooksHeaders(mb)) return 0;
+    const std::string fullSrc = "#version 300 es\n" + mb.meiaGlsl + "\n" + mb.comumGlsl + "\n" + kMbLooksSepGaussBody;
+    GLuint prog = LinkProgram(kFullscreenVert, fullSrc.c_str(), "mblooks/gauss_sep");
+    if (prog == 0) {
+        mb.failedShaders.insert("gauss_sep_frag");
+        return 0;
+    }
+    mb.gaussSepFrag = prog;
+    return prog;
+}
+
+MbLooksTex* AcquireMbLooksTex(MbLooksState& mb, int w, int h, GLenum fmt) {
+    for (auto& t : mb.pool) {
+        if (!t.inUse && t.w == w && t.h == h && t.fmt == fmt) {
+            t.inUse = true;
+            return &t;
+        }
+    }
+    if (mb.pool.size() >= 24) {
+        for (size_t i = 0; i < mb.pool.size(); ++i) {
+            if (!mb.pool[i].inUse) {
+                if (mb.pool[i].fbo != 0) glDeleteFramebuffers(1, &mb.pool[i].fbo);
+                if (mb.pool[i].tex != 0) glDeleteTextures(1, &mb.pool[i].tex);
+                mb.pool.erase(mb.pool.begin() + static_cast<std::ptrdiff_t>(i));
+                break;
+            }
+        }
+    }
+    MbLooksTex item;
+    item.w = w;
+    item.h = h;
+    item.fmt = fmt;
+    item.inUse = true;
+    glGenTextures(1, &item.tex);
+    if (item.tex == 0) return nullptr;
+    glBindTexture(GL_TEXTURE_2D, item.tex);
+    while (glGetError() != GL_NO_ERROR) {}
+    glTexStorage2D(GL_TEXTURE_2D, 1, fmt, w, h);
+    if (glGetError() != GL_NO_ERROR) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glDeleteTextures(1, &item.tex);
+        return nullptr;
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    if (fmt != GL_R32F) {
+        glGenFramebuffers(1, &item.fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, item.fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, item.tex, 0);
+        const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glDeleteFramebuffers(1, &item.fbo);
+            glDeleteTextures(1, &item.tex);
+            return nullptr;
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    mb.pool.push_back(item);
+    return &mb.pool.back();
+}
+
+void ReleaseMbLooksTex(MbLooksTex* t) {
+    if (t) t->inUse = false;
+}
+
+GLuint UpdateMbLooks2DTex(MbLooksTex2DSlot& slot, int w, int h, const std::vector<float>& data) {
+    if (w <= 0 || h <= 0 || data.size() < static_cast<size_t>(w) * static_cast<size_t>(h) * 4u) {
+        return 0;
+    }
+    const bool sameContent = (slot.tex != 0 && slot.w == w && slot.h == h && slot.data == data);
+    if (sameContent) return slot.tex;
+
+    if (slot.tex == 0) {
+        glGenTextures(1, &slot.tex);
+        if (slot.tex == 0) return 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, slot.tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, w, h, 0, GL_RGBA, GL_FLOAT, data.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    slot.w = w;
+    slot.h = h;
+    slot.data = data;
+    return slot.tex;
+}
+
+GLuint GetMbLooksPotenciaTex(MbLooksState& mb) {
+    if (mb.potenciaTex != 0) return mb.potenciaTex;
+    const std::vector<float> table = mblooks::BuildPotenciaTable();
+    glGenTextures(1, &mb.potenciaTex);
+    if (mb.potenciaTex == 0) return 0;
+    glBindTexture(GL_TEXTURE_2D, mb.potenciaTex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 128, 248, 0, GL_RGBA, GL_FLOAT, table.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return mb.potenciaTex;
+}
+
+bool LoadMbLooksBinaryLut(const std::string& relPath, bool isSignedInt16, std::vector<float>& outRgb, int& outSize) {
+    std::vector<uint8_t> bytes;
+    if (!ReadAssetBytes(relPath, bytes)) return false;
+    constexpr size_t kN = 32;
+    constexpr size_t kCount = kN * kN * kN * 3;
+    if (bytes.size() < kCount * 2) return false;
+    outRgb.resize(kCount);
+    for (size_t i = 0; i < kCount; ++i) {
+        const uint16_t raw = static_cast<uint16_t>(
+            static_cast<uint16_t>(bytes[i * 2]) |
+            static_cast<uint16_t>(static_cast<uint16_t>(bytes[i * 2 + 1]) << 8));
+        if (isSignedInt16) {
+            const int16_t s = static_cast<int16_t>(raw);
+            outRgb[i] = static_cast<float>(static_cast<double>(s) / 10000.0);
+        } else {
+            outRgb[i] = static_cast<float>(static_cast<double>(raw) / 10000.0);
+        }
+    }
+    outSize = static_cast<int>(kN);
+    return true;
+}
+
+MbLooksLut3DEntry GetOrLoadMbLooksLut3D(MbLooksState& mb, const std::string& key) {
+    if (key.empty()) return {};
+    auto it = mb.lut3D.find(key);
+    if (it != mb.lut3D.end()) return it->second;
+
+    int lutSize = 0;
+    std::vector<float> rgb;
+    if (key.rfind("filn:", 0) == 0) {
+        if (!LoadMbLooksBinaryLut("mblooks/filn/" + key.substr(5) + ".lut", false, rgb, lutSize)) {
+            return {};
+        }
+    } else if (key.rfind("filp:", 0) == 0) {
+        if (!LoadMbLooksBinaryLut("mblooks/filp/" + key.substr(5) + ".lut", true, rgb, lutSize)) {
+            return {};
+        }
+    } else {
+        std::string path = key;
+        if (path.rfind("file://", 0) == 0) path = path.substr(7);
+        std::vector<uint8_t> bytes;
+        struct stat sb{};
+        if (stat(path.c_str(), &sb) == 0 && S_ISREG(sb.st_mode) && sb.st_size >= 16 && sb.st_size <= 16 * 1024 * 1024) {
+            std::ifstream ifs(path, std::ios::binary);
+            if (ifs.is_open()) {
+                bytes.resize(static_cast<size_t>(sb.st_size));
+                if (!ifs.read(reinterpret_cast<char*>(bytes.data()), sb.st_size)) bytes.clear();
+            }
+        }
+        if (bytes.empty()) {
+            ReadAssetBytes(path, bytes);
+        }
+        if (bytes.empty() || (!ParseNlutBytesFloat(bytes, lutSize, rgb) && !ParseCubeBytesFloat(bytes, lutSize, rgb))) {
+            return {};
+        }
+    }
+
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    if (tex == 0) return {};
+    glBindTexture(GL_TEXTURE_3D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_RGB32F, lutSize, lutSize, lutSize, 0, GL_RGB, GL_FLOAT, rgb.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glBindTexture(GL_TEXTURE_3D, 0);
+
+    MbLooksLut3DEntry entry{tex, lutSize};
+    mb.lut3D[key] = entry;
+    return entry;
+}
+
+void BindTexUnit2D(int unit, GLuint tex) {
+    glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
+void UnbindTexUnits(int maxUnit) {
+    for (int u = maxUnit; u >= 0; --u) {
+        glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(u));
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindTexture(GL_TEXTURE_3D, 0);
+    }
+}
+
+void SetUniform1i(GLuint prog, const char* name, int v) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform1i(loc, v);
+}
+
+void SetUniform2i(GLuint prog, const char* name, int a, int b) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform2i(loc, a, b);
+}
+
+void SetUniform1f(GLuint prog, const char* name, float a) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform1f(loc, a);
+}
+
+void SetUniform2f(GLuint prog, const char* name, float a, float b) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform2f(loc, a, b);
+}
+
+void SetUniform3f(GLuint prog, const char* name, float a, float b, float c) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform3f(loc, a, b, c);
+}
+
+void SetUniform4f(GLuint prog, const char* name, float a, float b, float c, float d) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform4f(loc, a, b, c, d);
+}
+
+template <typename Fn>
+bool RunMbLooksPassToFbo(
+    GlRunnerState& st,
+    GLuint prog,
+    GLuint dstFbo,
+    int w,
+    int h,
+    const std::vector<std::pair<const char*, GLuint>>& tex2Ds,
+    Fn&& setUniforms) {
+    if (prog == 0 || dstFbo == 0) return false;
+    glUseProgram(prog);
+    int unit = 0;
+    for (const auto& kv : tex2Ds) {
+        BindTexUnit2D(unit, kv.second);
+        SetUniform1i(prog, kv.first, unit);
+        ++unit;
+    }
+    SetUniform2i(prog, "uTamanho", w, h);
+    SetUniform1i(prog, "uDePe", 1);
+    setUniforms(prog, unit);
+    glDisable(GL_BLEND);
+    DrawFullscreen(dstFbo, w, h, st.vao);
+    glUseProgram(0);
+    UnbindTexUnits(unit + 4);
+    return true;
+}
+
+template <typename Fn>
+MbLooksTex* RunMbLooksFragPass(
+    GlRunnerState& st,
+    const std::string& fragFile,
+    int w,
+    int h,
+    const std::vector<std::pair<const char*, GLuint>>& tex2Ds,
+    Fn&& setUniforms) {
+    GLuint prog = GetMbLooksFragProg(st.mblooks, fragFile);
+    if (prog == 0) return nullptr;
+    MbLooksTex* out = AcquireMbLooksTex(st.mblooks, w, h, GL_RGBA16F);
+    if (!out) return nullptr;
+    if (!RunMbLooksPassToFbo(st, prog, out->fbo, w, h, tex2Ds, std::forward<Fn>(setUniforms))) {
+        ReleaseMbLooksTex(out);
+        return nullptr;
+    }
+    return out;
+}
+
+MbLooksTex* RunMbLooksGaussBlur(
+    GlRunnerState& st,
+    GLuint inputTex,
+    int w,
+    int h,
+    float sigma,
+    int canais,
+    bool soLinhas) {
+    MbLooksState& mb = st.mblooks;
+    GLuint compProg = GetMbLooksComputeProg(mb, canais);
+    if (compProg != 0 && mb.computeSupported) {
+        const GLenum outFmt = (canais == 1) ? GL_R32F : GL_RGBA16F;
+        MbLooksTex* ida = AcquireMbLooksTex(mb, w, h, outFmt);
+        MbLooksTex* hor = AcquireMbLooksTex(mb, w, h, outFmt);
+        MbLooksTex* dst = soLinhas ? nullptr : AcquireMbLooksTex(mb, w, h, outFmt);
+        if (ida && hor && (soLinhas || dst)) {
+            const mblooks::GaussParams g = mblooks::CalcGauss(static_cast<double>(sigma));
+            glUseProgram(compProg);
+            SetUniform2i(compProg, "uTamanho", w, h);
+            SetUniform1i(compProg, "uDePe", 1);
+            SetUniform1i(compProg, "uPrimeira", 0);
+            SetUniform1f(compProg, "uA0", g.a0);
+            SetUniform1f(compProg, "uA1", g.a1);
+            SetUniform1f(compProg, "uA2", g.a2);
+            SetUniform1f(compProg, "uA3", g.a3);
+            SetUniform1f(compProg, "uB1", g.b1);
+            SetUniform1f(compProg, "uB2", g.b2);
+            SetUniform1f(compProg, "uCoefP", g.coefP);
+            SetUniform1f(compProg, "uCoefN", g.coefN);
+
+            const GLuint groupsRow = static_cast<GLuint>((h + 63) / 64);
+            const GLuint groupsCol = static_cast<GLuint>((w + 63) / 64);
+
+            // Horizontal forward (rows)
+            BindTexUnit2D(0, inputTex);
+            SetUniform1i(compProg, "uEntrada", 0);
+            SetUniform1i(compProg, "uLinhas", 1);
+            SetUniform1i(compProg, "uVolta", 0);
+            mb.bindImageTexture(0, ida->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
+            mb.dispatchCompute(groupsRow, 1, 1);
+            mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+            // Horizontal backward (rows)
+            BindTexUnit2D(1, ida->tex);
+            SetUniform1i(compProg, "uIda", 1);
+            SetUniform1i(compProg, "uVolta", 1);
+            mb.bindImageTexture(0, hor->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
+            mb.dispatchCompute(groupsRow, 1, 1);
+            mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+            MbLooksTex* result = hor;
+            if (!soLinhas) {
+                // Vertical forward (columns)
+                BindTexUnit2D(0, hor->tex);
+                SetUniform1i(compProg, "uEntrada", 0);
+                SetUniform1i(compProg, "uLinhas", 0);
+                SetUniform1i(compProg, "uVolta", 0);
+                mb.bindImageTexture(0, ida->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
+                mb.dispatchCompute(groupsCol, 1, 1);
+                mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+                // Vertical backward (columns)
+                BindTexUnit2D(1, ida->tex);
+                SetUniform1i(compProg, "uIda", 1);
+                SetUniform1i(compProg, "uVolta", 1);
+                mb.bindImageTexture(0, dst->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
+                mb.dispatchCompute(groupsCol, 1, 1);
+                mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
+                ReleaseMbLooksTex(hor);
+                result = dst;
+            }
+            mb.bindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
+            glUseProgram(0);
+            UnbindTexUnits(1);
+            ReleaseMbLooksTex(ida);
+            return result;
+        }
+        ReleaseMbLooksTex(ida);
+        ReleaseMbLooksTex(hor);
+        ReleaseMbLooksTex(dst);
+    }
+
+    // GLES 3.0 separable fragment fallback (+ optional downsample when sigma is large)
+    GLuint sepProg = GetMbLooksSepGaussProg(mb);
+    if (sepProg == 0) return nullptr;
+
+    int factor = 1;
+    for (int f : {8, 4, 2}) {
+        const int rw = (w + f - 1) / f;
+        const int rh = soLinhas ? h : ((h + f - 1) / f);
+        if (sigma / static_cast<float>(f) >= 4.0f && rw >= 16 && rh >= 16) {
+            factor = f;
+            break;
+        }
+    }
+
+    const int fx = factor;
+    const int fy = soLinhas ? 1 : factor;
+    const int rw = (factor > 1) ? std::max(1, (w + fx - 1) / fx) : w;
+    const int rh = (factor > 1) ? std::max(1, (h + fy - 1) / fy) : h;
+    const float effSigma = sigma / static_cast<float>(factor);
+
+    MbLooksTex* reduced = nullptr;
+    GLuint srcTex = inputTex;
+    if (factor > 1) {
+        reduced = RunMbLooksFragPass(st, "blurreduz.frag", rw, rh, {{"uEntrada", inputTex}},
+                                     [&](GLuint p, int&) {
+                                         SetUniform2i(p, "uFator", fx, fy);
+                                         SetUniform2i(p, "uTamanhoCheio", w, h);
+                                     });
+        if (!reduced) return nullptr;
+        srcTex = reduced->tex;
+    }
+
+    MbLooksTex* hor = AcquireMbLooksTex(mb, rw, rh, GL_RGBA16F);
+    if (!hor) {
+        ReleaseMbLooksTex(reduced);
+        return nullptr;
+    }
+    if (!RunMbLooksPassToFbo(st, sepProg, hor->fbo, rw, rh, {{"uEntrada", srcTex}},
+                             [&](GLuint p, int&) {
+                                 SetUniform2i(p, "uEixo", 1, 0);
+                                 SetUniform1f(p, "uSigma", effSigma);
+                                 SetUniform1i(p, "uCanais", canais);
+                             })) {
+        ReleaseMbLooksTex(reduced);
+        ReleaseMbLooksTex(hor);
+        return nullptr;
+    }
+    ReleaseMbLooksTex(reduced);
+
+    MbLooksTex* blurSmall = hor;
+    if (!soLinhas) {
+        MbLooksTex* ver = AcquireMbLooksTex(mb, rw, rh, GL_RGBA16F);
+        if (!ver) {
+            ReleaseMbLooksTex(hor);
+            return nullptr;
+        }
+        if (!RunMbLooksPassToFbo(st, sepProg, ver->fbo, rw, rh, {{"uEntrada", hor->tex}},
+                                 [&](GLuint p, int&) {
+                                     SetUniform2i(p, "uEixo", 0, 1);
+                                     SetUniform1f(p, "uSigma", effSigma);
+                                     SetUniform1i(p, "uCanais", canais);
+                                 })) {
+            ReleaseMbLooksTex(hor);
+            ReleaseMbLooksTex(ver);
+            return nullptr;
+        }
+        ReleaseMbLooksTex(hor);
+        blurSmall = ver;
+    }
+
+    if (factor > 1) {
+        MbLooksTex* up = RunMbLooksFragPass(st, "bluramplia.frag", w, h, {{"uEntrada", blurSmall->tex}},
+                                            [&](GLuint p, int&) {
+                                                SetUniform2i(p, "uFator", fx, fy);
+                                                SetUniform2i(p, "uTamanhoReduzido", rw, rh);
+                                            });
+        ReleaseMbLooksTex(blurSmall);
+        return up;
+    }
+    return blurSmall;
+}
+
+std::vector<float> EvaluateEffectFloatParams(const GlXmlEffectDef& def, const LayerEffect& layerEffect, float localTimeMs) {
+    std::vector<float> out;
+    out.reserve(def.params.size());
+    auto findVal = [&](const std::string& id, float fallback) -> float {
+        float defV = fallback;
+        if (auto dit = def.defaults.find(id); dit != def.defaults.end()) {
+            defV = dit->second.get(0, localTimeMs, fallback);
+        }
+        for (const Property& prop : layerEffect.props) {
+            if (prop.name == id) {
+                const float v = prop.anim.get(0, localTimeMs, defV);
+                return std::isfinite(v) ? v : defV;
+            }
+        }
+        return defV;
+    };
+    for (const GlXmlParam& p : def.params) {
+        switch (p.kind) {
+            case GlXmlParam::Kind::Slider:
+                out.push_back(findVal(p.id, p.defaultFloat));
+                break;
+            case GlXmlParam::Kind::Switch: {
+                const float v = findVal(p.id, p.defaultBool ? 1.0f : 0.0f);
+                out.push_back((v > 0.5f) ? 1.0f : 0.0f);
+                break;
+            }
+            case GlXmlParam::Kind::Selector: {
+                const float v = findVal(p.id, static_cast<float>(p.defaultInt));
+                int idx = static_cast<int>(std::lround(v));
+                int sel = idx;
+                if (!p.selectorValues.empty()) {
+                    const int clamped = std::clamp(idx, 0, static_cast<int>(p.selectorValues.size()) - 1);
+                    sel = p.selectorValues[static_cast<size_t>(clamped)];
+                }
+                out.push_back(static_cast<float>(sel));
+                break;
+            }
+            default:
+                out.push_back(findVal(p.id, p.defaultFloat));
+                break;
+        }
+    }
+    return out;
+}
+
+std::string FindMbLooksLutPath(const GlXmlEffectDef& def, const LayerEffect& layerEffect) {
+    if (def.lutIds.empty()) return {};
+    const std::string& lutId = def.lutIds[0];
+    const std::string fileKey = lutId + "File";
+    for (const Property& prop : layerEffect.props) {
+        if ((prop.name == fileKey || prop.name == lutId || prop.name == "lutFile") && !prop.text.empty()) {
+            return prop.text;
+        }
+    }
+    return {};
+}
+
+MbLooksTex* RunMbLooksTool(
+    GlRunnerState& st,
+    const GlXmlChainItem& item,
+    MbLooksTex* inBuf,
+    int w,
+    int h,
+    int frameIndex,
+    float localTimeMs,
+    bool& outOk) {
+    outOk = false;
+    if (!item.def || !item.layerEffect || !inBuf) return nullptr;
+    const std::string& code = item.def->looksCode;
+    const std::vector<float> params = EvaluateEffectFloatParams(*item.def, *item.layerEffect, localTimeMs);
+
+    auto pAt = [&](size_t idx, float defVal = 0.0f) -> float {
+        return (idx < params.size()) ? params[idx] : defVal;
+    };
+
+    if (code == "expo") {
+        const float gain = static_cast<float>(std::pow(2.0, static_cast<double>(pAt(0, 0.0f))));
+        MbLooksTex* r = RunMbLooksFragPass(st, "expo.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) { SetUniform1f(p, "uGanho", gain); });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "wmcl") {
+        const double wc = static_cast<double>(pAt(0, 0.0f));
+        const double ti = static_cast<double>(pAt(1, 0.0f));
+        const double ex = static_cast<double>(pAt(2, 0.0f));
+        const double e = std::pow(2.0, ex);
+        const float g0 = static_cast<float>(std::pow(2.0, -wc) * std::pow(2.0, -ti) * e);
+        const float g1 = static_cast<float>(std::pow(2.0, ti) * e);
+        const float g2 = static_cast<float>(std::pow(2.0, wc) * e);
+        MbLooksTex* r = RunMbLooksFragPass(st, "wmcl.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) { SetUniform3f(p, "uGanho", g0, g1, g2); });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "fltr") {
+        const double e = std::pow(2.0, static_cast<double>(pAt(3, 0.0f)));
+        const float g0 = static_cast<float>(static_cast<double>(pAt(0, 1.0f)) * e);
+        const float g1 = static_cast<float>(static_cast<double>(pAt(1, 1.0f)) * e);
+        const float g2 = static_cast<float>(static_cast<double>(pAt(2, 1.0f)) * e);
+        MbLooksTex* r = RunMbLooksFragPass(st, "wmcl.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) { SetUniform3f(p, "uGanho", g0, g1, g2); });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "flex") {
+        const double b = std::pow(2.0, static_cast<double>(pAt(0, -7.0f)));
+        const float e = static_cast<float>(std::pow(2.0, static_cast<double>(pAt(1, 0.0f))));
+        const float s0 = static_cast<float>(static_cast<double>(pAt(2, 0.999f)) * b);
+        const float s1 = static_cast<float>(static_cast<double>(pAt(3, 0.999f)) * b);
+        const float s2 = static_cast<float>(static_cast<double>(pAt(4, 0.999f)) * b);
+        MbLooksTex* r = RunMbLooksFragPass(st, "flex.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform3f(p, "uSoma", s0, s1, s2);
+                                               SetUniform1f(p, "uGanho", e);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "nbby" || code == "blby") {
+        const bool isNeg = (code == "nbby");
+        const float defRet = isNeg ? mblooks::kPadroesNegBleach[0] : mblooks::kPadroesPrintBleach[0];
+        const float defExp = isNeg ? mblooks::kPadroesNegBleach[1] : mblooks::kPadroesPrintBleach[1];
+        const float uK = static_cast<float>(1.0 - static_cast<double>(pAt(0, defRet)) * 0.01);
+        const float uE = static_cast<float>(std::pow(2.0, static_cast<double>(pAt(1, defExp))));
+        MbLooksTex* r = RunMbLooksFragPass(st, "nbby.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1f(p, "uK", uK);
+                                               SetUniform1i(p, "uNeg", isNeg ? 1 : 0);
+                                               SetUniform1f(p, "uE", uE);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "2stp") {
+        const double s = static_cast<double>(pAt(0, mblooks::kPadroesTwoStrip[0])) * 0.01;
+        const double e = std::pow(2.0, static_cast<double>(pAt(1, mblooks::kPadroesTwoStrip[1])));
+        MbLooksTex* r = RunMbLooksFragPass(st, "stp2.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform3f(p, "uR", static_cast<float>(e), 0.0f, 0.0f);
+                                               SetUniform3f(p, "uGB", 0.0f, static_cast<float>(e * s), static_cast<float>((1.0 - s) * e));
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "cont") {
+        const double cVal = static_cast<double>(pAt(0, mblooks::kPadroesContrast[0]));
+        const float pv = std::max(0.001f, pAt(1, mblooks::kPadroesContrast[1]));
+        const double exVal = static_cast<double>(pAt(2, mblooks::kPadroesContrast[2]));
+        const float g = static_cast<float>((0.0 > cVal) ? (1.0 / (1.0 - cVal)) : (1.0 + cVal));
+        const float a = static_cast<float>(std::pow(2.0, exVal)) * pv;
+        const float b = 1.0f / pv;
+        MbLooksTex* r = RunMbLooksFragPass(st, "cont.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1f(p, "uA", a);
+                                               SetUniform1f(p, "uB", b);
+                                               SetUniform1f(p, "uG", g);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "ashl") {
+        const float uK = pAt(0, 100.0f) * 0.01f;
+        MbLooksTex* r = RunMbLooksFragPass(st, "ashl.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) { SetUniform1f(p, "uK", uK); });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "mono") {
+        const float p0 = pAt(0, mblooks::kPadroesBlackWhite[0]);
+        const float p1 = pAt(1, mblooks::kPadroesBlackWhite[1]);
+        const float p2 = pAt(2, mblooks::kPadroesBlackWhite[2]);
+        MbLooksTex* r = RunMbLooksFragPass(st, "mono.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform3f(p, "uPesos", p0, p1, p2);
+                                               SetUniform1f(p, "uS", 0.001f);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "cmix") {
+        const auto cm = mblooks::CalcChannelMixer(params);
+        MbLooksTex* r = RunMbLooksFragPass(st, "cmix.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform3f(p, "uR", cm.r[0], cm.r[1], cm.r[2]);
+                                               SetUniform3f(p, "uG", cm.g[0], cm.g[1], cm.g[2]);
+                                               SetUniform3f(p, "uB", cm.b[0], cm.b[1], cm.b[2]);
+                                               SetUniform1i(p, "uMono", cm.mono ? 1 : 0);
+                                               SetUniform1f(p, "uK", cm.k);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "husa") {
+        const float hue = pAt(0, 0.0f);
+        const float sat = pAt(1, 100.0f);
+        const bool uRot = (static_cast<double>(hue) != 0.0);
+        const float uRotV = hue / 360.0f;
+        const bool uSat = (static_cast<double>(sat) != 100.0);
+        const float uSatV = static_cast<float>(std::max(0.001, static_cast<double>(sat) * 0.01));
+        if (!uRot && !uSat) {
+            outOk = true;
+            return nullptr;
+        }
+        MbLooksTex* r = RunMbLooksFragPass(st, "husa.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1i(p, "uRot", uRot ? 1 : 0);
+                                               SetUniform1f(p, "uRotV", uRotV);
+                                               SetUniform1i(p, "uSat", uSat ? 1 : 0);
+                                               SetUniform1f(p, "uSatV", uSatV);
+                                               SetUniform3f(p, "uPesos", pAt(2, 0.2126f), pAt(3, 0.7152f), pAt(4, 0.0722f));
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "satu") {
+        const float sat = pAt(0, mblooks::kPadroesSaturation[0]);
+        const float expV = pAt(1, mblooks::kPadroesSaturation[1]);
+        const bool uSat = (static_cast<double>(sat) != 100.0);
+        const bool uExp = (static_cast<double>(expV) != 0.0);
+        if (!uSat && !uExp) {
+            outOk = true;
+            return nullptr;
+        }
+        const float uSatV = static_cast<float>(std::max(0.001, static_cast<double>(sat) * 0.01));
+        const float uGanho = static_cast<float>(std::pow(2.0, static_cast<double>(expV)));
+        MbLooksTex* r = RunMbLooksFragPass(st, "satu.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1i(p, "uSat", uSat ? 1 : 0);
+                                               SetUniform1f(p, "uSatV", uSatV);
+                                               SetUniform3f(p, "uPesos", pAt(2, mblooks::kPadroesSaturation[2]), pAt(3, mblooks::kPadroesSaturation[3]), pAt(4, mblooks::kPadroesSaturation[4]));
+                                               SetUniform1i(p, "uExp", uExp ? 1 : 0);
+                                               SetUniform1f(p, "uGanho", uGanho);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "dsat") {
+        const auto d = mblooks::CalcRangedSaturation(params);
+        MbLooksTex* r = RunMbLooksFragPass(st, "dsat.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform3f(p, "uLimiar", d.limiar[0], d.limiar[1], d.limiar[2]);
+                                               SetUniform1f(p, "uInvRealce", d.invRealce);
+                                               SetUniform2f(p, "uInvMeio", d.invMeio[0], d.invMeio[1]);
+                                               SetUniform1f(p, "uInvSombra", d.invSombra);
+                                               SetUniform3f(p, "uSombraR", d.sombra[0][0], d.sombra[0][1], d.sombra[0][2]);
+                                               SetUniform3f(p, "uSombraG", d.sombra[1][0], d.sombra[1][1], d.sombra[1][2]);
+                                               SetUniform3f(p, "uSombraB", d.sombra[2][0], d.sombra[2][1], d.sombra[2][2]);
+                                               SetUniform3f(p, "uMeioR", d.meio[0][0], d.meio[0][1], d.meio[0][2]);
+                                               SetUniform3f(p, "uMeioG", d.meio[1][0], d.meio[1][1], d.meio[1][2]);
+                                               SetUniform3f(p, "uMeioB", d.meio[2][0], d.meio[2][1], d.meio[2][2]);
+                                               SetUniform3f(p, "uRealceR", d.realce[0][0], d.realce[0][1], d.realce[0][2]);
+                                               SetUniform3f(p, "uRealceG", d.realce[1][0], d.realce[1][1], d.realce[1][2]);
+                                               SetUniform3f(p, "uRealceB", d.realce[2][0], d.realce[2][1], d.realce[2][2]);
+                                               SetUniform1f(p, "uGanho", d.ganho);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "chab") {
+        const auto c = mblooks::CalcChromaticAberration(params);
+        MbLooksTex* r = RunMbLooksFragPass(st, "chab.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) { SetUniform3f(p, "uEscala", c.escala[0], c.escala[1], c.escala[2]); });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "duto") {
+        const auto d = mblooks::CalcDuotone(params);
+        MbLooksTex* r = RunMbLooksFragPass(st, "duto.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform3f(p, "uCorA", d.corA[0], d.corA[1], d.corA[2]);
+                                               SetUniform1f(p, "uForcaA", d.forcaA);
+                                               SetUniform3f(p, "uCorB", d.corB[0], d.corB[1], d.corB[2]);
+                                               SetUniform1f(p, "uForcaB", d.forcaB);
+                                               SetUniform1f(p, "uLo", d.lo);
+                                               SetUniform1f(p, "uHi", d.hi);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "lggn") {
+        const auto l = mblooks::CalcLiftGammaGain(params);
+        MbLooksTex* r = RunMbLooksFragPass(st, "lggn.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform4f(p, "uF", l.f[0], l.f[1], l.f[2], l.f[3]);
+                                               SetUniform3f(p, "uA", l.a[0], l.a[1], l.a[2]);
+                                               SetUniform3f(p, "uInvG", l.invG[0], l.invG[1], l.invG[2]);
+                                               SetUniform3f(p, "uGain", l.gain[0], l.gain[1], l.gain[2]);
+                                               SetUniform3f(p, "uM1", l.m1[0], l.m1[1], l.m1[2]);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "lnsd") {
+        const auto d = mblooks::CalcLensDistortion(params, w, h, 1.0);
+        MbLooksTex* r = RunMbLooksFragPass(st, "lnsd.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1f(p, "uK", d.k);
+                                               SetUniform2f(p, "uCentro", d.centro[0], d.centro[1]);
+                                               SetUniform2f(p, "uS", d.s[0], d.s[1]);
+                                               SetUniform2f(p, "uInvS", d.invS[0], d.invS[1]);
+                                               SetUniform1f(p, "uEscala", d.escala);
+                                               SetUniform1f(p, "uFlatten", d.flatten);
+                                               SetUniform1f(p, "uInv", d.inv);
+                                               SetUniform1i(p, "uNeg", d.neg ? 1 : 0);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "lenv") {
+        const auto v = mblooks::CalcLensVignette(params, w, h, 1.0);
+        MbLooksTex* r = RunMbLooksFragPass(st, "lenv.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform2f(p, "uCentro", v.centro[0], v.centro[1]);
+                                               SetUniform1f(p, "uAspecto", v.aspecto);
+                                               SetUniform1f(p, "uInvRaio", v.invRaio);
+                                               SetUniform1f(p, "uExpoente", v.expoente);
+                                               SetUniform1f(p, "uAltas", v.altas);
+                                               SetUniform1f(p, "uQuantidade", v.quantidade);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "vign") {
+        const auto v = mblooks::CalcVignette(params, w, h, 1.0);
+        MbLooksTex* r = RunMbLooksFragPass(st, "vign.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform2f(p, "uCentro", v.centro[0], v.centro[1]);
+                                               SetUniform1f(p, "uAspecto", v.aspecto);
+                                               SetUniform1f(p, "uInvRaio", v.invRaio);
+                                               SetUniform1f(p, "uInvSpread", v.invSpread);
+                                               SetUniform4f(p, "uCurva", v.curva[0], v.curva[1], v.curva[2], v.curva[3]);
+                                               SetUniform1f(p, "uK", v.k);
+                                               SetUniform3f(p, "uCor", v.cor[0], v.cor[1], v.cor[2]);
+                                               SetUniform1f(p, "uForca", v.forca);
+                                               SetUniform1f(p, "uE", v.e);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "grad" || code == "grex") {
+        const auto g = (code == "grad") ? mblooks::CalcGradient(params, w, h, 1.0)
+                                        : mblooks::CalcGradExposure(params, w, h, 1.0);
+        const std::string shader = (code == "grad") ? "grad.frag" : "grex.frag";
+        MbLooksTex* r = RunMbLooksFragPass(st, shader, w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform2f(p, "uInicio", g.sx, g.sy);
+                                               SetUniform2f(p, "uDirecao", g.dx, g.dy);
+                                               SetUniform1f(p, "uPar", g.par);
+                                               SetUniform1f(p, "uInvL", g.invL);
+                                               SetUniform4f(p, "uCurva", g.curva[0], g.curva[1], g.curva[2], g.curva[3]);
+                                               SetUniform1f(p, "uK", g.k);
+                                               SetUniform3f(p, "uCor", g.cor[0], g.cor[1], g.cor[2]);
+                                               SetUniform1f(p, "uForca", g.forca);
+                                               if (code == "grad") SetUniform1f(p, "uE", g.e);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "spex") {
+        const auto s = mblooks::CalcSpotExposure(params, w, h, 1.0);
+        MbLooksTex* r = RunMbLooksFragPass(st, "spex.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform2f(p, "uCentro", s.cx, s.cy);
+                                               SetUniform1f(p, "uAspecto", s.aspecto);
+                                               SetUniform1f(p, "uInvRaio", s.invRaio);
+                                               SetUniform1f(p, "uInvSpread", s.invSpread);
+                                               SetUniform4f(p, "uCurva", s.curva[0], s.curva[1], s.curva[2], s.curva[3]);
+                                               SetUniform1f(p, "uK", s.k);
+                                               SetUniform3f(p, "uTint", s.tint[0], s.tint[1], s.tint[2]);
+                                               SetUniform1i(p, "uInverte", s.inverte ? 1 : 0);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "logc") {
+        const auto s = mblooks::CalcSCurve(params);
+        MbLooksTex* r = RunMbLooksFragPass(st, "logc.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1f(p, "uE", s.e);
+                                               SetUniform1f(p, "uS", s.s);
+                                               SetUniform1f(p, "uLo", s.lo);
+                                               SetUniform1f(p, "uK", s.k);
+                                               SetUniform1f(p, "uG", s.g);
+                                               SetUniform1f(p, "uInvS", s.invS);
+                                               SetUniform1f(p, "uInvUmMenosS", s.invUmMenosS);
+                                               SetUniform1f(p, "uMistura", s.mistura);
+                                               SetUniform1i(p, "uLog", s.logMode ? 1 : 0);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "rhsl") {
+        const auto hRes = mblooks::CalcHslColors(params);
+        if (hRes.vazia()) {
+            outOk = true;
+            return nullptr;
+        }
+        const GLuint hslTex = UpdateMbLooks2DTex(st.mblooks.rhslTex, 1024, 1, hRes.tabela);
+        if (hslTex == 0) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(st, "rhsl.frag", w, h, {{"uEntrada", inBuf->tex}, {"uHsl", hslTex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1i(p, "uMatiz", hRes.matiz ? 1 : 0);
+                                               SetUniform1i(p, "uSaturacao", hRes.saturacao ? 1 : 0);
+                                               SetUniform1i(p, "uLuminancia", hRes.luminancia ? 1 : 0);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "crv2") {
+        const auto cRes = mblooks::CalcCurves(params);
+        const GLuint crvTex = UpdateMbLooks2DTex(st.mblooks.crv2Tex, 1024, 1, cRes.tabela);
+        if (crvTex == 0) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(st, "crv2.frag", w, h, {{"uEntrada", inBuf->tex}, {"uCurva", crvTex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform3f(p, "uFim", cRes.fim[0], cRes.fim[1], cRes.fim[2]);
+                                               SetUniform3f(p, "uIncl", cRes.incl[0], cRes.incl[1], cRes.incl[2]);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "4way") {
+        const auto fw = mblooks::CalcFourWay(params);
+        if (st.mblooks.fwayFaixasTex.tex == 0 ||
+            st.mblooks.cached4WayMid != fw.midpoint ||
+            st.mblooks.cached4WayWidth != fw.width) {
+            const auto faixas = mblooks::BuildFourWayFaixas(fw.midpoint, fw.width);
+            if (UpdateMbLooks2DTex(st.mblooks.fwayFaixasTex, 1024, 4, faixas) == 0) return nullptr;
+            st.mblooks.cached4WayMid = fw.midpoint;
+            st.mblooks.cached4WayWidth = fw.width;
+        }
+        MbLooksTex* r = RunMbLooksFragPass(st, "fway.frag", w, h,
+                                           {{"uEntrada", inBuf->tex}, {"uFaixas", st.mblooks.fwayFaixasTex.tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform3f(p, "uAlta", fw.alta[0], fw.alta[1], fw.alta[2]);
+                                               SetUniform3f(p, "uMeio", fw.meio[0], fw.meio[1], fw.meio[2]);
+                                               SetUniform3f(p, "uSombra", fw.sombra[0], fw.sombra[1], fw.sombra[2]);
+                                               SetUniform3f(p, "uSats", fw.sats[0], fw.sats[1], fw.sats[2]);
+                                               SetUniform1f(p, "uExposicao", fw.exposicao);
+                                               SetUniform1f(p, "uContraste", fw.contraste);
+                                               SetUniform1f(p, "uForca", fw.forca);
+                                           });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "csta") {
+        const auto cs = mblooks::CalcColorista(params);
+        const GLuint hslTex = UpdateMbLooks2DTex(st.mblooks.cstaHslTex, 1024, 1, cs.hsl.tabela);
+        const GLuint curvaCTex = UpdateMbLooks2DTex(st.mblooks.cstaCurvaCTex, 1024, 1, cs.curvaC);
+        const GLuint curvasTex = UpdateMbLooks2DTex(st.mblooks.cstaCurvasTex, 1024, 1, cs.curvas);
+        const int nSatEq = std::max(1, static_cast<int>(cs.satEqT.size() / 4));
+        const GLuint satEqTex = UpdateMbLooks2DTex(st.mblooks.cstaSatEqTex, nSatEq, 1, cs.satEqT);
+        const GLuint potTex = GetMbLooksPotenciaTex(st.mblooks);
+        if (!hslTex || !curvaCTex || !curvasTex || !satEqTex || !potTex) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(
+            st, "csta.frag", w, h,
+            {{"uEntrada", inBuf->tex},
+             {"uHsl", hslTex},
+             {"uCurvaC", curvaCTex},
+             {"uCurvas", curvasTex},
+             {"uSatEqT", satEqTex},
+             {"uPotencia", potTex}},
+            [&](GLuint p, int&) {
+                SetUniform1i(p, "uRodas", cs.rodas ? 1 : 0);
+                SetUniform1f(p, "uLggForca", cs.lggForca);
+                SetUniform1f(p, "uLggGanho", cs.lggGanho);
+                SetUniform3f(p, "uLggA", cs.lggA[0], cs.lggA[1], cs.lggA[2]);
+                SetUniform3f(p, "uLggGain", cs.lggGain[0], cs.lggGain[1], cs.lggGain[2]);
+                SetUniform3f(p, "uLggGama", cs.lggGama[0], cs.lggGama[1], cs.lggGama[2]);
+                SetUniform3f(p, "uLggM1", cs.lggM1[0], cs.lggM1[1], cs.lggM1[2]);
+                SetUniform3f(p, "uLggInvG", cs.lggInvG[0], cs.lggInvG[1], cs.lggInvG[2]);
+                SetUniform3f(p, "uLggK", cs.lggK[0], cs.lggK[1], cs.lggK[2]);
+                SetUniform3f(p, "uLggR8", cs.lggR8[0], cs.lggR8[1], cs.lggR8[2]);
+                SetUniform3f(p, "uLggR9", cs.lggR9[0], cs.lggR9[1], cs.lggR9[2]);
+                SetUniform1i(p, "uExpo", cs.expo ? 1 : 0);
+                SetUniform1f(p, "uExpoGanho", cs.expoGanho);
+                SetUniform1i(p, "uTT", cs.tt ? 1 : 0);
+                SetUniform4f(p, "uTT0", cs.tt0[0], cs.tt0[1], cs.tt0[2], cs.tt0[3]);
+                SetUniform4f(p, "uTT1", cs.tt1[0], cs.tt1[1], cs.tt1[2], cs.tt1[3]);
+                SetUniform4f(p, "uTT2", cs.tt2[0], cs.tt2[1], cs.tt2[2], cs.tt2[3]);
+                SetUniform1i(p, "uMatiz", cs.hsl.matiz ? 1 : 0);
+                SetUniform1i(p, "uSaturacao", cs.hsl.saturacao ? 1 : 0);
+                SetUniform1i(p, "uLuminancia", cs.hsl.luminancia ? 1 : 0);
+                SetUniform1i(p, "uRot", cs.rot ? 1 : 0);
+                SetUniform1f(p, "uRotV", cs.rotV);
+                SetUniform1i(p, "uSat", cs.sat ? 1 : 0);
+                SetUniform1f(p, "uSatV", cs.satV);
+                SetUniform1i(p, "uCont", cs.cont ? 1 : 0);
+                SetUniform3f(p, "uContFim", cs.contFim[0], cs.contFim[1], cs.contFim[2]);
+                SetUniform3f(p, "uContIncl", cs.contIncl[0], cs.contIncl[1], cs.contIncl[2]);
+                SetUniform1i(p, "uCurvasOn", cs.curvasOn ? 1 : 0);
+                SetUniform3f(p, "uCurvasFim", cs.curvasFim[0], cs.curvasFim[1], cs.curvasFim[2]);
+                SetUniform1f(p, "uCurvasIncl", cs.curvasIncl);
+                SetUniform1i(p, "uSatEq", cs.satEq ? 1 : 0);
+                SetUniform1i(p, "uMistura", cs.mistura ? 1 : 0);
+                SetUniform1f(p, "uMisturaS", cs.misturaS);
+            });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "mjo2") {
+        const auto m = mblooks::CalcMojo2(params, w, h);
+        const GLuint curvasTex = UpdateMbLooks2DTex(st.mblooks.mjo2CurvasTex, 1024, 5, m.curvas);
+        if (!curvasTex) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(
+            st, "mjo2.frag", w, h, {{"uEntrada", inBuf->tex}, {"uCurvas", curvasTex}},
+            [&](GLuint p, int&) {
+                SetUniform3f(p, "uExpoFim", m.expoFim[0], m.expoFim[1], m.expoFim[2]);
+                SetUniform3f(p, "uExpoIncl", m.expoIncl[0], m.expoIncl[1], m.expoIncl[2]);
+                SetUniform3f(p, "uVinheta", m.vinheta[0], m.vinheta[1], m.vinheta[2]);
+                SetUniform1f(p, "uP8", m.p8);
+                SetUniform1f(p, "uP9", m.p9);
+                SetUniform3f(p, "uTomSombra", m.tomSombra[0], m.tomSombra[1], m.tomSombra[2]);
+                SetUniform3f(p, "uTomLuz", m.tomLuz[0], m.tomLuz[1], m.tomLuz[2]);
+                SetUniform1f(p, "uSaturacao", m.saturacao);
+                SetUniform3f(p, "uAzul", m.azul[0], m.azul[1], m.azul[2]);
+                SetUniform4f(p, "uPele", m.pele[0], m.pele[1], m.pele[2], m.pele[3]);
+                SetUniform3f(p, "uContFim", m.contFim[0], m.contFim[1], m.contFim[2]);
+                SetUniform3f(p, "uContIncl", m.contIncl[0], m.contIncl[1], m.contIncl[2]);
+                SetUniform1f(p, "uCor", m.cor);
+                SetUniform2f(p, "uSaida", m.saida[0], m.saida[1]);
+                SetUniform1f(p, "uForca", m.forca);
+            });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "filn") {
+        const auto fn = mblooks::CalcFilmNegative(params, frameIndex);
+        const std::string lutKey = std::string("filn:") + mblooks::kEmulsoes[fn.emulsao].arquivo;
+        const auto lut = GetOrLoadMbLooksLut3D(st.mblooks, lutKey);
+        if (lut.tex == 0) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(
+            st, "filn.frag", w, h, {{"uEntrada", inBuf->tex}},
+            [&](GLuint p, int& unit) {
+                glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+                glBindTexture(GL_TEXTURE_3D, lut.tex);
+                SetUniform1i(p, "uLut", unit);
+                ++unit;
+                SetUniform1f(p, "uE", fn.e);
+                SetUniform1f(p, "uK", fn.k);
+                SetUniform1f(p, "uS", fn.s);
+                SetUniform3f(p, "uLo", fn.lo[0], fn.lo[1], fn.lo[2]);
+                SetUniform3f(p, "uHi", fn.hi[0], fn.hi[1], fn.hi[2]);
+                SetUniform3f(p, "uGama", fn.gama[0], fn.gama[1], fn.gama[2]);
+                SetUniform3f(p, "uGrao", fn.grao[0], fn.grao[1], fn.grao[2]);
+                SetUniform1i(p, "uModo", fn.modo);
+                SetUniform1i(p, "uSemente", fn.semente);
+                SetUniform1f(p, "uForca", fn.forca);
+            });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "filp") {
+        const auto fp = mblooks::CalcFilmPrint(params, frameIndex);
+        const GLuint lutTex = (fp.emulsao >= 0)
+            ? GetOrLoadMbLooksLut3D(st.mblooks, std::string("filp:") + mblooks::kEmulsoesDeCopia[fp.emulsao].arquivo).tex
+            : st.lutFallback3DTex;
+        if (lutTex == 0) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(
+            st, "filp.frag", w, h, {{"uEntrada", inBuf->tex}},
+            [&](GLuint p, int& unit) {
+                glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+                glBindTexture(GL_TEXTURE_3D, lutTex);
+                SetUniform1i(p, "uLut", unit);
+                ++unit;
+                SetUniform1i(p, "uComLut", fp.comLut ? 1 : 0);
+                SetUniform1i(p, "uPele", fp.pele);
+                SetUniform1f(p, "uC0", fp.c0);
+                SetUniform1f(p, "uC1", fp.c1);
+                SetUniform1f(p, "uE", fp.e);
+                SetUniform1f(p, "uK", fp.k);
+                SetUniform1f(p, "uS", fp.s);
+                SetUniform1f(p, "uV", fp.v);
+                SetUniform3f(p, "uLo", fp.lo[0], fp.lo[1], fp.lo[2]);
+                SetUniform3f(p, "uHi", fp.hi[0], fp.hi[1], fp.hi[2]);
+                SetUniform3f(p, "uM", fp.m[0], fp.m[1], fp.m[2]);
+                SetUniform3f(p, "uO", fp.o[0], fp.o[1], fp.o[2]);
+                SetUniform3f(p, "uGama", fp.gama[0], fp.gama[1], fp.gama[2]);
+                SetUniform3f(p, "uGrao", fp.grao[0], fp.grao[1], fp.grao[2]);
+                SetUniform1i(p, "uModo", fp.modo);
+                SetUniform1i(p, "uSemente", fp.semente);
+                SetUniform1f(p, "uForca", fp.forca);
+            });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "lutc") {
+        const std::string lutPath = FindMbLooksLutPath(*item.def, *item.layerEffect);
+        if (lutPath.empty()) {
+            outOk = true;
+            return nullptr;
+        }
+        const auto lut = GetOrLoadMbLooksLut3D(st.mblooks, lutPath);
+        if (lut.tex == 0 || lut.size < 2) {
+            outOk = true;
+            return nullptr;
+        }
+        const float nF = static_cast<float>(lut.size);
+        const float escala = (nF - 1.0f) / nF;
+        const float desloc = 1.0f / (2.0f * nF);
+        const float s = pAt(1, 100.0f) * 0.01f;
+        MbLooksTex* r = RunMbLooksFragPass(
+            st, "lutc.frag", w, h, {{"uEntrada", inBuf->tex}},
+            [&](GLuint p, int& unit) {
+                glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+                glBindTexture(GL_TEXTURE_3D, lut.tex);
+                SetUniform1i(p, "uLut", unit);
+                ++unit;
+                SetUniform1i(p, "uN", lut.size);
+                SetUniform1f(p, "uEscala", escala);
+                SetUniform1f(p, "uDesloc", desloc);
+                SetUniform1f(p, "uS", s);
+            });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "tele") {
+        const float sig = mblooks::TamanhoDoBlur(pAt(0, mblooks::kPadroesTelecine[0]) * 0.01f) * static_cast<float>(w);
+        const float uK = static_cast<float>(1.0 - static_cast<double>(pAt(1, mblooks::kPadroesTelecine[1])) * 0.01);
+        const float uE = static_cast<float>(std::pow(2.0, static_cast<double>(pAt(2, mblooks::kPadroesTelecine[2]))));
+        MbLooksTex* blur = RunMbLooksGaussBlur(st, inBuf->tex, w, h, sig, 4, false);
+        if (!blur) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(st, "tele.frag", w, h,
+                                           {{"uEntrada", inBuf->tex}, {"uBorrado", blur->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1f(p, "uK", uK);
+                                               SetUniform1f(p, "uE", uE);
+                                           });
+        ReleaseMbLooksTex(blur);
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "shad") {
+        const float sh = static_cast<float>(std::pow(2.0, static_cast<double>(pAt(0, 0.0f))));
+        const float hl = static_cast<float>(std::pow(2.0, static_cast<double>(pAt(1, 0.0f))));
+        MbLooksTex* bordas = RunMbLooksFragPass(st, "shadbordas.frag", w, h, {{"uEntrada", inBuf->tex}}, [](GLuint, int&) {});
+        if (!bordas) return nullptr;
+        MbLooksTex* borrao = RunMbLooksFragPass(st, "shadborrao.frag", w, h, {{"uEntrada", bordas->tex}}, [](GLuint, int&) {});
+        ReleaseMbLooksTex(bordas);
+        if (!borrao) return nullptr;
+        MbLooksTex* bil = RunMbLooksFragPass(st, "shadbilateral.frag", w, h,
+                                             {{"uEntrada", inBuf->tex}, {"uBordas", borrao->tex}}, [](GLuint, int&) {});
+        if (!bil) {
+            ReleaseMbLooksTex(borrao);
+            return nullptr;
+        }
+        MbLooksTex* r = RunMbLooksFragPass(st, "shad.frag", w, h,
+                                           {{"uEntrada", inBuf->tex}, {"uBil", bil->tex}, {"uBordas", borrao->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1f(p, "uSombras", sh);
+                                               SetUniform1f(p, "uRealces", hl);
+                                           });
+        ReleaseMbLooksTex(bil);
+        ReleaseMbLooksTex(borrao);
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "diff") {
+        const auto d = mblooks::CalcDiffusion(params, w);
+        MbLooksTex* potSrc = nullptr;
+        if (d.hasPow) {
+            potSrc = RunMbLooksFragPass(st, "diffpot.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                        [&](GLuint p, int&) { SetUniform1f(p, "uK", d.biasPow); });
+            if (!potSrc) return nullptr;
+        }
+        MbLooksTex* blur = RunMbLooksGaussBlur(st, potSrc ? potSrc->tex : inBuf->tex, w, h, d.sigma, 4, false);
+        if (!blur) {
+            ReleaseMbLooksTex(potSrc);
+            return nullptr;
+        }
+        MbLooksTex* r = RunMbLooksFragPass(st, "diff.frag", w, h,
+                                           {{"uEntrada", inBuf->tex}, {"uBorrado", blur->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1f(p, "uA", d.a);
+                                               SetUniform1f(p, "uHl", d.hl);
+                                               SetUniform1f(p, "uC", d.c);
+                                               SetUniform1f(p, "uD", d.d);
+                                               SetUniform1f(p, "uE", d.invBiasPow);
+                                               SetUniform3f(p, "uTint", d.tint[0], d.tint[1], d.tint[2]);
+                                           });
+        ReleaseMbLooksTex(blur);
+        ReleaseMbLooksTex(potSrc);
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "odif") {
+        const auto od = mblooks::CalcOpticalDiffusion(params, w);
+        MbLooksTex* hl = RunMbLooksFragPass(st, "realces.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                            [&](GLuint p, int&) {
+                                                SetUniform1f(p, "uLo", od.lo);
+                                                SetUniform1f(p, "uHi", od.hi);
+                                                SetUniform1f(p, "uC", od.c);
+                                            });
+        if (!hl) return nullptr;
+        MbLooksTex* acc = nullptr;
+        for (size_t i = 0; i < od.sigmas.size(); ++i) {
+            const float sig = od.sigmas[i];
+            MbLooksTex* blur = (sig > 0.0f) ? RunMbLooksGaussBlur(st, hl->tex, w, h, sig, 4, false) : nullptr;
+            if (sig > 0.0f && !blur) {
+                ReleaseMbLooksTex(acc);
+                ReleaseMbLooksTex(hl);
+                return nullptr;
+            }
+            const GLuint layerTex = blur ? blur->tex : hl->tex;
+            const bool isFirst = (acc == nullptr);
+            MbLooksTex* baseTex = acc ? acc : hl;
+            MbLooksTex* nextAcc = RunMbLooksFragPass(st, "camada.frag", w, h,
+                                                     {{"uEntrada", baseTex->tex}, {"uCamada", layerTex}},
+                                                     [&](GLuint p, int&) {
+                                                         SetUniform1f(p, "uPeso", od.pesos[i]);
+                                                         SetUniform1i(p, "uPrimeira", isFirst ? 1 : 0);
+                                                     });
+            ReleaseMbLooksTex(blur);
+            ReleaseMbLooksTex(acc);
+            if (!nextAcc) {
+                ReleaseMbLooksTex(hl);
+                return nullptr;
+            }
+            acc = nextAcc;
+        }
+        ReleaseMbLooksTex(hl);
+        if (!acc) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(st, "difusao.frag", w, h,
+                                           {{"uEntrada", inBuf->tex}, {"uAcumulador", acc->tex}},
+                                           [&](GLuint p, int&) { SetUniform1f(p, "uGanho", od.ganho); });
+        ReleaseMbLooksTex(acc);
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "edgs") {
+        const auto steps = mblooks::CalcEdgeSoftness(params, w, h, 1.0);
+        if (steps.empty()) {
+            outOk = true;
+            return nullptr;
+        }
+        MbLooksTex* acc = nullptr;
+        for (const auto& ep : steps) {
+            MbLooksTex* blur = RunMbLooksGaussBlur(st, inBuf->tex, w, h, ep.blurSigma, 4, false);
+            if (!blur) {
+                ReleaseMbLooksTex(acc);
+                return nullptr;
+            }
+            MbLooksTex* curAcc = acc ? acc : inBuf;
+            GLuint u0Tex = ep.inverte ? curAcc->tex : blur->tex;
+            GLuint u1Tex = ep.inverte ? blur->tex : curAcc->tex;
+            MbLooksTex* next = RunMbLooksFragPass(st, "elipse.frag", w, h,
+                                                  {{"uU0", u0Tex}, {"uU1", u1Tex}},
+                                                  [&](GLuint p, int&) {
+                                                      SetUniform3f(p, "uColunaU", ep.colU[0], ep.colU[1], ep.colU[2]);
+                                                      SetUniform3f(p, "uColunaV", ep.colV[0], ep.colV[1], ep.colV[2]);
+                                                      SetUniform1f(p, "uInternoX", ep.interno[0]);
+                                                      SetUniform1f(p, "uInternoY", ep.interno[1]);
+                                                      SetUniform1i(p, "uInverte", ep.inverte ? 1 : 0);
+                                                  });
+            ReleaseMbLooksTex(blur);
+            ReleaseMbLooksTex(acc);
+            if (!next) return nullptr;
+            acc = next;
+        }
+        outOk = true;
+        return acc;
+    }
+    if (code == "haze") {
+        const auto hz = mblooks::CalcHaze(params, w, h, 1.0);
+        MbLooksTex* lado = RunMbLooksFragPass(st, "hazelado.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                              [&](GLuint p, int&) {
+                                                  SetUniform1f(p, "uFim", hz.fim);
+                                                  SetUniform1f(p, "uInvB", hz.invB);
+                                                  SetUniform1f(p, "uB", hz.b);
+                                                  SetUniform1f(p, "uK", hz.k);
+                                              });
+        if (!lado) return nullptr;
+        MbLooksTex* suave = RunMbLooksGaussBlur(st, lado->tex, w, h, hz.sigmaSuave, 4, false);
+        ReleaseMbLooksTex(lado);
+        if (!suave) return nullptr;
+        MbLooksTex* alc = RunMbLooksGaussBlur(st, suave->tex, w, h, hz.sigmaAlcance, 4, true);
+        ReleaseMbLooksTex(suave);
+        if (!alc) return nullptr;
+        MbLooksTex* caixa = RunMbLooksFragPass(st, "hazecaixa.frag", w, h, {{"uEntrada", alc->tex}},
+                                               [&](GLuint p, int&) {
+                                                   SetUniform3f(p, "uColunaU", hz.colU[0], hz.colU[1], hz.colU[2]);
+                                                   SetUniform3f(p, "uColunaV", hz.colV[0], hz.colV[1], hz.colV[2]);
+                                                   SetUniform2f(p, "uInterno", hz.interno[0], hz.interno[1]);
+                                                   SetUniform2f(p, "uEscala", hz.escala[0], hz.escala[1]);
+                                               });
+        ReleaseMbLooksTex(alc);
+        if (!caixa) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(st, "hazeflare.frag", w, h,
+                                           {{"uEntrada", inBuf->tex}, {"uHaze", caixa->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1f(p, "uShade", hz.shade);
+                                               SetUniform1f(p, "uExpo", hz.expo);
+                                               SetUniform1i(p, "uRefl", hz.refl ? 1 : 0);
+                                               SetUniform1f(p, "uReflExpo", hz.reflExpo);
+                                               SetUniform3f(p, "uTint", hz.tint[0], hz.tint[1], hz.tint[2]);
+                                           });
+        ReleaseMbLooksTex(caixa);
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "pop2") {
+        const auto pop = mblooks::CalcPop(params, w);
+        if (!pop.active) {
+            outOk = true;
+            return nullptr;
+        }
+        if (pop.positivo) {
+            MbLooksTex* luz = RunMbLooksFragPass(st, "pop2luz.frag", w, h, {{"uEntrada", inBuf->tex}}, [](GLuint, int&) {});
+            if (!luz) return nullptr;
+            MbLooksTex* blur = RunMbLooksGaussBlur(st, luz->tex, w, h, pop.sigma, 1, false);
+            ReleaseMbLooksTex(luz);
+            if (!blur) return nullptr;
+            MbLooksTex* r = RunMbLooksFragPass(st, "pop2pos.frag", w, h,
+                                               {{"uEntrada", inBuf->tex}, {"uBorrado", blur->tex}},
+                                               [&](GLuint p, int&) { SetUniform1f(p, "uK", pop.k); });
+            ReleaseMbLooksTex(blur);
+            outOk = (r != nullptr);
+            return r;
+        }
+        MbLooksTex* red = RunMbLooksFragPass(st, "pop2reduz.frag", w, h, {{"uEntrada", inBuf->tex}}, [](GLuint, int&) {});
+        if (!red) return nullptr;
+        GLuint bilProg = GetMbLooksFragProg(st.mblooks, "pop2bilateral.frag");
+        MbLooksTex* bil = (bilProg != 0) ? AcquireMbLooksTex(st.mblooks, w, h, GL_RGBA16F) : nullptr;
+        if (!bil) {
+            ReleaseMbLooksTex(red);
+            return nullptr;
+        }
+        glUseProgram(bilProg);
+        BindTexUnit2D(0, red->tex);
+        SetUniform1i(bilProg, "uEntrada", 0);
+        BindTexUnit2D(1, inBuf->tex);
+        SetUniform1i(bilProg, "uOriginal", 1);
+        SetUniform2i(bilProg, "uTamanho", w, h);
+        SetUniform1i(bilProg, "uDePe", 1);
+        SetUniform1i(bilProg, "uRaio", pop.raio);
+        SetUniform1f(bilProg, "uKs", pop.ks);
+        SetUniform1f(bilProg, "uKr", pop.kr);
+        glDisable(GL_BLEND);
+
+        const int64_t side = static_cast<int64_t>(pop.raio) * 2 + 1;
+        const int64_t totalWork = static_cast<int64_t>((w + 1) / 2) * static_cast<int64_t>((h + 1) / 2) * side * side;
+        const int strips = static_cast<int>(std::clamp<int64_t>((totalWork + 99999999LL) / 100000000LL, 1, std::max(1, h)));
+        if (strips == 1) {
+            DrawFullscreen(bil->fbo, w, h, st.vao);
+        } else {
+            const int stepH = (h + strips - 1) / strips;
+            glBindFramebuffer(GL_FRAMEBUFFER, bil->fbo);
+            glViewport(0, 0, w, h);
+            glBindVertexArray(st.vao);
+            glEnable(GL_SCISSOR_TEST);
+            for (int y = 0; y < h; y += stepH) {
+                glScissor(0, y, w, std::min(stepH, h - y));
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glFlush();
+            }
+            glDisable(GL_SCISSOR_TEST);
+        }
+        glUseProgram(0);
+        UnbindTexUnits(1);
+        ReleaseMbLooksTex(red);
+
+        MbLooksTex* amp = RunMbLooksFragPass(st, "pop2amplia.frag", w, h, {{"uEntrada", bil->tex}}, [](GLuint, int&) {});
+        ReleaseMbLooksTex(bil);
+        if (!amp) return nullptr;
+        MbLooksTex* r = RunMbLooksFragPass(st, "pop2neg.frag", w, h,
+                                           {{"uEntrada", inBuf->tex}, {"uBil", amp->tex}},
+                                           [&](GLuint p, int&) {
+                                               SetUniform1f(p, "uK", pop.k);
+                                               SetUniform1f(p, "uInclinacao", pop.inclinacao);
+                                           });
+        ReleaseMbLooksTex(amp);
+        outOk = (r != nullptr);
+        return r;
+    }
+
+    return nullptr;
+}
+
+TexBuffer* RunMbLooksBlock(
+    GlRunnerState& st,
+    const std::vector<const GlXmlChainItem*>& blockItems,
+    float strength,
+    TexBuffer* entry8Buf,
+    int w,
+    int h,
+    const GlXmlFrameInfo& frame) {
+    if (blockItems.empty() || !entry8Buf || w <= 0 || h <= 0) return nullptr;
+    const float clampedStrength = std::clamp(strength, 0.0f, 1.0f);
+    if (clampedStrength <= 0.0001f) return entry8Buf;
+
+    GLuint entradaProg = GetMbLooksFragProg(st.mblooks, "entrada.frag");
+    GLuint converterProg = GetMbLooksFragProg(st.mblooks, "converter.frag");
+    GLuint forcaProg = (clampedStrength < 0.9999f) ? GetMbLooksFragProg(st.mblooks, "forca.frag") : 0;
+    GLuint saidaProg = GetMbLooksFragProg(st.mblooks, "saida.frag");
+    if (!entradaProg || !converterProg || !saidaProg || (clampedStrength < 0.9999f && !forcaProg)) {
+        return nullptr;
+    }
+
+    MbLooksTex* linearEntry = AcquireMbLooksTex(st.mblooks, w, h, GL_RGBA16F);
+    if (!linearEntry) return nullptr;
+    if (!RunMbLooksPassToFbo(st, entradaProg, linearEntry->fbo, w, h, {{"uEntrada", entry8Buf->tex}},
+                             [&](GLuint p, int&) { SetUniform2i(p, "uOrigem", 0, 0); })) {
+        ReleaseMbLooksTex(linearEntry);
+        return nullptr;
+    }
+
+    MbLooksTex* cur = linearEntry;
+    bool inVideo = false;
+    const int frameIdx = static_cast<int>(std::lround(frame.localTimeMs * frame.fps / 1000.0f));
+
+    for (const GlXmlChainItem* itemPtr : blockItems) {
+        if (!itemPtr || !itemPtr->def) continue;
+        const bool wantsVideo = mblooks::IsMbLooksVideoTool(itemPtr->def->looksCode);
+        if (inVideo != wantsVideo) {
+            MbLooksTex* conv = AcquireMbLooksTex(st.mblooks, w, h, GL_RGBA16F);
+            if (!conv || !RunMbLooksPassToFbo(st, converterProg, conv->fbo, w, h, {{"uEntrada", cur->tex}},
+                                              [&](GLuint p, int&) { SetUniform1i(p, "uParaVideo", wantsVideo ? 1 : 0); })) {
+                ReleaseMbLooksTex(conv);
+                if (cur != linearEntry) ReleaseMbLooksTex(cur);
+                ReleaseMbLooksTex(linearEntry);
+                return nullptr;
+            }
+            if (cur != linearEntry) ReleaseMbLooksTex(cur);
+            cur = conv;
+            inVideo = wantsVideo;
+        }
+
+        bool toolOk = false;
+        MbLooksTex* next = RunMbLooksTool(st, *itemPtr, cur, w, h, frameIdx, frame.localTimeMs, toolOk);
+        if (!toolOk) {
+            if (cur != linearEntry) ReleaseMbLooksTex(cur);
+            ReleaseMbLooksTex(linearEntry);
+            return nullptr;
+        }
+        if (next != nullptr) {
+            if (cur != linearEntry) ReleaseMbLooksTex(cur);
+            cur = next;
+        }
+    }
+
+    if (inVideo) {
+        MbLooksTex* conv = AcquireMbLooksTex(st.mblooks, w, h, GL_RGBA16F);
+        if (!conv || !RunMbLooksPassToFbo(st, converterProg, conv->fbo, w, h, {{"uEntrada", cur->tex}},
+                                          [](GLuint p, int&) { SetUniform1i(p, "uParaVideo", 0); })) {
+            ReleaseMbLooksTex(conv);
+            if (cur != linearEntry) ReleaseMbLooksTex(cur);
+            ReleaseMbLooksTex(linearEntry);
+            return nullptr;
+        }
+        if (cur != linearEntry) ReleaseMbLooksTex(cur);
+        cur = conv;
+    }
+
+    if (clampedStrength < 0.9999f && cur != linearEntry) {
+        MbLooksTex* mixed = AcquireMbLooksTex(st.mblooks, w, h, GL_RGBA16F);
+        if (!mixed || !RunMbLooksPassToFbo(st, forcaProg, mixed->fbo, w, h,
+                                           {{"uEntrada", cur->tex}, {"uOriginal", linearEntry->tex}},
+                                           [&](GLuint p, int&) { SetUniform1f(p, "uForca", clampedStrength); })) {
+            ReleaseMbLooksTex(mixed);
+            if (cur != linearEntry) ReleaseMbLooksTex(cur);
+            ReleaseMbLooksTex(linearEntry);
+            return nullptr;
+        }
+        ReleaseMbLooksTex(cur);
+        cur = mixed;
+    }
+
+    TexBuffer* outBuf = AcquireBuffer(st, w, h, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf || !RunMbLooksPassToFbo(st, saidaProg, outBuf->fbo, w, h,
+                                        {{"uEntrada", cur->tex}, {"uOriginal8", entry8Buf->tex}},
+                                        [&](GLuint p, int&) { SetUniform2i(p, "uOrigem", 0, 0); })) {
+        if (cur != linearEntry) ReleaseMbLooksTex(cur);
+        ReleaseMbLooksTex(linearEntry);
+        return nullptr;
+    }
+
+    if (cur != linearEntry) ReleaseMbLooksTex(cur);
+    ReleaseMbLooksTex(linearEntry);
+    return outBuf;
 }
 
 sk_sp<SkImage> RunGlXmlEffectChain(
@@ -4078,7 +5787,10 @@ sk_sp<SkImage> RunGlXmlEffectChain(
 
     struct BufferGuard {
         GlRunnerState& state;
-        ~BufferGuard() { ReleaseAllBuffers(state); }
+        ~BufferGuard() {
+            ReleaseAllBuffers(state);
+            for (auto& t : state.mblooks.pool) t.inUse = false;
+        }
     } bufferGuard{st};
 
     // Reset raw GL state that Skia Ganesh GL leaves dirty
@@ -4181,7 +5893,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf);
     };
 
-    for (const GlXmlChainItem& item : items) {
+    for (size_t itemIdx = 0; itemIdx < items.size(); ++itemIdx) {
+        const GlXmlChainItem& item = items[itemIdx];
         if (!item.def || !item.layerEffect) continue;
         const GlXmlEffectDef& def = *item.def;
         const LayerEffect& layerEffect = *item.layerEffect;
@@ -4199,7 +5912,33 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                     break;
                 }
             }
-            looksStrength = std::clamp(rawStr * 0.01f, 0.0f, 1.0f);
+            const float blockStrength = std::clamp(rawStr * 0.01f, 0.0f, 1.0f);
+
+            std::vector<const GlXmlChainItem*> mbItems;
+            size_t endIdx = itemIdx + 1;
+            for (; endIdx < items.size(); ++endIdx) {
+                const GlXmlChainItem& sub = items[endIdx];
+                if (!sub.def || !sub.layerEffect) continue;
+                if (sub.def->stage == "mblooks" && !sub.def->looksCode.empty()) {
+                    mbItems.push_back(&sub);
+                } else {
+                    break;
+                }
+            }
+            if (mbItems.empty()) {
+                anyApplied = true;
+                ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+                continue;
+            }
+            if (TexBuffer* mbOut = RunMbLooksBlock(st, mbItems, blockStrength, chainInBuf, baseW, baseH, frame)) {
+                chainInBuf = mbOut;
+                anyApplied = true;
+                ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+                itemIdx = endIdx - 1;
+                continue;
+            }
+
+            looksStrength = blockStrength;
             looksEntryBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
             if (looksEntryBuf) {
                 CopyBuffer(st, chainInBuf, looksEntryBuf);
@@ -4208,6 +5947,15 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             anyApplied = true;
             ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
             continue;
+        }
+
+        if (!inLooksBlock && def.stage == "mblooks" && !def.looksCode.empty()) {
+            if (TexBuffer* mbOut = RunMbLooksBlock(st, {&item}, 1.0f, chainInBuf, baseW, baseH, frame)) {
+                chainInBuf = mbOut;
+                anyApplied = true;
+                ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+                continue;
+            }
         }
 
         if (inLooksBlock && def.id.rfind("nova.effect.mblooks.", 0) != 0) {

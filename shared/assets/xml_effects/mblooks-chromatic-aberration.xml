@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; Chromatic Aberration tool: each channel zoomed by its own amount from the center."
     desc-en="Magic Bullet Looks' Chromatic Aberration tool: each channel zoomed by its own amount from the center."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="chab"
     tags="magic bullet,looks,red giant,chromatic aberration,aberracao cromatica,rgb split">
 

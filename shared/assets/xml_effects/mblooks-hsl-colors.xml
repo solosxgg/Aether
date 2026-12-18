@@ -26,7 +26,7 @@
     desc="Magic Bullet Looks&#x27; HSL Colors tool: shifts the hue, saturation and luminance of each of the 8 colors (red to magenta) separately."
     desc-en="Magic Bullet Looks' HSL Colors tool: shifts the hue, saturation and luminance of each of the 8 colors (red to magenta) separately."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="rhsl"
     tags="magic bullet,looks,red giant,hsl,hsl colors,matiz,saturação,luminância,hue,saturation,luminance,cores">
 

@@ -23,7 +23,7 @@
     desc="Magic Bullet Looks&#x27; Contrast tool: contrast as a gamma around a pivot — the pivot grey stays put while everything else spreads out or closes in."
     desc-en="Magic Bullet Looks' Contrast tool: contrast as a gamma around a pivot — the pivot grey stays put while everything else spreads out or closes in."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="cont"
     tags="magic bullet,looks,red giant,contrast,contraste,gama,gamma,pivot,pivo,pivô,cinza medio,exposicao">
 

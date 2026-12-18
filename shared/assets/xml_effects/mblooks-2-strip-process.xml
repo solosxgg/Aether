@@ -21,7 +21,7 @@
     desc="Magic Bullet Looks&#x27; 2-Strip Process tool: two-strip Technicolor — red stays, while green and blue become a single color."
     desc-en="Magic Bullet Looks' 2-Strip Process tool: two-strip Technicolor — red stays, while green and blue become a single color."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="2stp"
     tags="magic bullet,looks,red giant,2-strip,two strip,technicolor,duas tiras,filme,vintage,ciano">
 

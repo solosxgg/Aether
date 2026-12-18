@@ -22,7 +22,7 @@
     desc="Magic Bullet Looks&#x27; Optical Diffusion tool: the soft glow of the highlights, like a diffusion filter on the lens."
     desc-en="Magic Bullet Looks' Optical Diffusion tool: the soft glow of the highlights, like a diffusion filter on the lens."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="odif"
     tags="magic bullet,looks,red giant,optical diffusion,difusao,glow,brilho,bloom">
 

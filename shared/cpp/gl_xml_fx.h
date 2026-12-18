@@ -108,6 +108,8 @@ struct GlXmlPass {
 
 struct GlXmlEffectDef {
     std::string id;
+    std::string stage;
+    std::string looksCode;
     std::vector<GlXmlTexture> textures;
     std::vector<GlXmlParam> params;
     std::vector<GlXmlPass> passes;

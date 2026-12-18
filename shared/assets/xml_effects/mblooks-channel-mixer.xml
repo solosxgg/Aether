@@ -23,7 +23,7 @@
     desc="Magic Bullet Looks&#x27; Channel Mixer tool: each output channel is a mix of the image&#x27;s red, green and blue — or all of them from a single mix, in black and white."
     desc-en="Magic Bullet Looks' Channel Mixer tool: each output channel is a mix of the image's red, green and blue — or all of them from a single mix, in black and white."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="cmix"
     tags="magic bullet,looks,red giant,channel mixer,misturador de canais,canais,rgb,cor,preto e branco,monocromático">
 

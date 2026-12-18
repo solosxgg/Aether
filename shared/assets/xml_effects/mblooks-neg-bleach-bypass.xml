@@ -21,7 +21,7 @@
     desc="Magic Bullet Looks&#x27; Neg Bleach Bypass tool: the negative&#x27;s bleach bypass — the retained silver adds luma to the color, for less saturation and more contrast."
     desc-en="Magic Bullet Looks' Neg Bleach Bypass tool: the negative's bleach bypass — the retained silver adds luma to the color, for less saturation and more contrast."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="nbby"
     tags="magic bullet,looks,red giant,bleach bypass,neg bleach,silver retention,prata,filme,dessaturar,contraste">
 

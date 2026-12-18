@@ -35,7 +35,7 @@
     desc="Magic Bullet Looks&#x27; Colorista tool: exposure, shadows/midtones/highlights wheels, temperature and tint, HSL for 8 colors, hue rotation, saturation, contrast, curves and saturation by luma."
     desc-en="Magic Bullet Looks' Colorista tool: exposure, shadows/midtones/highlights wheels, temperature and tint, HSL for 8 colors, hue rotation, saturation, contrast, curves and saturation by luma."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="csta"
     tags="magic bullet,looks,red giant,colorista,correção de cor,color correction,lift,gamma,gain,temperatura,temperature,tint,curvas,curves,saturação,saturation">
 

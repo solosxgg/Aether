@@ -23,7 +23,7 @@
     desc="Magic Bullet Looks&#x27; Color Blend tool: a color filter in front of the lens that multiplies the image by the color, in linear light."
     desc-en="Magic Bullet Looks' Color Blend tool: a color filter in front of the lens that multiplies the image by the color, in linear light."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="fltr"
     tags="magic bullet,looks,red giant,color blend,color filter,filtro de cor,filtro,cor,tint,tingir,warm,cool">
 

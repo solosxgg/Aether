@@ -24,7 +24,7 @@
     desc="Magic Bullet Looks&#x27; Shadows/Highlights tool: brightens or darkens the shadows and highlights in stops, leaving the midtones alone."
     desc-en="Magic Bullet Looks' Shadows/Highlights tool: brightens or darkens the shadows and highlights in stops, leaving the midtones alone."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="shad"
     tags="magic bullet,looks,red giant,shadows,highlights,sombras,realces,luzes,stops,recuperar,recover,contraste">
 

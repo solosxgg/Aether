@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; S Curve tool: an S-shaped contrast around the midpoint, with brightness and black/white points."
     desc-en="Magic Bullet Looks' S Curve tool: an S-shaped contrast around the midpoint, with brightness and black/white points."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="logc"
     tags="magic bullet,looks,red giant,s curve,curva,contraste,contrast,log">
 

@@ -1,4 +1,6 @@
 #pragma once
+#include <cstdint>
+#include <vector>
 #include "scene.h"
 #include "xml.h"
 #include "include/core/SkPaint.h"
@@ -24,5 +26,7 @@ void SetAssetRoot(const std::string& dir);
 #ifdef __ANDROID__
 void SetAndroidAssetManager(void* mgr);
 #endif
+bool ReadAssetBytes(const std::string& relPath, std::vector<uint8_t>& out);
+bool ReadAssetText(const std::string& relPath, std::string& out);
 void TrimRansomCache();
 }

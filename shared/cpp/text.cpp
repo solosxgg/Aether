@@ -2770,6 +2770,53 @@ void SetAndroidAssetManager(void* mgr) {
     gRansomAssetManager = static_cast<AAssetManager*>(mgr);
 }
 #endif
+bool ReadAssetBytes(const std::string& relPath, std::vector<uint8_t>& out) {
+    out.clear();
+    std::string root;
+#ifdef __ANDROID__
+    AAssetManager* mgr = nullptr;
+#endif
+    {
+        std::lock_guard<std::mutex> lock(gRansomAssetMutex);
+        root = gRansomAssetRoot;
+#ifdef __ANDROID__
+        mgr = gRansomAssetManager;
+#endif
+    }
+    if (!root.empty()) {
+        if (sk_sp<SkData> d = SkData::MakeFromFileName((root + "/" + relPath).c_str())) {
+            const uint8_t* p = d->bytes();
+            out.assign(p, p + d->size());
+            return !out.empty();
+        }
+    }
+#ifdef __ANDROID__
+    if (mgr) {
+        AAsset* asset = AAssetManager_open(mgr, relPath.c_str(), AASSET_MODE_BUFFER);
+        if (asset) {
+            const off64_t len = AAsset_getLength64(asset);
+            if (len > 0 && len <= 16LL * 1024LL * 1024LL) {
+                out.resize(static_cast<size_t>(len));
+                const int read = AAsset_read(asset, out.data(), static_cast<size_t>(len));
+                if (static_cast<off64_t>(read) == len) {
+                    AAsset_close(asset);
+                    return true;
+                }
+                out.clear();
+            }
+            AAsset_close(asset);
+        }
+    }
+#endif
+    return false;
+}
+bool ReadAssetText(const std::string& relPath, std::string& out) {
+    out.clear();
+    std::vector<uint8_t> bytes;
+    if (!ReadAssetBytes(relPath, bytes)) return false;
+    out.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    return true;
+}
 void TrimRansomCache() {
     RansomCache().clear();
 }

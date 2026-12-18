@@ -21,7 +21,7 @@
     desc="Red Giant&#x27;s Magic Bullet Looks: the head of a Look. Its tools follow it in the list; this holds the AE effect&#x27;s Strength."
     desc-en="Red Giant's Magic Bullet Looks: the head of a Look. Its tools follow it in the list; this holds the AE effect's Strength."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     tags="magic bullet,looks,red giant,look,cabeca,strength">
 
     <params>

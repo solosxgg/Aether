@@ -20,7 +20,7 @@
     desc="Magic Bullet Looks&#x27; Duotone tool: one color in the highlights and another in the shadows, keeping the pixel&#x27;s luminance."
     desc-en="Magic Bullet Looks' Duotone tool: one color in the highlights and another in the shadows, keeping the pixel's luminance."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="duto"
     tags="magic bullet,looks,red giant,duotone,duas cores,tint">
 

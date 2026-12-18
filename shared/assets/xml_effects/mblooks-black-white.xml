@@ -23,7 +23,7 @@
     desc="Magic Bullet Looks&#x27; Black &amp; White tool: black and white with a weight for each channel, like color filters in B&amp;W photography."
     desc-en="Magic Bullet Looks' Black &amp; White tool: black and white with a weight for each channel, like color filters in B&amp;W photography."
     category="looks"
-    stage="screen"
+    stage="mblooks"
     looks="mono"
     tags="magic bullet,looks,red giant,black and white,black &amp; white,preto e branco,p&amp;b,monocromático,monochrome,cinza,dessaturar">
 
