@@ -4,12 +4,14 @@
 #include "text.h"
 #include "xml.h"
 
+#include "include/codec/SkCodec.h"
 #include "include/core/SkAlphaType.h"
 #include "include/core/SkBlendMode.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkColorType.h"
+#include "include/core/SkData.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkRect.h"
@@ -318,6 +320,8 @@ constexpr size_t kMaxCachedPrograms = 48;
 constexpr size_t kMaxTotalProgramEntries = 96;
 constexpr size_t kMaxLut3DCacheBytes = 8u * 1024u * 1024u;
 constexpr size_t kMaxLut3DCacheEntries = 16;
+constexpr size_t kMaxAssetTexCacheBytes = 128u * 1024u * 1024u;
+constexpr size_t kMaxAssetTexCacheEntries = 64;
 
 #ifndef GL_R32F
 #define GL_R32F 0x822E
@@ -408,6 +412,12 @@ struct Lut3DCacheEntry {
     uint64_t lastUsedSeq = 0;
 };
 
+struct AssetTexCacheEntry {
+    GLuint tex = 0;
+    size_t byteSize = 0;
+    uint64_t lastUsedSeq = 0;
+};
+
 struct GlRunnerState {
     std::mutex mutex;
     GLuint vao = 0;
@@ -432,6 +442,10 @@ struct GlRunnerState {
     std::unordered_map<std::string, Lut3DCacheEntry> lut3DCache;
     size_t lut3DCacheBytes = 0;
     uint64_t lut3DCacheSeq = 0;
+    std::unordered_map<std::string, AssetTexCacheEntry> assetTexCache;
+    std::unordered_set<std::string> failedAssetTexKeys;
+    size_t assetTexCacheBytes = 0;
+    uint64_t assetTexCacheSeq = 0;
     std::unordered_map<int, GLuint> procTexs;
     std::unordered_map<std::string, std::unique_ptr<CachedProgram>> programs;
     uint64_t programSeq = 0;
@@ -699,6 +713,12 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
         }
         st.lut3DCache.clear();
         st.lut3DCacheBytes = 0;
+        for (auto& kv : st.assetTexCache) {
+            if (kv.second.tex != 0) glDeleteTextures(1, &kv.second.tex);
+        }
+        st.assetTexCache.clear();
+        st.assetTexCacheBytes = 0;
+        st.failedAssetTexKeys.clear();
     }
     DestroyMbLooksState(st.mblooks, purgePrograms);
     glReleaseShaderCompiler();
@@ -737,6 +757,12 @@ void DestroyStateResources(GlRunnerState& st) {
     }
     st.lut3DCache.clear();
     st.lut3DCacheBytes = 0;
+    for (auto& kv : st.assetTexCache) {
+        if (kv.second.tex != 0) glDeleteTextures(1, &kv.second.tex);
+    }
+    st.assetTexCache.clear();
+    st.assetTexCacheBytes = 0;
+    st.failedAssetTexKeys.clear();
     if (st.unpremulProg != 0) { glDeleteProgram(st.unpremulProg); st.unpremulProg = 0; }
     if (st.premulProg != 0) { glDeleteProgram(st.premulProg); st.premulProg = 0; }
     if (st.copyProg != 0) { glDeleteProgram(st.copyProg); st.copyProg = 0; }
@@ -1442,6 +1468,124 @@ GLuint GetOrCreateProcTex(GlRunnerState& st, GlXmlProcTexKind kind) {
         return tex;
     }
     return st.noiseFallbackTex;
+}
+
+bool IsSafeAssetRelPath(const std::string& relPath) {
+    if (relPath.empty() || relPath[0] == '/') return false;
+    if (relPath.find('\\') != std::string::npos) return false;
+    if (relPath.size() >= 2 && relPath[1] == ':') return false;
+    size_t pos = 0;
+    while (pos <= relPath.size()) {
+        const size_t slash = relPath.find('/', pos);
+        const size_t end = (slash == std::string::npos) ? relPath.size() : slash;
+        const size_t segLen = end - pos;
+        if (segLen == 0) return false;
+        if (segLen == 1 && relPath[pos] == '.') return false;
+        if (segLen == 2 && relPath[pos] == '.' && relPath[pos + 1] == '.') return false;
+        if (slash == std::string::npos) break;
+        pos = slash + 1;
+    }
+    return true;
+}
+
+bool LooksLikeAssetImagePath(const char* s) {
+    if (!s || !*s) return false;
+    if (std::strchr(s, '/') != nullptr) return true;
+    const size_t len = std::strlen(s);
+    auto endsWithCi = [&](const char* ext) -> bool {
+        const size_t elen = std::strlen(ext);
+        if (len < elen) return false;
+        for (size_t i = 0; i < elen; ++i) {
+            if (std::tolower(static_cast<unsigned char>(s[len - elen + i])) !=
+                std::tolower(static_cast<unsigned char>(ext[i]))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    return endsWithCi(".png") || endsWithCi(".webp") || endsWithCi(".jpg") || endsWithCi(".jpeg");
+}
+
+void EvictAssetTexCacheIfNeeded(GlRunnerState& st, size_t incomingBytes, uint64_t minKeepSeq) {
+    while (st.assetTexCache.size() >= kMaxAssetTexCacheEntries ||
+           (!st.assetTexCache.empty() && st.assetTexCacheBytes + incomingBytes > kMaxAssetTexCacheBytes)) {
+        auto victim = st.assetTexCache.end();
+        uint64_t bestSeq = UINT64_MAX;
+        for (auto it = st.assetTexCache.begin(); it != st.assetTexCache.end(); ++it) {
+            if (it->second.lastUsedSeq >= minKeepSeq) continue;
+            if (it->second.lastUsedSeq < bestSeq) {
+                bestSeq = it->second.lastUsedSeq;
+                victim = it;
+            }
+        }
+        if (victim == st.assetTexCache.end()) break;
+        if (victim->second.tex != 0) glDeleteTextures(1, &victim->second.tex);
+        st.assetTexCacheBytes -= std::min(st.assetTexCacheBytes, victim->second.byteSize);
+        st.assetTexCache.erase(victim);
+    }
+}
+
+GLuint GetOrLoadAssetTex(
+    GlRunnerState& st,
+    const std::string& relPath,
+    unsigned int filter,
+    unsigned int wrap,
+    uint64_t minKeepSeq) {
+    if (!IsSafeAssetRelPath(relPath)) return 0;
+
+    const std::string cacheKey = relPath + "#" + std::to_string(filter) + "#" + std::to_string(wrap);
+    if (auto it = st.assetTexCache.find(cacheKey); it != st.assetTexCache.end()) {
+        it->second.lastUsedSeq = ++st.assetTexCacheSeq;
+        return it->second.tex;
+    }
+    if (st.failedAssetTexKeys.find(cacheKey) != st.failedAssetTexKeys.end()) {
+        return 0;
+    }
+
+    std::vector<uint8_t> bytes;
+    if (!ReadAssetBytes(relPath, bytes) || bytes.empty()) {
+        st.failedAssetTexKeys.insert(cacheKey);
+        return 0;
+    }
+
+    sk_sp<SkData> encoded = SkData::MakeWithCopy(bytes.data(), bytes.size());
+    std::unique_ptr<SkCodec> codec = encoded ? SkCodec::MakeFromData(std::move(encoded)) : nullptr;
+    if (!codec) {
+        st.failedAssetTexKeys.insert(cacheKey);
+        return 0;
+    }
+
+    const SkImageInfo srcInfo = codec->getInfo();
+    const int w = srcInfo.width();
+    const int h = srcInfo.height();
+    if (w <= 0 || h <= 0 || w > 8192 || h > 8192) {
+        st.failedAssetTexKeys.insert(cacheKey);
+        return 0;
+    }
+
+    const size_t rowBytes = static_cast<size_t>(w) * 4u;
+    const size_t totalBytes = rowBytes * static_cast<size_t>(h);
+    std::vector<uint8_t> rgba(totalBytes);
+    const SkImageInfo dstInfo = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType, nullptr);
+    if (codec->getPixels(dstInfo, rgba.data(), rowBytes) != SkCodec::kSuccess) {
+        st.failedAssetTexKeys.insert(cacheKey);
+        return 0;
+    }
+
+    EvictAssetTexCacheIfNeeded(st, totalBytes, minKeepSeq);
+    const GLuint tex = UploadRgba8Tex(w, h, static_cast<GLenum>(filter), static_cast<GLenum>(wrap), rgba.data());
+    if (tex == 0) {
+        st.failedAssetTexKeys.insert(cacheKey);
+        return 0;
+    }
+
+    AssetTexCacheEntry entry;
+    entry.tex = tex;
+    entry.byteSize = totalBytes;
+    entry.lastUsedSeq = ++st.assetTexCacheSeq;
+    st.assetTexCacheBytes += totalBytes;
+    st.assetTexCache[cacheKey] = entry;
+    return tex;
 }
 
 bool IsIdentChar(char c) {
@@ -2661,7 +2805,9 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 GlXmlTexture tex;
                 tex.id = pid;
                 const char* src = c->attr("src");
-                if (!src || !*src) src = c->attr("srcType");
+                const char* srcType = c->attr("srcType");
+                if (!src || !*src) src = srcType;
+                const bool isImageByType = (srcType && std::strcmp(srcType, "image") == 0);
                 const char* emptyAttr = c->attr("empty");
                 tex.emptyTransparent = (emptyAttr && std::strcmp(emptyAttr, "transparent") == 0);
                 if (!src || !*src || std::strcmp(src, "buffer") == 0) {
@@ -2669,7 +2815,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 } else if (std::strcmp(src, "content") == 0) {
                     tex.srcKind = GlXmlTexSrc::Content;
                     tex.isContent = true;
-                } else if (std::strcmp(src, "backdrop") == 0) {
+                } else if (std::strcmp(src, "backdrop") == 0 || std::strcmp(src, "comp") == 0) {
                     tex.srcKind = GlXmlTexSrc::Backdrop;
                     tex.isBackdrop = true;
                     def->needsBackdrop = true;
@@ -2684,25 +2830,38 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                     }
                 } else if (std::strcmp(src, "mask") == 0) {
                     tex.srcKind = GlXmlTexSrc::Mask;
-                } else if (std::strcmp(src, "image") == 0) {
+                } else if (std::strcmp(src, "image") == 0 || isImageByType || LooksLikeAssetImagePath(src)) {
                     tex.srcKind = GlXmlTexSrc::Image;
                     const char* filesAttr = c->attr("files");
-                    tex.isSimplexTable = (filesAttr && std::strstr(filesAttr, "ssimplex") != nullptr) ||
+                    if (filesAttr && *filesAttr) {
+                        for (const std::string& tok : SplitDelim(filesAttr, '|')) {
+                            const std::string trimmed = TrimStr(tok.c_str(), tok.size());
+                            if (!trimmed.empty()) tex.imageFiles.push_back(trimmed);
+                        }
+                    } else if (std::strcmp(src, "image") != 0) {
+                        const std::string trimmed = TrimStr(src, std::strlen(src));
+                        if (!trimmed.empty()) tex.imageFiles.push_back(trimmed);
+                    }
+                    if (const char* fromAttr = c->attr("from"); fromAttr && *fromAttr) {
+                        tex.selectorParam = fromAttr;
+                    }
+                    const char* hint = (filesAttr && *filesAttr) ? filesAttr : src;
+                    tex.isSimplexTable = (hint && std::strstr(hint, "ssimplex") != nullptr) ||
                                          (std::strcmp(pid, "tabSimplex") == 0);
                     if (tex.isSimplexTable) {
                         tex.procTexKind = GlXmlProcTexKind::SimplexTable;
-                    } else if (filesAttr) {
-                        if (std::strstr(filesAttr, "filmdamage/tabelas") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageTabelas;
-                        else if (std::strstr(filesAttr, "stamps_stains") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageStain;
-                        else if (std::strstr(filesAttr, "stamps_dust") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageDust;
-                        else if (std::strstr(filesAttr, "stamps_hairs") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageHair;
-                        else if (std::strstr(filesAttr, "stamps_scratches") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageScratch;
-                        else if (std::strstr(filesAttr, "sshake") != nullptr) tex.procTexKind = GlXmlProcTexKind::SShake;
-                        else if (std::strstr(filesAttr, "sflicker") != nullptr) tex.procTexKind = GlXmlProcTexKind::SFlicker;
-                        else if (std::strstr(filesAttr, "bccglint") != nullptr) tex.procTexKind = GlXmlProcTexKind::BccGlint;
-                        else if (std::strstr(filesAttr, "bccdb/graus") != nullptr) tex.procTexKind = GlXmlProcTexKind::BccDbGraus;
-                        else if (std::strstr(filesAttr, "wavewarp/tabelas") != nullptr) tex.procTexKind = GlXmlProcTexKind::AeWaveWarp;
-                        else if (std::strstr(filesAttr, "curvas_ae") != nullptr) tex.procTexKind = GlXmlProcTexKind::AeBrightnessContrast;
+                    } else if (hint) {
+                        if (std::strstr(hint, "filmdamage/tabelas") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageTabelas;
+                        else if (std::strstr(hint, "stamps_stains") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageStain;
+                        else if (std::strstr(hint, "stamps_dust") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageDust;
+                        else if (std::strstr(hint, "stamps_hairs") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageHair;
+                        else if (std::strstr(hint, "stamps_scratches") != nullptr) tex.procTexKind = GlXmlProcTexKind::FilmDamageScratch;
+                        else if (std::strstr(hint, "sshake") != nullptr) tex.procTexKind = GlXmlProcTexKind::SShake;
+                        else if (std::strstr(hint, "sflicker") != nullptr) tex.procTexKind = GlXmlProcTexKind::SFlicker;
+                        else if (std::strstr(hint, "bccglint") != nullptr) tex.procTexKind = GlXmlProcTexKind::BccGlint;
+                        else if (std::strstr(hint, "bccdb/graus") != nullptr) tex.procTexKind = GlXmlProcTexKind::BccDbGraus;
+                        else if (std::strstr(hint, "wavewarp/tabelas") != nullptr) tex.procTexKind = GlXmlProcTexKind::AeWaveWarp;
+                        else if (std::strstr(hint, "curvas_ae") != nullptr) tex.procTexKind = GlXmlProcTexKind::AeBrightnessContrast;
                     }
                 } else if (std::strcmp(src, "history") == 0) {
                     tex.srcKind = GlXmlTexSrc::History;
@@ -6152,6 +6311,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         bool contentAliased = false;
         bool backdropAliased = false;
         bool hasOtherLayerTex = false;
+        const uint64_t itemAssetSeqStart = st.assetTexCacheSeq + 1;
         for (const auto& t : def.textures) {
             if (t.srcKind == GlXmlTexSrc::Mask || t.srcKind == GlXmlTexSrc::ColoristaKey) {
                 fallbackTexIds[t.id] = st.whiteFallbackTex;
@@ -6168,7 +6328,24 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 continue;
             }
             if (t.srcKind == GlXmlTexSrc::Image) {
-                fallbackTexIds[t.id] = GetOrCreateProcTex(st, t.procTexKind);
+                GLuint texId = 0;
+                if (!t.imageFiles.empty()) {
+                    size_t fileIdx = 0;
+                    if (!t.selectorParam.empty()) {
+                        const auto selIt = scalarValues.find(t.selectorParam);
+                        if (selIt != scalarValues.end() && std::isfinite(selIt->second)) {
+                            const int rawIdx = static_cast<int>(std::lround(selIt->second));
+                            fileIdx = static_cast<size_t>(
+                                std::clamp(rawIdx, 0, static_cast<int>(t.imageFiles.size()) - 1));
+                        }
+                    }
+                    texId = GetOrLoadAssetTex(
+                        st, t.imageFiles[fileIdx], t.filter, t.wrap, itemAssetSeqStart);
+                }
+                if (texId == 0) {
+                    texId = GetOrCreateProcTex(st, t.procTexKind);
+                }
+                fallbackTexIds[t.id] = texId;
                 continue;
             }
             if (t.srcKind == GlXmlTexSrc::History || t.srcKind == GlXmlTexSrc::Quadro) {

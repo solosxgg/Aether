@@ -74,6 +74,8 @@ struct GlXmlTexture {
     std::string historySpacingParam;
     std::string activeWhenParam;
     std::string cyclePresetParam;
+    std::vector<std::string> imageFiles;
+    std::string selectorParam;
     float scale = 1.0f;
     int width = 0;
     int height = 0;
