@@ -59,7 +59,7 @@ import app.absentmotion.lyrics.LrcParser
 import app.absentmotion.lyrics.LyricAnimatorChoice
 import app.absentmotion.lyrics.LyricAudioSync
 import app.absentmotion.lyrics.LyricLine
-import app.absentmotion.lyrics.LyricSplitMode
+import app.absentmotion.lyrics.LyricOnsetInfo
 import app.absentmotion.lyrics.LyricsLayerBuilder
 import app.absentmotion.lyrics.cleanTrackSuggestion
 import app.absentmotion.model.content
@@ -100,6 +100,7 @@ internal fun LyricsFinderSheet(
             cleanTrackSuggestion(raw).takeIf { it.length >= 2 }
         }.distinct()
     }
+    val audioEndMs = (audioLayers.firstOrNull() ?: state.scene.layers.firstOrNull { it.kind == "video" })?.endTime
 
     var animatorChoices by remember { mutableStateOf<List<LyricAnimatorChoice>>(emptyList()) }
     LaunchedEffect(Unit) {
@@ -108,12 +109,13 @@ internal fun LyricsFinderSheet(
             BuiltInTextAnimatorPresets.map { LyricAnimatorChoice.BuiltIn(it) }
     }
 
-    fun commitLayers(finalLines: List<LyricLine>) {
+    fun commitLayers(finalLines: List<LyricLine>, audioEnd: Int?) {
         val layers = LyricsLayerBuilder.buildLayers(
             scene = state.scene,
             lines = finalLines,
             template = templateLayer,
             animator = ui.selectedAnimator,
+            audioEndMs = audioEnd,
         )
         if (layers.isEmpty()) return
         val replaceId = if (ui.replaceSelectedLayer) templateLayer?.id else null
@@ -137,21 +139,22 @@ internal fun LyricsFinderSheet(
                     offsetMs = ui.offsetMs,
                     speed = ui.speed,
                 )
-                val finalLines = if (ui.splitMode == LyricSplitMode.WordByWord) {
-                    val primaryAudio = audioLayers.firstOrNull()
-                    val audioUri = primaryAudio?.soundUri
-                    val onsets = if (primaryAudio != null && audioUri != null && rebased.isNotEmpty()) {
-                        val winStart = rebased.first().startMs ?: anchorMs
-                        val winEnd = rebased.last().endMs ?: (winStart + 10_000)
-                        LyricAudioSync.extractAudioOnsetsMs(context, audioUri, primaryAudio.startTime, winStart, winEnd)
-                    } else {
-                        emptyList()
-                    }
-                    LyricAudioSync.splitLinesToWords(rebased, onsets)
+                val primaryAudio = audioLayers.firstOrNull()
+                val audioUri = primaryAudio?.soundUri
+                val info = if (primaryAudio != null && audioUri != null && rebased.isNotEmpty()) {
+                    val winStart = rebased.first().startMs ?: anchorMs
+                    val winEnd = rebased.last().endMs ?: (winStart + 10_000)
+                    LyricAudioSync.extractAudioOnsetsMs(context, audioUri, primaryAudio.startTime, winStart, winEnd)
+                } else {
+                    LyricOnsetInfo(emptyList(), emptyList())
+                }
+                val timed = if (info.vocalOnsetsMs.isNotEmpty()) {
+                    LyricAudioSync.applyVocalTiming(rebased, info.vocalOnsetsMs)
                 } else {
                     rebased
                 }
-                commitLayers(finalLines)
+                val finalLines = LyricAudioSync.splitLinesByMode(timed, info.vocalOnsetsMs, ui.splitMode)
+                commitLayers(finalLines, audioEndMs)
             } finally {
                 applying = false
             }
@@ -193,15 +196,16 @@ internal fun LyricsFinderSheet(
                 Spacer(Modifier.height(12.dp))
 
                 if (tapSyncActive) {
+                    val sliceLines = ui.displayLines().subList(
+                        ui.startLineIndex.coerceIn(0, ui.displayLines().lastIndex),
+                        ui.endLineIndex.coerceIn(ui.startLineIndex, ui.displayLines().lastIndex) + 1,
+                    )
+                    val tokens = LyricAudioSync.tokenTexts(sliceLines, ui.splitMode)
                     TapToSyncPanel(
                         state = state,
-                        lines = ui.displayLines().subList(
-                            ui.startLineIndex.coerceIn(0, ui.displayLines().lastIndex),
-                            ui.endLineIndex.coerceIn(ui.startLineIndex, ui.displayLines().lastIndex) + 1,
-                        ),
-                        wordMode = ui.splitMode == LyricSplitMode.WordByWord,
+                        tokens = tokens,
                         onBack = { state.playing = false; tapSyncActive = false },
-                        onApply = { synced -> state.playing = false; commitLayers(synced) },
+                        onApply = { synced -> state.playing = false; commitLayers(synced, audioEndMs) },
                     )
                 } else {
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
@@ -240,15 +244,10 @@ internal fun LyricsFinderSheet(
 @Composable
 private fun TapToSyncPanel(
     state: EditorState,
-    lines: List<LyricLine>,
-    wordMode: Boolean,
+    tokens: List<String>,
     onBack: () -> Unit,
     onApply: (List<LyricLine>) -> Unit,
 ) {
-    val tokens = remember(lines, wordMode) {
-        if (wordMode) lines.flatMap { it.text.trim().split(Regex("\\s+")).filter(String::isNotEmpty) }
-        else lines.map { it.text }
-    }
     val anchorMs = remember { state.timeMs }
     var started by remember { mutableStateOf(false) }
     var startNano by remember { mutableLongStateOf(0L) }

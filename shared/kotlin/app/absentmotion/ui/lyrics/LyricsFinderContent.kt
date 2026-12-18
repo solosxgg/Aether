@@ -56,6 +56,8 @@ import app.absentmotion.lyrics.LyricScript
 import app.absentmotion.lyrics.LyricSearchResult
 import app.absentmotion.lyrics.LyricSplitMode
 import app.absentmotion.lyrics.ScriptTransliterator
+import app.absentmotion.model.TextCaseMode
+import app.absentmotion.model.convertTextCase
 import app.absentmotion.platform.LocalContext
 import app.absentmotion.ui.theme.Am
 import app.absentmotion.ui.theme.withUiFont
@@ -81,6 +83,7 @@ internal class LyricsFinderUiState {
     var endLineIndex by mutableIntStateOf(0)
 
     var splitMode by mutableStateOf(LyricSplitMode.LineByLine)
+    var caseMode by mutableStateOf(TextCaseMode.Original)
     var offsetMs by mutableIntStateOf(0)
     var speed by mutableFloatStateOf(1f)
     var selectedAnimator by mutableStateOf<LyricAnimatorChoice?>(null)
@@ -91,7 +94,8 @@ internal class LyricsFinderUiState {
 
     fun displayLines(): List<LyricLine> =
         rawLines.map { line ->
-            line.copy(text = ScriptTransliterator.convert(line.text, script))
+            val converted = ScriptTransliterator.convert(line.text, script)
+            line.copy(text = convertTextCase(converted, caseMode))
         }
 
     fun selectLines(lines: List<LyricLine>) {
@@ -444,6 +448,28 @@ internal fun LyricsFinderBody(
             }
 
             if (showSyncControls) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(TextCaseMode.Original, TextCaseMode.Upper, TextCaseMode.Lower, TextCaseMode.Title).forEach { mode ->
+                        val selected = ui.caseMode == mode
+                        Box(
+                            Modifier.clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) accent else cardBg)
+                                .clickable { ui.caseMode = mode }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                stringResource(mode.labelRes),
+                                color = if (selected) (if (dark) Am.OnAccent else Am.OnNavy) else ink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+
                 // Split Mode: Line by Line | Word by Word
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LyricSplitMode.entries.forEach { mode ->

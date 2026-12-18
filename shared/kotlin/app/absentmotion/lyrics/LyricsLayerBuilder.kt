@@ -34,6 +34,7 @@ internal object LyricsLayerBuilder {
         lines: List<LyricLine>,
         template: Layer? = null,
         animator: LyricAnimatorChoice? = null,
+        audioEndMs: Int? = null,
     ): List<Layer> {
         if (lines.isEmpty()) return emptyList()
         val font = template?.font?.takeIf { it.isNotBlank() } ?: "googlefonts?name=Roboto&weight=700"
@@ -46,7 +47,19 @@ internal object LyricsLayerBuilder {
         val locY = loc?.getOrNull(1) ?: (scene.height / 2f)
         val locZ = loc?.getOrNull(2) ?: 0f
 
-        val validLines = lines.filter { it.startMs != null && it.text.isNotBlank() }
+        var validLines = lines.filter { it.startMs != null && it.text.isNotBlank() }
+        val audioCap = audioEndMs
+        if (audioCap != null) {
+            validLines = validLines.mapNotNull { line ->
+                val startMs = line.startMs
+                if (startMs == null || startMs >= audioCap) null
+                else {
+                    val rawEnd = (line.endMs ?: (startMs + 2000)).coerceAtLeast(startMs + 100)
+                    val endMs = min(rawEnd, audioCap).coerceAtLeast(startMs + 100)
+                    line.copy(endMs = endMs)
+                }
+            }
+        }
         if (validLines.isEmpty()) return emptyList()
 
         val starts = validLines.map { scene.frameAt(it.startMs!!) }

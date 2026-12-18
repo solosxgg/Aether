@@ -4,6 +4,7 @@ import app.absentmotion.R
 import java.util.Locale
 
 internal enum class TextCaseMode(val glyph: String, val labelRes: Int) {
+    Original("A-", R.string.lyrics_script_original),
     Upper("AA", R.string.text_case_upper),
     Lower("aa", R.string.text_case_lower),
     Title("Aa", R.string.text_case_title),
@@ -16,6 +17,7 @@ private fun Char.isCasedLetter(): Boolean = isLetter() && (isLowerCase() || isUp
 internal fun convertTextCase(text: String, mode: TextCaseMode, locale: Locale = Locale.getDefault()): String {
     if (text.isEmpty()) return text
     return when (mode) {
+        TextCaseMode.Original -> text
         TextCaseMode.Upper -> buildString(text.length) {
             for (ch in text) {
                 if (ch.isCasedLetter()) append(ch.toString().uppercase(locale)) else append(ch)

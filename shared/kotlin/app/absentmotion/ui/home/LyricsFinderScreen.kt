@@ -43,7 +43,6 @@ import app.absentmotion.lyrics.LrcParser
 import app.absentmotion.lyrics.LyricAnimatorChoice
 import app.absentmotion.lyrics.LyricAudioSync
 import app.absentmotion.lyrics.LyricLine
-import app.absentmotion.lyrics.LyricSplitMode
 import app.absentmotion.lyrics.LyricsLayerBuilder
 import app.absentmotion.model.Scene
 import app.absentmotion.platform.LocalContext
@@ -88,11 +87,7 @@ internal fun LyricsFinderScreen(
             offsetMs = ui.offsetMs,
             speed = ui.speed,
         )
-        return if (ui.splitMode == LyricSplitMode.WordByWord) {
-            LyricAudioSync.splitLinesToWords(rebased, emptyList())
-        } else {
-            rebased
-        }
+        return LyricAudioSync.splitLinesByMode(rebased, emptyList(), ui.splitMode)
     }
 
     val copiedMsg = stringResource(R.string.lyrics_copied)

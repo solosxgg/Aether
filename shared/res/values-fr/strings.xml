@@ -3722,6 +3722,7 @@
     <string name="lyrics_range_hint">Tap lines to set clip Start &amp; End</string>
     <string name="lyrics_range_reset">Reset</string>
     <string name="lyrics_split_line">Line by Line</string>
+    <string name="lyrics_split_two">2 Words</string>
     <string name="lyrics_split_word">Word by Word</string>
     <string name="lyrics_offset_ms">Offset %1$d ms</string>
     <string name="lyrics_speed_x">Speed %1$s</string>
