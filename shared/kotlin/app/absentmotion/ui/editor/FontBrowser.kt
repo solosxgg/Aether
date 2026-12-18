@@ -64,6 +64,7 @@ internal fun FontBrowser(library: FontLibrary, onSelect: (String) -> Unit, onClo
     val keyboard = LocalSoftwareKeyboardController.current
     val links = androidx.compose.ui.platform.LocalUriHandler.current
     var drawer by remember { mutableStateOf(false) }
+    var dafont by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf<String?>(null) }
     var categories by remember { mutableStateOf(library.browserCategories) }
     var sorting by remember { mutableStateOf(library.browserSorting) }
@@ -113,7 +114,7 @@ internal fun FontBrowser(library: FontLibrary, onSelect: (String) -> Unit, onClo
         else -> stringResource(R.string.font_title_filtered)
     }
     val closeSearch = { search = null; source = FontSource.All }
-    BackHandler { when { drawer -> drawer = false; search != null -> closeSearch(); else -> onClose() } }
+    BackHandler { when { dafont -> dafont = false; drawer -> drawer = false; search != null -> closeSearch(); else -> onClose() } }
     val favourites = remember(revision) { library.favourites.toSet() }
     val imported = remember(revision) { library.importedFonts() }
     val results = remember(revision, categories, sorting, language, search, source, google, device) {
@@ -245,12 +246,18 @@ internal fun FontBrowser(library: FontLibrary, onSelect: (String) -> Unit, onClo
                     Icon(TextIcons.Import, null, Modifier.size(20.dp), tint = Am.OnDark)
                     Text(stringResource(R.string.import_fonts), Modifier.padding(start = 10.dp), color = Am.OnDark, fontSize = 14.sp, maxLines = 1)
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth().height(44.dp).clip(DrawerShape).background(Am.Button).clickable { drawer = false; dafont = true }.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(app.absentmotion.ui.home.HomeIcons.Download, null, Modifier.size(20.dp), tint = Am.OnDark)
+                    Text(stringResource(R.string.dafont_download_from), Modifier.padding(start = 10.dp), color = Am.OnDark, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
             }
         } }
         if (loading) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).clickable(interactionSource = null, indication = null) {}, contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(color = Am.Gold); Text(stringResource(R.string.loading_font), color = Color.White, fontSize = 16.sp) }
         }
     }
+    if (dafont) DafontFontsSheet(library, onSelect = { name -> dafont = false; onSelect(name) }, onClose = { dafont = false })
     deleting?.let { entry -> AppDialog(onDismissRequest = { deleting = null }, title = { Text(stringResource(R.string.remove_this_imported_font)) }, text = { Text(entry.name.label) },
         confirmButton = { DialogPill(stringResource(R.string.delete_font)) { library.deleteImported(entry.name.xml); deleting = null; revision++ } },
         dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false, editor = true) { deleting = null } }, containerColor = Am.Field, titleContentColor = Am.OnDark, textContentColor = Am.OnDark) }

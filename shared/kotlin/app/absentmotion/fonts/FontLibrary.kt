@@ -269,6 +269,14 @@ class FontLibrary(context: Context) {
         if (!any) return@withContext Imported(emptyList(), listOf(filename to FontProblem.NoFonts))
         Imported(fonts, failures)
     }
+    suspend fun importFontFiles(files: List<Pair<String, ByteArray>>): Imported = withContext(Dispatchers.IO) {
+        val fonts = mutableListOf<FontName>()
+        val failures = mutableListOf<Pair<String, FontProblem>>()
+        files.forEach { (filename, bytes) ->
+            try { fonts += store(filename, bytes) } catch (e: FontImportError) { failures += filename to e.problem }
+        }
+        Imported(fonts, failures)
+    }
     private fun limitedZipStream(uri: Uri): java.io.InputStream {
         val inner = try {
             context.contentResolver.openInputStream(uri) ?: throw FontImportError(FontProblem.Unreadable)
