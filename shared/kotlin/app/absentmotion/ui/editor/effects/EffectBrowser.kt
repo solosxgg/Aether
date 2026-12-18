@@ -646,7 +646,7 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
                 val handledFolders = groupFolders.values.mapNotNullTo(HashSet()) { it.first }
                 creatorTiles.filter { it.key !in handledFolders }
             }
-            val actions = if (app.absentmotion.platform.PlatformFeatures.ai && (searching || category == "ai")) AiAction.entries.filter { it.offered && (!audio || it == AiAction.Noise) && matchesSearch(query, stringResource(it.title), *it.aliases.toTypedArray()) } else emptyList()
+            val actions = if (app.absentmotion.platform.PlatformFeatures.ai && (searching || category == "ai")) AiAction.entries.filter { it.offered && (!audio || it == AiAction.Noise) && matchesSearch(query, stringResource(it.title)) } else emptyList()
             val gridKey = when {
                 searching -> "search:$query"
                 packView -> "pack-filter:$selectedPack"

@@ -116,7 +116,7 @@ internal fun EnhanceImageScreen(onClose: () -> Unit) {
             Label(stringResource(R.string.ai_enhance_quality))
             Chips(listOf(stringResource(R.string.ai_enhance_standard), stringResource(R.string.ai_enhance_max)), if (options.max) 1 else 0, !work.running) { i -> work.change { options = options.copy(max = i == 1) } }
         }
-        FoldedChoices(stringResource(R.string.smooth_slowmo_model), stringResource(options.mode.title)) { close ->
+        FoldedChoices(stringResource(R.string.ai_enhance_model), stringResource(options.mode.title)) { close ->
             for (mode in EnhanceMode.entries.filter { it != EnhanceMode.Faces || PlatformFeatures.aiFaces }) {
                 ChoiceRow(stringResource(mode.title), stringResource(mode.imageHint), options.mode == mode, !work.running) { work.change { options = options.copy(mode = mode) }; close() }
             }

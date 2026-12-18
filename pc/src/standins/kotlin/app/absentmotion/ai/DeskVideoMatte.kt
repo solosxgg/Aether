@@ -15,9 +15,16 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.util.Locale
 import kotlin.math.ceil
-import kotlin.math.roundToInt
 
-internal suspend fun desktopVideoMatte(context: Context, layer: Layer, media: MediaDeclaration, side: Int, keep: List<Tap>, progress: AiProgress): VideoMatte {
+internal suspend fun desktopVideoMatte(
+    context: Context,
+    layer: Layer,
+    media: MediaDeclaration,
+    side: Int,
+    keep: List<Tap>,
+    quality: VideoCutoutQuality = VideoCutoutQuality.Balanced,
+    progress: AiProgress,
+): VideoMatte {
     val fill = checkNotNull(layer.mediaFill?.takeIf { it.video }) { AppText.get(R.string.ai_select_video_layer) }
     val source = Uri.parse(openableUri(fill.uri)).toFile() ?: error(AppText.get(R.string.ai_unable_to_process))
     val stream = DeskProbe.of(source).streams.firstOrNull { it.type == "video" } ?: error(AppText.get(R.string.ai_video_no_size))
@@ -41,11 +48,10 @@ internal suspend fun desktopVideoMatte(context: Context, layer: Layer, media: Me
     var success = false
     try {
         progress(0f, AppText.get(R.string.ai_loading_model))
-        BackgroundRemoval.withFrameMatte(context) { matte ->
+        withVideoFrameMatte(context, quality) { matte ->
             val smoother = MatteSmoother()
             val follower = if (keep.isEmpty()) null else PartFollower(keep)
             val bytes = ByteArray(width * height * 3)
-            val pixels = IntArray(width * height)
             val output = writer.output.buffered()
             if (startMs > 0) output.write(ByteArray(width * height))
             var done = 0
@@ -54,10 +60,11 @@ internal suspend fun desktopVideoMatte(context: Context, layer: Layer, media: Me
                 val read = reader.input.readNBytes(bytes, 0, bytes.size)
                 if (read == 0) break
                 check(read == bytes.size) { AppText.get(R.string.ai_unable_to_process) }
+                val pixels = IntArray(width * height)
                 for (i in pixels.indices) pixels[i] = (0xff shl 24) or ((bytes[3 * i].toInt() and 255) shl 16) or ((bytes[3 * i + 1].toInt() and 255) shl 8) or (bytes[3 * i + 2].toInt() and 255)
                 val alpha = uprightMatte(matte, pixels, width, height, stream.rotation)
                 check(alpha.size == pixels.size) { AppText.get(R.string.ai_unable_to_process) }
-                smoother.push(done.toLong(), follower?.next(alpha, width, height) ?: alpha)?.let { output.write(encodeMatte(it.second, width, height)) }
+                smoother.push(done.toLong(), follower?.next(alpha, width, height) ?: alpha, pixels)?.let { output.write(encodeMatte(it.second, width, height)) }
                 done++
                 progress((0.02f + 0.96f * done / count).coerceAtMost(0.98f), AppText.get(R.string.ai_removing_background))
             }

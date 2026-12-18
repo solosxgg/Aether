@@ -8,12 +8,6 @@ import app.absentmotion.ui.adaptive.deskLayout
 import app.absentmotion.platform.Log
 import app.absentmotion.platform.BackHandler
 import app.absentmotion.audio.soundUri
-import app.absentmotion.ai.AiKind
-import app.absentmotion.ai.aiMarks
-import app.absentmotion.ai.matteSeconds
-import app.absentmotion.ai.processFromMs
-import app.absentmotion.ai.smoothSource
-import app.absentmotion.ai.withSlowmo
 import app.absentmotion.editor.addSplitParts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.safeDrawing
@@ -201,7 +195,6 @@ private fun EditorBody(state: EditorState, onExit: () -> Unit) {
             SlideOver(state.toolOpen != 0 || state.userTool != null) { PhoneScreen(fillWidth = 720.dp) { EditorTools(state, LocalEditorScope.current) } }
             UserToolPanel(state)
             SplitHost(state)
-            SmoothSlowmoHost(state)
             if (state.quickEffectsOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { app.absentmotion.ui.editor.effects.QuickEffectsPalette(state) { state.quickEffectsOpen = false } }
         }
         if (state.beatMarkersOpen) state.selectedLayer?.takeIf { it.soundUri != null }?.let { BeatMarkerSheet(state, it) { state.beatMarkersOpen = false } }
@@ -225,37 +218,6 @@ internal fun SplitHost(state: EditorState) {
             app.absentmotion.ui.home.SplitSource(fill.uri, rotation, layer.label, id),
             onAdd = { source, files -> state.addSplitParts(context, source.layerId, source.name, source.rotation, files) },
         ) { state.splitLayer = null }
-    }
-}
-
-@Composable
-internal fun SmoothSlowmoHost(state: EditorState) {
-    val id = state.smoothSlowmoLayer ?: return
-    val layer = state.scene.layer(id)
-    val previous = layer?.aiMarks?.firstOrNull { it.kind == AiKind.Smooth }
-    val base = layer?.smoothSource(previous)
-    val fill = base?.mediaFill?.takeIf { it.video }
-    val media = fill?.uri?.let { previous?.media ?: state.scene.media(it) }
-    if (layer == null || base == null || fill == null || media == null) {
-        LaunchedEffect(id) { state.smoothSlowmoLayer = null }
-        return
-    }
-    val fromMs = base.processFromMs
-    val spanMs = (base.matteSeconds(media) * 1000.0).toInt().coerceAtLeast(100)
-    androidx.compose.runtime.key(id) {
-        app.absentmotion.ui.home.SmoothSlowmoScreen(
-            start = app.absentmotion.ui.home.SlowmoSource(fill.uri, media, fromMs, spanMs, layer.label, id, state.scene.fps),
-            engine = state.engine,
-            onApply = { output, options ->
-                val outMs = ((output.declaration.duration / 1000L).toInt()).coerceAtLeast(1)
-                state.edit { scene ->
-                    scene.update(id) { current ->
-                        current.withSlowmo(output.declaration.uri, fill.uri, options, media, base, outMs)
-                    }.withMedia(output.declaration)
-                }
-                state.panel = EditorPanel.Tools
-            },
-        ) { state.smoothSlowmoLayer = null }
     }
 }
 
@@ -310,7 +272,6 @@ internal fun EditorTools(state: EditorState, scope: kotlinx.coroutines.Coroutine
                     state.addSplitParts(context, null, source.name, source.rotation, files)
                     state.addOpen = false
                 }) { close() }
-                11 -> app.absentmotion.ui.home.SmoothSlowmoScreen(engine = state.engine) { close() }
                 12 -> app.absentmotion.ui.home.FrameGrabScreen(state) { close() }
                 13 -> app.absentmotion.ui.home.LyricsFinderScreen(state.store, onOpen = { close() }) { close() }
             }

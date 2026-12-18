@@ -7,7 +7,6 @@ import app.absentmotion.Risk
 import app.absentmotion.RiskAsk
 import app.absentmotion.Tier
 import app.absentmotion.Unlock
-import app.absentmotion.export.SmoothLevel
 import app.absentmotion.i18n.AppText
 import app.absentmotion.i18n.UiText
 import app.absentmotion.i18n.txt
@@ -19,8 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import app.absentmotion.editor.EditorPanel
 import app.absentmotion.editor.EditorState
-import app.absentmotion.export.FrameInterpolation
-import app.absentmotion.export.Smoothing
 import app.absentmotion.export.holdingVideo
 import app.absentmotion.library.CrashLogs
 import app.absentmotion.model.Layer
@@ -38,7 +35,7 @@ import java.util.UUID
 import kotlin.math.sqrt
 
 enum class AiAction(@StringRes val title: Int) {
-    Background(R.string.ai_remove_background), Noise(R.string.ai_reduce_noise), Video(R.string.ai_remove_background_video), Smooth(R.string.smooth_slowmo),
+    Background(R.string.ai_remove_background), Noise(R.string.ai_reduce_noise), Video(R.string.ai_remove_background_video),
     Enhance(R.string.ai_enhance), Reverse(R.string.speed_reverse), Remove(R.string.ai_remove_object), Split(R.string.split_layers_title);
 
     val offered: Boolean get() = when (this) {
@@ -46,15 +43,9 @@ enum class AiAction(@StringRes val title: Int) {
         Enhance -> true
         Remove -> true
         Split -> true
-        Smooth -> true
         Video -> BackgroundRemoval.AVAILABLE
         Background -> BackgroundRemoval.AVAILABLE
         Reverse -> false
-    }
-
-    val aliases: List<String> get() = when (this) {
-        Smooth -> listOf("twixtor", "slowmo", "slow mo", "slow motion", "rife", "optical flow")
-        else -> emptyList()
     }
 
     fun unavailable(layer: Layer?): UiText? = when (this) {
@@ -75,7 +66,6 @@ enum class AiAction(@StringRes val title: Int) {
             layer.aiBuried(AiKind.Remove) -> txt(R.string.ai_undo_newer_first)
             else -> null
         }
-        Smooth -> videoReason(layer, AiKind.Smooth)
         Reverse -> videoReason(layer, null) ?: layer?.aiMarks.orEmpty().let { marks ->
             if (marks.any { it.kind == AiKind.Smooth || it.kind == AiKind.Enhance }) txt(R.string.speed_reverse_remove_ai)
             else if (marks.any { it.kind == AiKind.Remove }) txt(R.string.speed_reverse_remove_object) else null
@@ -109,9 +99,9 @@ class AiTools(private val context: Context, private val state: EditorState, priv
     var noiseSource by mutableStateOf(NoiseSource.Voice)
     var noiseAmount by mutableIntStateOf(100)
     var noiseFast by mutableStateOf(false)
-    var smoothSetup by mutableStateOf<Layer?>(null)
-    var smoothing by mutableStateOf(Smoothing(FrameInterpolation.Flow))
-    var videoSide by mutableIntStateOf(MatteSides[1])
+    var videoQuality by mutableStateOf(VideoCutoutQuality.Balanced)
+    var videoSide by mutableIntStateOf(VideoCutoutQuality.Balanced.defaultMatteSide)
+    var videoInvert by mutableStateOf(false)
     var enhanceSetup by mutableStateOf<Layer?>(null)
     var enhance by mutableStateOf(EnhanceOptions())
     var cutoutSetup by mutableStateOf<Layer?>(null)
@@ -133,8 +123,6 @@ class AiTools(private val context: Context, private val state: EditorState, priv
 
     private fun risks(action: AiAction, confirmed: Boolean, struggles: Boolean): List<Risk> = listOfNotNull(
         Tier.risk(Feature.AiEnhance).takeIf { action == AiAction.Enhance },
-        Tier.risk(Feature.AiSmooth).takeIf { confirmed && action == AiAction.Smooth && smoothing.method == FrameInterpolation.Ai },
-        Tier.risk(Feature.FlowHigh).takeIf { confirmed && action == AiAction.Smooth && smoothing.method == FrameInterpolation.Flow && smoothing.level == SmoothLevel.High },
         Tier.risk(Feature.BestCutout).takeIf { confirmed && action == AiAction.Background && cutoutSetup != null && BestCutout.offered && cutoutQuality == CutoutQuality.Best },
         struggle.takeIf { struggles },
     )
@@ -162,7 +150,12 @@ class AiTools(private val context: Context, private val state: EditorState, priv
             return
         }
         if (action == AiAction.Video && !confirmed) {
-            if (retry != action) subject = emptyList()
+            if (retry != action) {
+                subject = emptyList()
+                videoQuality = VideoCutoutQuality.Balanced
+                videoSide = videoQuality.defaultMatteSide
+                videoInvert = false
+            }
             dismiss()
             videoSetup = layer
             return
@@ -170,13 +163,6 @@ class AiTools(private val context: Context, private val state: EditorState, priv
         if (action == AiAction.Noise && !confirmed) {
             dismiss()
             noiseSetup = layer
-            return
-        }
-        if (action == AiAction.Smooth && !confirmed) {
-            dismiss()
-            state.playing = false
-            state.effectBrowserOpen = false
-            state.smoothSlowmoLayer = layer.id
             return
         }
         if (action == AiAction.Split) {
@@ -210,7 +196,6 @@ class AiTools(private val context: Context, private val state: EditorState, priv
         cutoutSetup = null
         videoSetup = null
         noiseSetup = null
-        smoothSetup = null
         enhanceSetup = null
         removeSetup = null
         state.playing = false
@@ -275,33 +260,26 @@ class AiTools(private val context: Context, private val state: EditorState, priv
                 } else if (action == AiAction.Video) {
                     val media = checkNotNull(state.scene.media(layer.mediaFill!!.uri)) { AppText.get(R.string.ai_video_missing) }
                     val keep = subject
-                    val matte = withContext(Dispatchers.IO) { VideoBackground.run(context, layer, media, videoSide, keep, report).also { result = it.media } }
+                    val quality = videoQuality
+                    val invert = videoInvert
+                    when (quality) {
+                        VideoCutoutQuality.Fast -> Unit
+                        VideoCutoutQuality.Balanced -> if (!AiModel.CutoutSmall.installed(context)) {
+                            report(0f, AppText.get(R.string.ai_downloading_model))
+                            BestCutout.installSmall(context) { fraction -> progress = fraction.coerceIn(0f, 1f) }
+                        }
+                        VideoCutoutQuality.Pro -> if (!AiModel.Cutout.installed(context)) {
+                            report(0f, AppText.get(R.string.ai_downloading_model))
+                            BestCutout.install(context) { fraction -> progress = fraction.coerceIn(0f, 1f) }
+                        }
+                    }
+                    val matte = withContext(Dispatchers.IO) { VideoBackground.run(context, layer, media, videoSide, keep, quality, report).also { result = it.media } }
                     ensureActive()
                     check(state.scene.layer(layer.id) == layer) { AppText.get(R.string.ai_layer_changed) }
                     val groupId = Layer.newId()
-                    val next = checkNotNull(state.scene.withVideoMatte(layer, matte.media.declaration, matte.frameWidth, matte.frameHeight, Layer.newId(), groupId)) { AppText.get(R.string.ai_cannot_mask) }
+                    val next = checkNotNull(state.scene.withVideoMatte(layer, matte.media.declaration, matte.frameWidth, matte.frameHeight, Layer.newId(), groupId, invert)) { AppText.get(R.string.ai_cannot_mask) }
                     state.edit { next.update(groupId) { it.withAiMark(AiKind.Video, null, null) } }
                     state.selectedId = groupId
-                } else if (action == AiAction.Smooth) {
-                    val previous = layer.aiMarks.firstOrNull { it.kind == AiKind.Smooth }
-                    val base = layer.smoothSource(previous)
-                    val source = base.mediaFill!!.uri
-                    val media = checkNotNull(previous?.media ?: state.scene.media(source)) { AppText.get(R.string.ai_video_missing) }
-                    val chosen = smoothing
-                    if (chosen.method == FrameInterpolation.Ai && !AiSmooth.installed(context, chosen.level)) {
-                        report(0f, AppText.get(R.string.ai_downloading_model))
-                        AiSmooth.download(context, chosen.level) { fraction -> progress = fraction.coerceIn(0f, 1f) }
-                    }
-                    val fps = state.scene.fps
-                    val facts = smoothPlan(base, media, fps, chosen)?.let { smoothFacts(base, it, fps) }.orEmpty()
-                    val output = withContext(Dispatchers.IO) {
-                        ClipSmooth.run(context, state.engine, base, media, fps, chosen, report).also { result = it }
-                    }
-                    ensureActive()
-                    check(state.scene.layer(layer.id) == layer) { AppText.get(R.string.ai_layer_changed) }
-                    state.edit { scene ->
-                        scene.update(layer.id) { it.withSmoothed(output.declaration.uri, source, chosen.option, media, base, facts) }.withMedia(output.declaration)
-                    }
                 } else if (action == AiAction.Reverse) {
                     val media = checkNotNull(state.scene.media(layer.mediaFill!!.uri)) { AppText.get(R.string.ai_video_missing) }
                     val output = withContext(Dispatchers.IO) { ClipReverse.run(context, layer, media, report).also { result = it.media } }

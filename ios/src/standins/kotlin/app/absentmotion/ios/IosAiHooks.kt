@@ -124,7 +124,6 @@ object IosAiHooks {
                 when {
                     words.size < 3 -> Unit
                     action == AiAction.Enhance -> tools.enhance = EnhanceOptions(EnhanceMode.entries.first { it.name.equals(words[2], ignoreCase = true) })
-                    action == AiAction.Smooth -> tools.smoothing = Smoothing(FrameInterpolation.entries.first { it.name.equals(words[2], ignoreCase = true) })
                     action == AiAction.Remove -> tools.removal = RemoveSelection(taps = listOf(words[2].toFloat() to words[3].toFloat()))
                 }
                 tools.apply(action, confirmed = true, target = layer.id)

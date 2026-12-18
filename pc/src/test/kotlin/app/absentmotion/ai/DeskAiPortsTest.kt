@@ -8,7 +8,6 @@ import app.absentmotion.export.SmoothLevel
 import app.absentmotion.export.FrameInterpolation
 import app.absentmotion.export.Smoothing
 import app.absentmotion.engine.EngineThread
-import app.absentmotion.model.Scene
 import app.absentmotion.model.Layer
 import app.absentmotion.model.MediaDeclaration
 import app.absentmotion.model.XmlNode
@@ -171,7 +170,23 @@ class DeskAiPortsTest {
         val info = DeskProbe.of(file).streams.first { it.type == "video" }
         val layer = Layer(XmlNode("shape", mapOf("id" to "1", "startTime" to "0", "endTime" to "500", "fillType" to "media", "fillVideo" to uri, "inTime" to "200", "outTime" to "600", "s" to ".rect")))
         val declaration = MediaDeclaration(XmlNode("media", mapOf("uri" to uri, "width" to "${info.width}", "height" to "${info.height}", "fps" to "${info.fps}", "duration" to "${info.durationUs}")))
-        val matte = VideoBackground.run(context, layer, declaration, 64, emptyList()) { _, _ -> }
+        val matte = VideoBackground.run(context, layer, declaration, 64, emptyList(), VideoCutoutQuality.Fast) { _, _ -> }
+        try {
+            assumeReadable(matte.media.file)
+            val frame = DeskMedia.frame(matte.media.file, 300, 128)!!
+            val values = frame.getRGB(0, 0, frame.width, frame.height, null, 0, frame.width).map { it and 255 }
+            assertTrue(values.max() - values.min() > 8)
+        } finally { matte.media.file.delete() }
+    }
+
+    @Test fun videoMatteBalancedNcnnEncodesMask() = runBlocking {
+        assumeTrue(AiModel.CutoutSmall.installed(context))
+        val file = media.resolve("test-video.mp4")
+        val uri = Uri.fromFile(file).toString()
+        val info = DeskProbe.of(file).streams.first { it.type == "video" }
+        val layer = Layer(XmlNode("shape", mapOf("id" to "1", "startTime" to "0", "endTime" to "500", "fillType" to "media", "fillVideo" to uri, "inTime" to "200", "outTime" to "600", "s" to ".rect")))
+        val declaration = MediaDeclaration(XmlNode("media", mapOf("uri" to uri, "width" to "${info.width}", "height" to "${info.height}", "fps" to "${info.fps}", "duration" to "${info.durationUs}")))
+        val matte = VideoBackground.run(context, layer, declaration, 360, emptyList(), VideoCutoutQuality.Balanced) { _, _ -> }
         try {
             assumeReadable(matte.media.file)
             val frame = DeskMedia.frame(matte.media.file, 300, 128)!!
@@ -248,28 +263,6 @@ class DeskAiPortsTest {
             val output = net.upscale(input, image.width, image.height, 2)
             assertTrue(output.size == input.size * 4)
             assertTrue(output.toSet().size > 8)
-        }
-    }
-
-    @Test fun smoothSlowmoProducesSlowMotionWithBothModels() = runBlocking {
-        val (_, info) = tinyVideo()
-        for (model in SlowmoModel.entries) {
-            val opts = SlowmoOptions(speed = 0.25f, fps = 20, model = model)
-            val result = desktopSlowmo(context, info.uri, info, 0, 400, opts, upright = true) { _, _ -> }
-            try {
-                val video = DeskProbe.of(result.file).streams.first { it.type == "video" }
-                assertTrue(video.fps >= 19.0)
-                assertTrue(video.durationUs >= 1_400_000)
-                assumeReadable(result.file)
-                fun pixels(at: Long): IntArray {
-                    val img = DeskMedia.frame(result.file, at, 64)!!
-                    return img.getRGB(0, 0, img.width, img.height, null, 0, img.width)
-                }
-                val start = pixels(0)
-                val mid = pixels(400)
-                val end = pixels(1200)
-                assertTrue(!mid.contentEquals(start) && !mid.contentEquals(end))
-            } finally { result.file.delete() }
         }
     }
 }

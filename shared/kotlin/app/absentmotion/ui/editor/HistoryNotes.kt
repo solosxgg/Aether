@@ -1,7 +1,6 @@
 package app.absentmotion.ui.editor
 
 import androidx.compose.animation.AnimatedVisibility
-import app.absentmotion.ui.AppDialog
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -49,23 +48,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.absentmotion.R
-import app.absentmotion.ai.AiKind
-import app.absentmotion.ai.AiTools
-import app.absentmotion.ai.SmoothKeeper
-import app.absentmotion.ai.withoutAiMark
 import app.absentmotion.editor.EditorState
 import app.absentmotion.editor.HistoryNote
 import app.absentmotion.editor.goTo
 import app.absentmotion.i18n.text
-import app.absentmotion.ui.editor.effects.AiProgressDialog
 import app.absentmotion.ui.theme.Am
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import app.absentmotion.ui.home.DialogPill
 
 private const val SHOWN_MS = 2200L
 private const val BACK_SHOWN_MS = 5000L
@@ -78,32 +70,6 @@ internal fun HistoryNotes(state: EditorState, modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         for (note in state.historyNotes) androidx.compose.runtime.key(note.id) { HistoryNoteRow(state, note) }
     }
-    SmoothUpdates(state)
-}
-
-@Composable
-private fun SmoothUpdates(state: EditorState) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val tools = remember(state, context, scope) { AiTools(context.applicationContext, state, scope) }
-    val keeper = remember(state, tools) { SmoothKeeper(context.applicationContext, state, tools) }
-    LaunchedEffect(keeper) { keeper.watch() }
-    keeper.asking?.let { change ->
-        AppDialog(onDismissRequest = { keeper.asking = null },
-            title = { Text(stringResource(R.string.smooth_stale_title), color = Am.OnDark) },
-            text = { Text(stringResource(R.string.smooth_stale_body), color = Am.OnDark, fontSize = 14.sp) },
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DialogPill(stringResource(R.string.smooth_redo)) { keeper.asking = null; keeper.redo(change) }
-                    DialogPill(stringResource(R.string.smooth_remove), primary = false, editor = true) { keeper.asking = null; state.edit { it.withoutAiMark(change.id, AiKind.Smooth) } }
-                    if (state.canUndo) DialogPill(stringResource(R.string.smooth_undo_change), primary = false, editor = true) {
-                        keeper.asking = null; if (state.scene.layer(change.id)?.node === change.node) state.undo()
-                    }
-                }
-            },
-            containerColor = Am.Field)
-    }
-    AiProgressDialog(tools)
 }
 
 @Composable

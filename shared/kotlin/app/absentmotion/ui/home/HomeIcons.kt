@@ -29,7 +29,6 @@ internal object HomeIcons {
     val Picture = icon("Picture", stroke = "M5 4L19 4A2 2 0 0 1 21 6L21 18A2 2 0 0 1 19 20L5 20A2 2 0 0 1 3 18L3 6A2 2 0 0 1 5 4ZM3 16L8.5 11L13 15.5L15.5 13L21 18M15 8.5H15.1", width = 1.7f)
     val Split = icon("Split", stroke = "M4 9L12 5L20 9L12 13ZM4 13L12 17L20 13M4 17L12 21L20 17", width = 1.7f)
     val FrameGrab = icon("FrameGrab", stroke = "M3 8L3 5A2 2 0 0 1 5 3L8 3M16 3L19 3A2 2 0 0 1 21 5L21 8M21 16L21 19A2 2 0 0 1 19 21L16 21M8 21L5 21A2 2 0 0 1 3 19L3 16M7 15L10 11.5L12.5 14L14.5 12L17 15ZM14.5 8.5A1 1 0 1 0 16.5 8.5A1 1 0 1 0 14.5 8.5Z", width = 1.8f)
-    val Slowmo = icon("Slowmo", stroke = "M4 12A8 8 0 1 0 20 12A8 8 0 1 0 4 12ZM10.5 8.8L15.6 12L10.5 15.2ZM2 8L4.5 9.5M2 12L4 12M2 16L4.5 14.5", width = 1.7f)
     val QrScan = icon("QrScan", stroke = "M3 8V5A2 2 0 0 1 5 3H8M16 3H19A2 2 0 0 1 21 5V8M21 16V19A2 2 0 0 1 19 21H16M8 21H5A2 2 0 0 1 3 19V16M8 8H11V11H8ZM13 13H16V16H13ZM13 8H16M8 13V16H11", width = 1.6f)
     val ImportFile = icon("ImportFile", stroke = "M6 12V4A1.5 1.5 0 0 1 7.5 2.5H13L18 7.5V12M13 2.5V7.5H18M12 10V17M9.25 14.25L12 17L14.75 14.25M3.5 14.5V19.5A2 2 0 0 0 5.5 21.5H18.5A2 2 0 0 0 20.5 19.5V14.5", width = 1.7f)
     val ProjectImporter = icon("ProjectImporter", stroke = "M9 3V14M5.5 10.5L9 14L12.5 10.5M3 14V19A2 2 0 0 0 5 21H19A2 2 0 0 0 21 19V14M15.5 3H21V8.5H15.5ZM18.25 5.75H18.35", width = 1.7f)

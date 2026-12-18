@@ -21,7 +21,7 @@
       "macos": "works",
       "windows": "untested",
       "linux": "untested",
-      "note": "The Smooth clip and Reverse chips inside it are AI (ai.smooth_clip, ai.reverse) and are not hidden by PlatformFeatures.ai"
+      "note": "The Smooth clip and Reverse chips inside it use Optical Flow / Reverse (fx.slowmo_smoothing, ai.reverse) and are not hidden by PlatformFeatures.ai"
     },
     {
       "id": "tool.trim_split",
@@ -405,7 +405,7 @@
       "macos": "works",
       "windows": "untested",
       "linux": "untested",
-      "note": "Background, Captions, Reverse, Smooth, Enhance and Noise tiles show on desktop; Mac tested",
+      "note": "Background, Captions, Reverse, Enhance and Noise tiles show on desktop; Mac tested",
       "files": [
         "shared/kotlin/app/absentmotion/ui/editor/LayerTools.kt"
       ]
@@ -449,16 +449,6 @@
       "windows": "untested",
       "linux": "untested",
       "note": "desktop path through FFamp (DeskReverse); Mac tested with and without sound"
-    },
-    {
-      "id": "ai.smooth_clip",
-      "name": "Smooth Slowmo (Home tool and Effects AI feature with Standard/Pro RIFE models and Before/After preview)",
-      "where": "ai/ClipSmooth.kt, ai/AiSmooth.kt, ui/home/SmoothSlowmoScreen.kt, ui/editor/effects/EffectBrowser.kt",
-      "android": "works",
-      "macos": "works",
-      "windows": "untested",
-      "linux": "untested",
-      "note": "RIFE 4.25 lite (Standard/Fast) and RIFE 4.26 large (Pro/Best) on both mobile and PC; searchable in Effects and Quick Effects via alias twixtor"
     },
     {
       "id": "ai.enhance",

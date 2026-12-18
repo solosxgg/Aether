@@ -137,10 +137,10 @@ private val installScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.
 private var installPercent by mutableStateOf<Int?>(null)
 private val downloader = videoDownloader()
 
-internal val DefaultToolOrder = listOfNotNull("compress", "trim", "extract", "gif", "merge", "downloader", "enhance", "split", "slowmo", "lyrics", "convert", "importer",
+internal val DefaultToolOrder = listOfNotNull("compress", "trim", "extract", "gif", "merge", "downloader", "enhance", "split", "lyrics", "convert", "importer",
     "send".takeIf { app.absentmotion.platform.PlatformFeatures.deviceSend })
 
-internal val DefaultProjectToolOrder = DefaultToolOrder.toMutableList().apply { add(indexOf("slowmo") + 1, "framegrab") }.toList()
+internal val DefaultProjectToolOrder = DefaultToolOrder.toMutableList().apply { add(indexOf("split") + 1, "framegrab") }.toList()
 
 internal val DefaultHiddenTools = setOf("gif", "merge", "enhance", "convert", "importer")
 
@@ -170,7 +170,6 @@ internal fun toolInfo(id: String): ToolInfo = when (id) {
     "enhance" -> ToolInfo(HomeIcons.Compress, R.string.tools_enhance_image, R.string.tools_enhance_image_about, 6)
     "convert" -> ToolInfo(HomeIcons.ImageConvert, R.string.tools_convert_image, R.string.tools_convert_image_about, 8)
     "split" -> ToolInfo(HomeIcons.Split, R.string.split_layers_title, R.string.split_layers_about, 10)
-    "slowmo" -> ToolInfo(HomeIcons.Slowmo, R.string.smooth_slowmo, R.string.smooth_slowmo_about, 11)
     "importer" -> ToolInfo(HomeIcons.ProjectImporter, R.string.tools_importer, R.string.tools_importer_about, 0)
     "framegrab" -> ToolInfo(HomeIcons.FrameGrab, R.string.tools_frame_grab, R.string.tools_frame_grab_about, 12)
     "lyrics" -> ToolInfo(HomeIcons.Lyrics, R.string.lyrics_finder_title, R.string.lyrics_finder_about, 13)
@@ -298,7 +297,6 @@ internal fun ToolsTab(modifier: Modifier, store: ProjectStore, settings: AppSett
         8 -> ConvertImageScreen { open = 0 }
         9 -> MergeScreen { open = 0 }
         10 -> SplitLayersScreen(null, null) { open = 0 }
-        11 -> SmoothSlowmoScreen { open = 0 }
         13 -> LyricsFinderScreen(store, onOpen = { id -> open = 0; onOpen(id) }) { open = 0 }
     }
     if (customizing) CustomizeToolsSheet(settings) { onCustomizing(false) }

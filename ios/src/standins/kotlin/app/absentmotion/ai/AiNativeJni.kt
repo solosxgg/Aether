@@ -16,6 +16,7 @@ internal object AiNativeJni {
     fun nativeClose(handle: Long): Unit = jni { Java_app_absentmotion_ai_AiNative_nativeClose(jniEnv, null, handle) }
     fun nativeUpscale(handle: Long, input: IntArray, width: Int, height: Int, netScale: Int, outScale: Int, tile: Int, overlap: Int, output: IntArray): Int = jni { Java_app_absentmotion_ai_AiNative_nativeUpscale(jniEnv, null, handle, i(input), width, height, netScale, outScale, tile, overlap, i(output)) }
     fun nativeCutout(handle: Long, bitmap: Bitmap, size: Int): Int = 0
+    fun nativeCutoutMatte(handle: Long, pixels: IntArray, width: Int, height: Int, size: Int, matte: ByteArray): Int = jni { Java_app_absentmotion_ai_AiNative_nativeCutoutMatte(jniEnv, null, handle, i(pixels), width, height, size, b(matte)) }
     fun nativeInpaint(handle: Long, pixels: IntArray, mask: ByteArray, width: Int, height: Int, output: IntArray): Int = jni { Java_app_absentmotion_ai_AiNative_nativeInpaint(jniEnv, null, handle, i(pixels), b(mask), width, height, i(output)) }
     fun nativeInterpolate(handle: Long, first: IntArray, second: IntArray, width: Int, height: Int, t: Float, padding: Int, maxPixels: Int, output: IntArray): Int = jni { Java_app_absentmotion_ai_AiNative_nativeInterpolate(jniEnv, null, handle, i(first), i(second), width, height, t, padding, maxPixels, i(output)) }
     fun nativeOpenStrict(param: String, bin: String): Long = jni { Java_app_absentmotion_ai_AiNative_nativeOpenStrict(jniEnv, null, s(param), s(bin)) }

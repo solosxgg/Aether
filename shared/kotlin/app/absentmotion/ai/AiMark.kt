@@ -14,7 +14,7 @@ enum class AiKind(val xml: String, @StringRes val title: Int, val attribute: Str
     Noise("noise", R.string.ai_reduce_noise, "src"),
     Background("background", R.string.ai_remove_background, "fillImage"),
     Video("video", R.string.ai_remove_background_video, null),
-    Smooth("smooth", R.string.smooth_slowmo, "fillVideo", true),
+    Smooth("smooth", R.string.smooth_clip, "fillVideo", true),
     Enhance("enhance", R.string.ai_enhance, "fillVideo"),
     Reverse("reverse", R.string.speed_reverse, null, false),
     Remove("remove", R.string.ai_remove_object, "fillVideo"),

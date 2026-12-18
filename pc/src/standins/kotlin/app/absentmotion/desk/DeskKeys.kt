@@ -48,7 +48,7 @@ object DeskKeys {
         DeskModals.open > 0 || state.exportOpen || state.effectBrowserOpen || state.quickEffectsOpen || state.historyOpen || state.presetsOpen || state.cameraOpen ||
             state.tutorialAnimation != null || state.toolOpen != 0 || state.userTool != null || state.pointsAsk != null ||
             (state.drawing != null && state.drawing !is PointMode) || state.fullColor != null || state.keypad != null || state.easingHint || state.ungroupAsk ||
-            state.splitLayer != null || state.smoothSlowmoLayer != null || state.beatMarkersOpen || state.beatLinkOpen ||
+            state.splitLayer != null || state.beatMarkersOpen || state.beatLinkOpen ||
             app.absentmotion.ui.home.EmbedRequest.templateId != null
 
     private val pointModeKeys = setOf(Shortcut.PlayPause, Shortcut.PreviousFrame, Shortcut.NextFrame, Shortcut.Back10, Shortcut.Forward10, Shortcut.GoStart, Shortcut.GoEnd,

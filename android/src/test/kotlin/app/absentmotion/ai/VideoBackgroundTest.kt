@@ -26,8 +26,10 @@ class VideoBackgroundTest {
     @Test fun theMatteKeepsTheAspectAndNeverUpscales() {
         assertEquals(960 to 540, matteSize(1920, 1080, 540))
         assertEquals(540 to 960, matteSize(1080, 1920, 540))
+        assertEquals(1920 to 1080, matteSize(1920, 1080, 1080))
         assertEquals(640 to 360, matteSize(640, 360, 720))
         assertEquals(484 to 360, matteSize(1450, 1080, 360))
+        assertEquals(listOf(360, 540, 720, 1080), MatteSides)
     }
 
     @Test fun onlyTheFramesTheClipCanShowAreProcessed() {
@@ -51,6 +53,33 @@ class VideoBackgroundTest {
         assertEquals(128, out[2].toInt() and 0xFF)
         val moving = smoothMatte(bytes(0), bytes(255), bytes(255))
         assertEquals(255, moving[0].toInt() and 0xFF)
+    }
+
+    @Test fun motionAwareSmoothingStabilizesStaticFlickerWithoutGhostingFastMotion() {
+        fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+        val dark = 0xFF101010.toInt()
+        val darkNoisy = 0xFF141414.toInt()
+        val bright = 0xFFF0F0F0.toInt()
+        // Static RGB with 1-frame alpha flicker -> smoothly stabilized
+        val staticOut = smoothMatte(
+            bytes(200, 0), bytes(240, 255), bytes(200, 0),
+            intArrayOf(dark, dark), intArrayOf(darkNoisy, dark), intArrayOf(dark, darkNoisy),
+        )
+        assertEquals(220, staticOut[0].toInt() and 0xFF)
+        assertEquals(128, staticOut[1].toInt() and 0xFF)
+        // Fast RGB motion -> temporal blend drops to zero, zero ghosting
+        val fastOut = smoothMatte(
+            bytes(0, 255), bytes(255, 0), bytes(0, 255),
+            intArrayOf(dark, bright), intArrayOf(bright, dark), intArrayOf(dark, bright),
+        )
+        assertEquals(255, fastOut[0].toInt() and 0xFF)
+        assertEquals(0, fastOut[1].toInt() and 0xFF)
+        // Edge arriving (prev=0 fast, next=255 static) -> zero trailing ghost from prev
+        val arriving = smoothMatte(
+            bytes(0), bytes(255), bytes(255),
+            intArrayOf(dark), intArrayOf(bright), intArrayOf(bright),
+        )
+        assertEquals(255, arriving[0].toInt() and 0xFF)
     }
 
     @Test fun theSmootherHoldsOneFrameAndKeepsEveryTimestamp() {
@@ -271,5 +300,13 @@ class VideoBackgroundTest {
         assertEquals(copied[0].id.toString(), copied[1].node["noiseId"])
         val marked = Layer(XmlNode("shape", linkedMapOf("id" to "3"), listOf(XmlNode("ai", linkedMapOf("type" to "background", "original" to "a.png", "result" to "b.png")))))
         assertEquals("x/a.png", marked.node.mapMediaUris { "x/$it" }.child("ai")!!["original"])
+    }
+
+    @Test fun invertedVideoMatteSetsInvertOnLumaKey() {
+        val scene = Scene(Scene.create("t", 1080, 1920, 30, 0).node.copy(children = listOf(XmlNode("media", mapOf("uri" to "v.mp4")), video().node)))
+        val out = scene.withVideoMatte(scene.layer(1)!!, MediaDeclaration(XmlNode("media", mapOf("uri" to "m.mp4"))), 200, 100, 2, 3, invert = true)!!
+        val mask = out.layer(3)!!.nested!!.layer(2)!!
+        val key = mask.effects.first { it["id"] == "absent.lumakey" }
+        assertEquals("true", key.children.first { it["name"] == "invert" }["value"])
     }
 }

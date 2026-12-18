@@ -521,19 +521,8 @@ Java_app_absentmotion_ai_AiNative_nativeInterpolate(JNIEnv *env, jobject, jlong 
     return 0;
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_app_absentmotion_ai_AiNative_nativeCutout(JNIEnv *env, jobject, jlong handle, jobject bitmap, jint size) {
-    Model *m = model(handle);
-    AndroidBitmapInfo info;
-    if (!m || !bitmap || size < 32 || AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
-        info.width < 1 || info.height < 1 || m->net.input_names().empty() || m->net.output_names().empty()) return -1;
-    void *pixels = nullptr;
-    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS || !pixels) return -2;
-    auto *rgba = static_cast<uint8_t *>(pixels);
-    const int width = static_cast<int>(info.width), height = static_cast<int>(info.height);
-    const size_t stride = info.stride;
+static int runCutout(Model *m, uint8_t *rgba, size_t stride, int width, int height, int size) {
     int code = 0;
-    cutout::unpremultiply(rgba, stride, width, height);
     const cutout::Letterbox box = cutout::letterbox(width, height, size);
     float *alpha = static_cast<float *>(std::malloc(static_cast<size_t>(box.width) * box.height * sizeof(float)));
     if (!alpha) code = -2;
@@ -564,7 +553,52 @@ Java_app_absentmotion_ai_AiNative_nativeCutout(JNIEnv *env, jobject, jlong handl
     if (code == 0) cutout::clean(alpha, box.width, box.height);
     if (code == 0) code = cutout::refine(rgba, stride, width, height, alpha, box.width, box.height, m->cancel);
     std::free(alpha);
+    return code;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_app_absentmotion_ai_AiNative_nativeCutout(JNIEnv *env, jobject, jlong handle, jobject bitmap, jint size) {
+    Model *m = model(handle);
+    AndroidBitmapInfo info;
+    if (!m || !bitmap || size < 32 || AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        info.width < 1 || info.height < 1 || m->net.input_names().empty() || m->net.output_names().empty()) return -1;
+    void *pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS || !pixels) return -2;
+    auto *rgba = static_cast<uint8_t *>(pixels);
+    const int width = static_cast<int>(info.width), height = static_cast<int>(info.height);
+    const size_t stride = info.stride;
+    cutout::unpremultiply(rgba, stride, width, height);
+    const int code = runCutout(m, rgba, stride, width, height, size);
     AndroidBitmap_unlockPixels(env, bitmap);
+    return code;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_app_absentmotion_ai_AiNative_nativeCutoutMatte(JNIEnv *env, jobject, jlong handle, jintArray pixels, jint width, jint height, jint size, jbyteArray matte) {
+    if (!pixels || !matte || size < 32 || width < 1 || height < 1) return -1;
+    const int64_t count64 = static_cast<int64_t>(width) * height;
+    if (count64 > env->GetArrayLength(pixels) || count64 > env->GetArrayLength(matte)) return -1;
+    Model *m = model(handle);
+    if (!m || m->net.input_names().empty() || m->net.output_names().empty()) return -1;
+    const size_t count = static_cast<size_t>(count64);
+    std::vector<jint> argb(count);
+    env->GetIntArrayRegion(pixels, 0, static_cast<jsize>(count), argb.data());
+    if (env->ExceptionCheck()) return -2;
+    std::vector<uint8_t> rgba(count * 4);
+    for (size_t i = 0; i < count; i++) {
+        const uint32_t px = static_cast<uint32_t>(argb[i]);
+        rgba[4 * i] = static_cast<uint8_t>((px >> 16) & 0xFFu);
+        rgba[4 * i + 1] = static_cast<uint8_t>((px >> 8) & 0xFFu);
+        rgba[4 * i + 2] = static_cast<uint8_t>(px & 0xFFu);
+        rgba[4 * i + 3] = 255u;
+    }
+    const int code = runCutout(m, rgba.data(), static_cast<size_t>(width) * 4, width, height, size);
+    if (code == 0) {
+        std::vector<jbyte> out(count);
+        for (size_t i = 0; i < count; i++) out[i] = static_cast<jbyte>(rgba[4 * i + 3]);
+        env->SetByteArrayRegion(matte, 0, static_cast<jsize>(count), out.data());
+        if (env->ExceptionCheck()) return -2;
+    }
     return code;
 }
 

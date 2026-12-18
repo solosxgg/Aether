@@ -31,9 +31,11 @@ import androidx.compose.ui.unit.sp
 import app.absentmotion.ai.AiAction
 import app.absentmotion.ai.AiDevice
 import app.absentmotion.ai.AiEnhance
-import app.absentmotion.ai.AiSmooth
+import app.absentmotion.ai.AiModel
 import app.absentmotion.ai.AiTools
+import app.absentmotion.ai.BackgroundRemoval
 import app.absentmotion.ai.CutoutQuality
+import app.absentmotion.ai.VideoCutoutQuality
 import app.absentmotion.Feature
 import app.absentmotion.Risk
 import app.absentmotion.Tier
@@ -54,14 +56,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import app.absentmotion.ai.AiKind
-import app.absentmotion.ai.MAX_SMOOTH_FRAMES
-import app.absentmotion.ai.aiMarks
-import app.absentmotion.ai.smoothPlan
-import app.absentmotion.export.FrameInterpolation
-import app.absentmotion.export.MotionBlur
-import app.absentmotion.export.SmoothLevel
-import app.absentmotion.ui.export.SmoothingHelp
 import androidx.compose.material3.Icon
 import app.absentmotion.ai.LONG_MATTE_SECONDS
 import app.absentmotion.ai.MAX_MATTE_SECONDS
@@ -70,7 +64,6 @@ import app.absentmotion.ai.NoiseSource
 import app.absentmotion.ai.matteBytes
 import app.absentmotion.ai.matteSeconds
 import app.absentmotion.ai.matteSize
-import app.absentmotion.ai.smoothSource
 import app.absentmotion.model.Layer
 import app.absentmotion.model.Scene
 import kotlin.math.roundToInt
@@ -89,9 +82,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import app.absentmotion.ai.BestCutout
-import app.absentmotion.ai.CutoutChoice
 import app.absentmotion.ai.MAX_TAPS
-import app.absentmotion.ai.MatteEdge
 import app.absentmotion.ai.backgroundMark
 import app.absentmotion.ai.Tap
 import app.absentmotion.ai.frameToView
@@ -111,7 +102,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import app.absentmotion.R
-import app.absentmotion.ui.HoldName
 import app.absentmotion.ui.home.DialogPill
 
 @Composable
@@ -169,18 +159,6 @@ internal fun AiBackdrop(modifier: Modifier, action: AiAction? = null) {
                     drawRoundRect(Color.White.copy(alpha = 0.35f + i * 0.25f), Offset(cx - unit * 0.18f + shift, cy - unit * 0.18f - shift),
                         androidx.compose.ui.geometry.Size(unit * 0.3f, unit * 0.3f), androidx.compose.ui.geometry.CornerRadius(unit * 0.04f), style = if (i == 2) androidx.compose.ui.graphics.drawscope.Fill else stroke)
                 }
-            }
-            AiAction.Smooth -> {
-                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(unit * 0.032f)
-                drawCircle(Color.White.copy(alpha = 0.28f), unit * 0.17f, Offset(cx - unit * 0.12f, cy), style = stroke)
-                drawCircle(Color.White.copy(alpha = 0.52f), unit * 0.18f, Offset(cx - unit * 0.04f, cy), style = stroke)
-                drawCircle(Color.White.copy(alpha = 0.9f), unit * 0.2f, Offset(cx + unit * 0.05f, cy), style = stroke)
-                drawPath(Path().apply {
-                    moveTo(cx, cy - unit * 0.09f)
-                    lineTo(cx + unit * 0.14f, cy)
-                    lineTo(cx, cy + unit * 0.09f)
-                    close()
-                }, Color.White.copy(alpha = 0.9f))
             }
             AiAction.Reverse, null -> Unit
         }
@@ -284,26 +262,51 @@ internal fun AiVideoDialog(tools: AiTools, scene: Scene) {
     val frame by produceState<ImageBitmap?>(null, layer.mediaFill?.uri, layer.mediaFill?.inTime) {
         value = layer.mediaFill?.let { pickFrame(context, it.uri, it.inTime * 1000L) }
     }
+    var customSide by remember(layer.id) { mutableStateOf(false) }
     val seconds = media?.let(layer::matteSeconds) ?: 0.0
     val frames = (seconds * (media?.fps ?: 30f)).roundToInt()
     val size = media?.let { matteSize(it.width, it.height, tools.videoSide) }
     val tooLong = seconds > MAX_MATTE_SECONDS
-    val sizeNames = listOf(R.string.aibrowser_size_small, R.string.aibrowser_size_medium, R.string.aibrowser_size_large)
+    fun missingFor(q: VideoCutoutQuality): Long = AiModel.revision.let {
+        when (q) {
+            VideoCutoutQuality.Fast -> BackgroundRemoval.missingBytes(context)
+            VideoCutoutQuality.Balanced -> if (AiModel.CutoutSmall.installed(context)) 0L else AiModel.CutoutSmall.bytes
+            VideoCutoutQuality.Pro -> if (AiModel.Cutout.installed(context)) 0L else AiModel.Cutout.bytes
+        }
+    }
+    val missingBytes = missingFor(tools.videoQuality)
     AppDialog(onDismissRequest = { tools.videoSetup = null },
         title = { Text(stringResource(AiAction.Video.title), color = Am.OnDark) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.every_frame_of_this_clip_is),
-                    color = Am.OnDark, fontSize = 14.sp)
-                Row(Modifier.padding(top = 14.dp).fillMaxWidth().height(36.dp).clip(RoundedCornerShape(6.dp)).background(Am.PanelInset)) {
-                    for ((side, name) in MatteSides.zip(sizeNames)) {
-                        val on = side == tools.videoSide
-                        Box(Modifier.weight(1f).padding(2.dp).heightIn(min = 32.dp).clip(RoundedCornerShape(5.dp)).background(if (on) Am.FieldHi else Color.Transparent)
-                            .clickable { tools.videoSide = side }, Alignment.Center) {
-                            Text(stringResource(R.string.aibrowser_size_option, stringResource(name), side.toString()), color = if (on) Am.Accent else Am.OnDark, fontSize = 12.sp, maxLines = 1)
+                Text(stringResource(R.string.every_frame_of_this_clip_is), color = Am.OnDark, fontSize = 14.sp)
+                Column(Modifier.padding(top = 12.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (quality in VideoCutoutQuality.entries) {
+                        val on = quality == tools.videoQuality
+                        val bytes = missingFor(quality)
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (on) Am.FieldHi else Am.PanelInset)
+                                .selectable(on, role = Role.RadioButton) {
+                                    tools.videoQuality = quality
+                                    if (!customSide) tools.videoSide = quality.defaultMatteSide
+                                }.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(on, null, colors = RadioButtonDefaults.colors(selectedColor = Am.Accent, unselectedColor = Am.OnDark))
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                val title = stringResource(quality.title) + if (bytes > 0L) " (${formatBytes(bytes)})" else ""
+                                Text(title, color = if (on) Am.Accent else Am.OnDark, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                                Text(stringResource(quality.hint), color = Am.Caption, fontSize = 12.sp, lineHeight = 16.sp)
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Pills(MatteSides, tools.videoSide, true, { "${it}p" }) { side ->
+                    customSide = true
+                    tools.videoSide = side
+                }
+                EnhanceSwitch(stringResource(R.string.video_cutout_invert), tools.videoInvert) { tools.videoInvert = it }
                 SubjectPicker(frame, media?.orientation ?: 0, tools.subject, stringResource(R.string.subject_hint_video)) { tools.subject = it }
                 Text(
                     when {
@@ -319,7 +322,9 @@ internal fun AiVideoDialog(tools: AiTools, scene: Scene) {
             }
         },
         confirmButton = {
-            DialogPill(stringResource(R.string.start), enabled = !tooLong && size != null) { tools.apply(AiAction.Video, confirmed = true) }
+            DialogPill(stringResource(if (missingBytes > 0L) R.string.ai_download_and_start else R.string.start), enabled = !tooLong && size != null) {
+                tools.apply(AiAction.Video, confirmed = true)
+            }
         },
         dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false, editor = true) { tools.videoSetup = null } },
         containerColor = Am.Field)

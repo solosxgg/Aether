@@ -50,6 +50,7 @@ internal object AiNative {
     external fun nativeClose(handle: Long)
     external fun nativeUpscale(handle: Long, input: IntArray, width: Int, height: Int, netScale: Int, outScale: Int, tile: Int, overlap: Int, output: IntArray): Int
     external fun nativeCutout(handle: Long, bitmap: Bitmap, size: Int): Int
+    external fun nativeCutoutMatte(handle: Long, pixels: IntArray, width: Int, height: Int, size: Int, matte: ByteArray): Int
     external fun nativeInpaint(handle: Long, pixels: IntArray, mask: ByteArray, width: Int, height: Int, output: IntArray): Int
     external fun nativeInterpolate(handle: Long, first: IntArray, second: IntArray, width: Int, height: Int, t: Float, padding: Int, maxPixels: Int, output: IntArray): Int
     external fun nativeOpenStrict(param: String, bin: String): Long
@@ -104,6 +105,11 @@ internal class AiNet private constructor(private val handle: Long, private val g
         if (app.absentmotion.platform.PlatformFeatures.desktopAi) app.absentmotion.platform.desktopCutout(handle, bitmap, size)
         else AiNative.nativeCutout(handle, bitmap, size)
     })
+
+    suspend fun cutoutMatte(pixels: IntArray, width: Int, height: Int, size: Int, matte: ByteArray = ByteArray(width * height)): ByteArray {
+        checkResult(blocking { AiNative.nativeCutoutMatte(handle, pixels, width, height, size, matte) })
+        return matte
+    }
 
     private fun checkResult(code: Int) {
         check(code != 1) { AppText.get(R.string.ai_cancelled) }

@@ -34,9 +34,21 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-internal val MatteSides = listOf(360, 540, 720)
+internal val MatteSides = listOf(360, 540, 720, 1080)
 internal const val MAX_MATTE_SECONDS = 300
 internal const val LONG_MATTE_SECONDS = 60
+
+internal enum class VideoCutoutQuality(
+    @androidx.annotation.StringRes val title: Int,
+    @androidx.annotation.StringRes val hint: Int,
+    val model: AiModel?,
+    val netSide: Int,
+    val defaultMatteSide: Int,
+) {
+    Fast(R.string.video_cutout_fast, R.string.video_cutout_fast_hint, null, 320, 540),
+    Balanced(R.string.video_cutout_balanced, R.string.video_cutout_balanced_hint, AiModel.CutoutSmall, CUTOUT_SMALL_SIDE, 720),
+    Pro(R.string.video_cutout_pro, R.string.video_cutout_pro_hint, AiModel.Cutout, CUTOUT_SIDE, 720),
+}
 
 internal fun matteSize(width: Int, height: Int, side: Int): Pair<Int, Int> {
     val k = min(1.0, side.toDouble() / max(1, min(width, height)))
@@ -44,7 +56,7 @@ internal fun matteSize(width: Int, height: Int, side: Int): Pair<Int, Int> {
     return even(width * k) to even(height * k)
 }
 
-internal fun matteBitrate(width: Int, height: Int): Int = (width.toLong() * height * 4).coerceIn(500_000, 6_000_000).toInt()
+internal fun matteBitrate(width: Int, height: Int): Int = (width.toLong() * height * 4).coerceIn(500_000, 10_000_000).toInt()
 
 internal val Layer.processFromMs: Int get() = minOf(mediaFill?.inTime ?: 0, loopStart ?: Int.MAX_VALUE)
 
@@ -66,32 +78,79 @@ internal fun matteStamps(stamps: LongArray, inMs: Int, outMs: Int): List<Long> {
 
 internal fun matteLuma(alpha: Int): Int = 16 + (alpha * 219 + 127) / 255
 
-internal fun smoothMatte(previous: ByteArray, current: ByteArray, next: ByteArray): ByteArray = ByteArray(current.size) { i ->
+internal fun rgbMotion(a: Int, b: Int): Int {
+    val dr = abs(((a ushr 16) and 0xFF) - ((b ushr 16) and 0xFF))
+    val dg = abs(((a ushr 8) and 0xFF) - ((b ushr 8) and 0xFF))
+    val db = abs((a and 0xFF) - (b and 0xFF))
+    val luma = (dr * 3 + dg * 6 + db) / 10
+    val peak = maxOf(dr, dg, db)
+    return (luma + peak) / 2
+}
+
+private fun temporalWeight(rgbA: Int, rgbB: Int, alphaA: Int, alphaB: Int, span: Int): Float {
+    val motion = rgbMotion(rgbA, rgbB)
+    if (motion >= MOTION_FAST) return 0f
+    if (span >= ALPHA_EDGE_SPREAD && abs(alphaA - alphaB) >= ALPHA_EDGE_SPREAD) return 0f
+    val wMotion = if (motion <= MOTION_STATIC) 1f else {
+        val t = (MOTION_FAST - motion).toFloat() / (MOTION_FAST - MOTION_STATIC)
+        t * t
+    }
+    return 0.5f * wMotion
+}
+
+internal fun smoothMatte(
+    previous: ByteArray,
+    current: ByteArray,
+    next: ByteArray,
+    previousRgb: IntArray? = null,
+    currentRgb: IntArray? = null,
+    nextRgb: IntArray? = null,
+): ByteArray = ByteArray(current.size) { i ->
     val p = previous[i].toInt() and 0xFF
     val c = current[i].toInt() and 0xFF
     val n = next[i].toInt() and 0xFF
-    (if (abs(p - n) < STABLE_SPREAD) (p + 2 * c + n + 2) / 4 else c).toByte()
+    if (previousRgb != null && currentRgb != null && nextRgb != null) {
+        val span = abs(p - n)
+        val wp = temporalWeight(previousRgb[i], currentRgb[i], p, c, span)
+        val wn = temporalWeight(nextRgb[i], currentRgb[i], n, c, span)
+        if (wp == 0f && wn == 0f) c.toByte()
+        else ((wp * p + c + wn * n) / (1f + wp + wn)).roundToInt().coerceIn(0, 255).toByte()
+    } else {
+        (if (abs(p - n) < STABLE_SPREAD) (p + 2 * c + n + 2) / 4 else c).toByte()
+    }
 }
 
 private const val STABLE_SPREAD = 64
+private const val MOTION_STATIC = 8
+private const val MOTION_FAST = 36
+private const val ALPHA_EDGE_SPREAD = 80
 
 internal class MatteSmoother {
     private var before: ByteArray? = null
-    private var pending: Pair<Long, ByteArray>? = null
+    private var beforeRgb: IntArray? = null
+    private var pending: Triple<Long, ByteArray, IntArray?>? = null
 
-    fun push(pts: Long, matte: ByteArray): Pair<Long, ByteArray>? {
+    fun push(pts: Long, matte: ByteArray, rgb: IntArray? = null): Pair<Long, ByteArray>? {
         val held = pending
-        pending = pts to matte
+        pending = Triple(pts, matte, rgb)
         if (held == null) return null
-        val out = smoothMatte(before ?: held.second, held.second, matte)
-        before = held.second
-        return held.first to out
+        val (heldPts, heldMatte, heldRgb) = held
+        val prevMatte = before ?: heldMatte
+        val prevRgb = beforeRgb ?: heldRgb
+        val out = smoothMatte(prevMatte, heldMatte, matte, prevRgb, heldRgb, rgb)
+        before = heldMatte
+        beforeRgb = heldRgb
+        return heldPts to out
     }
 
     fun flush(): Pair<Long, ByteArray>? {
-        val (pts, matte) = pending ?: return null
+        val (pts, matte, rgb) = pending ?: return null
         pending = null
-        return pts to smoothMatte(before ?: matte, matte, matte)
+        val prevMatte = before ?: matte
+        val prevRgb = beforeRgb ?: rgb
+        before = null
+        beforeRgb = null
+        return pts to smoothMatte(prevMatte, matte, matte, prevRgb, rgb, rgb)
     }
 }
 
@@ -151,8 +210,12 @@ private const val LUMA_KEY = "absent.lumakey"
 
 private fun keyNumber(name: String, value: String) = XmlNode("property", linkedMapOf("name" to name, "type" to "float", "value" to value))
 
-private fun lumaKey(edge: Boolean) = XmlNode("effect", linkedMapOf("id" to LUMA_KEY, "hidden" to "false"), MatteEdge().key().let { (threshold, softness) ->
-    listOf(keyNumber("threshold", if (edge) formatFloats(floatArrayOf(threshold)) else "0.03"), keyNumber("softness", if (edge) formatFloats(floatArrayOf(softness)) else "0.94"))
+private fun lumaKey(edge: Boolean, invert: Boolean = false) = XmlNode("effect", linkedMapOf("id" to LUMA_KEY, "hidden" to "false"), MatteEdge().key().let { (threshold, softness) ->
+    listOfNotNull(
+        keyNumber("threshold", if (edge) formatFloats(floatArrayOf(threshold)) else "0.03"),
+        keyNumber("softness", if (edge) formatFloats(floatArrayOf(softness)) else "0.94"),
+        if (invert) XmlNode("property", linkedMapOf("name" to "invert", "type" to "bool", "value" to "true")) else null,
+    )
 })
 
 internal val Layer.cutoutMatte: Layer?
@@ -194,25 +257,33 @@ private val MatteFollowedChildren = setOf("transform", "speedMap", "timeRemap", 
 
 private fun XmlNode.isFollowedEffect() = this["id"] == "absent.timequant" || this["id"] in MatteFollowedEffects
 
-internal fun Layer.followingOriginal(original: Layer): Layer {
+internal fun Layer.followingOriginal(original: Layer, invert: Boolean = false): Layer {
     val frame = node["matteFrame"]?.split(',')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 && it.all { v -> v > 0 } }
     val size = if (frame != null) original.matteSize(frame[0], frame[1]) else node.children.firstOrNull { it.isMatteSize() }
     val opacity = node.child("transform")?.child("opacity")
     val placement = original.node.child("transform")?.let { it.copy(children = it.children.filterNot { c -> c.name == "opacity" }) }
     val transform = if (opacity == null) placement else (placement ?: XmlNode("transform")).let { it.copy(children = it.children + opacity) }
     val moving = original.effects.filter { it.isFollowedEffect() }
-    val key = effects.firstOrNull { it["id"] == LUMA_KEY } ?: lumaKey(node[MATTE_EDGE] != null)
+    val key = effects.firstOrNull { it["id"] == LUMA_KEY } ?: lumaKey(node[MATTE_EDGE] != null, invert)
     val own = effects.filter { it !== key && !it.isFollowedEffect() }
     val kept = node.children.filterNot { it.name in MatteFollowedChildren || it.isMatteSize() }
     val attrs = MatteTimeAttributes.fold(node) { acc, name -> acc.with(name, original.node[name]) }.with("noiseId", "${original.id}")
     return copy(node = attrs.copy(children = listOfNotNull(transform, original.node.child("speedMap"), original.node.child("timeRemap"), size, node.child("gain")) + kept + moving + key + own))
 }
 
-internal fun Scene.withVideoMatte(original: Layer, matte: MediaDeclaration, frameWidth: Int, frameHeight: Int, matteId: Long, groupId: Long): Scene? {
+internal fun Scene.withVideoMatte(
+    original: Layer,
+    matte: MediaDeclaration,
+    frameWidth: Int,
+    frameHeight: Int,
+    matteId: Long,
+    groupId: Long,
+    invert: Boolean = false,
+): Scene? {
     if (original.shape.isEmpty() || original.mediaFill?.video != true || layer(original.id) == null) return null
     val attrs = linkedMapOf("id" to "$matteId", "label" to AppText.get(R.string.ai_video_mask_name, original.label.ifEmpty { AppText.get(R.string.model_layer_video) }))
     attrs += listOf("s" to ".rect", "fillType" to "media", "fillVideo" to matte.uri, "mediaFillMode" to "stretch", "matteFrame" to "$frameWidth,$frameHeight", MATTE_EDGE to "1")
-    val node = Layer(XmlNode("shape", attrs, listOf(XmlNode("gain", linkedMapOf("value" to "0"))))).followingOriginal(original).node
+    val node = Layer(XmlNode("shape", attrs, listOf(XmlNode("gain", linkedMapOf("value" to "0"))))).followingOriginal(original, invert).node
     val children = this.node.children.flatMap { if (it.name in Scene.LAYER_TAGS && Layer(it).id == original.id) listOf(it, node) else listOf(it) }
     val withMatte = Scene(this.node.copy(children = children)).withMedia(matte)
     return withMatte.grouped(setOf(original.id, matteId), "mask", groupId, AppText.get(R.string.ai_video_cut_out_name, original.label.ifEmpty { AppText.get(R.string.model_layer_video) }))
@@ -367,9 +438,34 @@ internal fun storedIndex(upright: Int, width: Int, height: Int, turn: Int): Int 
     else -> upright
 }
 
+internal suspend fun <T> withVideoFrameMatte(
+    context: Context,
+    quality: VideoCutoutQuality,
+    block: suspend (suspend (IntArray, Int, Int) -> ByteArray) -> T,
+): T {
+    val model = quality.model ?: return BackgroundRemoval.withFrameMatte(context, block)
+    val paramName = if (model == AiModel.CutoutSmall) CUTOUT_SMALL_PARAM else CUTOUT_PARAM_768
+    val gpu = AiDevice.probeGpu(context, model)
+    return AiNet.open(context, model, paramName = paramName, gpu = gpu).use { net ->
+        block { argb, width, height ->
+            net.cutoutMatte(argb, width, height, quality.netSide)
+        }
+    }
+}
+
 internal object VideoBackground {
-    suspend fun run(context: Context, layer: Layer, media: MediaDeclaration, side: Int, keep: List<Tap>, progress: AiProgress): VideoMatte {
-        if (app.absentmotion.platform.PlatformFeatures.desktopAi) return app.absentmotion.platform.desktopVideoMatte(context, layer, media, side, keep, progress)
+    suspend fun run(
+        context: Context,
+        layer: Layer,
+        media: MediaDeclaration,
+        side: Int,
+        keep: List<Tap>,
+        quality: VideoCutoutQuality = VideoCutoutQuality.Balanced,
+        progress: AiProgress,
+    ): VideoMatte {
+        if (app.absentmotion.platform.PlatformFeatures.desktopAi) {
+            return app.absentmotion.platform.desktopVideoMatte(context, layer, media, side, keep, quality, progress)
+        }
         val fill = checkNotNull(layer.mediaFill?.takeIf { it.video }) { AppText.get(R.string.ai_select_video_layer) }
         check(media.width > 0 && media.height > 0) { AppText.get(R.string.ai_video_no_size) }
         val seconds = layer.matteSeconds(media)
@@ -383,7 +479,7 @@ internal object VideoBackground {
         try {
             progress(0f, AppText.get(R.string.ai_loading_model))
             var encoded = width to height
-            val (frameWidth, frameHeight) = BackgroundRemoval.withFrameMatte(context) { matte ->
+            val (frameWidth, frameHeight) = withVideoFrameMatte(context, quality) { matte ->
                 FrameReader(context, fill.uri).use { reader ->
                     val stamps = matteStamps(reader.timestamps, layer.processFromMs, fill.outTime)
                     check(stamps.isNotEmpty()) { AppText.get(R.string.ai_no_video_frames) }
@@ -400,9 +496,10 @@ internal object VideoBackground {
                         for (batch in stamps.chunked(BATCH)) {
                             reader.read(batch) { pts, yuv ->
                                 frame = yuv.width to yuv.height
-                                val alpha = uprightMatte(matte, yuv.argb(w, h, reader.colorStandard, reader.fullRange), w, h, media.orientation)
+                                val rgb = yuv.argb(w, h, reader.colorStandard, reader.fullRange)
+                                val alpha = uprightMatte(matte, rgb, w, h, media.orientation)
                                 check(alpha.size == w * h) { AppText.get(R.string.ai_mask_unexpected_size) }
-                                smoother.push(pts, follower?.next(alpha, w, h) ?: alpha)?.let { (p, m) -> encoder.write(p, encodeMatte(m, w, h)) }
+                                smoother.push(pts, follower?.next(alpha, w, h) ?: alpha, rgb)?.let { (p, m) -> encoder.write(p, encodeMatte(m, w, h)) }
                                 done++
                                 progress(0.02f + 0.96f * done / stamps.size, status(done, stamps.size, System.nanoTime() - started))
                             }

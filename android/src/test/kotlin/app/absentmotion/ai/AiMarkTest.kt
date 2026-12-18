@@ -125,10 +125,10 @@ class AiMarkTest {
         assertFalse(enhanceThenSmooth.aiBuried(AiKind.Smooth))
         assertFalse(video().aiBuried(AiKind.Smooth))
         assertFalse(scene.layer(1)!!.withAiMark(AiKind.Noise, "raw.wav", "clean.wav").aiBuried(AiKind.Noise))
-        assertEquals(txt(R.string.ai_undo_newer_first), AiAction.Smooth.unavailable(smoothThenEnhance))
-        assertNull(AiAction.Smooth.unavailable(enhanceThenSmooth))
+        assertEquals(txt(R.string.ai_undo_newer_first), AiAction.Enhance.unavailable(enhanceThenSmooth))
+        assertNull(AiAction.Enhance.unavailable(smoothThenEnhance))
         assertNull(AiAction.Video.unavailable(smoothThenEnhance.copy(node = smoothThenEnhance.node.with("s", ".rect"))))
-        assertEquals(txt(R.string.ai_select_video_layer), AiAction.Smooth.unavailable(null))
+        assertEquals(txt(R.string.ai_select_media_layer), AiAction.Enhance.unavailable(null))
     }
 
     @Test fun aClipWithRemoveObjectCannotBeReversed() {

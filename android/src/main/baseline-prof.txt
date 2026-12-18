@@ -36,8 +36,6 @@ HSPLapp/absentmotion/ai/ModelFile*;->**(**)**
 Lapp/absentmotion/ai/ModelFile*;
 HSPLapp/absentmotion/ai/NoiseSource*;->**(**)**
 Lapp/absentmotion/ai/NoiseSource*;
-HSPLapp/absentmotion/ai/SmoothKeeper*;->**(**)**
-Lapp/absentmotion/ai/SmoothKeeper*;
 HSPLapp/absentmotion/ai/VideoBackgroundKt*;->**(**)**
 Lapp/absentmotion/ai/VideoBackgroundKt*;
 HSPLapp/absentmotion/audio/AudioClip*;->**(**)**

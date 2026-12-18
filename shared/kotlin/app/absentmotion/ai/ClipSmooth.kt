@@ -8,13 +8,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.Build
 import android.view.Surface
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.core.net.toUri
 import app.absentmotion.R
-import app.absentmotion.editor.EditorState
 import app.absentmotion.engine.EngineThread
 import app.absentmotion.export.FrameInterpolation
 import app.absentmotion.export.MotionBlur
@@ -44,9 +39,7 @@ import app.absentmotion.model.trimmedTo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -67,91 +60,6 @@ private const val MAX_SMOOTH_SIDE = 1080
 internal data class SmoothPlan(val fps: Int, val frames: Int, val width: Int, val height: Int, val seconds: Double, val blurScale: Float, val fromMs: Int) {
     val bitrate: Int get() = (width.toLong() * height * fps / 5).coerceIn(2_000_000, 120_000_000).toInt()
     val bytes: Long get() = (bitrate / 8.0 * seconds).roundToLong() + 1_000_000
-}
-
-internal enum class SlowmoModel(val level: SmoothLevel, @androidx.annotation.StringRes val title: Int, @androidx.annotation.StringRes val about: Int) {
-    Fast(SmoothLevel.Low, R.string.smooth_slowmo_model_low, R.string.smooth_slowmo_model_low_about),
-    Best(SmoothLevel.High, R.string.smooth_slowmo_model_high, R.string.smooth_slowmo_model_high_about);
-    val aiModel: AiModel get() = level.model
-}
-
-internal data class SlowmoOptions(
-    val speed: Float = 0.5f,
-    val fps: Int = 60,
-    val model: SlowmoModel = SlowmoModel.Fast,
-    val blur: MotionBlur = MotionBlur.Off,
-) {
-    val smoothing: Smoothing get() = Smoothing(FrameInterpolation.Ai, model.level, blur)
-}
-
-internal val SlowmoSpeeds = listOf(0.5f, 0.35f, 0.25f, 0.15f, 0.1f)
-internal val SlowmoFps = listOf(30, 60, 120)
-
-internal data class SlowmoPlan(
-    val fps: Int,
-    val frames: Int,
-    val width: Int,
-    val height: Int,
-    val sourceSeconds: Double,
-    val outputSeconds: Double,
-    val fromMs: Int,
-    val speed: Float,
-    val orientation: Int,
-) {
-    val bitrate: Int get() = (width.toLong() * height * fps / 5).coerceIn(2_000_000, 120_000_000).toInt()
-    val bytes: Long get() = (bitrate / 8.0 * outputSeconds).roundToLong() + 1_000_000
-    val asSmoothPlan: SmoothPlan get() = SmoothPlan(fps, frames, width, height, outputSeconds, 1f, fromMs)
-}
-
-internal fun slowmoPlan(mediaWidth: Int, mediaHeight: Int, orientation: Int, fromMs: Int, spanMs: Int, options: SlowmoOptions, upright: Boolean): SlowmoPlan? {
-    if (mediaWidth <= 0 || mediaHeight <= 0 || spanMs <= 0) return null
-    val turn = ((orientation % 360) + 360) % 360
-    val swapped = upright && (turn == 90 || turn == 270)
-    val rawW = if (swapped) mediaHeight else mediaWidth
-    val rawH = if (swapped) mediaWidth else mediaHeight
-    val k = min(1.0, MAX_SMOOTH_SIDE.toDouble() / min(rawW, rawH))
-    fun even(v: Double) = max(2, (v / 2).roundToInt() * 2)
-    val speed = options.speed.coerceIn(0.05f, 1f)
-    val srcSec = (spanMs / 1000.0).coerceAtLeast(0.05)
-    val outSec = srcSec / speed
-    val fps = options.fps.coerceIn(1, 240)
-    val frames = (outSec * fps).roundToInt().coerceAtLeast(2)
-    return SlowmoPlan(fps, frames, even(rawW * k), even(rawH * k), srcSec, outSec, fromMs.coerceAtLeast(0), speed, if (upright) turn else 0)
-}
-
-internal fun slowmoScene(uri: String, media: MediaDeclaration, plan: SlowmoPlan): Scene {
-    val srcSpan = (plan.sourceSeconds * 1000.0).roundToInt().coerceAtLeast(1)
-    val outSpan = (plan.outputSeconds * 1000.0).roundToInt().coerceAtLeast(1)
-    val swapped = plan.orientation == 90 || plan.orientation == 270
-    val shapeW = if (swapped) plan.height / 2f else plan.width / 2f
-    val shapeH = if (swapped) plan.width / 2f else plan.height / 2f
-    val transforms = buildList {
-        add(XmlNode("location", mapOf("value" to "${plan.width / 2f},${plan.height / 2f},0")))
-        if (plan.orientation != 0) add(XmlNode("rotation", mapOf("value" to "${plan.orientation}")))
-    }
-    val speedAttr = String.format(java.util.Locale.US, "%.4f", plan.speed)
-    val clip = XmlNode("shape", linkedMapOf(
-        "id" to "1", "startTime" to "0", "endTime" to "$outSpan", "speed" to speedAttr,
-        "fillType" to "media", "mediaFillMode" to "stretch", "s" to ".rect",
-        "fillVideo" to uri, "inTime" to "${plan.fromMs}", "outTime" to "${plan.fromMs + srcSpan}",
-    ), listOf(
-        XmlNode("transform", children = transforms),
-        XmlNode("property", mapOf("name" to "size", "type" to "vec2", "value" to "$shapeW,$shapeH")),
-    ))
-    return Scene.create("slowmo", plan.width, plan.height, plan.fps, 0xFF000000.toInt()).withMedia(media).add(Layer(clip))
-}
-
-internal fun Layer.withSlowmo(result: String, source: String, options: SlowmoOptions, original: MediaDeclaration?, base: Layer, outMs: Int): Layer {
-    val cleaned = node.with("fillVideo", result).with("inTime", "0").with("outTime", "$outMs")
-        .with("endTime", "${startTime + outMs}").with("speed", null)
-        .withChild("speedMap", null).withChild("timeRemap", null)
-    val extra = linkedMapOf("mode" to "slowmo", "origEnd" to "${base.endTime}")
-    base.node["speed"]?.let { extra["origSpeed"] = it }
-    base.mediaFill?.let {
-        extra["origIn"] = "${it.inTime}"
-        if (it.outTime != Int.MAX_VALUE) extra["origOut"] = "${it.outTime}"
-    }
-    return copy(node = cleaned).withAiMark(AiKind.Smooth, source, result, options.smoothing.option, original, 0, extra)
 }
 
 internal fun smoothPlan(layer: Layer, media: MediaDeclaration, projectFps: Int, smoothing: Smoothing): SmoothPlan? {
@@ -237,75 +145,6 @@ internal fun Scene.withClip(id: Long, layer: Layer, from: Scene = this): Scene {
     return (from.media + layer.aiMarks.mapNotNull { it.media }).filter { it.uri in wanted }.fold(update(id) { layer }) { scene, record -> scene.withMedia(record) }
 }
 
-internal fun AiMark.smoothing(): Smoothing = (smoothingOf(node["option"]) ?: Smoothing(FrameInterpolation.Flow)).let {
-    if (it.method == FrameInterpolation.Ai && !app.absentmotion.Tier.has(app.absentmotion.Feature.AiSmooth)) it.copy(method = FrameInterpolation.Flow) else it
-}
-
-internal class SmoothKeeper(private val context: Context, private val state: EditorState, private val tools: AiTools) {
-    var asking by mutableStateOf<SmoothChange?>(null)
-    private val asked: MutableSet<XmlNode> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
-    private val failed: MutableSet<XmlNode> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
-
-    private class Seen(val busy: Boolean, val scene: Scene, val frame: Int)
-
-    suspend fun watch() {
-        snapshotFlow { Seen(state.playing || state.exportOpen, state.scene, state.frame) }.collectLatest { seen ->
-            if (seen.busy) return@collectLatest
-            delay(IDLE_MS)
-            while (state.gestureOpen || tools.running != null || asking != null) delay(WAIT_MS)
-            val scene = state.scene
-            val change = scene.layers.asSequence().mapNotNull { scene.smoothChange(it) }.firstOrNull { it.node !in asked } ?: return@collectLatest
-            if (failed.size > 256) failed.clear()
-            if (change.small && change.node !in failed) update(scene, change)
-            if (!change.small || change.node in failed) {
-                asked += change.node
-                asking = change
-            }
-        }
-    }
-
-    fun redo(change: SmoothChange) {
-        val mark = state.scene.layer(change.id)?.aiMarks?.firstOrNull { it.kind == AiKind.Smooth } ?: return
-        tools.smoothing = mark.smoothing()
-        tools.apply(AiAction.Smooth, confirmed = true, target = change.id)
-    }
-
-    private suspend fun update(scene: Scene, change: SmoothChange) {
-        val layer = scene.layer(change.id) ?: return
-        val mark = layer.aiMarks.firstOrNull { it.kind == AiKind.Smooth } ?: return
-        val base = layer.smoothSource(mark)
-        val source = base.mediaFill?.uri ?: return
-        val media = mark.media ?: scene.media(source) ?: return
-        val smoothing = mark.smoothing()
-        val plan = smoothPlan(base, media, scene.fps, smoothing) ?: return
-        state.hint(R.string.smooth_updating)
-        var made: AiMedia? = null
-        var committed = false
-        try {
-            try { state.engine.awaitVideoFrames(scene, state.timeMs) } catch (e: java.io.IOException) { android.util.Log.i("AMSmooth", "preview frame not ready: ${e.message}") }
-            withContext(Dispatchers.IO) { made = ClipSmooth.run(context, state.engine, base, media, scene.fps, smoothing) { _, _ -> } }
-            val output = made ?: return
-            if (state.scene.node !== scene.node) return
-            state.amend(scene.update(change.id) { it.withSmoothed(output.declaration.uri, source, smoothing.option, media, base, smoothFacts(base, plan, scene.fps)) }
-                .withMedia(output.declaration))
-            committed = true
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed += change.node
-        } catch (_: OutOfMemoryError) {
-            failed += change.node
-        } finally {
-            if (!committed) made?.file?.delete()
-        }
-    }
-
-    private companion object {
-        const val IDLE_MS = 1500L
-        const val WAIT_MS = 250L
-    }
-}
-
 internal fun smoothScene(fill: MediaFill, media: MediaDeclaration, plan: SmoothPlan): Scene {
     val span = (plan.seconds * 1000).toInt().coerceAtLeast(1)
     val clip = XmlNode("shape", linkedMapOf("id" to "1", "startTime" to "0", "endTime" to "$span", "fillType" to "media", "mediaFillMode" to "stretch",
@@ -362,49 +201,6 @@ internal object ClipSmooth {
         } finally {
             sound?.first?.release()
             kept?.close()
-            if (!success) file.delete()
-        }
-    }
-
-    suspend fun slowmo(
-        context: Context,
-        providedEngine: EngineThread?,
-        uri: String,
-        media: MediaDeclaration,
-        fromMs: Int,
-        spanMs: Int,
-        options: SlowmoOptions,
-        upright: Boolean,
-        progress: AiProgress,
-    ): AiMedia {
-        if (app.absentmotion.platform.PlatformFeatures.desktopAi) {
-            return app.absentmotion.platform.desktopSlowmo(context, providedEngine, uri, media, fromMs, spanMs, options, upright, progress)
-        }
-        val plan = checkNotNull(slowmoPlan(media.width, media.height, media.orientation, fromMs, spanMs, options, upright)) { AppText.get(R.string.ai_unable_to_process) }
-        check(plan.outputSeconds <= MAX_MATTE_SECONDS) { AppText.get(R.string.ai_clip_too_long, (MAX_MATTE_SECONDS / 60).toString()) }
-        check(plan.frames <= MAX_SMOOTH_FRAMES) { AppText.get(R.string.smooth_too_many_frames, MAX_SMOOTH_FRAMES.toString()) }
-        val file = aiFile(context, "mp4")
-        check(file.parentFile!!.usableSpace >= plan.bytes * 2) { AppText.get(R.string.ai_not_enough_storage, (plan.bytes * 2 / 1_000_000).toString()) }
-        val scene = slowmoScene(uri, media, plan)
-        val frames = minOf(plan.frames, frameCount(scene, plan.fps))
-        val outUs = (plan.outputSeconds * 1_000_000).roundToLong()
-        val engine = providedEngine ?: EngineThread(0xFF000000.toInt(), context) { app.absentmotion.Tier.openGl }
-        var success = false
-        try {
-            progress(0f, AppText.get(R.string.ai_preparing))
-            val started = System.nanoTime()
-            encode(engine, scene, plan.asSmoothPlan, file.path, frames, 0L, outUs, options.smoothing, null) { done ->
-                progress(0.98f * done / frames, AppText.get(R.string.smooth_frame, done.toString(), frames.toString()))
-            }
-            AiDevice.learn(context, options.model.aiModel, AiSmooth.gmac(options.model.level, frames.toDouble(), plan.width, plan.height, aiRam(context)), (System.nanoTime() - started) / 1e9)
-            progress(0.99f, AppText.get(R.string.smooth_saving))
-            return aiMedia(context, file, "video/mp4", mapOf(
-                "width" to "${plan.width}", "height" to "${plan.height}",
-                "orientation" to "${if (upright) 0 else media.orientation}",
-                "duration" to "$outUs", "fps" to fpsText(plan.fps.toFloat()),
-            )).also { success = true }
-        } finally {
-            if (providedEngine == null) engine.close()
             if (!success) file.delete()
         }
     }

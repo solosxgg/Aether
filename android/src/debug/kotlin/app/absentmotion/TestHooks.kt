@@ -230,20 +230,6 @@ internal object TestHooks {
                 catch (e: Throwable) { Log.e("AMAi", "enhance failed", e) }
             }
         }
-        intent.getStringExtra("aismoothcheck")?.let { path ->
-            scope.launch {
-                try { checkSmooth(activity, path, (intent.getStringExtra("levels") ?: "Low").split(',')) }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Throwable) { Log.e("AMAi", "aismooth failed", e) }
-            }
-        }
-        intent.getStringExtra("aismoothtrim")?.let { path ->
-            scope.launch {
-                try { checkSmoothTrim(activity, path, intent.getIntExtra("from", 1000), intent.getIntExtra("to", 3000)) }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Throwable) { Log.e("AMAi", "smoothtrim failed", e) }
-            }
-        }
         intent.getStringExtra("videocutcheck")?.let { path ->
             scope.launch {
                 try { checkVideoCut(activity, path, intent.getIntExtra("side", 720)) }
