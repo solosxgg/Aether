@@ -5,6 +5,7 @@ import app.absentmotion.i18n.txt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -704,24 +705,29 @@ class NovaImporterTest {
         """.trimIndent()
         val archive = zip(listOf("nova-project" to ByteArray(0), "projeto.json" to projectJson.toByteArray()))
         val store = ProjectStore(tmp.newFolder())
-        val supported = setOf("absent.textanimator")
-        val importer = Importer(store, exists = { true }, canRun = { it in supported }, hasFont = { true })
+        val importer = Importer(store, exists = { true }, canRun = { true }, hasFont = { true })
         val report = importer.import { ByteArrayInputStream(archive) }.single()
         val scene = store.load(report.id)!!.node
         val textNode = scene.children.first { it.name == "text" }
-        val fx = textNode.children.single { it.name == "effect" && it["id"] == "absent.textanimator" }
-        fun prop(name: String): String? = fx.children.firstOrNull { it["name"] == name }?.get("value")
-        assertEquals("1", prop("shape"))
-        assertEquals("true", prop("randomOrder"))
-        assertEquals("0.300000", prop("scaleX"))
-        assertEquals("7.000000", prop("scaleY"))
-        assertEquals("35.000000", prop("rotateX"))
-        assertEquals("105.000000", prop("rotateY"))
-        assertEquals("2.000000", prop("blurX"))
-        assertEquals("38.000000", prop("blurY"))
+        assertTrue(textNode.children.none { it.name == "effect" && it["id"] == "absent.textanimator" })
+        val cfg = textNode.children.single { it.name == "textAnimConfig" }
+        assertEquals("true", cfg["perCharacter3D"])
+        val anim = cfg.children.single { it.name == "textAnimator" }
+        assertEquals("Spike", anim["name"])
+        val sel = anim.children.single { it.name == "selector" }
+        assertEquals("range", sel["type"])
+        assertEquals("1", sel["shape"])
+        assertEquals("true", sel["randomizeOrder"])
+        val props = anim.children.single { it.name == "properties" }
+        fun prop(name: String): String? = props.children.firstOrNull { it.name == name }?.get("value")
+        assertEquals("0.300000,7.000000,1.000000", prop("scale"))
+        assertEquals("35.000000", prop("xRotation"))
+        assertEquals("105.000000", prop("yRotation"))
+        assertEquals("2.000000,38.000000", prop("blur"))
         assertEquals("0.000000", prop("opacity"))
-        assertEquals("1.000000", prop("tintAmount"))
-        val offsetKfs = fx.children.first { it["name"] == "offset" }.children.filter { it.name == "kf" }
+        assertNotNull(prop("fillColor"))
+        assertNull(props.children.firstOrNull { it.name == "position" })
+        val offsetKfs = sel.children.first { it.name == "offset" }.children.filter { it.name == "kf" }
         assertEquals(2, offsetKfs.size)
         assertEquals("-0.400000", offsetKfs[0]["v"])
         assertEquals("1.000000", offsetKfs[1]["v"])

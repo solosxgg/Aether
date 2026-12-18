@@ -622,7 +622,7 @@ private fun EffectLayerRef(state: EditorState, ownerLayer: Layer, param: EffectP
 }
 
 @Composable
-private fun EffectChoice(param: EffectParam, raw: String, enabled: Boolean, effect: String, set: (String) -> Unit) {
+internal fun EffectChoice(param: EffectParam, raw: String, enabled: Boolean, effect: String, set: (String) -> Unit) {
     val chosen = (raw.finiteFloat() ?: 0f).roundToInt().coerceIn(param.options.indices)
     var open by remember(param.id) { mutableStateOf(false) }
     val context = LocalContext.current
@@ -887,7 +887,7 @@ internal fun pictureColors(bytes: ByteArray, limit: Int = Palettes.MAX_PICTURE_C
 }
 
 @Composable
-private fun EffectColor(state: EditorState, layerId: Long, effectIndex: Int, keying: Boolean, param: EffectParam, raw: String, enabled: Boolean, active: Boolean, keyed: Boolean, select: () -> Unit, set: (String, Boolean) -> Unit) {
+internal fun EffectColor(state: EditorState, layerId: Long, effectIndex: Int, keying: Boolean, param: EffectParam, raw: String, enabled: Boolean, active: Boolean, keyed: Boolean, select: () -> Unit, set: (String, Boolean) -> Unit) {
     val color = parseColor(raw) ?: 0xFFFFFFFF.toInt()
     var expanded by remember(param.id) { mutableStateOf(false) }
     var library by remember(param.id) { mutableStateOf(false) }

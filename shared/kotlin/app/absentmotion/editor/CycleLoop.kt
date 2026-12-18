@@ -7,6 +7,7 @@ import app.absentmotion.model.PropRef
 import app.absentmotion.model.effects
 import app.absentmotion.model.isKeyframed
 import app.absentmotion.model.keyframes
+import app.absentmotion.model.textAnimKeyframedRefs
 import app.absentmotion.model.withKeyframes
 import kotlin.math.abs
 
@@ -35,6 +36,7 @@ internal fun Layer.keyframedRefs(): List<PropRef> {
             if (child.isKeyframed) child["name"]?.let { refs.add(PropRef(PropRef.Kind.Effect, it, index)) }
         }
     }
+    refs += textAnimKeyframedRefs()
     return refs
 }
 

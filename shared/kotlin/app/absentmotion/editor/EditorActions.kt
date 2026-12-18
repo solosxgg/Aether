@@ -126,6 +126,7 @@ fun EditorState.switchLayer(id: Long) {
     selectedId = id
     val now = scene.layer(id)?.kind
     val keep = now != null && panel != EditorPanel.Tools && panel != EditorPanel.EditText &&
+        (panel != EditorPanel.TextAnimator || (now == "text" && before == "text")) &&
         (now == before || (panel in SHARED_PANELS && now != "audio" && before != "audio"))
     if (!keep) panel = EditorPanel.Tools
     effectIndex = -1

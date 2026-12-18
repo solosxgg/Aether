@@ -187,6 +187,61 @@ struct SpriteController {
     std::vector<SpriteState> states;
 };
 
+struct TextSelector {
+    enum class Kind { Range, Wiggly };
+    Kind kind = Kind::Range;
+    int mode = 0;
+    int basedOn = 0;
+    int units = 0;
+    int shape = 0;
+    int motionCurve = 0;
+    bool randomizeOrder = false;
+    Anim start, end, offset;
+    Anim startIndex, endIndex, offsetIndex;
+    Anim amount, smoothness, easeHigh, easeLow, randomSeed;
+    bool lockDimensions = false;
+    Anim maxAmount, minAmount, wigglesPerSecond, correlation, temporalPhase, spatialPhase;
+};
+
+struct TextAnimator {
+    bool enabled = true;
+    std::vector<TextSelector> selectors;
+    bool hasAnchorPoint = false; Anim anchorPoint;
+    bool hasPosition = false; Anim position;
+    bool hasScale = false; Anim scale;
+    bool hasSkew = false; Anim skew;
+    bool hasSkewAxis = false; Anim skewAxis;
+    bool hasXRotation = false; Anim xRotation;
+    bool hasYRotation = false; Anim yRotation;
+    bool hasZRotation = false; Anim zRotation;
+    bool hasOpacity = false; Anim opacity;
+    bool hasFillColor = false; Anim fillColor;
+    bool hasFillHue = false; Anim fillHue;
+    bool hasFillSaturation = false; Anim fillSaturation;
+    bool hasFillBrightness = false; Anim fillBrightness;
+    bool hasFillOpacity = false; Anim fillOpacity;
+    bool hasStrokeColor = false; Anim strokeColor;
+    bool hasStrokeHue = false; Anim strokeHue;
+    bool hasStrokeSaturation = false; Anim strokeSaturation;
+    bool hasStrokeBrightness = false; Anim strokeBrightness;
+    bool hasStrokeOpacity = false; Anim strokeOpacity;
+    bool hasStrokeWidth = false; Anim strokeWidth;
+    bool hasTracking = false; Anim tracking;
+    bool hasLineSpacing = false; Anim lineSpacing;
+    bool hasCharacterOffset = false; Anim characterOffset;
+    bool hasCharacterValue = false; Anim characterValue;
+    bool hasCharacterRange = false; Anim characterRange;
+    bool hasCharacterAlignment = false; Anim characterAlignment;
+    bool hasBlur = false; Anim blur;
+};
+
+struct TextAnimConfig {
+    bool perCharacter3D = false;
+    int anchorPointGrouping = 0;
+    Anim groupingAlignment;
+    std::vector<TextAnimator> animators;
+};
+
 struct ResolvedSprite {
     bool active = false;
     std::string uri;
@@ -214,6 +269,7 @@ struct Layer {
     std::vector<LayerEffect> effects;
     Stroke stroke;
     std::shared_ptr<TextLayout> text;
+    std::shared_ptr<const TextAnimConfig> textAnim;
     SkPath outline;
     std::vector<Edge> borders;
     Edge shadow;

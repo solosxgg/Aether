@@ -11,6 +11,7 @@ import app.absentmotion.i18n.txt
 import app.absentmotion.model.LINK_EDITED
 import app.absentmotion.model.Layer
 import app.absentmotion.model.Scene
+import app.absentmotion.model.TEXT_ANIM_CONFIG
 import app.absentmotion.model.XmlNode
 import app.absentmotion.model.effects
 import kotlin.math.abs
@@ -97,6 +98,7 @@ fun EditorState.goTo(spot: EditSpot): Boolean {
         R.string.history_border, R.string.history_shadow -> EditorPanel.BorderShadow
         R.string.history_opacity, R.string.history_blend -> EditorPanel.Blending
         R.string.history_text -> if (shown.kind == "text") EditorPanel.EditText else EditorPanel.Tools
+        R.string.history_text_animator -> if (shown.kind == "text") EditorPanel.TextAnimator else EditorPanel.Tools
         R.string.history_speed -> EditorPanel.Speed
         R.string.model_pose -> EditorPanel.Pose
         R.string.model_textures -> EditorPanel.Textures
@@ -275,6 +277,7 @@ private fun childArea(name: String, before: List<XmlNode>, after: List<XmlNode>)
     "gain" -> R.string.history_volume
     "speedMap" -> R.string.history_speed
     "content" -> R.string.history_text
+    TEXT_ANIM_CONFIG -> R.string.history_text_animator
     "property" -> if (((before - after.toSet()) + (after - before.toSet())).all { it["name"]?.startsWith("bone.") == true }) R.string.model_pose else R.string.history_shape
     "material" -> R.string.model_textures
     AI_TAG -> R.string.history_ai

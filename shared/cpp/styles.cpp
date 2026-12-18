@@ -780,7 +780,7 @@ Drawn DrawLayerBody(SkCanvas* canvas, const Layer& l, double timeMs, float t, co
         return drawn;
     }
     const SkColor4f fill = ColorAt(l.fillColor, t, kWhite, alpha);
-    const bool stroked = l.stroke.present && l.stroke.enabled, edged = stroked && (l.kind == "embedScene" || PixelEdged(l, pictures));
+    const bool stroked = l.stroke.present && l.stroke.enabled && !TextAnimatorHandlesStroke(l), edged = stroked && (l.kind == "embedScene" || PixelEdged(l, pictures));
     if (edged) {
         const float width = l.stroke.size.get(0, t, 0);
         SkPaint edge;
@@ -1306,7 +1306,7 @@ void DrawContent(SkCanvas* canvas, const std::vector<Layer>& siblings, const Lay
     const SkPath scenePath = path.makeTransform(m);
     const bool effects = EffectsApply(siblings, l);
     const bool pixelEdged = decorate && EdgedByPixels(siblings, l, pictures);
-    const bool bordered = decorate && std::any_of(l.borders.begin(), l.borders.end(), [&](const Edge& e) { return ShaderBorder(l, e, t, pixelEdged); });
+    const bool bordered = decorate && !TextAnimatorHandlesStroke(l) && std::any_of(l.borders.begin(), l.borders.end(), [&](const Edge& e) { return ShaderBorder(l, e, t, pixelEdged); });
     const bool early = pixelEdged && bordered && SeesPrevious(siblings, l) && !gEffects->lifted(l);
     const auto order = [&](const LayerEffect& e) { return std::clamp((int)std::lround(Setting(e, "layer", t, 0)), 0, 2); };
     const bool emits = std::any_of(l.effects.begin(), l.effects.end(), Emits);

@@ -1,13 +1,33 @@
 package app.absentmotion.effects
 
+import app.absentmotion.library.BuiltInTextAnimatorPresets
+import app.absentmotion.library.TextAnimatorPresetStore
+import app.absentmotion.model.AnchorPointGrouping
+import app.absentmotion.model.Layer
+import app.absentmotion.model.TEXT_ANIM_CONFIG
+import app.absentmotion.model.TextAnimProp
+import app.absentmotion.model.XmlNode
+import app.absentmotion.model.anchorPointGrouping
 import app.absentmotion.model.keyframes
+import app.absentmotion.model.perCharacter3D
+import app.absentmotion.model.textAnimators
+import app.absentmotion.model.textPropNodes
+import app.absentmotion.model.textSelectors
+import app.absentmotion.model.withAnchorPointGrouping
+import app.absentmotion.model.withPerCharacter3D
+import app.absentmotion.model.withTextAnimatorAdded
+import app.absentmotion.model.withTextSelectorAdded
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class TextEffectsTest {
+    @get:Rule val tmp = TemporaryFolder()
     private val pack = File("../shared/assets/effects")
     private val catalog = EffectCatalog.parse { File(pack, it).inputStream() }
 
@@ -16,10 +36,11 @@ class TextEffectsTest {
     @Test fun theTextCategoryHoldsTheTextAnimators() {
         assertEquals("Text", EffectCatalog.Categories["text"])
         val animators = catalog.listed("text").filter { it.shortcut == null }
-        assertEquals(setOf("textprogress", "texttransform", "textrandomizer", "textshake", "fontweight", "textspacing", "textblips", "countupdown", "timecode", "textpath", "ransomnote", "textexplosion", "textanimator"), animators.map { it.key }.toSet())
+        assertEquals(setOf("textprogress", "texttransform", "textrandomizer", "textshake", "fontweight", "textspacing", "textblips", "countupdown", "timecode", "textpath", "ransomnote", "textexplosion"), animators.map { it.key }.toSet())
         assertEquals(listOf("text3d"), catalog.listed("text").mapNotNull { it.shortcut })
-        assertTrue(animators.all { it.native && it.sksl == null && it.since == when (it.key) { "textpath" -> "4.2.0"; "textshake", "textblips", "fontweight" -> "5.0.0"; "textspacing" -> "5.3.2"; "ransomnote", "textexplosion", "textanimator" -> "5.6.3"; else -> "3.0.0" } })
+        assertTrue(animators.all { it.native && it.sksl == null && it.since == when (it.key) { "textpath" -> "4.2.0"; "textshake", "textblips", "fontweight" -> "5.0.0"; "textspacing" -> "5.3.2"; "ransomnote", "textexplosion" -> "5.6.3"; else -> "3.0.0" } })
         assertTrue(listOf("absent.drawingprogress", "absent.stroketaper").all { catalog.find(it)?.native == true })
+        assertNull(catalog.find("absent.textanimator"))
     }
 
     @Test fun textExplosionHasClassicAndFlickerPresets() {
@@ -74,12 +95,8 @@ class TextEffectsTest {
         assertEquals("1.000000", anchor.default)
     }
 
-    @Test fun textAnimatorHasNovaAndSignaturePresets() {
-        val animator = catalog.find("absent.textanimator")!!
+    @Test fun dedicatedTextAnimatorBuiltInAndUserPresets() {
         val expected = listOf(
-            "3D Random Spike Tumble In",
-            "Word by Word",
-            "Blur Word by Word",
             "Fade In",
             "Slide Up",
             "Slide Down",
@@ -95,15 +112,42 @@ class TextEffectsTest {
             "Soft Bounce",
             "Iris",
         )
-        assertEquals(expected, animator.presets.map { it.name })
-        val spike = animator.instance(animator.presets.first { it.name == "3D Random Spike Tumble In" }, 2000)
-        assertEquals("0.300000", property(spike, "scaleX")["value"])
-        assertEquals("7.000000", property(spike, "scaleY")["value"])
-        assertEquals("35.000000", property(spike, "rotateX")["value"])
-        assertEquals("105.000000", property(spike, "rotateY")["value"])
-        assertEquals("2.000000", property(spike, "blurX")["value"])
-        assertEquals("38.000000", property(spike, "blurY")["value"])
-        assertEquals("0.650000", property(spike, "tintAmount")["value"])
-        assertEquals(listOf(0f to -0.4f, 0.75f to 1f), property(spike, "offset").keyframes.map { it.t to it.v.toFloat() })
+        assertEquals(expected, BuiltInTextAnimatorPresets.map { it.name })
+        assertFalse(BuiltInTextAnimatorPresets.any { it.name == "3D Random Spike Tumble In" || it.name == "Word by Word" || it.name == "Blur Word by Word" })
+
+        val fadeCfg = BuiltInTextAnimatorPresets.first { it.id == "fade_in" }.buildConfig(2000)
+        assertEquals(TEXT_ANIM_CONFIG, fadeCfg.name)
+        val fadeAnim = fadeCfg.children.first { it.name == "textAnimator" }
+        val offsetKfs = fadeAnim.textSelectors().single().child("offset")!!.keyframes
+        assertEquals(listOf(0f to -0.45f, 0.75f to 1f), offsetKfs.map { it.t to it.v.toFloat() })
+
+        val layer = Layer(XmlNode("text", linkedMapOf("id" to "1", "startTime" to "0", "endTime" to "2000")))
+            .withTextAnimatorAdded("Animator 1", listOf(TextAnimProp.ZRotation))
+            .withTextSelectorAdded(0, wiggly = true)
+            .withAnchorPointGrouping(AnchorPointGrouping.Word)
+            .withPerCharacter3D(true)
+        assertTrue(layer.perCharacter3D)
+        assertEquals(AnchorPointGrouping.Word, layer.anchorPointGrouping)
+        val anim = layer.textAnimators.single()
+        assertEquals(2, anim.textSelectors().size)
+        assertEquals("wiggly", anim.textSelectors()[1]["type"])
+        assertEquals(
+            listOf("xRotation", "yRotation", "zRotation"),
+            anim.textPropNodes().map { it.name },
+        )
+
+        val presetFile = File(tmp.newFolder(), "text-animator-presets.json")
+        val savedList = TextAnimatorPresetStore.saveSync(presetFile, "My Bounce", layer.node.child(TEXT_ANIM_CONFIG)!!)
+        assertEquals(1, savedList.size)
+        assertEquals("My Bounce", savedList[0].name)
+        val reloaded = TextAnimatorPresetStore.readPresets(presetFile)
+        assertEquals(savedList[0].id, reloaded[0].id)
+        assertEquals("true", reloaded[0].config["perCharacter3D"])
+        assertEquals("1", reloaded[0].config["anchorPointGrouping"])
+
+        val renamed = TextAnimatorPresetStore.renameSync(presetFile, savedList[0].id, "Renamed Bounce")
+        assertEquals("Renamed Bounce", renamed[0].name)
+        val afterDelete = TextAnimatorPresetStore.deleteSync(presetFile, savedList[0].id)
+        assertTrue(afterDelete.isEmpty())
     }
 }

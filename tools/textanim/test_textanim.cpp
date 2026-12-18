@@ -298,6 +298,43 @@ int main() {
         check(eased > plain && eased < 1.0f, "nova easeHigh lifts weight smoothly");
         check(near(NovaRangeWeight(kSquare, 0, 4, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1), 0.0f), "nova subtract mode inverts full range");
     }
+    {
+        check(near(CombineSelectorFirst(0.8f, kModeAdd), 0.8f), "first add passes through");
+        check(near(CombineSelectorFirst(0.8f, kModeIntersect), 0.8f), "first intersect passes through");
+        check(near(CombineSelectorFirst(0.8f, kModeSubtract), 0.2f), "first subtract inverts");
+        check(near(CombineSelectorWeight(0.7f, 0.6f, kModeAdd), 1.0f), "add clamps overlapping range selectors");
+        check(near(CombineSelectorWeight(0.8f, 0.3f, kModeSubtract), 0.5f), "subtract reduces weight");
+        check(near(CombineSelectorWeight(0.8f, -0.5f, kModeIntersect), -0.4f), "intersect multiplies signed wiggly weight");
+        check(near(CombineSelectorWeight(0.4f, 0.9f, kModeMin), 0.4f), "min picks smaller");
+        check(near(CombineSelectorWeight(0.4f, 0.9f, kModeMax), 0.9f), "max picks larger");
+        check(near(CombineSelectorWeight(0.8f, 0.3f, kModeDifference), 0.5f), "difference takes abs diff");
+    }
+    {
+        const float w0 = WigglyWeight(0, 0, 42, 0.50f, 2.0f, 0.5f, 0.0f, 0.0f, -1.0f, 1.0f, false);
+        const float w0b = WigglyWeight(0, 0, 42, 0.501f, 2.0f, 0.5f, 0.0f, 0.0f, -1.0f, 1.0f, false);
+        check(std::fabs(w0 - w0b) < 0.05f, "wiggly noise is smooth over time");
+        check(w0 >= -1.0f && w0 <= 1.0f, "wiggly weight stays in [minAmount, maxAmount]");
+        const float wy = WigglyWeight(0, 1, 42, 0.50f, 2.0f, 0.5f, 0.0f, 0.0f, -1.0f, 1.0f, false);
+        check(!near(w0, wy), "unlocked dimensions produce independent X/Y weights");
+        const float wxLocked = WigglyWeight(0, 0, 42, 0.50f, 2.0f, 0.5f, 0.0f, 0.0f, -1.0f, 1.0f, true);
+        const float wyLocked = WigglyWeight(0, 1, 42, 0.50f, 2.0f, 0.5f, 0.0f, 0.0f, -1.0f, 1.0f, true);
+        check(near(wxLocked, wyLocked), "locked dimensions share identical weight");
+        const float u0 = WigglyWeight(0, 0, 7, 0.37f, 2.0f, 1.0f, 0.0f, 0.0f, -1.0f, 1.0f, false);
+        const float u5 = WigglyWeight(5, 0, 7, 0.37f, 2.0f, 1.0f, 0.0f, 0.0f, -1.0f, 1.0f, false);
+        check(near(u0, u5), "100% correlation moves all units in unison");
+        const float i0 = WigglyWeight(0, 0, 7, 0.37f, 2.0f, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f, false);
+        const float i5 = WigglyWeight(5, 0, 7, 0.37f, 2.0f, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f, false);
+        check(!near(i0, i5), "0% correlation moves units independently");
+    }
+    {
+        check(ShiftCharacterCodepoint('Z', 1, kPreserveCaseDigits) == 'A', "preserve case wraps Z->A");
+        check(ShiftCharacterCodepoint('a', -1, kPreserveCaseDigits) == 'z', "preserve case wraps a->z");
+        check(ShiftCharacterCodepoint('9', 2, kPreserveCaseDigits) == '1', "preserve digits wraps 9->1");
+        check(ShiftCharacterCodepoint(' ', 5, kPreserveCaseDigits) == ' ', "spaces remain untouched");
+        check(ShiftCharacterCodepoint('A', 3, kFullUnicode) == 'D', "full unicode shifts A->D");
+        check(OverrideCharacterCodepoint('A', 'Z', 1.0f, kPreserveCaseDigits) == 'Z', "character value overrides at weight 1");
+        check(OverrideCharacterCodepoint('A', 'Z', 0.0f, kPreserveCaseDigits) == 'A', "character value preserves at weight 0");
+    }
     if (failures) return 1;
     printf("textanim: all checks passed\n");
     return 0;

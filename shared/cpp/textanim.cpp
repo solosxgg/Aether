@@ -470,5 +470,134 @@ Wiggle Shake(int style, int index, uint64_t seed, float seconds, float speed, fl
     return w;
 }
 
+namespace {
+
+float SmoothStep5(float t) { return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f); }
+
+float Grad1D(int64_t ix, uint64_t seed) {
+    return Signed(Mix(seed ^ Mix(static_cast<uint64_t>(ix))));
+}
+
+float ValueNoise1D(float x, uint64_t seed) {
+    if (!std::isfinite(x)) return 0.0f;
+    const float fl = std::floor(x);
+    const int64_t ix = static_cast<int64_t>(fl);
+    const float fx = SmoothStep5(x - fl);
+    const float v0 = Grad1D(ix, seed);
+    const float v1 = Grad1D(ix + 1, seed);
+    return v0 + (v1 - v0) * fx;
+}
+
+float Grad2D(int64_t ix, int64_t iy, uint64_t seed) {
+    return Signed(Mix(seed ^ Mix(static_cast<uint64_t>(ix) * 0x9E3779B97F4A7C15ull ^ Mix(static_cast<uint64_t>(iy)))));
+}
+
+float ValueNoise2D(float x, float y, uint64_t seed) {
+    if (!std::isfinite(x) || !std::isfinite(y)) return 0.0f;
+    const float flx = std::floor(x), fly = std::floor(y);
+    const int64_t ix = static_cast<int64_t>(flx), iy = static_cast<int64_t>(fly);
+    const float fx = SmoothStep5(x - flx), fy = SmoothStep5(y - fly);
+    const float a = Grad2D(ix, iy, seed), b = Grad2D(ix + 1, iy, seed);
+    const float c = Grad2D(ix, iy + 1, seed), d = Grad2D(ix + 1, iy + 1, seed);
+    const float u = a + (b - a) * fx;
+    const float v = c + (d - c) * fx;
+    return u + (v - u) * fy;
+}
+
+uint32_t WrapRange(uint32_t base, uint32_t span, int64_t delta) {
+    const int64_t s = static_cast<int64_t>(span);
+    int64_t rem = delta % s;
+    if (rem < 0) rem += s;
+    return base + static_cast<uint32_t>(rem);
+}
+
+uint32_t SanitizePrintable(int64_t code) {
+    if (code < 0x21) {
+        const int64_t span = 0x7E - 0x21 + 1;
+        int64_t rem = (code - 0x21) % span;
+        if (rem < 0) rem += span;
+        return static_cast<uint32_t>(0x21 + rem);
+    }
+    if (code > 0x10FFFD) code = 0x21 + (code - 0x21) % (0x10FFFD - 0x21 + 1);
+    if (code >= 0x7F && code <= 0xA0) code = 0xA1 + (code - 0x7F);
+    if (code >= 0xD800 && code <= 0xDFFF) code = 0xE000 + (code - 0xD800);
+    return static_cast<uint32_t>(code);
+}
+
+}  // namespace
+
+float CombineSelectorFirst(float incoming, int mode) {
+    if (!std::isfinite(incoming)) incoming = 0.0f;
+    if (mode == kModeSubtract) {
+        const float lim = std::max(1.0f, std::fabs(incoming));
+        return std::clamp(1.0f - incoming, -lim, lim);
+    }
+    if (mode == kModeDifference) return std::fabs(incoming);
+    return incoming;
+}
+
+float CombineSelectorWeight(float current, float incoming, int mode) {
+    if (!std::isfinite(current)) current = 0.0f;
+    if (!std::isfinite(incoming)) incoming = 0.0f;
+    const float lim = std::max({1.0f, std::fabs(current), std::fabs(incoming)});
+    switch (mode) {
+        case kModeSubtract: return std::clamp(current - incoming, -lim, lim);
+        case kModeIntersect: return current * incoming;
+        case kModeMin: return std::min(current, incoming);
+        case kModeMax: return std::max(current, incoming);
+        case kModeDifference: return std::fabs(current - incoming);
+        default: {
+            const float addLim = std::max(1.0f, std::fabs(incoming));
+            return std::clamp(current + incoming, -addLim, addLim);
+        }
+    }
+}
+
+float WigglyWeight(int unitIndex, int channel, uint64_t seed, float timeSec, float wigglesPerSecond,
+                   float correlation, float temporalPhaseDeg, float spatialPhaseDeg,
+                   float minAmount, float maxAmount, bool lockDimensions) {
+    const int ch = lockDimensions ? 0 : std::clamp(channel, 0, 2);
+    const uint64_t chSeed = Mix(seed ^ (static_cast<uint64_t>(ch + 1) * 0xBF58476D1CE4E5B9ull));
+    const float tPhase = (std::isfinite(timeSec) ? timeSec : 0.0f) * std::max(0.0f, wigglesPerSecond) +
+                         (std::isfinite(temporalPhaseDeg) ? temporalPhaseDeg : 0.0f) / 360.0f;
+    const float sBase = (std::isfinite(spatialPhaseDeg) ? spatialPhaseDeg : 0.0f) / 360.0f;
+    const float sPhase = static_cast<float>(unitIndex) * 0.73f + sBase;
+
+    const float nShared = 0.75f * ValueNoise2D(tPhase, sBase, chSeed) +
+                          0.25f * ValueNoise1D(tPhase * 2.03f + sBase, chSeed ^ 0x51ED27ull);
+    const float nUnit = 0.75f * ValueNoise2D(tPhase, sPhase, chSeed ^ 0x9E3779B97F4A7C15ull) +
+                        0.25f * ValueNoise2D(tPhase * 2.03f, sPhase * 1.41f, chSeed ^ 0xD1B54A32D192ED03ull);
+
+    const float c = std::clamp(std::isfinite(correlation) ? correlation : 0.5f, 0.0f, 1.0f);
+    const float norm = std::sqrt(c * c + (1.0f - c) * (1.0f - c));
+    const float mixed = std::clamp((c * nShared + (1.0f - c) * nUnit) / std::max(norm, 1e-4f), -1.0f, 1.0f);
+    const float u = 0.5f + 0.5f * mixed;
+    return minAmount + (maxAmount - minAmount) * u;
+}
+
+uint32_t ShiftCharacterCodepoint(uint32_t cp, int64_t offset, int charRange) {
+    if (offset == 0 || Space(cp)) return cp;
+    if (charRange == kPreserveCaseDigits) {
+        if (cp >= 'A' && cp <= 'Z') return WrapRange('A', 26, static_cast<int64_t>(cp - 'A') + offset);
+        if (cp >= 'a' && cp <= 'z') return WrapRange('a', 26, static_cast<int64_t>(cp - 'a') + offset);
+        if (cp >= '0' && cp <= '9') return WrapRange('0', 10, static_cast<int64_t>(cp - '0') + offset);
+        return cp;
+    }
+    return SanitizePrintable(static_cast<int64_t>(cp) + offset);
+}
+
+uint32_t OverrideCharacterCodepoint(uint32_t cp, int64_t target, float weight, int charRange) {
+    if (target <= 0 || Space(cp) || weight <= 1e-4f) return cp;
+    const float w = std::clamp(weight, 0.0f, 1.0f);
+    const int64_t interpolated = static_cast<int64_t>(cp) + std::llround(static_cast<double>(target - static_cast<int64_t>(cp)) * w);
+    if (charRange == kPreserveCaseDigits) {
+        if (cp >= 'A' && cp <= 'Z') return WrapRange('A', 26, interpolated - 'A');
+        if (cp >= 'a' && cp <= 'z') return WrapRange('a', 26, interpolated - 'a');
+        if (cp >= '0' && cp <= '9') return WrapRange('0', 10, interpolated - '0');
+        return cp;
+    }
+    return SanitizePrintable(interpolated);
+}
+
 }
 

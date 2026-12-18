@@ -501,6 +501,87 @@ void BindLinks(std::vector<Layer>& layers) {
 
 bool ParseLayer(const XmlNode& n, int fps, Layer* out);
 
+std::shared_ptr<const TextAnimConfig> ParseTextAnimConfig(const XmlNode* cfgNode) {
+    if (!cfgNode) return nullptr;
+    auto cfg = std::make_shared<TextAnimConfig>();
+    cfg->perCharacter3D = StrAttr(*cfgNode, "perCharacter3D") == "true";
+    cfg->anchorPointGrouping = std::clamp(IntAttr(*cfgNode, "anchorPointGrouping", 0), 0, 3);
+    cfg->groupingAlignment = ParseAnim(cfgNode->child("groupingAlignment"));
+    for (const auto& a : cfgNode->children) {
+        if (a->name != "textAnimator") continue;
+        TextAnimator anim;
+        anim.enabled = StrAttr(*a, "enabled") != "false";
+        for (const auto& s : a->children) {
+            if (s->name != "selector") continue;
+            TextSelector sel;
+            const std::string kind = StrAttr(*s, "type");
+            sel.kind = (kind == "wiggly") ? TextSelector::Kind::Wiggly : TextSelector::Kind::Range;
+            sel.mode = std::clamp(IntAttr(*s, "mode", sel.kind == TextSelector::Kind::Wiggly ? 2 : 0), 0, 5);
+            sel.basedOn = std::clamp(IntAttr(*s, "basedOn", 0), 0, 3);
+            sel.units = std::clamp(IntAttr(*s, "units", 0), 0, 1);
+            sel.shape = std::clamp(IntAttr(*s, "shape", 0), 0, 5);
+            sel.motionCurve = std::clamp(IntAttr(*s, "motionCurve", 0), 0, 4);
+            sel.randomizeOrder = StrAttr(*s, "randomizeOrder") == "true";
+            sel.lockDimensions = StrAttr(*s, "lockDimensions") == "true";
+            sel.start = ParseAnim(s->child("start"));
+            sel.end = ParseAnim(s->child("end"));
+            sel.offset = ParseAnim(s->child("offset"));
+            sel.startIndex = ParseAnim(s->child("startIndex"));
+            sel.endIndex = ParseAnim(s->child("endIndex"));
+            sel.offsetIndex = ParseAnim(s->child("offsetIndex"));
+            sel.amount = ParseAnim(s->child("amount"));
+            sel.smoothness = ParseAnim(s->child("smoothness"));
+            sel.easeHigh = ParseAnim(s->child("easeHigh"));
+            sel.easeLow = ParseAnim(s->child("easeLow"));
+            sel.randomSeed = ParseAnim(s->child("randomSeed"));
+            sel.maxAmount = ParseAnim(s->child("maxAmount"));
+            sel.minAmount = ParseAnim(s->child("minAmount"));
+            sel.wigglesPerSecond = ParseAnim(s->child("wigglesPerSecond"));
+            sel.correlation = ParseAnim(s->child("correlation"));
+            sel.temporalPhase = ParseAnim(s->child("temporalPhase"));
+            sel.spatialPhase = ParseAnim(s->child("spatialPhase"));
+            anim.selectors.push_back(std::move(sel));
+        }
+        if (const XmlNode* props = a->child("properties")) {
+            auto load = [&](const char* key, bool& has, Anim& target) {
+                if (const XmlNode* p = props->child(key)) {
+                    has = true;
+                    target = ParseAnim(p);
+                }
+            };
+            load("anchorPoint", anim.hasAnchorPoint, anim.anchorPoint);
+            load("position", anim.hasPosition, anim.position);
+            load("scale", anim.hasScale, anim.scale);
+            load("skew", anim.hasSkew, anim.skew);
+            load("skewAxis", anim.hasSkewAxis, anim.skewAxis);
+            load("xRotation", anim.hasXRotation, anim.xRotation);
+            load("yRotation", anim.hasYRotation, anim.yRotation);
+            load("zRotation", anim.hasZRotation, anim.zRotation);
+            load("opacity", anim.hasOpacity, anim.opacity);
+            load("fillColor", anim.hasFillColor, anim.fillColor);
+            load("fillHue", anim.hasFillHue, anim.fillHue);
+            load("fillSaturation", anim.hasFillSaturation, anim.fillSaturation);
+            load("fillBrightness", anim.hasFillBrightness, anim.fillBrightness);
+            load("fillOpacity", anim.hasFillOpacity, anim.fillOpacity);
+            load("strokeColor", anim.hasStrokeColor, anim.strokeColor);
+            load("strokeHue", anim.hasStrokeHue, anim.strokeHue);
+            load("strokeSaturation", anim.hasStrokeSaturation, anim.strokeSaturation);
+            load("strokeBrightness", anim.hasStrokeBrightness, anim.strokeBrightness);
+            load("strokeOpacity", anim.hasStrokeOpacity, anim.strokeOpacity);
+            load("strokeWidth", anim.hasStrokeWidth, anim.strokeWidth);
+            load("trackingAmount", anim.hasTracking, anim.tracking);
+            load("lineSpacing", anim.hasLineSpacing, anim.lineSpacing);
+            load("characterOffset", anim.hasCharacterOffset, anim.characterOffset);
+            load("characterValue", anim.hasCharacterValue, anim.characterValue);
+            load("characterRange", anim.hasCharacterRange, anim.characterRange);
+            load("characterAlignment", anim.hasCharacterAlignment, anim.characterAlignment);
+            load("blur", anim.hasBlur, anim.blur);
+        }
+        cfg->animators.push_back(std::move(anim));
+    }
+    return cfg;
+}
+
 void ParseCamera(const XmlNode& n, Camera* c) {
     c->orthographic = StrAttr(n, "type") == "orthographic";
     c->fov = ParseAnim(n.child("fov"));
@@ -562,7 +643,10 @@ bool ParseLayer(const XmlNode& node, int fps, Layer* out) {
     Layer& l = *out;
     l.kind = n->name;
     if (l.kind == "light") l.lightType = StrAttr(*n, "type");
-    if (l.kind == "text") l.text = ParseText(*n);
+    if (l.kind == "text") {
+        l.text = ParseText(*n);
+        l.textAnim = ParseTextAnimConfig(n->child("textAnimConfig"));
+    }
     if (l.kind == "embedScene") {
         if (const XmlNode* inner = n->child("scene")) ParseGroup(*inner, fps, &l);
         const float fallbackSpeed = n->attr("speed") ? strtof(n->attr("speed"), nullptr) : 1;

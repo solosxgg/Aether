@@ -720,7 +720,7 @@ const SkRect& InkBounds(TextLayout& text) {
 namespace {
 const char* const kTextIds[] = {"absent.textprogress", "absent.texttransform", "absent.textrandomizer", "absent.countupdown",
                                 "absent.timecode", "absent.textpath", "absent.textshake", "absent.textblips", "absent.fontweight", "absent.textspacing",
-                                "absent.ransomnote", "absent.textexplosion", "absent.textanimator"};
+                                "absent.ransomnote", "absent.textexplosion"};
 
 const LayerEffect* RansomEffect(const Layer& l) {
     const LayerEffect* found = nullptr;
@@ -745,6 +745,14 @@ struct Glyph {
     SkMatrix matrix = SkMatrix::I();
     float alpha = 1, blur = 0, blurX = 0, blurY = 0;
     SkColor4f tint = {0, 0, 0, 0};
+    float fillAlpha = 1;
+    bool fillModified = false;
+    SkColor4f fillRgb = {1, 1, 1, 1};
+    bool strokeModified = false;
+    float strokeWidth = 0;
+    SkColor4f strokeRgb = {0, 0, 0, 1};
+    float strokeAlpha = 1;
+    float depth = 0;
     float advance = 0;
     SkPath piece;
     int part = -1;
@@ -805,20 +813,16 @@ Paragraph* Laid(TextLayout& text, int index, const std::string& content, bool ta
     return slot.get();
 }
 
-std::vector<Piece> Pieces(TextLayout& text, const Layer& l, float t, int fps, std::string* shown) {
+std::vector<Piece> PiecesFrom(TextLayout& text, const Layer& l, float t, const std::string& content, bool tabular) {
     if (text.shown.size() > 16 + 2 * text.lines.size()) text.shown.clear();
-    std::string all;
-    for (size_t i = 0; i < text.lines.size(); i++) all += (i ? "\n" : "") + text.lines[i].content;
-    bool tabular = false;
-    *shown = Shown(l, t, fps, all, &tabular);
     const LayerEffect* ransom = RansomEffect(l);
     const float ransomLs = ransom ? text.letterSpacing + ransom->value("letterSpacing", t, 0.25f) : text.letterSpacing;
     const float* lsOverride = ransom && std::fabs(ransomLs - text.letterSpacing) > 1e-5f ? &ransomLs : nullptr;
     std::vector<Piece> pieces;
     size_t base = 0;
-    for (size_t i = 0; i < text.lines.size() && base <= shown->size(); i++) {
-        const size_t end = std::min(shown->find('\n', base), shown->size());
-        Paragraph* p = Laid(text, (int)i, shown->substr(base, end - base), tabular, lsOverride);
+    for (size_t i = 0; i < text.lines.size() && base <= content.size(); i++) {
+        const size_t end = std::min(content.find('\n', base), content.size());
+        Paragraph* p = Laid(text, (int)i, content.substr(base, end - base), tabular, lsOverride);
         pieces.push_back({p, LineX(text, text.lines[i], *p, lsOverride), text.lines[i].baseline - text.height / 2 - Baseline(text, *p), (int)base, (int)i});
         base = end + 1;
     }
@@ -1115,249 +1119,564 @@ SkColor4f AdjustHsbColor(SkColor4f rgb, float hueDeg, float satDelta, float briD
     return {rr + m, gg + m, bb + m, rgb.fA};
 }
 
-void ApplyTextAnimator(const Layer& l, const LayerEffect& e, float t, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
-    if (glyphs->empty()) return;
-    const int basedOn = Choice(e, "basedOn", t, 0, 3);
-    const int unitKind = basedOn <= 1 ? 0 : (basedOn == 2 ? 1 : 2);
-    const bool excludeSpaces = (basedOn == 1);
-    int count = 0;
-    const std::vector<int> unit = Units(*glyphs, seg, unitKind, excludeSpaces, &count);
+constexpr float kTextAnimPi = 3.14159265359f;
+constexpr float kTextAnimDegToRad = 0.01745329252f;
+
+float ApplyMotionCurve(float baseW, int motionCurve, float* alphaOut) {
+    float wg = baseW;
+    float wa = baseW;
+    if (motionCurve == 1) {
+        wg = baseW * baseW * baseW;
+    } else if (motionCurve == 2) {
+        wg = baseW - 0.35f * std::sin(kTextAnimPi * baseW);
+        wa = std::clamp(baseW, 0.0f, 1.0f);
+    } else if (motionCurve == 3 || motionCurve == 4) {
+        const float v = 1.0f - std::clamp(baseW, 0.0f, 1.0f);
+        const float taper = std::max(0.0f, 1.0f - v * v * v * v);
+        const float decay = (motionCurve == 3) ? 5.0f : 4.0f;
+        const float freq = (motionCurve == 3) ? 5.0f : 4.0f;
+        wg = std::exp(-decay * v) * std::cos(freq * kTextAnimPi * v) * taper;
+        const float fadeWin = (motionCurve == 3) ? 0.30f : 0.40f;
+        wa = std::clamp((baseW - (1.0f - fadeWin)) / fadeWin, 0.0f, 1.0f);
+    }
+    if (alphaOut) *alphaOut = wa;
+    return wg;
+}
+
+uint64_t TextAnimSeed(const Layer& l, const TextSelector& sel, float t, size_t animIdx, size_t selIdx) {
+    const double sVal = static_cast<double>(sel.randomSeed.get(0, t, 0.0f));
+    return textanim::Mix(static_cast<uint64_t>(l.id) ^
+                         textanim::Mix(static_cast<uint64_t>(std::llround(sVal * 1000.0)) +
+                                       static_cast<uint64_t>(animIdx) * 0x9E3779B97F4A7C15ULL +
+                                       static_cast<uint64_t>(selIdx) * 0xBF58476D1CE4E5B9ULL));
+}
+
+void EvalSelectorRangeOnUnits(const Layer& l, const TextSelector& sel, float t, float seconds, size_t animIdx, size_t selIdx,
+                              int count, std::vector<SkV3>* outW, std::vector<float>* outAlpha) {
+    outW->assign(static_cast<size_t>(count), {0.0f, 0.0f, 0.0f});
+    outAlpha->assign(static_cast<size_t>(count), 0.0f);
     if (count <= 0) return;
 
-    const int unitsMode = Choice(e, "units", t, 0, 1);
+    const uint64_t seed = TextAnimSeed(l, sel, t, animIdx, selIdx);
+    if (sel.kind == TextSelector::Kind::Wiggly) {
+        const float maxAmt = sel.maxAmount.get(0, t, 1.0f);
+        const float minAmt = sel.minAmount.get(0, t, -1.0f);
+        const float wps = sel.wigglesPerSecond.get(0, t, 2.0f);
+        const float corr = sel.correlation.get(0, t, 0.5f);
+        const float tPhase = sel.temporalPhase.get(0, t, 0.0f);
+        const float sPhase = sel.spatialPhase.get(0, t, 0.0f);
+        for (int u = 0; u < count; ++u) {
+            const float wx = textanim::WigglyWeight(u, 0, seed, seconds, wps, corr, tPhase, sPhase, minAmt, maxAmt, sel.lockDimensions);
+            const float wy = sel.lockDimensions ? wx : textanim::WigglyWeight(u, 1, seed, seconds, wps, corr, tPhase, sPhase, minAmt, maxAmt, false);
+            const float wz = sel.lockDimensions ? wx : textanim::WigglyWeight(u, 2, seed, seconds, wps, corr, tPhase, sPhase, minAmt, maxAmt, false);
+            (*outW)[static_cast<size_t>(u)] = {wx, wy, wz};
+            (*outAlpha)[static_cast<size_t>(u)] = wx;
+        }
+        return;
+    }
+
     float startNorm = 0.0f, endNorm = 1.0f;
-    if (unitsMode == 0) {
-        const float off = e.value("offset", t, 0.0f);
-        startNorm = e.value("start", t, 0.0f) + off;
-        endNorm = e.value("end", t, 1.0f) + off;
+    if (sel.units == 0) {
+        const float off = sel.offset.get(0, t, 0.0f);
+        startNorm = sel.start.get(0, t, 0.0f) + off;
+        endNorm = sel.end.get(0, t, 1.0f) + off;
     } else {
-        const float inv = 1.0f / (float)count;
-        const float off = e.value("offsetIndex", t, 0.0f) * inv;
-        startNorm = e.value("startIndex", t, 0.0f) * inv + off;
-        endNorm = e.value("endIndex", t, 100.0f) * inv + off;
+        const float inv = 1.0f / static_cast<float>(count);
+        const float off = sel.offsetIndex.get(0, t, 0.0f) * inv;
+        startNorm = sel.startIndex.get(0, t, 0.0f) * inv + off;
+        endNorm = sel.endIndex.get(0, t, 100.0f) * inv + off;
     }
-    const int mode = Choice(e, "mode", t, 0, 5);
-    const int shape = Choice(e, "shape", t, 0, 5);
-    const float easeHigh = e.value("easeHigh", t, 0.0f);
-    const float easeLow = e.value("easeLow", t, 0.0f);
-    const float smoothness = e.value("smoothness", t, 1.0f);
-    const float amount = std::clamp(e.value("amount", t, 1.0f), 0.0f, 1.0f);
-    const bool randomOrder = e.value("randomOrder", t, 0.0f) >= 0.5f;
+    const float easeHigh = sel.easeHigh.get(0, t, 0.0f);
+    const float easeLow = sel.easeLow.get(0, t, 0.0f);
+    const float smoothness = sel.smoothness.get(0, t, 1.0f);
+    const float amount = std::clamp(sel.amount.get(0, t, 1.0f), -1.0f, 1.0f);
     int steps = 0;
-    const std::vector<int> rank = textanim::Ranks(count, randomOrder ? textanim::kRandom : textanim::kFromStart, Seed(l, e, t), &steps);
-    const int motionCurve = Choice(e, "motionCurve", t, 0, 4);
-
-    constexpr float kPi = 3.14159265359f;
-    constexpr float kDegToRad = 0.01745329252f;
-    std::vector<float> wGeom(static_cast<size_t>(count), 0.0f);
-    std::vector<float> wAlpha(static_cast<size_t>(count), 0.0f);
+    const std::vector<int> rank = textanim::Ranks(count, sel.randomizeOrder ? textanim::kRandom : textanim::kFromStart, seed, &steps);
     for (int u = 0; u < count; ++u) {
-        const float baseW = textanim::NovaRangeWeight(shape, rank[static_cast<size_t>(u)], count, startNorm, endNorm, easeHigh, easeLow, smoothness, mode) * amount;
-        float wg = baseW, wa = baseW;
-        if (motionCurve == 1) {
-            wg = baseW * baseW * baseW;
-        } else if (motionCurve == 2) {
-            wg = baseW - 0.35f * std::sin(kPi * baseW);
-            wa = std::clamp(baseW, 0.0f, 1.0f);
-        } else if (motionCurve == 3 || motionCurve == 4) {
-            const float v = 1.0f - std::clamp(baseW, 0.0f, 1.0f);
-            const float taper = std::max(0.0f, 1.0f - v * v * v * v);
-            const float decay = (motionCurve == 3) ? 5.0f : 4.0f;
-            const float freq = (motionCurve == 3) ? 5.0f : 4.0f;
-            wg = std::exp(-decay * v) * std::cos(freq * kPi * v) * taper;
-            const float fadeWin = (motionCurve == 3) ? 0.30f : 0.40f;
-            wa = std::clamp((baseW - (1.0f - fadeWin)) / fadeWin, 0.0f, 1.0f);
-        }
-        wGeom[static_cast<size_t>(u)] = wg;
-        wAlpha[static_cast<size_t>(u)] = wa;
+        const float baseW = textanim::NovaRangeWeight(sel.shape, rank[static_cast<size_t>(u)], count,
+                                                      startNorm, endNorm, easeHigh, easeLow, smoothness, 0) * amount;
+        float wa = baseW;
+        const float wg = ApplyMotionCurve(baseW, sel.motionCurve, &wa);
+        (*outW)[static_cast<size_t>(u)] = {wg, wg, wg};
+        (*outAlpha)[static_cast<size_t>(u)] = wa;
     }
+}
 
-    const float tracking = e.value("tracking", t, 0.0f);
-    const float lineSpacing = e.value("lineSpacing", t, 0.0f);
-    if (std::fabs(lineSpacing) > 1e-4f || std::fabs(tracking) > 1e-4f) {
-        int maxLine = 0;
-        for (const Glyph& g : *glyphs) maxLine = std::max(maxLine, g.line);
-        const float midLine = (float)maxLine * 0.5f;
-        const std::string& align = l.text ? l.text->align : std::string("left");
-        const float alignAnchor = align == "center" ? 0.5f : (align == "right" ? 1.0f : 0.0f);
-        if (std::fabs(lineSpacing) > 1e-4f) {
-            for (size_t i = 0; i < glyphs->size(); ++i) {
-                const int u = unit[i];
-                if (u < 0) continue;
-                const float dy = ((float)(*glyphs)[i].line - midLine) * lineSpacing * wGeom[static_cast<size_t>(u)];
-                (*glyphs)[i].at.fY += dy;
-                if ((*glyphs)[i].bounds.isFinite() && !(*glyphs)[i].bounds.isEmpty()) (*glyphs)[i].bounds.offset(0.0f, dy);
+void CombineUnitChannelWeights(const std::vector<int>& itemUnit, const std::vector<SkV3>& unitW, const std::vector<float>& unitAlpha,
+                               int mode, bool firstSelector, std::vector<SkV3>* accW, std::vector<float>* accAlpha) {
+    for (size_t i = 0; i < itemUnit.size(); ++i) {
+        const int u = itemUnit[i];
+        const SkV3 inc = u >= 0 ? unitW[static_cast<size_t>(u)] : SkV3{0.0f, 0.0f, 0.0f};
+        const float incA = u >= 0 ? unitAlpha[static_cast<size_t>(u)] : 0.0f;
+        if (firstSelector) {
+            (*accW)[i] = {
+                textanim::CombineSelectorFirst(inc.x, mode),
+                textanim::CombineSelectorFirst(inc.y, mode),
+                textanim::CombineSelectorFirst(inc.z, mode),
+            };
+            (*accAlpha)[i] = textanim::CombineSelectorFirst(incA, mode);
+        } else {
+            (*accW)[i] = {
+                textanim::CombineSelectorWeight((*accW)[i].x, inc.x, mode),
+                textanim::CombineSelectorWeight((*accW)[i].y, inc.y, mode),
+                textanim::CombineSelectorWeight((*accW)[i].z, inc.z, mode),
+            };
+            (*accAlpha)[i] = textanim::CombineSelectorWeight((*accAlpha)[i], incA, mode);
+        }
+    }
+}
+
+std::string ApplyCharacterAnimators(const Layer& l, float t, float seconds, const std::string& input,
+                                    const std::vector<int>& wordBreaks, int* alignModeOut) {
+    if (!l.textAnim) return input;
+    bool hasCharOps = false;
+    for (const TextAnimator& a : l.textAnim->animators) {
+        if (!a.enabled) continue;
+        if (a.hasCharacterAlignment) *alignModeOut = std::clamp(static_cast<int>(std::lround(a.characterAlignment.get(0, t, 0.0f))), 0, 2);
+        if (a.hasCharacterOffset || a.hasCharacterValue) hasCharOps = true;
+    }
+    if (!hasCharOps) return input;
+
+    std::string current = input;
+    for (size_t animIdx = 0; animIdx < l.textAnim->animators.size(); ++animIdx) {
+        const TextAnimator& anim = l.textAnim->animators[animIdx];
+        if (!anim.enabled || (!anim.hasCharacterOffset && !anim.hasCharacterValue)) continue;
+        const textanim::Segments seg = textanim::Split(current, wordBreaks);
+        const int numChars = seg.characters;
+        if (numChars <= 0) break;
+
+        std::vector<int> charStart(static_cast<size_t>(numChars), 0);
+        std::vector<int> charEnd(static_cast<size_t>(numChars), 0);
+        std::vector<int> charLine(static_cast<size_t>(numChars), 0);
+        int lineIdx = 0;
+        int prevC = -1;
+        for (size_t b = 0; b < current.size(); ++b) {
+            const int c = seg.character[b];
+            if (c >= 0 && c != prevC) {
+                charStart[static_cast<size_t>(c)] = static_cast<int>(b);
+                charLine[static_cast<size_t>(c)] = lineIdx;
+                prevC = c;
+            }
+            if (c >= 0) charEnd[static_cast<size_t>(c)] = static_cast<int>(b + 1);
+            if (current[b] == '\n') lineIdx++;
+        }
+        const int numLines = lineIdx + 1;
+
+        std::vector<int> nonSpaceId(static_cast<size_t>(numChars), -1);
+        int nonSpaceCount = 0;
+        for (int c = 0; c < numChars; ++c) {
+            if (seg.word[static_cast<size_t>(charStart[static_cast<size_t>(c)])] >= 0) nonSpaceId[static_cast<size_t>(c)] = nonSpaceCount++;
+        }
+
+        std::vector<SkV3> w3(static_cast<size_t>(numChars), {1.0f, 1.0f, 1.0f});
+        std::vector<float> wa(static_cast<size_t>(numChars), 1.0f);
+        if (!anim.selectors.empty()) {
+            std::fill(w3.begin(), w3.end(), SkV3{0.0f, 0.0f, 0.0f});
+            std::fill(wa.begin(), wa.end(), 0.0f);
+            for (size_t selIdx = 0; selIdx < anim.selectors.size(); ++selIdx) {
+                const TextSelector& sel = anim.selectors[selIdx];
+                std::vector<int> itemUnit(static_cast<size_t>(numChars), -1);
+                int count = 0;
+                if (sel.basedOn == 0) {
+                    count = numChars;
+                    for (int c = 0; c < numChars; ++c) itemUnit[static_cast<size_t>(c)] = c;
+                } else if (sel.basedOn == 1) {
+                    count = nonSpaceCount;
+                    itemUnit = nonSpaceId;
+                } else if (sel.basedOn == 2) {
+                    count = seg.words;
+                    for (int c = 0; c < numChars; ++c) itemUnit[static_cast<size_t>(c)] = seg.word[static_cast<size_t>(charStart[static_cast<size_t>(c)])];
+                } else {
+                    count = numLines;
+                    itemUnit = charLine;
+                }
+                std::vector<SkV3> unitW;
+                std::vector<float> unitA;
+                EvalSelectorRangeOnUnits(l, sel, t, seconds, animIdx, selIdx, count, &unitW, &unitA);
+                CombineUnitChannelWeights(itemUnit, unitW, unitA, sel.mode, selIdx == 0, &w3, &wa);
             }
         }
-        if (std::fabs(tracking) > 1e-4f) {
-            for (int line = 0; line <= maxLine; ++line) {
-                std::vector<size_t> indices;
-                for (size_t i = 0; i < glyphs->size(); ++i) {
-                    if ((*glyphs)[i].line == line && unit[i] >= 0) indices.push_back(i);
-                }
-                if (indices.size() <= 1) continue;
-                std::stable_sort(indices.begin(), indices.end(), [&](size_t a, size_t b) {
-                    return (*glyphs)[a].at.fX < (*glyphs)[b].at.fX;
-                });
-                std::vector<float> shifts(indices.size(), 0.0f);
-                float accum = 0.0f;
-                for (size_t k = 1; k < indices.size(); ++k) {
-                    const int prevChar = (*glyphs)[indices[k - 1]].offset >= 0 && (*glyphs)[indices[k - 1]].offset < (int)seg.character.size()
-                        ? seg.character[static_cast<size_t>((*glyphs)[indices[k - 1]].offset)] : -1;
-                    const int curChar = (*glyphs)[indices[k]].offset >= 0 && (*glyphs)[indices[k]].offset < (int)seg.character.size()
-                        ? seg.character[static_cast<size_t>((*glyphs)[indices[k]].offset)] : -1;
-                    if (curChar != prevChar || curChar < 0) {
-                        const int prevU = unit[indices[k - 1]];
-                        const int curU = unit[indices[k]];
-                        const float stepW = 0.5f * (wGeom[static_cast<size_t>(prevU)] + wGeom[static_cast<size_t>(curU)]);
-                        accum += tracking * stepW;
-                    }
-                    shifts[k] = accum;
-                }
-                const float baseShift = accum * alignAnchor;
-                for (size_t k = 0; k < indices.size(); ++k) {
-                    const float dx = shifts[k] - baseShift;
-                    Glyph& g = (*glyphs)[indices[k]];
-                    g.at.fX += dx;
-                    if (g.bounds.isFinite() && !g.bounds.isEmpty()) g.bounds.offset(dx, 0.0f);
-                }
+
+        const int charRange = anim.hasCharacterRange
+            ? std::clamp(static_cast<int>(std::lround(anim.characterRange.get(0, t, 0.0f))), 0, 1)
+            : 0;
+        const double charOffsetVal = anim.hasCharacterOffset ? static_cast<double>(anim.characterOffset.get(0, t, 0.0f)) : 0.0;
+        const int64_t charValueTarget = anim.hasCharacterValue ? static_cast<int64_t>(std::llround(anim.characterValue.get(0, t, 0.0f))) : 0;
+
+        std::string next;
+        next.reserve(current.size());
+        for (int c = 0; c < numChars; ++c) {
+            const std::string cluster = current.substr(static_cast<size_t>(charStart[static_cast<size_t>(c)]),
+                                                       static_cast<size_t>(charEnd[static_cast<size_t>(c)] - charStart[static_cast<size_t>(c)]));
+            const std::vector<uint32_t> cps = textanim::CodePoints(cluster);
+            if (cps.empty() || textanim::Space(cps[0])) {
+                next += cluster;
+                continue;
+            }
+            uint32_t cp = cps[0];
+            const float w = w3[static_cast<size_t>(c)].x;
+            if (anim.hasCharacterOffset) {
+                const int64_t delta = static_cast<int64_t>(std::llround(charOffsetVal * static_cast<double>(w)));
+                cp = textanim::ShiftCharacterCodepoint(cp, delta, charRange);
+            }
+            if (anim.hasCharacterValue && charValueTarget > 0) {
+                cp = textanim::OverrideCharacterCodepoint(cp, charValueTarget, w, charRange);
+            }
+            if (cp == cps[0]) {
+                next += cluster;
+            } else {
+                next += textanim::Utf8(cp);
+                for (size_t k = 1; k < cps.size(); ++k) next += textanim::Utf8(cps[k]);
             }
         }
+        current = std::move(next);
+    }
+    return current;
+}
+
+SkColor4f LerpColor4f(SkColor4f a, SkColor4f b, float u) {
+    u = std::clamp(u, 0.0f, 1.0f);
+    return {
+        a.fR + (b.fR - a.fR) * u,
+        a.fG + (b.fG - a.fG) * u,
+        a.fB + (b.fB - a.fB) * u,
+        a.fA + (b.fA - a.fA) * u,
+    };
+}
+
+void ResolveBaseStroke(const Layer& l, float t, float* widthOut, SkColor4f* colorOut) {
+    if (l.stroke.present && l.stroke.enabled) {
+        *widthOut = std::max(0.0f, l.stroke.size.get(0, t, 0.0f));
+        *colorOut = {l.stroke.color.get(1, t, 0.0f), l.stroke.color.get(2, t, 0.0f),
+                     l.stroke.color.get(3, t, 0.0f), l.stroke.color.get(0, t, 1.0f)};
+        return;
+    }
+    for (const Edge& b : l.borders) {
+        if (!b.enabled) continue;
+        const float defW = b.direction == "centered" ? 4.0f : 6.0f;
+        *widthOut = std::max(0.0f, b.size.get(0, t, defW));
+        *colorOut = {b.color.get(1, t, 1.0f), b.color.get(2, t, 1.0f),
+                     b.color.get(3, t, 1.0f), b.color.get(0, t, 1.0f)};
+        return;
+    }
+    *widthOut = 0.0f;
+    *colorOut = {0.0f, 0.0f, 0.0f, 1.0f};
+}
+
+void ApplyTextAnimators(const Layer& l, float t, float seconds, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
+    if (!l.textAnim || glyphs->empty()) return;
+    const auto& cfg = *l.textAnim;
+    const bool anyEnabled = std::any_of(cfg.animators.begin(), cfg.animators.end(), [](const TextAnimator& a) { return a.enabled; });
+    if (!anyEnabled) return;
+
+    const SkColor4f baseFillRgb = l.fillType == "color"
+        ? SkColor4f{l.fillColor.get(1, t, 1.0f), l.fillColor.get(2, t, 1.0f), l.fillColor.get(3, t, 1.0f), 1.0f}
+        : SkColor4f{1.0f, 1.0f, 1.0f, 1.0f};
+    float baseStrokeW = 0.0f;
+    SkColor4f baseStrokeCol = {0.0f, 0.0f, 0.0f, 1.0f};
+    ResolveBaseStroke(l, t, &baseStrokeW, &baseStrokeCol);
+
+    for (Glyph& g : *glyphs) {
+        g.fillRgb = baseFillRgb;
+        g.strokeWidth = baseStrokeW;
+        g.strokeRgb = baseStrokeCol;
+        g.strokeAlpha = baseStrokeCol.fA;
     }
 
-    std::vector<SkRect> box(static_cast<size_t>(count), SkRect::MakeEmpty());
-    std::vector<SkPoint> fallback(static_cast<size_t>(count), {0.0f, 0.0f});
-    for (size_t i = 0; i < glyphs->size(); ++i) {
-        const int u = unit[i];
-        if (u < 0) continue;
-        const SkRect b = (*glyphs)[i].bounds;
-        if (b.isFinite() && !b.isEmpty()) box[static_cast<size_t>(u)].join(b);
-        fallback[static_cast<size_t>(u)] = (*glyphs)[i].at;
-    }
-
-    const float posX = e.value("positionX", t, 0.0f);
-    const float posY = e.value("positionY", t, 0.0f);
-    const float posZ = e.value("positionZ", t, 0.0f);
-    const float anchorX = e.value("anchorX", t, 0.0f);
-    const float anchorY = e.value("anchorY", t, 0.0f);
-    const float scaleX = e.value("scaleX", t, 1.0f);
-    const float scaleY = e.value("scaleY", t, 1.0f);
-    const float rotXDeg = e.value("rotateX", t, 0.0f);
-    const float rotYDeg = e.value("rotateY", t, 0.0f);
-    const float rotZDeg = e.value("rotateZ", t, 0.0f);
-    const float skewDeg = e.value("skew", t, 0.0f);
-    const float skewAxisDeg = e.value("skewAxis", t, 0.0f);
-    const float opacityTarget = std::clamp(e.value("opacity", t, 1.0f), 0.0f, 1.0f);
-    const float blurXVal = std::max(0.0f, e.value("blurX", t, 0.0f));
-    const float blurYVal = std::max(0.0f, e.value("blurY", t, 0.0f));
-    const float tintAmt = std::clamp(e.value("tintAmount", t, 0.0f), 0.0f, 1.0f);
-    const Property* tintProp = e.prop("tintColor");
-    const SkColor4f tintTarget = tintProp
-        ? SkColor4f{tintProp->anim.get(1, t, 1.0f), tintProp->anim.get(2, t, 1.0f), tintProp->anim.get(3, t, 1.0f), tintAmt}
-        : SkColor4f{1.0f, 1.0f, 1.0f, tintAmt};
-    const float hueDeg = e.value("hue", t, 0.0f);
-    const float satDelta = e.value("saturation", t, 0.0f);
-    const float briDelta = e.value("brightness", t, 0.0f);
-    const bool hasHsb = std::fabs(hueDeg) > 1e-3f || std::fabs(satDelta) > 1e-3f || std::fabs(briDelta) > 1e-3f;
-    const SkColor4f baseLayerRgb = {l.fillColor.get(1, t, 1.0f), l.fillColor.get(2, t, 1.0f), l.fillColor.get(3, t, 1.0f), 1.0f};
+    const float groupAlignX = std::clamp(cfg.groupingAlignment.get(0, t, 0.0f), -1.0f, 1.0f);
+    const float groupAlignY = std::clamp(cfg.groupingAlignment.get(1, t, 0.0f), -1.0f, 1.0f);
     const float textSize = l.text ? std::max(1.0f, l.text->size) : 54.0f;
+    const int alignKind = l.text && l.text->align == "center" ? 1 : (l.text && l.text->align == "right" ? 2 : 0);
+    const float alignAnchor = alignKind == 1 ? 0.5f : (alignKind == 2 ? 1.0f : 0.0f);
 
-    std::vector<SkMatrix> matrices(static_cast<size_t>(count), SkMatrix::I());
-    std::vector<float> alphas(static_cast<size_t>(count), 1.0f);
-    std::vector<float> blursX(static_cast<size_t>(count), 0.0f);
-    std::vector<float> blursY(static_cast<size_t>(count), 0.0f);
-    std::vector<SkColor4f> tints(static_cast<size_t>(count), {0.0f, 0.0f, 0.0f, 0.0f});
+    for (size_t animIdx = 0; animIdx < cfg.animators.size(); ++animIdx) {
+        const TextAnimator& anim = cfg.animators[animIdx];
+        if (!anim.enabled) continue;
 
-    for (int u = 0; u < count; ++u) {
-        const float wg = wGeom[static_cast<size_t>(u)];
-        const float wa = wAlpha[static_cast<size_t>(u)];
-        const float wPos = std::clamp(wg, 0.0f, 1.0f);
-        alphas[static_cast<size_t>(u)] = std::clamp(1.0f + (opacityTarget - 1.0f) * wa, 0.0f, 1.0f);
-        blursX[static_cast<size_t>(u)] = blurXVal * 0.45f * wPos;
-        blursY[static_cast<size_t>(u)] = blurYVal * 0.45f * wPos;
-
-        SkColor4f tc = {0.0f, 0.0f, 0.0f, 0.0f};
-        if (hasHsb && wPos > 1e-4f) {
-            SkColor4f hsb = AdjustHsbColor(baseLayerRgb, hueDeg * wPos, satDelta * wPos, briDelta * wPos);
-            hsb.fA = wPos;
-            tc = hsb;
-        }
-        if (tintAmt > 1e-4f && wPos > 1e-4f) {
-            const SkColor4f fillTint = {tintTarget.fR, tintTarget.fG, tintTarget.fB, tintAmt * wPos};
-            tc = tc.fA > 0.0f ? Blend(tc, fillTint) : fillTint;
-        }
-        tints[static_cast<size_t>(u)] = tc;
-
-        const SkPoint center = (box[static_cast<size_t>(u)].isEmpty() ? fallback[static_cast<size_t>(u)] : box[static_cast<size_t>(u)].center())
-            + SkPoint{anchorX, anchorY};
-        const float sx = std::max(0.0f, 1.0f + (scaleX - 1.0f) * wg);
-        const float sy = std::max(0.0f, 1.0f + (scaleY - 1.0f) * wg);
-        const float sk = std::clamp(skewDeg * wg, -85.0f, 85.0f) * kDegToRad;
-        const float sa = skewAxisDeg * kDegToRad;
-
-        float s00 = sx, s01 = 0.0f, s10 = 0.0f, s11 = sy;
-        if (std::fabs(sk) > 1e-4f) {
-            const float ca = std::cos(sa), s_a = std::sin(sa), tsk = std::tan(sk);
-            const float k00 = 1.0f - tsk * ca * s_a;
-            const float k01 = tsk * ca * ca;
-            const float k10 = -tsk * s_a * s_a;
-            const float k11 = 1.0f + tsk * ca * s_a;
-            s00 = k00 * sx;
-            s01 = k01 * sy;
-            s10 = k10 * sx;
-            s11 = k11 * sy;
+        std::vector<SkV3> w3(glyphs->size(), {1.0f, 1.0f, 1.0f});
+        std::vector<float> wAlpha(glyphs->size(), 1.0f);
+        if (!anim.selectors.empty()) {
+            std::fill(w3.begin(), w3.end(), SkV3{0.0f, 0.0f, 0.0f});
+            std::fill(wAlpha.begin(), wAlpha.end(), 0.0f);
+            for (size_t selIdx = 0; selIdx < anim.selectors.size(); ++selIdx) {
+                const TextSelector& sel = anim.selectors[selIdx];
+                const int unitKind = sel.basedOn <= 1 ? 0 : (sel.basedOn == 2 ? 1 : 2);
+                const bool excludeSpaces = (sel.basedOn == 1);
+                int count = 0;
+                const std::vector<int> unit = Units(*glyphs, seg, unitKind, excludeSpaces, &count);
+                std::vector<SkV3> unitW;
+                std::vector<float> unitA;
+                EvalSelectorRangeOnUnits(l, sel, t, seconds, animIdx, selIdx, count, &unitW, &unitA);
+                CombineUnitChannelWeights(unit, unitW, unitA, sel.mode, selIdx == 0, &w3, &wAlpha);
+            }
         }
 
-        const float rx = rotXDeg * wg * kDegToRad;
-        const float ry = rotYDeg * wg * kDegToRad;
-        const float rz = rotZDeg * wg * kDegToRad;
-        const float cxr = std::cos(rx), sxr = std::sin(rx);
-        const float cyr = std::cos(ry), syr = std::sin(ry);
-        const float czr = std::cos(rz), szr = std::sin(rz);
+        const float tracking = anim.hasTracking ? anim.tracking.get(0, t, 0.0f) : 0.0f;
+        const float lineSpacing = anim.hasLineSpacing ? anim.lineSpacing.get(0, t, 0.0f) : 0.0f;
+        if (std::fabs(lineSpacing) > 1e-4f || std::fabs(tracking) > 1e-4f) {
+            int maxLine = 0;
+            for (const Glyph& g : *glyphs) maxLine = std::max(maxLine, g.line);
+            const float midLine = static_cast<float>(maxLine) * 0.5f;
+            if (std::fabs(lineSpacing) > 1e-4f) {
+                for (size_t i = 0; i < glyphs->size(); ++i) {
+                    const float dy = (static_cast<float>((*glyphs)[i].line) - midLine) * lineSpacing * w3[i].y;
+                    (*glyphs)[i].at.fY += dy;
+                    if ((*glyphs)[i].bounds.isFinite() && !(*glyphs)[i].bounds.isEmpty()) (*glyphs)[i].bounds.offset(0.0f, dy);
+                }
+            }
+            if (std::fabs(tracking) > 1e-4f) {
+                for (int line = 0; line <= maxLine; ++line) {
+                    std::vector<size_t> indices;
+                    for (size_t i = 0; i < glyphs->size(); ++i) {
+                        if ((*glyphs)[i].line == line) indices.push_back(i);
+                    }
+                    if (indices.size() <= 1) continue;
+                    std::stable_sort(indices.begin(), indices.end(), [&](size_t a, size_t b) {
+                        return (*glyphs)[a].at.fX < (*glyphs)[b].at.fX;
+                    });
+                    std::vector<float> shifts(indices.size(), 0.0f);
+                    float accum = 0.0f;
+                    for (size_t k = 1; k < indices.size(); ++k) {
+                        const int offPrev = (*glyphs)[indices[k - 1]].offset;
+                        const int offCur = (*glyphs)[indices[k]].offset;
+                        const int prevChar = (offPrev >= 0 && offPrev < static_cast<int>(seg.character.size())) ? seg.character[static_cast<size_t>(offPrev)] : -1;
+                        const int curChar = (offCur >= 0 && offCur < static_cast<int>(seg.character.size())) ? seg.character[static_cast<size_t>(offCur)] : -1;
+                        if (curChar != prevChar || curChar < 0) {
+                            const float stepW = 0.5f * (w3[indices[k - 1]].x + w3[indices[k]].x);
+                            accum += tracking * stepW;
+                        }
+                        shifts[k] = accum;
+                    }
+                    const float baseShift = accum * alignAnchor;
+                    for (size_t k = 0; k < indices.size(); ++k) {
+                        const float dx = shifts[k] - baseShift;
+                        Glyph& g = (*glyphs)[indices[k]];
+                        g.at.fX += dx;
+                        if (g.bounds.isFinite() && !g.bounds.isEmpty()) g.bounds.offset(dx, 0.0f);
+                    }
+                }
+            }
+        }
 
-        // R = Rz(rz) * Rx(rx) * Ry(ry), taking first two columns applied to scaled 2D point
-        const float r00 = czr * cyr - szr * sxr * syr;
-        const float r01 = -szr * cxr;
-        const float r10 = szr * cyr + czr * sxr * syr;
-        const float r11 = czr * cxr;
-        const float r20 = -cxr * syr;
-        const float r21 = sxr;
+        const int groupKind = cfg.anchorPointGrouping;
+        int groupCount = 0;
+        std::vector<int> pivotUnit(glyphs->size(), 0);
+        if (groupKind == 3) {
+            groupCount = 1;
+        } else {
+            pivotUnit = Units(*glyphs, seg, groupKind, false, &groupCount);
+        }
+        std::vector<SkRect> groupBox(static_cast<size_t>(std::max(1, groupCount)), SkRect::MakeEmpty());
+        std::vector<SkPoint> groupFallback(static_cast<size_t>(std::max(1, groupCount)), {0.0f, 0.0f});
+        for (size_t i = 0; i < glyphs->size(); ++i) {
+            const int gu = pivotUnit[i];
+            if (gu < 0) continue;
+            const SkRect& b = (*glyphs)[i].bounds;
+            if (b.isFinite() && !b.isEmpty()) groupBox[static_cast<size_t>(gu)].join(b);
+            groupFallback[static_cast<size_t>(gu)] = (*glyphs)[i].at;
+        }
 
-        const float p00 = r00 * s00 + r01 * s10;
-        const float p01 = r00 * s01 + r01 * s11;
-        const float p10 = r10 * s00 + r11 * s10;
-        const float p11 = r10 * s01 + r11 * s11;
-        const float p20 = r20 * s00 + r21 * s10;
-        const float p21 = r20 * s01 + r21 * s11;
+        const float anchorX = anim.hasAnchorPoint ? anim.anchorPoint.get(0, t, 0.0f) : 0.0f;
+        const float anchorY = anim.hasAnchorPoint ? anim.anchorPoint.get(1, t, 0.0f) : 0.0f;
+        const float anchorZ = (cfg.perCharacter3D && anim.hasAnchorPoint) ? anim.anchorPoint.get(2, t, 0.0f) : 0.0f;
+        const float posX = anim.hasPosition ? anim.position.get(0, t, 0.0f) : 0.0f;
+        const float posY = anim.hasPosition ? anim.position.get(1, t, 0.0f) : 0.0f;
+        const float posZ = (cfg.perCharacter3D && anim.hasPosition) ? anim.position.get(2, t, 0.0f) : 0.0f;
+        const float scaleX = anim.hasScale ? anim.scale.get(0, t, 1.0f) : 1.0f;
+        const float scaleY = anim.hasScale ? anim.scale.get(1, t, 1.0f) : 1.0f;
+        const float scaleZ = (cfg.perCharacter3D && anim.hasScale) ? anim.scale.get(2, t, 1.0f) : 1.0f;
+        const float rotXDeg = (cfg.perCharacter3D && anim.hasXRotation) ? anim.xRotation.get(0, t, 0.0f) : 0.0f;
+        const float rotYDeg = (cfg.perCharacter3D && anim.hasYRotation) ? anim.yRotation.get(0, t, 0.0f) : 0.0f;
+        const float rotZDeg = anim.hasZRotation ? anim.zRotation.get(0, t, 0.0f) : 0.0f;
+        const float skewDeg = anim.hasSkew ? anim.skew.get(0, t, 0.0f) : 0.0f;
+        const float skewAxisDeg = anim.hasSkewAxis ? anim.skewAxis.get(0, t, 0.0f) : 0.0f;
+        const float opacityTarget = anim.hasOpacity ? std::clamp(anim.opacity.get(0, t, 1.0f), 0.0f, 1.0f) : 1.0f;
+        const float blurXVal = anim.hasBlur ? std::max(0.0f, anim.blur.get(0, t, 0.0f)) : 0.0f;
+        const float blurYVal = anim.hasBlur ? std::max(0.0f, anim.blur.get(1, t, 0.0f)) : 0.0f;
 
-        const float halfW = (box[static_cast<size_t>(u)].isEmpty() ? textSize : box[static_cast<size_t>(u)].width() * 0.5f) * sx;
-        const float halfH = (box[static_cast<size_t>(u)].isEmpty() ? textSize : box[static_cast<size_t>(u)].height() * 0.5f) * sy;
-        const float dist = std::max({420.0f, textSize * 9.0f, std::hypot(halfW, halfH) * 2.5f});
-        const float tz = posZ * wg;
-        const float w0 = std::max(0.05f, 1.0f + tz / dist);
+        const SkColor4f fillRgbTarget = anim.hasFillColor
+            ? SkColor4f{anim.fillColor.get(1, t, 1.0f), anim.fillColor.get(2, t, 1.0f), anim.fillColor.get(3, t, 1.0f), 1.0f}
+            : SkColor4f{1.0f, 1.0f, 1.0f, 1.0f};
+        const float fillHueDeg = anim.hasFillHue ? anim.fillHue.get(0, t, 0.0f) : 0.0f;
+        const float fillSatDelta = anim.hasFillSaturation ? anim.fillSaturation.get(0, t, 0.0f) : 0.0f;
+        const float fillBriDelta = anim.hasFillBrightness ? anim.fillBrightness.get(0, t, 0.0f) : 0.0f;
+        const float fillOpacityTarget = anim.hasFillOpacity ? std::clamp(anim.fillOpacity.get(0, t, 1.0f), 0.0f, 1.0f) : 1.0f;
 
-        SkMatrix persp = SkMatrix::MakeAll(
-            p00, p01, 0.0f,
-            p10, p11, 0.0f,
-            p20 / dist, p21 / dist, w0
-        );
-        persp.postTranslate(center.fX + posX * wg, center.fY + posY * wg);
+        const SkColor4f strokeRgbTarget = anim.hasStrokeColor
+            ? SkColor4f{anim.strokeColor.get(1, t, 1.0f), anim.strokeColor.get(2, t, 1.0f), anim.strokeColor.get(3, t, 1.0f), 1.0f}
+            : SkColor4f{1.0f, 0.0f, 0.0f, 1.0f};
+        const float strokeHueDeg = anim.hasStrokeHue ? anim.strokeHue.get(0, t, 0.0f) : 0.0f;
+        const float strokeSatDelta = anim.hasStrokeSaturation ? anim.strokeSaturation.get(0, t, 0.0f) : 0.0f;
+        const float strokeBriDelta = anim.hasStrokeBrightness ? anim.strokeBrightness.get(0, t, 0.0f) : 0.0f;
+        const float strokeOpacityTarget = anim.hasStrokeOpacity ? std::clamp(anim.strokeOpacity.get(0, t, 1.0f), 0.0f, 1.0f) : 1.0f;
+        const float strokeWidthDelta = anim.hasStrokeWidth ? anim.strokeWidth.get(0, t, 0.0f) : 0.0f;
+        const bool anyStrokeProp = anim.hasStrokeColor || anim.hasStrokeHue || anim.hasStrokeSaturation ||
+                                   anim.hasStrokeBrightness || anim.hasStrokeOpacity || anim.hasStrokeWidth;
 
-        SkMatrix m = SkMatrix::Translate(-center.fX, -center.fY);
-        m.postConcat(persp);
-        matrices[static_cast<size_t>(u)] = m;
+        for (size_t i = 0; i < glyphs->size(); ++i) {
+            Glyph& g = (*glyphs)[i];
+            const float wx = w3[i].x, wy = w3[i].y, wz = w3[i].z;
+            const float wa = wAlpha[i];
+            const float wClamped = std::clamp(wx, 0.0f, 1.0f);
+            const float wBlurX = std::clamp(std::fabs(wx), 0.0f, 2.0f);
+            const float wBlurY = std::clamp(std::fabs(wy), 0.0f, 2.0f);
+
+            if (anim.hasOpacity) {
+                g.alpha *= std::clamp(1.0f + (opacityTarget - 1.0f) * wa, 0.0f, 1.0f);
+            }
+            if (anim.hasBlur) {
+                g.blurX = std::max(g.blurX, blurXVal * 0.45f * wBlurX);
+                g.blurY = std::max(g.blurY, blurYVal * 0.45f * wBlurY);
+            }
+
+            if (anim.hasFillColor && wClamped > 1e-4f) {
+                g.fillRgb = LerpColor4f(g.fillRgb, fillRgbTarget, wClamped);
+                g.fillModified = true;
+                const SkColor4f tintSample = {fillRgbTarget.fR, fillRgbTarget.fG, fillRgbTarget.fB, wClamped};
+                g.tint = g.tint.fA > 0.0f ? Blend(g.tint, tintSample) : tintSample;
+            }
+            if ((anim.hasFillHue || anim.hasFillSaturation || anim.hasFillBrightness) && std::fabs(wx) > 1e-4f) {
+                g.fillRgb = AdjustHsbColor(g.fillRgb, fillHueDeg * wx, fillSatDelta * wx, fillBriDelta * wx);
+                g.fillModified = true;
+                SkColor4f hsbTint = g.fillRgb;
+                hsbTint.fA = std::clamp(std::fabs(wx), 0.0f, 1.0f);
+                g.tint = g.tint.fA > 0.0f ? Blend(g.tint, hsbTint) : hsbTint;
+            }
+            if (anim.hasFillOpacity) {
+                g.fillAlpha *= std::clamp(1.0f + (fillOpacityTarget - 1.0f) * std::clamp(wa, 0.0f, 1.0f), 0.0f, 1.0f);
+                g.fillModified = true;
+            }
+
+            if (anyStrokeProp) {
+                g.strokeModified = true;
+                if (anim.hasStrokeWidth) {
+                    g.strokeWidth = std::max(0.0f, g.strokeWidth + strokeWidthDelta * wx);
+                }
+                if (anim.hasStrokeColor && wClamped > 1e-4f) {
+                    g.strokeRgb = LerpColor4f(g.strokeRgb, strokeRgbTarget, wClamped);
+                }
+                if ((anim.hasStrokeHue || anim.hasStrokeSaturation || anim.hasStrokeBrightness) && std::fabs(wx) > 1e-4f) {
+                    g.strokeRgb = AdjustHsbColor(g.strokeRgb, strokeHueDeg * wx, strokeSatDelta * wx, strokeBriDelta * wx);
+                }
+                if (anim.hasStrokeOpacity) {
+                    g.strokeAlpha *= std::clamp(1.0f + (strokeOpacityTarget - 1.0f) * std::clamp(wa, 0.0f, 1.0f), 0.0f, 1.0f);
+                }
+            }
+
+            const int gu = pivotUnit[i];
+            const SkRect& box = gu >= 0 ? groupBox[static_cast<size_t>(gu)] : g.bounds;
+            const SkPoint ptFallback = gu >= 0 ? groupFallback[static_cast<size_t>(gu)] : g.at;
+            const SkPoint baseCenter = box.isEmpty() ? ptFallback : box.center();
+            const SkPoint pivot = box.isEmpty()
+                ? baseCenter
+                : SkPoint{baseCenter.fX + groupAlignX * box.width() * 0.5f, baseCenter.fY + groupAlignY * box.height() * 0.5f};
+
+            const float ax = anchorX * wx;
+            const float ay = anchorY * wy;
+            const float az = anchorZ * wz;
+            const float sx = std::max(0.0f, 1.0f + (scaleX - 1.0f) * wx);
+            const float sy = std::max(0.0f, 1.0f + (scaleY - 1.0f) * wy);
+            const float sz = cfg.perCharacter3D ? std::max(0.0f, 1.0f + (scaleZ - 1.0f) * wz) : 1.0f;
+            const float sk = std::clamp(skewDeg * wx, -85.0f, 85.0f) * kTextAnimDegToRad;
+            const float sa = skewAxisDeg * kTextAnimDegToRad;
+
+            float s00 = sx, s01 = 0.0f, s10 = 0.0f, s11 = sy;
+            if (std::fabs(sk) > 1e-4f) {
+                const float ca = std::cos(sa), s_a = std::sin(sa), tsk = std::tan(sk);
+                const float k00 = 1.0f - tsk * ca * s_a;
+                const float k01 = tsk * ca * ca;
+                const float k10 = -tsk * s_a * s_a;
+                const float k11 = 1.0f + tsk * ca * s_a;
+                s00 = k00 * sx;
+                s01 = k01 * sy;
+                s10 = k10 * sx;
+                s11 = k11 * sy;
+            }
+
+            const float rx = rotXDeg * wx * kTextAnimDegToRad;
+            const float ry = rotYDeg * wy * kTextAnimDegToRad;
+            const float rz = rotZDeg * wz * kTextAnimDegToRad;
+            const float cxr = std::cos(rx), sxr = std::sin(rx);
+            const float cyr = std::cos(ry), syr = std::sin(ry);
+            const float czr = std::cos(rz), szr = std::sin(rz);
+
+            const float r00 = czr * cyr - szr * sxr * syr;
+            const float r01 = -szr * cxr;
+            const float r02 = czr * syr + szr * sxr * cyr;
+            const float r10 = szr * cyr + czr * sxr * syr;
+            const float r11 = czr * cxr;
+            const float r12 = szr * syr - czr * sxr * cyr;
+            const float r20 = -cxr * syr;
+            const float r21 = sxr;
+            const float r22 = cxr * cyr;
+
+            const float p00 = r00 * s00 + r01 * s10;
+            const float p01 = r00 * s01 + r01 * s11;
+            const float p10 = r10 * s00 + r11 * s10;
+            const float p11 = r10 * s01 + r11 * s11;
+            const float p20 = r20 * s00 + r21 * s10;
+            const float p21 = r20 * s01 + r21 * s11;
+
+            const float pzLocal = -az * sz;
+            const float tx = r02 * pzLocal + pivot.fX + posX * wx;
+            const float ty = r12 * pzLocal + pivot.fY + posY * wy;
+            const float tz = r22 * pzLocal + posZ * wz;
+
+            if (!cfg.perCharacter3D) {
+                SkMatrix m = SkMatrix::Translate(-(pivot.fX + ax), -(pivot.fY + ay));
+                SkMatrix aff = SkMatrix::MakeAll(p00, p01, tx, p10, p11, ty, 0.0f, 0.0f, 1.0f);
+                m.postConcat(aff);
+                g.matrix.postConcat(m);
+                continue;
+            }
+
+            const float halfW = (box.isEmpty() ? textSize : box.width() * 0.5f) * sx;
+            const float halfH = (box.isEmpty() ? textSize : box.height() * 0.5f) * sy;
+            const float dist = std::max({420.0f, textSize * 9.0f, std::hypot(halfW, halfH) * 2.5f});
+            const float w0 = 1.0f + tz / dist;
+            if (w0 <= 0.05f) {
+                g.alpha = 0.0f;
+                continue;
+            }
+
+            const SkRect& gb = g.bounds;
+            if (gb.isFinite() && !gb.isEmpty()) {
+                const float corners[4][2] = {
+                    {gb.left() - (pivot.fX + ax), gb.top() - (pivot.fY + ay)},
+                    {gb.right() - (pivot.fX + ax), gb.top() - (pivot.fY + ay)},
+                    {gb.left() - (pivot.fX + ax), gb.bottom() - (pivot.fY + ay)},
+                    {gb.right() - (pivot.fX + ax), gb.bottom() - (pivot.fY + ay)},
+                };
+                bool behind = false;
+                for (const auto& c : corners) {
+                    if ((p20 / dist) * c[0] + (p21 / dist) * c[1] + w0 <= 0.02f) {
+                        behind = true;
+                        break;
+                    }
+                }
+                if (behind) {
+                    g.alpha = 0.0f;
+                    continue;
+                }
+            }
+
+            SkMatrix persp = SkMatrix::MakeAll(
+                p00, p01, 0.0f,
+                p10, p11, 0.0f,
+                p20 / dist, p21 / dist, w0
+            );
+            persp.postTranslate(tx, ty);
+            SkMatrix m = SkMatrix::Translate(-(pivot.fX + ax), -(pivot.fY + ay));
+            m.postConcat(persp);
+            g.matrix.postConcat(m);
+            g.depth += tz;
+        }
     }
 
-    for (size_t i = 0; i < glyphs->size(); ++i) {
-        const int u = unit[i];
-        if (u < 0) continue;
-        Glyph& g = (*glyphs)[i];
-        g.matrix.postConcat(matrices[static_cast<size_t>(u)]);
-        g.alpha *= alphas[static_cast<size_t>(u)];
-        g.blurX = std::max(g.blurX, blursX[static_cast<size_t>(u)]);
-        g.blurY = std::max(g.blurY, blursY[static_cast<size_t>(u)]);
-        if (tints[static_cast<size_t>(u)].fA > 0.0f) {
-            g.tint = g.tint.fA > 0.0f ? Blend(g.tint, tints[static_cast<size_t>(u)]) : tints[static_cast<size_t>(u)];
+    if (cfg.perCharacter3D) {
+        const bool anyDepth = std::any_of(glyphs->begin(), glyphs->end(), [](const Glyph& g) { return std::fabs(g.depth) > 1e-3f; });
+        if (anyDepth) {
+            std::stable_sort(glyphs->begin(), glyphs->end(), [](const Glyph& a, const Glyph& b) { return a.depth > b.depth; });
         }
     }
 }
@@ -1374,10 +1693,6 @@ void Apply(const Layer& l, float t, float seconds, const std::string& shown, con
         }
         if (!e.hidden && e.id == "absent.textexplosion") {
             ApplyTextExplosion(l, e, t, seconds, seg, glyphs);
-            continue;
-        }
-        if (!e.hidden && e.id == "absent.textanimator") {
-            ApplyTextAnimator(l, e, t, seg, glyphs);
             continue;
         }
         const bool progress = e.id == "absent.textprogress", shake = e.id == "absent.textshake";
@@ -1435,6 +1750,7 @@ void Apply(const Layer& l, float t, float seconds, const std::string& shown, con
             if (k.tint.fA > 0) g.tint = Blend(g.tint, k.tint);
         }
     }
+    ApplyTextAnimators(l, t, seconds, seg, glyphs);
 }
 
 const LayerEffect* PathEffect(const Layer& l) {
@@ -1655,10 +1971,51 @@ void Cut(const Layer& l, float t, std::vector<Glyph>* glyphs) {
 }
 
 std::vector<Glyph> Animate(const Layer& l, float t, int fps, std::string* shownOut = nullptr) {
-    std::string shown;
-    std::vector<Glyph> glyphs = Collect(Pieces(*l.text, l, t, fps, &shown));
+    const float seconds = (float)(t * std::max(0, l.endTime - l.startTime) / 1000.0);
+    std::string all;
+    for (size_t i = 0; i < l.text->lines.size(); i++) all += (i ? "\n" : "") + l.text->lines[i].content;
+    bool tabular = false;
+    const std::string baseShown = Shown(l, t, fps, all, &tabular);
+    int charAlign = 0;
+    std::string shown = ApplyCharacterAnimators(l, t, seconds, baseShown, WordBreaks(baseShown), &charAlign);
+    std::vector<Glyph> glyphs = Collect(PiecesFrom(*l.text, l, t, shown, tabular));
+    if (charAlign != 0 && shown != baseShown) {
+        const std::vector<Glyph> baseGlyphs = Collect(PiecesFrom(*l.text, l, t, baseShown, tabular));
+        const textanim::Segments baseSeg = textanim::Split(baseShown, WordBreaks(baseShown));
+        const textanim::Segments modSeg = textanim::Split(shown, WordBreaks(shown));
+        if (baseSeg.characters > 0 && baseSeg.characters == modSeg.characters) {
+            struct Slot { bool has = false; float minX = 0.0f, maxX = 0.0f; };
+            std::vector<Slot> origSlots(static_cast<size_t>(baseSeg.characters));
+            std::vector<Slot> modSlots(static_cast<size_t>(modSeg.characters));
+            auto fillSlots = [](const std::vector<Glyph>& list, const textanim::Segments& seg, std::vector<Slot>& slots) {
+                for (const Glyph& g : list) {
+                    if (g.offset < 0 || g.offset >= static_cast<int>(seg.character.size())) continue;
+                    const int c = seg.character[static_cast<size_t>(g.offset)];
+                    if (c < 0 || c >= static_cast<int>(slots.size())) continue;
+                    const float x0 = g.at.fX;
+                    const float x1 = g.at.fX + g.advance;
+                    Slot& s = slots[static_cast<size_t>(c)];
+                    if (!s.has) { s.has = true; s.minX = x0; s.maxX = x1; }
+                    else { s.minX = std::min(s.minX, x0); s.maxX = std::max(s.maxX, x1); }
+                }
+            };
+            fillSlots(baseGlyphs, baseSeg, origSlots);
+            fillSlots(glyphs, modSeg, modSlots);
+            for (Glyph& g : glyphs) {
+                if (g.offset < 0 || g.offset >= static_cast<int>(modSeg.character.size())) continue;
+                const int c = modSeg.character[static_cast<size_t>(g.offset)];
+                if (c < 0 || c >= static_cast<int>(origSlots.size())) continue;
+                const Slot& os = origSlots[static_cast<size_t>(c)];
+                const Slot& ms = modSlots[static_cast<size_t>(c)];
+                if (!os.has || !ms.has) continue;
+                const float dx = (charAlign == 2) ? (os.maxX - ms.maxX) : (os.minX - ms.minX);
+                g.at.fX += dx;
+                if (g.bounds.isFinite() && !g.bounds.isEmpty()) g.bounds.offset(dx, 0.0f);
+            }
+        }
+    }
     Cut(l, t, &glyphs);
-    Apply(l, t, (float)(t * std::max(0, l.endTime - l.startTime) / 1000.0), shown, textanim::Split(shown, WordBreaks(shown)), &glyphs);
+    Apply(l, t, seconds, shown, textanim::Split(shown, WordBreaks(shown)), &glyphs);
     OnPath(l, t, &glyphs);
     if (shownOut) *shownOut = std::move(shown);
     return glyphs;
@@ -2049,11 +2406,21 @@ void DrawGlyphs(SkCanvas* canvas, const std::vector<Glyph>& glyphs, SkColor4f co
         if (!(g.alpha > 0.002f)) continue;
         const bool colored = Colored(g.font, g.id);
         if (part != TextPart::kAll && colored != (part == TextPart::kColor)) continue;
+
+        const bool hasStroke = g.strokeModified && g.strokeWidth > 0.05f && g.strokeAlpha > 0.002f && !colored;
+        const float fillVisAlpha = std::clamp(g.alpha * g.fillAlpha, 0.0f, 1.0f);
+        const bool hasFill = fillVisAlpha > 0.002f;
+        if (!hasFill && !hasStroke) continue;
+
         SkPaint paint;
         paint.setAntiAlias(true);
         if (colored) {
             paint.setColor4f(color);
             if (g.tint.fA > 0) paint.setColorFilter(SkColorFilters::Blend(g.tint, nullptr, SkBlendMode::kSrcATop));
+        } else if (g.fillModified) {
+            SkColor4f fc = g.fillRgb;
+            fc.fA = 1.0f;
+            paint.setColorFilter(SkColorFilters::Blend(fc, nullptr, SkBlendMode::kSrcIn));
         } else if (g.tint.fA > 0) {
             SkColor4f mixed = Blend(color, g.tint);
             mixed.fA = 1;
@@ -2061,6 +2428,34 @@ void DrawGlyphs(SkCanvas* canvas, const std::vector<Glyph>& glyphs, SkColor4f co
         } else {
             paint.setColorFilter(plain);
         }
+
+        auto drawStrokeFor = [&](SkCanvas* c, float strokeAlphaScale) {
+            if (!hasStroke) return;
+            std::optional<SkPath> pathOpt;
+            const SkPath* strokePath = nullptr;
+            if (g.part >= 0) {
+                strokePath = &g.piece;
+            } else {
+                pathOpt = g.font.getPath(g.id);
+                if (pathOpt && !pathOpt->isEmpty()) strokePath = &(*pathOpt);
+            }
+            if (!strokePath || strokePath->isEmpty()) return;
+            SkPaint sp;
+            sp.setAntiAlias(true);
+            sp.setStyle(SkPaint::kStroke_Style);
+            sp.setStrokeJoin(SkPaint::kRound_Join);
+            sp.setStrokeCap(SkPaint::kRound_Cap);
+            sp.setStrokeWidth(g.strokeWidth);
+            SkColor4f sc = g.strokeRgb;
+            sc.fA = std::clamp(g.strokeAlpha * strokeAlphaScale, 0.0f, 1.0f);
+            sp.setColor4f(sc);
+            if (g.blur > 0.05f) sp.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, g.blur));
+            c->save();
+            c->translate(g.at.fX, g.at.fY);
+            c->drawPath(*strokePath, sp);
+            c->restore();
+        };
+
         const float bx = std::max(g.blur, g.blurX), by = std::max(g.blur, g.blurY);
         const bool needLayerBlur = bx > 0.05f || by > 0.05f;
         const bool anisoOrPerspBlur = needLayerBlur && (std::fabs(bx - by) > 0.05f || g.matrix.hasPerspective() || g.blurX > 0.05f || g.blurY > 0.05f);
@@ -2070,36 +2465,43 @@ void DrawGlyphs(SkCanvas* canvas, const std::vector<Glyph>& glyphs, SkColor4f co
                 const float fallbackSz = std::max(12.0f, g.advance);
                 localBox = SkRect::MakeXYWH(g.at.fX - fallbackSz * 0.5f, g.at.fY - fallbackSz, std::max(fallbackSz, g.advance), fallbackSz * 1.4f);
             }
+            if (hasStroke) localBox.outset(g.strokeWidth, g.strokeWidth);
             SkRect devBox = g.matrix.mapRect(localBox);
             if (!devBox.isFinite() || devBox.isEmpty()) continue;
             devBox.outset(std::ceil(3.0f * bx + 4.0f), std::ceil(3.0f * by + 4.0f));
-            paint.setAlphaf(1.0f);
+            paint.setAlphaf(std::clamp(g.fillAlpha, 0.0f, 1.0f));
             SkPaint blurPaint;
             blurPaint.setAlphaf(std::min(g.alpha, 1.0f));
             blurPaint.setImageFilter(SkImageFilters::Blur(bx, by, nullptr));
             canvas->saveLayer(&devBox, &blurPaint);
             canvas->save();
             canvas->concat(g.matrix);
+            drawStrokeFor(canvas, 1.0f);
+            if (hasFill) {
+                if (g.part >= 0) {
+                    canvas->translate(g.at.fX, g.at.fY);
+                    canvas->drawPath(g.piece, paint);
+                } else {
+                    canvas->drawGlyphs({&g.id, 1}, {&g.at, 1}, {0, 0}, g.font, paint);
+                }
+            }
+            canvas->restore();
+            canvas->restore();
+            continue;
+        }
+        paint.setAlphaf(std::min(fillVisAlpha, 1.0f));
+        if (g.blur > 0.05f && colored) paint.setImageFilter(SkImageFilters::Blur(g.blur, g.blur, nullptr));
+        else if (g.blur > 0.05f) paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, g.blur));
+        canvas->save();
+        canvas->concat(g.matrix);
+        drawStrokeFor(canvas, std::min(g.alpha, 1.0f));
+        if (hasFill) {
             if (g.part >= 0) {
                 canvas->translate(g.at.fX, g.at.fY);
                 canvas->drawPath(g.piece, paint);
             } else {
                 canvas->drawGlyphs({&g.id, 1}, {&g.at, 1}, {0, 0}, g.font, paint);
             }
-            canvas->restore();
-            canvas->restore();
-            continue;
-        }
-        paint.setAlphaf(std::min(g.alpha, 1.0f));
-        if (g.blur > 0.05f && colored) paint.setImageFilter(SkImageFilters::Blur(g.blur, g.blur, nullptr));
-        else if (g.blur > 0.05f) paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, g.blur));
-        canvas->save();
-        canvas->concat(g.matrix);
-        if (g.part >= 0) {
-            canvas->translate(g.at.fX, g.at.fY);
-            canvas->drawPath(g.piece, paint);
-        } else {
-            canvas->drawGlyphs({&g.id, 1}, {&g.at, 1}, {0, 0}, g.font, paint);
         }
         canvas->restore();
     }
@@ -2110,29 +2512,75 @@ bool TextEffect(const std::string& id) {
     return std::any_of(std::begin(kTextIds), std::end(kTextIds), [&](const char* k) { return id == k; });
 }
 bool TextAnimated(const Layer& layer) {
-    return layer.text && std::any_of(layer.effects.begin(), layer.effects.end(), [](const LayerEffect& e) { return !e.hidden && TextEffect(e.id) && e.id != "absent.fontweight" && e.id != "absent.textspacing"; });
+    if (!layer.text) return false;
+    if (layer.textAnim && std::any_of(layer.textAnim->animators.begin(), layer.textAnim->animators.end(),
+                                      [](const TextAnimator& a) { return a.enabled; })) {
+        return true;
+    }
+    return std::any_of(layer.effects.begin(), layer.effects.end(), [](const LayerEffect& e) {
+        return !e.hidden && TextEffect(e.id) && e.id != "absent.fontweight" && e.id != "absent.textspacing";
+    });
+}
+bool TextAnimatorHandlesStroke(const Layer& layer) {
+    if (!layer.text || !layer.textAnim) return false;
+    for (const TextAnimator& a : layer.textAnim->animators) {
+        if (!a.enabled) continue;
+        if (a.hasStrokeWidth || a.hasStrokeColor || a.hasStrokeHue || a.hasStrokeSaturation || a.hasStrokeBrightness || a.hasStrokeOpacity) {
+            return true;
+        }
+    }
+    return false;
 }
 SkVector TextAnimatorPad(const Layer& layer, float t) {
-    if (!layer.text) return {0.0f, 0.0f};
+    if (!layer.text || !layer.textAnim) return {0.0f, 0.0f};
+    const auto& cfg = *layer.textAnim;
     const float textSize = std::max(1.0f, layer.text->size);
     float posX = 0.0f, posY = 0.0f, maxScaleX = 1.0f, maxScaleY = 1.0f;
-    float blurX = 0.0f, blurY = 0.0f, trackPad = 0.0f, linePad = 0.0f;
+    float blurX = 0.0f, blurY = 0.0f, trackPad = 0.0f, linePad = 0.0f, strokePad = 0.0f;
     bool found = false;
-    for (const LayerEffect& e : layer.effects) {
-        if (e.hidden || e.id != "absent.textanimator") continue;
+    for (const TextAnimator& a : cfg.animators) {
+        if (!a.enabled) continue;
         found = true;
-        posX += std::fabs(e.value("positionX", t, 0.0f)) + std::fabs(e.value("anchorX", t, 0.0f));
-        posY += std::fabs(e.value("positionY", t, 0.0f)) + std::fabs(e.value("anchorY", t, 0.0f));
-        maxScaleX *= std::max(1.0f, std::fabs(e.value("scaleX", t, 1.0f)));
-        maxScaleY *= std::max(1.0f, std::fabs(e.value("scaleY", t, 1.0f)));
-        blurX += 3.0f * std::max(0.0f, e.value("blurX", t, 0.0f)) * 0.45f;
-        blurY += 3.0f * std::max(0.0f, e.value("blurY", t, 0.0f)) * 0.45f;
-        trackPad += std::fabs(e.value("tracking", t, 0.0f)) * 4.0f;
-        linePad += std::fabs(e.value("lineSpacing", t, 0.0f)) * 2.0f;
+        float wMax = 1.0f;
+        for (const TextSelector& s : a.selectors) {
+            if (s.kind == TextSelector::Kind::Wiggly) {
+                wMax = std::max(wMax, std::max(std::fabs(s.maxAmount.get(0, t, 1.0f)), std::fabs(s.minAmount.get(0, t, -1.0f))));
+            }
+        }
+        if (a.hasPosition) {
+            posX += std::fabs(a.position.get(0, t, 0.0f)) * wMax;
+            posY += std::fabs(a.position.get(1, t, 0.0f)) * wMax;
+            if (cfg.perCharacter3D) {
+                const float pz = std::fabs(a.position.get(2, t, 0.0f)) * wMax;
+                posX += pz * 0.5f;
+                posY += pz * 0.5f;
+            }
+        }
+        if (a.hasAnchorPoint) {
+            posX += std::fabs(a.anchorPoint.get(0, t, 0.0f)) * wMax;
+            posY += std::fabs(a.anchorPoint.get(1, t, 0.0f)) * wMax;
+            if (cfg.perCharacter3D) {
+                const float az = std::fabs(a.anchorPoint.get(2, t, 0.0f)) * wMax;
+                posX += az * 0.5f;
+                posY += az * 0.5f;
+            }
+        }
+        if (a.hasScale) {
+            maxScaleX *= std::max(1.0f, 1.0f + std::fabs(a.scale.get(0, t, 1.0f) - 1.0f) * wMax);
+            maxScaleY *= std::max(1.0f, 1.0f + std::fabs(a.scale.get(1, t, 1.0f) - 1.0f) * wMax);
+        }
+        if (a.hasBlur) {
+            blurX += 3.0f * std::max(0.0f, a.blur.get(0, t, 0.0f)) * 0.45f * std::min(wMax, 2.0f);
+            blurY += 3.0f * std::max(0.0f, a.blur.get(1, t, 0.0f)) * 0.45f * std::min(wMax, 2.0f);
+        }
+        if (a.hasTracking) trackPad += std::fabs(a.tracking.get(0, t, 0.0f)) * 4.0f * wMax;
+        if (a.hasLineSpacing) linePad += std::fabs(a.lineSpacing.get(0, t, 0.0f)) * 2.0f * wMax;
+        if (a.hasStrokeWidth) strokePad += std::max(0.0f, a.strokeWidth.get(0, t, 0.0f)) * wMax;
     }
     if (!found) return {0.0f, 0.0f};
-    const float padX = std::min(1600.0f, posX + textSize * std::max(0.0f, maxScaleX - 1.0f) * 0.75f + blurX + trackPad + 16.0f);
-    const float padY = std::min(1600.0f, posY + textSize * std::max(0.0f, maxScaleY - 1.0f) * 0.90f + blurY + linePad + 16.0f);
+    const float perspPad = cfg.perCharacter3D ? textSize * 0.75f : 0.0f;
+    const float padX = std::min(1600.0f, posX + textSize * std::max(0.0f, maxScaleX - 1.0f) * 0.75f + blurX + trackPad + strokePad + perspPad + 16.0f);
+    const float padY = std::min(1600.0f, posY + textSize * std::max(0.0f, maxScaleY - 1.0f) * 0.90f + blurY + linePad + strokePad + perspPad + 16.0f);
     return {padX, padY};
 }
 SkPath TextGlyphPath(const Layer& layer, float t, int fps) {

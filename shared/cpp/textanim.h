@@ -10,6 +10,8 @@ enum Shape { kSquare, kRampUp, kRampDown, kTriangle, kRound, kSmooth };
 enum Direction { kFromStart, kFromEnd, kFromCentre, kRandom };
 enum Charset { kLetters, kUpper, kLower, kNumbers, kLettersNumbers, kSymbols, kCustom };
 enum Timecode { kHMSF, kHMS, kMS, kMSHundredths, kSHundredths, kFrames, kMSF };
+enum SelectorMode { kModeAdd = 0, kModeSubtract = 1, kModeIntersect = 2, kModeMin = 3, kModeMax = 4, kModeDifference = 5 };
+enum CharRange { kPreserveCaseDigits = 0, kFullUnicode = 1 };
 
 struct Wiggle {
     float x = 0, y = 0, angle = 0;
@@ -42,5 +44,13 @@ std::vector<float> TypeTimes(const std::string& text, float speed, float pause);
 std::vector<float> BlipTimes(const std::string& text, float speed, float pause, int every);
 bool Picked(int index, uint64_t seed, float seconds, float fraction, float every);
 Wiggle Shake(int style, int index, uint64_t seed, float seconds, float speed, float cycles, float spread, float amount, float turn);
+
+float CombineSelectorFirst(float incoming, int mode);
+float CombineSelectorWeight(float current, float incoming, int mode);
+float WigglyWeight(int unitIndex, int channel, uint64_t seed, float timeSec, float wigglesPerSecond,
+                   float correlation, float temporalPhaseDeg, float spatialPhaseDeg,
+                   float minAmount, float maxAmount, bool lockDimensions);
+uint32_t ShiftCharacterCodepoint(uint32_t cp, int64_t offset, int charRange);
+uint32_t OverrideCharacterCodepoint(uint32_t cp, int64_t target, float weight, int charRange);
 
 }

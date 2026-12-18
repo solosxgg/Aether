@@ -9,6 +9,8 @@ import app.absentmotion.model.MotionSlot
 import app.absentmotion.model.effects
 import app.absentmotion.model.motion
 import app.absentmotion.model.Scene
+import app.absentmotion.model.TEXT_ANIMATOR_TAG
+import app.absentmotion.model.TEXT_ANIM_CONFIG
 import app.absentmotion.model.VideoTiming
 import app.absentmotion.model.XmlNode
 import app.absentmotion.model.isKeyframed
@@ -29,6 +31,7 @@ fun canSavePreset(layer: Layer): Boolean {
     val transform = n.child("transform")
     fun XmlNode?.plain(one: Float) = this == null || (!isKeyframed && this["value"]?.finiteFloat().let { it == null || it == one })
     return n.children.any { it.name in setOf("path-stroke", "border", "shadow", "effect") } || n.child(AUDIO_FX_TAG)?.children?.isNotEmpty() == true ||
+        n.child(TEXT_ANIM_CONFIG)?.let { it["perCharacter3D"] == "true" || it.children.any { c -> c.name == TEXT_ANIMATOR_TAG } } == true ||
         (n["blending"] ?: "normal") != "normal" || !transform?.child("opacity").plain(1f) ||
         MOVING.any { transform?.child(it)?.isKeyframed == true } ||
         !n.child("gain").plain(1f) || !n.child("speedMap").plain(1f) || (n["speed"]?.finiteFloat() ?: 1f) != 1f ||
@@ -78,7 +81,10 @@ fun applyPreset(target: Layer, preset: Layer, presetId: String? = null): Layer {
         for (name in MOVING) p.child("transform")?.child(name)?.takeIf { it.isKeyframed }?.let { n = n.withTransformPart(name, it) }
         n = n.replaced(setOf("effect"), p)
     }
-    if (retimed.kind == "text" && preset.kind == "text") for (a in listOf("size", "align", "font")) n = n.with(a, p[a])
+    if (retimed.kind == "text" && preset.kind == "text") {
+        for (a in listOf("size", "align", "font")) n = n.with(a, p[a])
+        n = n.replaced(setOf(TEXT_ANIM_CONFIG), p)
+    }
     if ((retimed.kind == "audio" || retimed.mediaFill?.video == true) && (preset.kind == "audio" || preset.mediaFill?.video == true)) n = n.replaced(setOf("gain", AUDIO_FX_TAG), p)
     var applied = retimed.copy(node = n.with("presetId", presetId ?: n["presetId"]))
     for (slot in MotionSlot.entries) if (applied.motion(slot) != null && !applied.hasMotionParts(slot)) applied = applied.copy(node = applied.node.with(slot.attr, null))
