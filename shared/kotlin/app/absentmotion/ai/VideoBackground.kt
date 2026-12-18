@@ -38,10 +38,10 @@ internal val MatteSides = listOf(360, 540, 720, 1080)
 internal const val MAX_MATTE_SECONDS = 300
 internal const val LONG_MATTE_SECONDS = 60
 
-internal enum class VideoCutoutQuality(
+enum class VideoCutoutQuality(
     @androidx.annotation.StringRes val title: Int,
     @androidx.annotation.StringRes val hint: Int,
-    val model: AiModel?,
+    internal val model: AiModel?,
     val netSide: Int,
     val defaultMatteSide: Int,
 ) {
