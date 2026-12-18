@@ -3684,4 +3684,8 @@
     <string name="lyrics_lrc_export_failed">Could not export .lrc</string>
     <string name="lyrics_apply_to_project">Apply to Project</string>
     <string name="lyrics_new_project">+ New Project</string>
+    <string name="lyrics_bridge_gaps">Nối khoảng trống</string>
+    <string name="lyrics_tap_gap">Khoảng nghỉ</string>
+    <string name="lyrics_tap_restart">Làm lại</string>
+    <string name="lyrics_tap_final_end">Chạm để kết thúc &amp; áp dụng</string>
 </resources>

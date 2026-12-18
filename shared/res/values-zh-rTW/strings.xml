@@ -3684,4 +3684,8 @@
     <string name="lyrics_lrc_export_failed">Could not export .lrc</string>
     <string name="lyrics_apply_to_project">Apply to Project</string>
     <string name="lyrics_new_project">+ New Project</string>
+    <string name="lyrics_bridge_gaps">橋接空隙</string>
+    <string name="lyrics_tap_gap">間隔</string>
+    <string name="lyrics_tap_restart">重新開始</string>
+    <string name="lyrics_tap_final_end">點擊結束並套用</string>
 </resources>

@@ -3816,4 +3816,8 @@
     <string name="lyrics_lrc_export_failed">Could not export .lrc</string>
     <string name="lyrics_apply_to_project">Apply to Project</string>
     <string name="lyrics_new_project">+ New Project</string>
+    <string name="lyrics_bridge_gaps">Убрать паузы</string>
+    <string name="lyrics_tap_gap">Пауза</string>
+    <string name="lyrics_tap_restart">Заново</string>
+    <string name="lyrics_tap_final_end">Нажмите, чтобы завершить и применить</string>
 </resources>

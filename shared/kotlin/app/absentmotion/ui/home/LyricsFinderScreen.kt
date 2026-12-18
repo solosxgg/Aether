@@ -87,7 +87,7 @@ internal fun LyricsFinderScreen(
             offsetMs = ui.offsetMs,
             speed = ui.speed,
         )
-        return LyricAudioSync.splitLinesByMode(rebased, emptyList(), ui.splitMode)
+        return LyricAudioSync.splitLinesByMode(rebased, ui.splitMode, ui.bridgeGaps)
     }
 
     val copiedMsg = stringResource(R.string.lyrics_copied)

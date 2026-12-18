@@ -86,11 +86,9 @@ internal class LyricsFinderUiState {
     var caseMode by mutableStateOf(TextCaseMode.Original)
     var offsetMs by mutableIntStateOf(0)
     var speed by mutableFloatStateOf(1f)
+    var bridgeGaps by mutableStateOf(true)
     var selectedAnimator by mutableStateOf<LyricAnimatorChoice?>(null)
     var replaceSelectedLayer by mutableStateOf(false)
-
-    val hasSyncedTimestamps: Boolean
-        get() = rawLines.any { it.startMs != null }
 
     fun displayLines(): List<LyricLine> =
         rawLines.map { line ->
@@ -113,7 +111,6 @@ internal fun LyricsFinderBody(
     animatorChoices: List<LyricAnimatorChoice> = emptyList(),
     showSyncControls: Boolean = true,
     showReplaceToggle: Boolean = false,
-    onTapToSync: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -548,6 +545,26 @@ internal fun LyricsFinderBody(
                     }
                 }
 
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(cardBg)
+                        .clickable { ui.bridgeGaps = !ui.bridgeGaps }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.lyrics_bridge_gaps), color = ink, fontSize = 12.sp)
+                    Box(
+                        Modifier.size(18.dp).clip(RoundedCornerShape(4.dp))
+                            .background(if (ui.bridgeGaps) accent else Color.Transparent)
+                            .border(1.5.dp, if (ui.bridgeGaps) accent else dim, RoundedCornerShape(4.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (ui.bridgeGaps) {
+                            Icon(app.absentmotion.ui.editor.TextIcons.Tick, null, Modifier.size(12.dp), tint = if (dark) Am.OnAccent else Am.OnNavy)
+                        }
+                    }
+                }
+
                 if (showReplaceToggle) {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(cardBg)
@@ -567,24 +584,6 @@ internal fun LyricsFinderBody(
                                 Icon(app.absentmotion.ui.editor.TextIcons.Tick, null, Modifier.size(12.dp), tint = if (dark) Am.OnAccent else Am.OnNavy)
                             }
                         }
-                    }
-                }
-
-                if (onTapToSync != null) {
-                    Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                            .background(cardBg)
-                            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                            .clickable(onClick = onTapToSync)
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            stringResource(if (ui.hasSyncedTimestamps) R.string.lyrics_tap_to_sync_override else R.string.lyrics_tap_to_sync),
-                            color = accent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
                     }
                 }
             }

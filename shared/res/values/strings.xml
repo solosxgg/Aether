@@ -3753,6 +3753,7 @@
     <string name="lyrics_split_word">Word by Word</string>
     <string name="lyrics_offset_ms">Offset %1$d ms</string>
     <string name="lyrics_speed_x">Speed %1$s</string>
+    <string name="lyrics_bridge_gaps">Bridge Gaps</string>
     <string name="lyrics_animator_preset">Text Animator</string>
     <string name="lyrics_animator_none">None</string>
     <string name="lyrics_replace_selected">Replace selected text layer</string>
@@ -3762,6 +3763,9 @@
     <string name="lyrics_tap_button">TAP</string>
     <string name="lyrics_tap_done">All lines synced!</string>
     <string name="lyrics_tap_undo">Undo</string>
+    <string name="lyrics_tap_gap">Gap</string>
+    <string name="lyrics_tap_restart">Restart</string>
+    <string name="lyrics_tap_final_end">Tap to end &amp; apply</string>
     <string name="lyrics_copy">Copy</string>
     <string name="lyrics_copied">Lyrics copied</string>
     <string name="lyrics_export_lrc">Export .lrc</string>

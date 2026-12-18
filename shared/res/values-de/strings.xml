@@ -3728,4 +3728,8 @@
     <string name="lyrics_lrc_export_failed">Could not export .lrc</string>
     <string name="lyrics_apply_to_project">Apply to Project</string>
     <string name="lyrics_new_project">+ New Project</string>
+    <string name="lyrics_bridge_gaps">Lücken schließen</string>
+    <string name="lyrics_tap_gap">Pause</string>
+    <string name="lyrics_tap_restart">Neustart</string>
+    <string name="lyrics_tap_final_end">Tippen zum Beenden &amp; Anwenden</string>
 </resources>

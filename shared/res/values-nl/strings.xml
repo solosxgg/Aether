@@ -3728,4 +3728,8 @@
     <string name="lyrics_lrc_export_failed">Could not export .lrc</string>
     <string name="lyrics_apply_to_project">Apply to Project</string>
     <string name="lyrics_new_project">+ New Project</string>
+    <string name="lyrics_bridge_gaps">Gaten dichten</string>
+    <string name="lyrics_tap_gap">Pauze</string>
+    <string name="lyrics_tap_restart">Opnieuw</string>
+    <string name="lyrics_tap_final_end">Tik om te voltooien &amp; toe te passen</string>
 </resources>

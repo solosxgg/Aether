@@ -3684,4 +3684,8 @@
     <string name="lyrics_lrc_export_failed">Could not export .lrc</string>
     <string name="lyrics_apply_to_project">Apply to Project</string>
     <string name="lyrics_new_project">+ New Project</string>
+    <string name="lyrics_bridge_gaps">빈 구간 연결</string>
+    <string name="lyrics_tap_gap">공백</string>
+    <string name="lyrics_tap_restart">다시 시작</string>
+    <string name="lyrics_tap_final_end">탭하여 완료 및 적용</string>
 </resources>
