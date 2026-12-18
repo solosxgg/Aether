@@ -62,7 +62,6 @@ internal object ScriptTransliterator {
         'ਪ' to "p", 'ਫ' to "ph", 'ਬ' to "b", 'ਭ' to "bh", 'ਮ' to "m",
         'ਯ' to "y", 'ਰ' to "r", 'ਲ' to "l", 'ਵ' to "v", 'ੜ' to "r",
         'ਸ' to "s", 'ਹ' to "h",
-        'ਸ਼' to "sh", 'ਖ਼' to "kh", 'ਗ਼' to "g", 'ਜ਼' to "z", 'ਫ਼' to "f", 'ਲ਼' to "l",
     )
 
     private val gurIndVowels = mapOf(
@@ -83,7 +82,6 @@ internal object ScriptTransliterator {
         'प' to "p", 'फ' to "ph", 'ब' to "b", 'भ' to "bh", 'म' to "m",
         'य' to "y", 'र' to "r", 'ल' to "l", 'व' to "v", 'श' to "sh",
         'ष' to "sh", 'स' to "s", 'ह' to "h", 'ळ' to "l",
-        'क़' to "q", 'ख़' to "kh", 'ग़' to "g", 'ज़' to "z", 'ड़' to "r", 'ढ़' to "rh", 'फ़' to "f",
     )
 
     private val devIndVowels = mapOf(

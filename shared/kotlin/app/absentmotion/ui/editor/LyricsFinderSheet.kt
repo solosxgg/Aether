@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -64,6 +63,7 @@ import app.absentmotion.lyrics.LyricSplitMode
 import app.absentmotion.lyrics.LyricsLayerBuilder
 import app.absentmotion.lyrics.cleanTrackSuggestion
 import app.absentmotion.platform.LocalContext
+import app.absentmotion.ui.adaptive.deskLayout
 import app.absentmotion.ui.lyrics.LyricsFinderBody
 import app.absentmotion.ui.lyrics.LyricsFinderUiState
 import app.absentmotion.ui.theme.Am
@@ -180,7 +180,7 @@ internal fun LyricsFinderSheet(
                         Text(stringResource(R.string.lyrics_finder_title), color = Am.OnDark, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        stringResource(R.string.close),
+                        stringResource(R.string.action_close),
                         color = Am.OnDarkDim,
                         fontSize = 14.sp,
                         modifier = Modifier.clickable(enabled = !applying) {

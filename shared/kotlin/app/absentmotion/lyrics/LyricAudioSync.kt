@@ -136,7 +136,7 @@ internal object LyricAudioSync {
             val weights = words.map(::syllableWeight)
             val totalWeight = weights.sum().coerceAtLeast(1)
             val span = e - s
-            val minWordMs = min(80, max(30, span / (words.size * 2)))
+            val minWordMs = min(min(80, max(30, span / (words.size * 2))), max(1, span / words.size))
 
             val starts = IntArray(words.size)
             starts[0] = snapToOnset(s, onsetsMs, maxDeltaMs = 90).coerceIn(s, e - words.size * minWordMs)

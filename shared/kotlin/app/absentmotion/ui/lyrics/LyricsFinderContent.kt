@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -274,7 +273,7 @@ internal fun LyricsFinderBody(
             }
 
             ui.searchError?.let { err ->
-                Text(err, color = Am.Red, fontSize = 12.sp)
+                Text(err, color = Am.Warning, fontSize = 12.sp)
             }
 
             if (ui.results.isNotEmpty()) {
@@ -307,12 +306,12 @@ internal fun LyricsFinderBody(
                             Spacer(Modifier.width(8.dp))
                             Box(
                                 Modifier.clip(RoundedCornerShape(6.dp))
-                                    .background(if (item.isSynced) Am.Green.copy(alpha = 0.2f) else dim.copy(alpha = 0.16f))
+                                    .background(if (item.isSynced) Am.AccentLit.copy(alpha = 0.2f) else dim.copy(alpha = 0.16f))
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
                             ) {
                                 Text(
                                     stringResource(if (item.isSynced) R.string.lyrics_badge_synced else R.string.lyrics_badge_plain),
-                                    color = if (item.isSynced) Am.Green else dim,
+                                    color = if (item.isSynced) Am.AccentLit else dim,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                 )

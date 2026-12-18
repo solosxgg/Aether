@@ -5,7 +5,6 @@ import app.absentmotion.ui.theme.pressShape
 import app.absentmotion.ui.adaptive.deskLayout
 import app.absentmotion.ui.tutorial.tutorialTarget
 import app.absentmotion.ui.tutorial.tutorialGuard
-import app.absentmotion.model.finiteFloat
 import app.absentmotion.platform.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.runtime.SideEffect
@@ -21,7 +20,6 @@ import app.absentmotion.editor.toggleKeyframe
 import app.absentmotion.editor.beatLinks
 import app.absentmotion.audio.gain
 import app.absentmotion.model.PropRef
-import app.absentmotion.model.contours
 import app.absentmotion.model.ShapeCatalog
 import app.absentmotion.model.isShapeTemplate
 import app.absentmotion.ui.editor.panels.SpeedPanel

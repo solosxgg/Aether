@@ -42,6 +42,7 @@ import app.absentmotion.library.TextAnimatorPresetStore
 import app.absentmotion.lyrics.LrcParser
 import app.absentmotion.lyrics.LyricAnimatorChoice
 import app.absentmotion.lyrics.LyricAudioSync
+import app.absentmotion.lyrics.LyricAudioSync
 import app.absentmotion.lyrics.LyricLine
 import app.absentmotion.lyrics.LyricSplitMode
 import app.absentmotion.lyrics.LyricsLayerBuilder

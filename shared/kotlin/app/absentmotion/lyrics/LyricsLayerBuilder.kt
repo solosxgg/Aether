@@ -5,8 +5,8 @@ import app.absentmotion.library.UserTextAnimatorPreset
 import app.absentmotion.library.withTextAnimPresetApplied
 import app.absentmotion.model.Layer
 import app.absentmotion.model.Scene
+import app.absentmotion.model.StyleColors
 import app.absentmotion.model.XmlNode
-import app.absentmotion.model.fillColor
 import app.absentmotion.model.font
 import app.absentmotion.model.formatFloats
 import app.absentmotion.model.textAlign
@@ -38,7 +38,7 @@ internal object LyricsLayerBuilder {
         if (lines.isEmpty()) return emptyList()
         val font = template?.font?.takeIf { it.isNotBlank() } ?: "googlefonts?name=Roboto&weight=700"
         val size = template?.textSize ?: 36f
-        val color = template?.fillColor ?: 0xFFFFFFFF.toInt()
+        val color = template?.fillColor ?: StyleColors.White
         val align = template?.textAlign ?: "center"
         val wrap = template?.node?.get("wrapWidth") ?: "${max(256, (scene.width * 0.84f).toInt())}"
         val loc = template?.location
