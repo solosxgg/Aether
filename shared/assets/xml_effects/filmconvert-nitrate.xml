@@ -1,0 +1,448 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FilmConvert Nitrate (Rubber Monkey), perfil de câmera "Standard sRGB" — o padrão do plugin e o que todos os presets
+  da pasta do snow usam. A conta é a dos kernels OpenCL que vêm em texto dentro do FilmConvertNitrate.aex; os LUTs dos
+  filmes saem dos .tin decifrados (C:\ProgramData\RubberMonkey\Profiles\5D). Ver tools/filmconvert/LEIAME.md.
+
+  Ordem (a do render do plugin): exposição (2^(E/75) no linear sRGB) → temperatura/tint (ganho por canal no linear)
+  → grão → LUT 3D do filme (Y por Film Luma, UV por Film Chroma) → P&B nos filmes 9–14 → curva YRGB →
+  lift/gamma/gain → rodas → curvas RGB → níveis → saturação. Film Color e Cineon to Print não mudam nada neste
+  perfil (medido no AE). Os pontos das curvas são os do AE ("Curves values": X/Y de 0 a 9, X = −1 = sem uso).
+
+  Os LUTs (assets/filmconvert/lut/NN.bin, as diferenças entre nós em zlib, ~0,4 MB cada) viram no app a textura
+  1024 × 512 que o shader lê: o LUT 64³ em 16 bits — metade esquerda o byte alto, direita o baixo; a fatia de azul b no
+  ladrilho (b % 8, b / 8) de 64 × 64, x = r, y = g (tools/filmconvert/gerar_luts.py, render/GraoDoFilmConvert.kt).
+  O grão (src="filmconvert-grain") é gerado da assinatura da placa do filme (assets/filmconvert/grao), não das placas.
+
+  O QUE NÃO ENTROU: ver docs/PENDENCIAS-DOS-EFEITOS-AE.md (FilmConvert Nitrate).
+-->
+<effect
+    id="nova.effect.filmconvert.nitrate"
+    name="FilmConvert Nitrate"
+    name-en="FilmConvert Nitrate"
+    desc="O FilmConvert Nitrate do After Effects: a cor e o grão de 19 filmes de verdade, com exposição, temperatura, rodas e níveis."
+    desc-en="FilmConvert Nitrate from After Effects: the color and grain of 19 real film stocks, with exposure, temperature, wheels and levels."
+    category="color"
+    tags="filmconvert,nitrate,film,filme,pelicula,kodak,fuji,ilford,portra,polaroid,grain,grão,look,cc,color,cor,lut">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="grainMap" src="filmconvert-grain" />
+        <texture id="lutFilme" src="filmconvert-lut" />
+
+        <switch id="filmEnable" label="Film" default="true" />
+        <selector id="filmStock" label="Film Stock" default="0"
+            options="KD 5207 Vis3|KD 5213 Vis3|FJ 8543 VD|FJ 8553 ET|FJ 8563 RL|FJ Ast 100|FJ Prov 100|FJ Velv 100|FJ Neo|IL D400|IL D3200|IL FN FP|KD TMx 100|KD TrX 400|FJ H400 Pro|FJ H160s Pro|FJ SuperX 400|KD P400 Ptra|Plrd 600" />
+        <slider id="filmSaturation" label="Saturation" default="100.0" min="50.0" max="150.0" step="0.1" />
+        <slider id="filmChroma" label="Film Chroma" default="100.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="filmLuma" label="Film Luma" default="100.0" min="0.0" max="100.0" step="0.1" />
+
+        <switch id="cameraEnable" label="Camera" default="true" />
+        <slider id="exposure" label="Exposure" default="0.0" min="-300.0" max="300.0" step="0.1" />
+        <slider id="temperature" label="Temperature" default="0.0" min="-300.0" max="300.0" step="0.1" />
+        <slider id="tint" label="Tint" default="0.0" min="-300.0" max="300.0" step="0.1" />
+
+        <switch id="grainEnable" label="Grain" default="true" />
+        <slider id="grainSize" label="Size" default="0.7" min="0.5" max="5.5" step="0.01" />
+        <slider id="grainStrength" label="Strength" default="100.0" min="0.0" max="200.0" step="0.1" />
+        <slider id="grainSaturation" label="Saturation" default="100.0" min="0.0" max="200.0" step="0.1" />
+
+        <switch id="wheelsEnable" label="Color Wheels" default="true" />
+        <slider id="shadowsAngle" label="Shadows Angle" default="0.0" min="-180.0" max="180.0" step="0.1" />
+        <slider id="shadowsMagnitude" label="Shadows Magnitude" default="0.0" min="0.0" max="1.0" step="0.001" />
+        <slider id="midtonesAngle" label="Midtones Angle" default="0.0" min="-180.0" max="180.0" step="0.1" />
+        <slider id="midtonesMagnitude" label="Midtones Magnitude" default="0.0" min="0.0" max="1.0" step="0.001" />
+        <slider id="highlightsAngle" label="Highlights Angle" default="0.0" min="-180.0" max="180.0" step="0.1" />
+        <slider id="highlightsMagnitude" label="Highlights Magnitude" default="0.0" min="0.0" max="1.0" step="0.001" />
+        <slider id="lift" label="Lift" default="0.0" min="-0.5" max="0.5" step="0.001" />
+        <slider id="gamma" label="Gamma" default="0.0" min="-0.5" max="0.5" step="0.001" />
+        <slider id="gain" label="Gain" default="0.0" min="-0.5" max="0.5" step="0.001" />
+        <slider id="wheelsSaturation" label="Saturation" default="100.0" min="0.0" max="200.0" step="0.1" />
+
+        <switch id="levelsEnable" label="Levels" default="true" />
+        <slider id="blackPoint" label="Black Point" default="0.0" min="0.0" max="1.0" step="0.001" />
+        <slider id="midPoint" label="Mid Point" default="0.5" min="0.0" max="1.0" step="0.001" />
+        <slider id="whitePoint" label="White Point" default="1.0" min="0.0" max="1.0" step="0.001" />
+
+<slider id="grainPtY0" label="Grain_Pt_Y0" default="0.022088" min="-1.0" max="1.0" step="0.0001" group="Curves values" group-open="false" />
+        <slider id="grainPtY1" label="Grain_Pt_Y1" default="0.14483" min="-1.0" max="1.0" step="0.0001" group="Curves values" group-open="false" />
+        <slider id="grainPtY2" label="Grain_Pt_Y2" default="0.154967" min="-1.0" max="1.0" step="0.0001" group="Curves values" group-open="false" />
+        <slider id="grainPtY3" label="Grain_Pt_Y3" default="0.105537" min="-1.0" max="1.0" step="0.0001" group="Curves values" group-open="false" />
+        <slider id="grainPtY4" label="Grain_Pt_Y4" default="0.00767" min="-1.0" max="1.0" step="0.0001" group="Curves values" group-open="false" />
+        <switch id="curvesEnable" label="Curves" default="true" />
+        <slider id="yrgbPtX0" label="YRGB_Pt_X0" default="0.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY0" label="YRGB_Pt_Y0" default="0.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtX1" label="YRGB_Pt_X1" default="1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY1" label="YRGB_Pt_Y1" default="1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtX2" label="YRGB_Pt_X2" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY2" label="YRGB_Pt_Y2" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtX3" label="YRGB_Pt_X3" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY3" label="YRGB_Pt_Y3" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtX4" label="YRGB_Pt_X4" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY4" label="YRGB_Pt_Y4" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtX5" label="YRGB_Pt_X5" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY5" label="YRGB_Pt_Y5" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtX6" label="YRGB_Pt_X6" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY6" label="YRGB_Pt_Y6" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtX7" label="YRGB_Pt_X7" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY7" label="YRGB_Pt_Y7" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtX8" label="YRGB_Pt_X8" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY8" label="YRGB_Pt_Y8" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtX9" label="YRGB_Pt_X9" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="yrgbPtY9" label="YRGB_Pt_Y9" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX0" label="Red_Pt_X0" default="0.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY0" label="Red_Pt_Y0" default="0.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX1" label="Red_Pt_X1" default="1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY1" label="Red_Pt_Y1" default="1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX2" label="Red_Pt_X2" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY2" label="Red_Pt_Y2" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX3" label="Red_Pt_X3" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY3" label="Red_Pt_Y3" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX4" label="Red_Pt_X4" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY4" label="Red_Pt_Y4" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX5" label="Red_Pt_X5" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY5" label="Red_Pt_Y5" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX6" label="Red_Pt_X6" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY6" label="Red_Pt_Y6" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX7" label="Red_Pt_X7" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY7" label="Red_Pt_Y7" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX8" label="Red_Pt_X8" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY8" label="Red_Pt_Y8" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtX9" label="Red_Pt_X9" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="redPtY9" label="Red_Pt_Y9" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX0" label="Green_Pt_X0" default="0.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY0" label="Green_Pt_Y0" default="0.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX1" label="Green_Pt_X1" default="1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY1" label="Green_Pt_Y1" default="1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX2" label="Green_Pt_X2" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY2" label="Green_Pt_Y2" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX3" label="Green_Pt_X3" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY3" label="Green_Pt_Y3" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX4" label="Green_Pt_X4" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY4" label="Green_Pt_Y4" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX5" label="Green_Pt_X5" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY5" label="Green_Pt_Y5" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX6" label="Green_Pt_X6" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY6" label="Green_Pt_Y6" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX7" label="Green_Pt_X7" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY7" label="Green_Pt_Y7" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX8" label="Green_Pt_X8" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY8" label="Green_Pt_Y8" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtX9" label="Green_Pt_X9" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="greenPtY9" label="Green_Pt_Y9" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX0" label="Blue_Pt_X0" default="0.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY0" label="Blue_Pt_Y0" default="0.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX1" label="Blue_Pt_X1" default="1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY1" label="Blue_Pt_Y1" default="1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX2" label="Blue_Pt_X2" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY2" label="Blue_Pt_Y2" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX3" label="Blue_Pt_X3" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY3" label="Blue_Pt_Y3" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX4" label="Blue_Pt_X4" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY4" label="Blue_Pt_Y4" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX5" label="Blue_Pt_X5" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY5" label="Blue_Pt_Y5" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX6" label="Blue_Pt_X6" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY6" label="Blue_Pt_Y6" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX7" label="Blue_Pt_X7" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY7" label="Blue_Pt_Y7" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX8" label="Blue_Pt_X8" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY8" label="Blue_Pt_Y8" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtX9" label="Blue_Pt_X9" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+        <slider id="bluePtY9" label="Blue_Pt_Y9" default="-1.0" min="-1.0" max="1.0" step="0.001" group="Curves values" group-open="false" />
+    </params>
+
+    <shader><![CDATA[
+
+const vec3 LUMA709 = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 s2l(vec3 v) {
+    vec3 lo = v / 12.92;
+    vec3 hi = pow((max(v, 0.0) + 0.055) / 1.055, vec3(2.4));
+    return mix(hi, lo, vec3(lessThanEqual(v, vec3(0.04045))));
+}
+
+vec3 l2s(vec3 v) {
+    vec3 lo = v * 12.92;
+    vec3 hi = 1.055 * pow(max(v, 0.0), vec3(1.0 / 2.4)) - 0.055;
+    return mix(hi, lo, vec3(lessThanEqual(v, vec3(0.0031308))));
+}
+
+/** Um nó do LUT do filme (16 bits: byte alto na metade esquerda, baixo na direita). */
+vec3 noDoLut(int r, int g, int b) {
+    ivec2 p = ivec2((b % 8) * 64 + r, (b / 8) * 64 + g);
+    vec3 hi = floor(texelFetch(lutFilme, p, 0).rgb * 255.0 + 0.5);
+    vec3 lo = floor(texelFetch(lutFilme, p + ivec2(512, 0), 0).rgb * 255.0 + 0.5);
+    return (hi * 256.0 + lo) / 65535.0;
+}
+
+/** read_imagef com filtro linear e coordenada scale·v + offset = trilinear nos nós v·63, preso na borda. */
+vec3 lutDoFilme(vec3 c) {
+    vec3 p = clamp(c, 0.0, 1.0) * 63.0;
+    ivec3 i = ivec3(min(floor(p), vec3(62.0)));
+    vec3 f = p - vec3(i);
+    vec3 c00 = mix(noDoLut(i.x, i.y, i.z), noDoLut(i.x + 1, i.y, i.z), f.x);
+    vec3 c10 = mix(noDoLut(i.x, i.y + 1, i.z), noDoLut(i.x + 1, i.y + 1, i.z), f.x);
+    vec3 c01 = mix(noDoLut(i.x, i.y, i.z + 1), noDoLut(i.x + 1, i.y, i.z + 1), f.x);
+    vec3 c11 = mix(noDoLut(i.x, i.y + 1, i.z + 1), noDoLut(i.x + 1, i.y + 1, i.z + 1), f.x);
+    return mix(mix(c00, c10, f.y), mix(c01, c11, f.y), f.z);
+}
+
+vec3 rgbParaYuv(vec3 v) {
+    return vec3(dot(v, vec3(0.299, 0.587, 0.114)), dot(v, vec3(-0.14713, -0.28886, 0.436)),
+                dot(v, vec3(0.615, -0.51499, -0.10001)));
+}
+
+vec3 yuvParaRgb(vec3 v) {
+    return vec3(v.x + 1.13983 * v.z, v.x - 0.39465 * v.y - 0.5806 * v.z, v.x + 2.03211 * v.y);
+}
+
+// ---- interpolate_contrained_cubic do plugin (até 5 pontos) ----
+vec2 PT[5];
+int NPT;
+
+float inclinacao(int i) {
+    int n = NPT - 1;
+    if (i == 0 || i == n) {
+        int pm1 = i == 0 ? 0 : n - 2;
+        int p = i == 0 ? 1 : n - 1;
+        int pp1 = i == 0 ? 2 : n;
+        float sl = 2.0 / ((PT[pp1].x - PT[p].x) / (PT[pp1].y - PT[p].y) + (PT[p].x - PT[pm1].x) / (PT[p].y - PT[pm1].y));
+        float a = (PT[pp1].y - PT[p].y) / (PT[pp1].x - PT[p].x);
+        float b = (PT[p].y - PT[pm1].y) / (PT[p].x - PT[pm1].x);
+        if ((a < 0.0) != (b < 0.0)) sl = 0.0;
+        if (i == 0) return 3.0 * (PT[1].y - PT[0].y) / (2.0 * (PT[1].x - PT[0].x)) - sl / 2.0;
+        return 3.0 * (PT[n].y - PT[n - 1].y) / (2.0 * (PT[n].x - PT[n - 1].x)) - sl / 2.0;
+    }
+    float sl = 2.0 / ((PT[i + 1].x - PT[i].x) / (PT[i + 1].y - PT[i].y) + (PT[i].x - PT[i - 1].x) / (PT[i].y - PT[i - 1].y));
+    float a = (PT[i + 1].y - PT[i].y) / (PT[i + 1].x - PT[i].x);
+    float b = (PT[i].y - PT[i - 1].y) / (PT[i].x - PT[i - 1].x);
+    return ((a < 0.0) == (b < 0.0)) ? sl : 0.0;
+}
+
+float cubica(float x) {
+    int n = NPT;
+    if (x < PT[0].x) return PT[0].y + (x - PT[0].x) * ((PT[1].y - PT[0].y) / (PT[1].x - PT[0].x));
+    if (x > PT[n - 1].x) return PT[n - 2].y + (x - PT[n - 2].x) * ((PT[n - 1].y - PT[n - 2].y) / (PT[n - 1].x - PT[n - 2].x));
+    int i = n - 1;
+    for (int k = 1; k < 5; k++) { if (k < n && PT[k].x > x) { i = k; break; } }
+    float si = inclinacao(i), sm = inclinacao(i - 1);
+    float x0 = PT[i - 1].x, x1 = PT[i].x, dx = x1 - x0, dy = PT[i].y - PT[i - 1].y;
+    float f0 = -2.0 * (si + 2.0 * sm) / dx + 6.0 * dy / (dx * dx);
+    float f1 = 2.0 * (2.0 * si + sm) / dx - 6.0 * dy / (dx * dx);
+    float d = (f1 - f0) / (6.0 * dx);
+    float c = (x1 * f0 - x0 * f1) / (2.0 * dx);
+    float b = (dy - c * (x1 * x1 - x0 * x0) - d * (x1 * x1 * x1 - x0 * x0 * x0)) / dx;
+    float a = PT[i - 1].y - b * x0 - c * x0 * x0 - d * x0 * x0 * x0;
+    return ((d * x + c) * x + b) * x + a;
+}
+
+vec3 cubica3(vec3 v) { return vec3(cubica(v.r), cubica(v.g), cubica(v.b)); }
+
+/** apply_lift_gamma_gain, perfil não-log: preto 0,05, branco 0,95; lift·0,5, gamma·0,5, gain/1,5. */
+vec3 liftGammaGain(vec3 v) {
+    float l = lift * 0.5, gm = gamma * 0.5, gn = gain / 1.5;
+    float bp = 0.05, wp = 0.95, mid = (wp - bp) / 2.0 + bp;
+    NPT = 3; PT[0] = l < 0.0 ? vec2(-l, 0.0) : vec2(0.0, l); PT[1] = vec2(wp); PT[2] = vec2(1.0);
+    v = cubica3(v);
+    NPT = 3; PT[0] = vec2(0.0); PT[1] = vec2(bp); PT[2] = gn < 0.0 ? vec2(1.0, 1.0 + gn) : vec2(1.0 - gn, 1.0);
+    v = cubica3(v);
+    NPT = 5; PT[0] = vec2(0.0); PT[1] = vec2(bp); PT[2] = vec2(mid - gm, mid); PT[3] = vec2(wp); PT[4] = vec2(1.0);
+    return cubica3(v);
+}
+
+/** A cor da roda: HSV com matiz 270° − ângulo (o plugin prende o ângulo em ±180°). */
+vec3 direcao(float ang) {
+    float h = mod(270.0 - clamp(ang, -180.0, 180.0), 360.0) / 60.0;
+    return clamp(abs(mod(h + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+}
+
+vec3 rodas(vec3 v) {
+    vec3 sombra = vec3(1.0) - 0.25 * shadowsMagnitude * shadowsMagnitude * direcao(shadowsAngle);
+    vec3 meio = 0.25 * midtonesMagnitude * midtonesMagnitude * direcao(midtonesAngle);
+    vec3 luz = vec3(1.0) + 0.63897 * highlightsMagnitude * highlightsMagnitude * direcao(highlightsAngle);
+    float L = dot(v, LUMA709);
+    float ws = min(1.0, (L - 1.0) * (L - 1.0));
+    float wm = max(0.0, 1.0 - (2.0 * L - 1.0) * (2.0 * L - 1.0));
+    float wh = min(1.0, L * L);
+    float t = ws + wm + wh;
+    return ((sombra * v + (1.0 - sombra)) * ws + (v + meio) * wm + v * luz * wh) / t;
+}
+
+vec3 saturar(vec3 v, float s) { return vec3(dot(v, LUMA709)) * (1.0 - s) + v * s; }
+
+// ---- O grão (apply_grain do plugin) ----
+// A força de cada filme (o float da tabela FUN_1800e7d00: 1,82 no 5207, medido; os que a tabela não traz repetem o
+// anterior — 8543/8553/8563, os P&B e o Polaroid a confirmar no AE).
+const float FATOR_GRAO[19] = float[19](1.82, 1.3, 1.3, 1.3, 1.3, 1.04, 1.19, 1.15, 1.15, 1.15, 1.15, 1.15, 1.15, 1.15,
+                                       0.9, 1.37, 0.96, 1.08, 1.54);
+
+/** Um nó da textura 1D da curva (256 nós, spline restrita pelos Grain_Pt em 0, ¼, ½, ¾, 1); fora dela, ZERO. */
+float noDaCurvaDoGrao(int i) {
+    if (i < 0 || i > 255) return 0.0;
+    NPT = 5;
+    PT[0] = vec2(0.0, grainPtY0); PT[1] = vec2(0.25, grainPtY1); PT[2] = vec2(0.5, grainPtY2);
+    PT[3] = vec2(0.75, grainPtY3); PT[4] = vec2(1.0, grainPtY4);
+    return cubica((float(i) + 0.5) / 256.0);
+}
+
+/** read_imagef com filtro linear, coordenada normalizada SEM o meio texel e borda zero: as pontas dão a metade. */
+float curvaDoGrao(float v) {
+    float u = v * 256.0 - 0.5;
+    float i0 = floor(u);
+    return mix(noDaCurvaDoGrao(int(i0)), noDaCurvaDoGrao(int(i0) + 1), u - i0);
+}
+
+/** O deslocamento do ladrilho: o plugin sorteia a cada render; aqui, um por quadro (a prévia parada não pisca). */
+ivec2 deslocamentoDoGrao(ivec2 tam) {
+    uint q = uint(max(floor(acTime / max(acFrameDuration, 1e-4) + 0.5), 0.0));
+    q = (q ^ 61u) ^ (q >> 16); q *= 9u; q ^= q >> 4; q *= 0x27d4eb2du; q ^= q >> 15;
+    return ivec2(int(q % uint(tam.x)), int((q / 65536u) % uint(tam.y)));
+}
+
+vec3 aplicarGrao(vec3 c) {
+    ivec2 tam = textureSize(grainMap, 0);
+    if (tam.x <= 1) return c;
+    ivec2 p = ivec2(acScreenNorm * acResolution);
+    vec3 gp = texelFetch(grainMap, (p + deslocamentoDoGrao(tam)) % tam, 0).rgb;
+    vec3 g = (saturar(gp, grainSaturation / 100.0) - 0.5) * (grainStrength / 100.0 * FATOR_GRAO[clamp(filmStock, 0, 18)]);
+    vec3 sig = vec3(curvaDoGrao(c.r), curvaDoGrao(c.g), curvaDoGrao(c.b));
+    float sy = min(min(sig.r, sig.g), sig.b) * 0.6;
+    sig -= sy;
+    vec3 yuv = rgbParaYuv(c);
+    yuv.x += dot(g, vec3(0.299, 0.587, 0.114)) * sy;
+    return yuvParaRgb(yuv) + sig * g;
+}
+
+// ---- As curvas (YRGB e RGB) ----
+// O plugin assa a curva num LUT 1D no host; a curva é a Hermite com a inclinação da spline restrita nos pontos de
+// dentro e a SECANTE nas pontas (medido: a ponta de Kruger da interpolate_contrained_cubic errava até 4 níveis).
+// Ponto com X < 0 = sem uso (o −1 do AE). Fora dos pontos: a reta da ponta.
+vec2 CP[10];
+float CS[10];
+int NCP;
+
+void pontoNaCurva(float x, float y) {
+    if (x < 0.0 || NCP >= 10) return;
+    int i = NCP;
+    while (i > 0 && CP[i - 1].x > x) { CP[i] = CP[i - 1]; i--; }
+    CP[i] = vec2(x, y);
+    NCP++;
+}
+
+/** Inclinações da curva montada em CP; false quando ela é a reta (nada a fazer). */
+bool prepararCurva() {
+    if (NCP < 2 || (NCP == 2 && CP[0] == vec2(0.0) && CP[1] == vec2(1.0))) return false;
+    int n = NCP - 1;
+    for (int i = 1; i < 9; i++) {
+        if (i >= n) break;
+        float a = (CP[i + 1].y - CP[i].y) / max(CP[i + 1].x - CP[i].x, 1e-6);
+        float b = (CP[i].y - CP[i - 1].y) / max(CP[i].x - CP[i - 1].x, 1e-6);
+        // 2 / (1/a + 1/b) do plugin, sem dividir por zero; sinais diferentes (ou um zero) = 0.
+        CS[i] = a * b > 0.0 ? 2.0 * a * b / (a + b) : 0.0;
+    }
+    CS[0] = (CP[1].y - CP[0].y) / max(CP[1].x - CP[0].x, 1e-6);
+    CS[n] = (CP[n].y - CP[n - 1].y) / max(CP[n].x - CP[n - 1].x, 1e-6);
+    return true;
+}
+
+float avaliarCurva(float v) {
+    int n = NCP - 1;
+    if (v < CP[0].x) return CP[0].y + (v - CP[0].x) * CS[0];
+    if (v > CP[n].x) return CP[n].y + (v - CP[n].x) * CS[n];
+    int i = n;
+    for (int k = 1; k < 9; k++) {
+        if (k >= n) break;
+        if (CP[k].x > v) { i = k; break; }
+    }
+    float x0 = CP[i - 1].x, h = max(CP[i].x - x0, 1e-6);
+    float t = (v - x0) / h;
+    return ((2.0 * t - 3.0) * t * t + 1.0) * CP[i - 1].y + ((t - 2.0) * t + 1.0) * t * h * CS[i - 1]
+         + (3.0 - 2.0 * t) * t * t * CP[i].y + (t - 1.0) * t * t * h * CS[i];
+}
+
+bool curvaYrgb() {
+    NCP = 0;
+    pontoNaCurva(yrgbPtX0, yrgbPtY0); pontoNaCurva(yrgbPtX1, yrgbPtY1); pontoNaCurva(yrgbPtX2, yrgbPtY2);
+    pontoNaCurva(yrgbPtX3, yrgbPtY3); pontoNaCurva(yrgbPtX4, yrgbPtY4); pontoNaCurva(yrgbPtX5, yrgbPtY5);
+    pontoNaCurva(yrgbPtX6, yrgbPtY6); pontoNaCurva(yrgbPtX7, yrgbPtY7); pontoNaCurva(yrgbPtX8, yrgbPtY8);
+    pontoNaCurva(yrgbPtX9, yrgbPtY9);
+    return prepararCurva();
+}
+
+bool curvaRed() {
+    NCP = 0;
+    pontoNaCurva(redPtX0, redPtY0); pontoNaCurva(redPtX1, redPtY1); pontoNaCurva(redPtX2, redPtY2);
+    pontoNaCurva(redPtX3, redPtY3); pontoNaCurva(redPtX4, redPtY4); pontoNaCurva(redPtX5, redPtY5);
+    pontoNaCurva(redPtX6, redPtY6); pontoNaCurva(redPtX7, redPtY7); pontoNaCurva(redPtX8, redPtY8);
+    pontoNaCurva(redPtX9, redPtY9);
+    return prepararCurva();
+}
+
+bool curvaGreen() {
+    NCP = 0;
+    pontoNaCurva(greenPtX0, greenPtY0); pontoNaCurva(greenPtX1, greenPtY1); pontoNaCurva(greenPtX2, greenPtY2);
+    pontoNaCurva(greenPtX3, greenPtY3); pontoNaCurva(greenPtX4, greenPtY4); pontoNaCurva(greenPtX5, greenPtY5);
+    pontoNaCurva(greenPtX6, greenPtY6); pontoNaCurva(greenPtX7, greenPtY7); pontoNaCurva(greenPtX8, greenPtY8);
+    pontoNaCurva(greenPtX9, greenPtY9);
+    return prepararCurva();
+}
+
+bool curvaBlue() {
+    NCP = 0;
+    pontoNaCurva(bluePtX0, bluePtY0); pontoNaCurva(bluePtX1, bluePtY1); pontoNaCurva(bluePtX2, bluePtY2);
+    pontoNaCurva(bluePtX3, bluePtY3); pontoNaCurva(bluePtX4, bluePtY4); pontoNaCurva(bluePtX5, bluePtY5);
+    pontoNaCurva(bluePtX6, bluePtY6); pontoNaCurva(bluePtX7, bluePtY7); pontoNaCurva(bluePtX8, bluePtY8);
+    pontoNaCurva(bluePtX9, bluePtY9);
+    return prepararCurva();
+}
+
+void main() {
+    vec4 fonte = texture(inputImg, acScreenNorm);
+    vec3 c = fonte.rgb;
+
+    if (cameraEnable) {
+        if (exposure != 0.0) c = clamp(l2s(s2l(clamp(c, 0.0, 1.0)) * exp2(exposure / 75.0)), 0.0, 1.0);
+        if (temperature != 0.0 || tint != 0.0) {
+            vec3 t = temperature >= 0.0 ? vec3(1.0 / 1200.0, -7.0 / 12000.0, -1.0 / 600.0) : vec3(1.0 / 750.0, -1.0 / 6000.0, -0.0015);
+            vec3 u = tint >= 0.0 ? vec3(0.0005, -0.001, 0.0005) : vec3(0.001, -0.0005, 0.001);
+            c = clamp(l2s(s2l(clamp(c, 0.0, 1.0)) * exp2(t * temperature + u * tint)), 0.0, 1.0);
+        }
+    }
+
+    if (grainEnable && grainStrength > 0.0) c = aplicarGrao(c);
+
+    if (filmEnable) {
+        vec3 yi = rgbParaYuv(c), yl = rgbParaYuv(lutDoFilme(c));
+        float yb = filmLuma / 100.0, ub = filmChroma / 100.0;
+        c = yuvParaRgb(vec3(mix(yi.x, yl.x, yb), mix(yi.yz, yl.yz, ub)));
+        if (filmStock >= 8 && filmStock <= 13) c = vec3(dot(c, LUMA709));
+    }
+
+    if (curvesEnable && curvaYrgb()) c = vec3(avaliarCurva(c.r), avaliarCurva(c.g), avaliarCurva(c.b));
+
+    if (wheelsEnable) {
+        if (lift != 0.0 || gamma != 0.0 || gain != 0.0) c = liftGammaGain(c);
+        if (shadowsMagnitude != 0.0 || midtonesMagnitude != 0.0 || highlightsMagnitude != 0.0) c = rodas(c);
+    }
+
+    if (curvesEnable) {
+        if (curvaRed()) c.r = avaliarCurva(c.r);
+        if (curvaGreen()) c.g = avaliarCurva(c.g);
+        if (curvaBlue()) c.b = avaliarCurva(c.b);
+    }
+
+    if (levelsEnable && (blackPoint != 0.0 || midPoint != 0.5 || whitePoint != 1.0)) {
+        NPT = 3; PT[0] = vec2(blackPoint, 0.0); PT[1] = vec2(midPoint, 0.5); PT[2] = vec2(whitePoint, 1.0);
+        c = cubica3(c);
+    }
+
+    float s = (filmEnable ? filmSaturation / 100.0 : 1.0) * (wheelsEnable ? wheelsSaturation / 100.0 : 1.0);
+    if (s != 1.0) c = saturar(c, s);
+
+    // Arredonda aqui: a conversão float → 8 bits da GPU erra o meio (ver o S_TextureLoops).
+    fragColor = vec4(floor(clamp(c, 0.0, 1.0) * 255.0 + 0.5) / 255.0, fonte.a);
+}
+
+    ]]></shader>
+</effect>

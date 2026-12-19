@@ -160,6 +160,8 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
 
         fun setAssetManager(assets: android.content.res.AssetManager) = nativeSetAssetManager(assets)
 
+        fun setOptionalAssetRoot(dir: java.io.File) = nativeSetOptionalAssetRoot(dir.absolutePath)
+
         fun usePipelineCache(cacheDir: java.io.File, version: Int) {
             val dir = java.io.File(cacheDir, "gpu-$version")
             cacheDir.listFiles { f -> f.isDirectory && f.name.startsWith("gpu-") && f != dir }?.forEach { it.deleteRecursively() }
@@ -175,6 +177,7 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
         @JvmStatic private external fun nativeShapeOutline(scene: ByteArray, t: Float, rounded: Boolean): String?
         @JvmStatic private external fun nativeSetPipelineDir(dir: String)
         @JvmStatic private external fun nativeSetAssetManager(assets: android.content.res.AssetManager)
+        @JvmStatic private external fun nativeSetOptionalAssetRoot(dir: String)
         @JvmStatic private external fun nativeDestroy(engine: Long)
         @JvmStatic private external fun nativeWorked(): Long
         fun worked(): Long = nativeWorked()

@@ -234,6 +234,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
 
     init {
         appContext?.assets?.let(NativeEngine::setAssetManager)
+        appContext?.filesDir?.let { NativeEngine.setOptionalAssetRoot(java.io.File(it, "packs")) }
         fonts?.let { library -> mediaScope.launch {
             library.revision.collect {
                 pendingScene.fontsChanged(); pictureRevision.update { it + 1 }; requestRender()

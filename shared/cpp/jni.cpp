@@ -66,6 +66,12 @@ JNIEXPORT void JNICALL JNI_FN(nativeSetAssetManager)(JNIEnv* env, jclass, jobjec
     am::SetAndroidAssetManager(AAssetManager_fromJava(env, gAssets));
 }
 
+JNIEXPORT void JNICALL JNI_FN(nativeSetOptionalAssetRoot)(JNIEnv* env, jclass, jstring dir) {
+    const char* chars = dir ? env->GetStringUTFChars(dir, nullptr) : nullptr;
+    am::SetOptionalAssetRoot(chars ? chars : "");
+    if (chars) env->ReleaseStringUTFChars(dir, chars);
+}
+
 JNIEXPORT jstring JNICALL JNI_FN(nativeVulkanDevice)(JNIEnv* env, jclass) {
     VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     VkInstance instance = VK_NULL_HANDLE;

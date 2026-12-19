@@ -29,6 +29,7 @@
 #include <GLES3/gl3.h>
 #include <EGL/egl.h>
 #include <android/log.h>
+#include <zlib.h>
 
 #include <algorithm>
 #include <cctype>
@@ -605,6 +606,20 @@ struct NovaFxState {
         std::vector<uint8_t> grayBuf;
         std::vector<int32_t> elemIdxBuf;
     } curvetracer;
+
+    struct FilmConvertState {
+        std::unordered_map<int, GLuint> lutTexs;
+        std::unordered_set<int> failedLuts;
+        std::unordered_map<std::string, nova_fx::filmconvert::GrainSig> grainSigs;
+        std::unordered_set<std::string> failedGrainSigs;
+        struct GrainTexEntry {
+            GLuint tex = 0;
+            uint64_t lastUsedSeq = 0;
+        };
+        std::unordered_map<std::string, GrainTexEntry> grainTexs;
+        uint64_t grainTexSeq = 0;
+        std::vector<double> grainWindow;
+    } filmconvert;
 };
 
 struct GlRunnerState {
@@ -623,6 +638,8 @@ struct GlRunnerState {
     GLint looksBlendStrengthLoc = -1;
     GLuint whiteFallbackTex = 0;
     GLuint transparentFallbackTex = 0;
+    GLuint blueKeyFallbackTex = 0;
+    GLuint blackFallbackTex = 0;
     GLuint noiseFallbackTex = 0;
     GLuint simplexFallbackTex = 0;
     GLuint lutFallback3DTex = 0;
@@ -1078,6 +1095,23 @@ void DestroyCurveTracerState(NovaFxState::CurveTracerState& ct, bool purgeProgra
     ct.progsOk = false;
 }
 
+void DestroyFilmConvertState(NovaFxState::FilmConvertState& fc, bool purgePrograms) {
+    if (!purgePrograms) return;
+    for (auto& kv : fc.lutTexs) {
+        if (kv.second != 0) glDeleteTextures(1, &kv.second);
+    }
+    fc.lutTexs.clear();
+    fc.failedLuts.clear();
+    for (auto& kv : fc.grainTexs) {
+        if (kv.second.tex != 0) glDeleteTextures(1, &kv.second.tex);
+    }
+    fc.grainTexs.clear();
+    fc.grainTexSeq = 0;
+    fc.grainSigs.clear();
+    fc.failedGrainSigs.clear();
+    fc.grainWindow.clear();
+}
+
 void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
     std::lock_guard<std::mutex> lock(st.mutex);
     for (auto it = st.pool.begin(); it != st.pool.end();) {
@@ -1169,6 +1203,7 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
     DestroySUltraGlowState(nf.sultraglow, purgePrograms);
     DestroyTraceryState(nf.tracery, purgePrograms);
     DestroyCurveTracerState(nf.curvetracer, purgePrograms);
+    DestroyFilmConvertState(nf.filmconvert, purgePrograms);
     glReleaseShaderCompiler();
 }
 
@@ -1217,6 +1252,8 @@ void DestroyStateResources(GlRunnerState& st) {
     if (st.looksBlendProg != 0) { glDeleteProgram(st.looksBlendProg); st.looksBlendProg = 0; }
     if (st.whiteFallbackTex != 0) { glDeleteTextures(1, &st.whiteFallbackTex); st.whiteFallbackTex = 0; }
     if (st.transparentFallbackTex != 0) { glDeleteTextures(1, &st.transparentFallbackTex); st.transparentFallbackTex = 0; }
+    if (st.blueKeyFallbackTex != 0) { glDeleteTextures(1, &st.blueKeyFallbackTex); st.blueKeyFallbackTex = 0; }
+    if (st.blackFallbackTex != 0) { glDeleteTextures(1, &st.blackFallbackTex); st.blackFallbackTex = 0; }
     if (st.noiseFallbackTex != 0) { glDeleteTextures(1, &st.noiseFallbackTex); st.noiseFallbackTex = 0; }
     if (st.simplexFallbackTex != 0) { glDeleteTextures(1, &st.simplexFallbackTex); st.simplexFallbackTex = 0; }
     if (st.lutFallback3DTex != 0) { glDeleteTextures(1, &st.lutFallback3DTex); st.lutFallback3DTex = 0; }
@@ -1262,6 +1299,7 @@ void DestroyStateResources(GlRunnerState& st) {
         DestroySUltraGlowState(nf.sultraglow, true);
         DestroyTraceryState(nf.tracery, true);
         DestroyCurveTracerState(nf.curvetracer, true);
+        DestroyFilmConvertState(nf.filmconvert, true);
     }
     glReleaseShaderCompiler();
 }
@@ -1507,6 +1545,27 @@ bool EnsureCommonResources(GlRunnerState& st) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, zeroPx);
+    }
+    if (!st.blueKeyFallbackTex) {
+        // VHS camcorder OSD chromakey background (25, 49, 229) so missing plates key out cleanly.
+        const uint8_t bluePx[4] = {25, 49, 229, 255};
+        glGenTextures(1, &st.blueKeyFallbackTex);
+        glBindTexture(GL_TEXTURE_2D, st.blueKeyFallbackTex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, bluePx);
+    }
+    if (!st.blackFallbackTex) {
+        const uint8_t blackPx[4] = {0, 0, 0, 255};
+        glGenTextures(1, &st.blackFallbackTex);
+        glBindTexture(GL_TEXTURE_2D, st.blackFallbackTex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, blackPx);
     }
     if (!st.noiseFallbackTex) {
         constexpr int kNoiseSize = 256;
@@ -1956,6 +2015,151 @@ GLuint GetOrCreateProcTex(GlRunnerState& st, GlXmlProcTexKind kind) {
         return tex;
     }
     return st.noiseFallbackTex;
+}
+
+std::mutex& OptionalAssetRootMutex() {
+    static std::mutex m;
+    return m;
+}
+
+std::string& OptionalAssetRootPath() {
+    static std::string p;
+    return p;
+}
+
+bool FileExistsRegular(const std::string& fullPath) {
+    struct stat sb{};
+    return stat(fullPath.c_str(), &sb) == 0 && S_ISREG(sb.st_mode);
+}
+
+GLuint GetOrLoadFilmConvertLutTex(NovaFxState::FilmConvertState& fc, int rawStock) {
+    const int stock = nova_fx::ClampI(rawStock, 0, nova_fx::filmconvert::kNumStocks - 1);
+    if (auto it = fc.lutTexs.find(stock); it != fc.lutTexs.end()) {
+        return it->second;
+    }
+    if (fc.failedLuts.find(stock) != fc.failedLuts.end()) {
+        return 0;
+    }
+    char pathBuf[64];
+    std::snprintf(pathBuf, sizeof(pathBuf), "filmconvert/lut/%02d.bin", stock + 1);
+    std::vector<uint8_t> bytes;
+    if (!ReadAssetBytes(pathBuf, bytes)) {
+        fc.failedLuts.insert(stock);
+        return 0;
+    }
+    int dim = 0;
+    size_t compLen = 0;
+    if (!nova_fx::filmconvert::ParseLutHeader(bytes.data(), bytes.size(), dim, compLen)) {
+        fc.failedLuts.insert(stock);
+        return 0;
+    }
+    const size_t rawLen = static_cast<size_t>(dim) * static_cast<size_t>(dim) * static_cast<size_t>(dim) * 6u;
+    std::vector<uint8_t> raw(rawLen);
+    z_stream zs{};
+    zs.next_in = const_cast<Bytef*>(bytes.data() + 16u);
+    zs.avail_in = static_cast<uInt>(compLen);
+    if (inflateInit(&zs) != Z_OK) {
+        fc.failedLuts.insert(stock);
+        return 0;
+    }
+    zs.next_out = raw.data();
+    zs.avail_out = static_cast<uInt>(rawLen);
+    const int zRet = inflate(&zs, Z_FINISH);
+    const uLong totalOut = zs.total_out;
+    inflateEnd(&zs);
+    if ((zRet != Z_STREAM_END && zRet != Z_OK) || static_cast<size_t>(totalOut) < rawLen) {
+        fc.failedLuts.insert(stock);
+        return 0;
+    }
+    std::vector<uint8_t> rgba;
+    if (!nova_fx::filmconvert::DecodeLutFromInflated(raw.data(), rawLen, dim, rgba)) {
+        fc.failedLuts.insert(stock);
+        return 0;
+    }
+    const GLuint tex = UploadRgba8Tex(
+        nova_fx::filmconvert::kLutTexW,
+        nova_fx::filmconvert::kLutTexH,
+        GL_NEAREST,
+        GL_CLAMP_TO_EDGE,
+        rgba.data());
+    if (tex == 0) {
+        fc.failedLuts.insert(stock);
+        return 0;
+    }
+    fc.lutTexs[stock] = tex;
+    return tex;
+}
+
+GLuint GetOrCreateFilmConvertGrainTex(
+    NovaFxState::FilmConvertState& fc,
+    float grainSize,
+    int rawStock,
+    int layerWidth) {
+    const int stock = nova_fx::ClampI(rawStock, 0, nova_fx::filmconvert::kNumStocks - 1);
+    const char* plate = nova_fx::filmconvert::PlateNameForStock(stock);
+    const int tileT = nova_fx::filmconvert::ComputeGrainTileT(grainSize, std::max(1, layerWidth));
+    const std::string key = std::string(plate) + "/" + std::to_string(tileT);
+    if (auto it = fc.grainTexs.find(key); it != fc.grainTexs.end()) {
+        it->second.lastUsedSeq = ++fc.grainTexSeq;
+        return it->second.tex;
+    }
+    auto sigIt = fc.grainSigs.find(plate);
+    if (sigIt == fc.grainSigs.end()) {
+        if (fc.failedGrainSigs.find(plate) != fc.failedGrainSigs.end()) {
+            return 0;
+        }
+        const std::string relPath = std::string("filmconvert/grao/") + plate + ".bin";
+        std::vector<uint8_t> bytes;
+        nova_fx::filmconvert::GrainSig parsed;
+        if (!ReadAssetBytes(relPath, bytes) ||
+            !nova_fx::filmconvert::ParseGrainSig(bytes.data(), bytes.size(), parsed)) {
+            fc.failedGrainSigs.insert(plate);
+            return 0;
+        }
+        sigIt = fc.grainSigs.emplace(plate, std::move(parsed)).first;
+    }
+    if (fc.grainWindow.empty()) {
+        fc.grainWindow = nova_fx::filmconvert::BuildGrainWindow();
+    }
+    int outW = 0;
+    int outH = 0;
+    std::vector<uint8_t> rgba;
+    if (!nova_fx::filmconvert::SynthesizeGrain(
+            sigIt->second,
+            tileT,
+            nova_fx::filmconvert::PlateSeedForStock(stock),
+            fc.grainWindow,
+            outW,
+            outH,
+            rgba)) {
+        return 0;
+    }
+    constexpr size_t kMaxGrainTexs = 4u;
+    while (fc.grainTexs.size() >= kMaxGrainTexs) {
+        auto victim = fc.grainTexs.end();
+        uint64_t bestSeq = UINT64_MAX;
+        for (auto it = fc.grainTexs.begin(); it != fc.grainTexs.end(); ++it) {
+            if (it->second.lastUsedSeq < bestSeq) {
+                bestSeq = it->second.lastUsedSeq;
+                victim = it;
+            }
+        }
+        if (victim == fc.grainTexs.end()) break;
+        if (victim->second.tex != 0) glDeleteTextures(1, &victim->second.tex);
+        fc.grainTexs.erase(victim);
+    }
+    const GLuint tex = UploadRgba8Tex(outW, outH, GL_NEAREST, GL_REPEAT, rgba.data());
+    if (tex == 0) return 0;
+    fc.grainTexs[key] = NovaFxState::FilmConvertState::GrainTexEntry{tex, ++fc.grainTexSeq};
+    return tex;
+}
+
+bool IsOsdBlueKeyVideoTex(const GlXmlTexture& t) {
+    if (t.id == "osdImg") return true;
+    for (const std::string& f : t.imageFiles) {
+        if (f.find("overlay_") != std::string::npos) return true;
+    }
+    return false;
 }
 
 bool IsSafeAssetRelPath(const std::string& relPath) {
@@ -3400,9 +3604,22 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                     def->needsSrcRaw = true;
                 } else if (std::strcmp(src, "colorista-key") == 0) {
                     tex.srcKind = GlXmlTexSrc::ColoristaKey;
+                } else if (std::strcmp(src, "filmconvert-lut") == 0) {
+                    tex.srcKind = GlXmlTexSrc::FilmConvertLut;
+                } else if (std::strcmp(src, "filmconvert-grain") == 0) {
+                    tex.srcKind = GlXmlTexSrc::FilmConvertGrain;
                 } else if (std::strcmp(src, "video") == 0) {
                     tex.srcKind = GlXmlTexSrc::Video;
-                    def->needsSrcRaw = true;
+                    const char* filesAttr = c->attr("files");
+                    if (filesAttr && *filesAttr) {
+                        for (const std::string& tok : SplitDelim(filesAttr, '|')) {
+                            const std::string trimmed = TrimStr(tok.c_str(), tok.size());
+                            if (!trimmed.empty()) tex.imageFiles.push_back(trimmed);
+                        }
+                    }
+                    if (const char* fromAttr = c->attr("from"); fromAttr && *fromAttr) {
+                        tex.selectorParam = fromAttr;
+                    }
                 } else {
                     tex.srcKind = GlXmlTexSrc::Custom;
                     def->needsSrcRaw = true;
@@ -10487,6 +10704,71 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 fallbackTexIds[t.id] = st.lutFallback3DTex;
                 continue;
             }
+            if (t.srcKind == GlXmlTexSrc::FilmConvertLut) {
+                const auto enIt = scalarValues.find("filmEnable");
+                const bool filmEnabled = (enIt == scalarValues.end()) ? true : (enIt->second > 0.5f);
+                GLuint lutTex = 0;
+                if (filmEnabled) {
+                    int stock = 0;
+                    const auto stIt = scalarValues.find("filmStock");
+                    if (stIt != scalarValues.end() && std::isfinite(stIt->second)) {
+                        stock = static_cast<int>(std::lround(stIt->second));
+                    }
+                    lutTex = GetOrLoadFilmConvertLutTex(st.novafx.filmconvert, stock);
+                }
+                fallbackTexIds[t.id] = (lutTex != 0) ? lutTex : st.transparentFallbackTex;
+                continue;
+            }
+            if (t.srcKind == GlXmlTexSrc::FilmConvertGrain) {
+                const auto enIt = scalarValues.find("grainEnable");
+                const bool grainEnabled = (enIt == scalarValues.end()) ? true : (enIt->second > 0.5f);
+                const auto strIt = scalarValues.find("grainStrength");
+                const float grainStrength = (strIt != scalarValues.end() && std::isfinite(strIt->second))
+                    ? strIt->second : 100.0f;
+                GLuint grainTex = 0;
+                if (grainEnabled && grainStrength > 0.0f) {
+                    int stock = 0;
+                    const auto stIt = scalarValues.find("filmStock");
+                    if (stIt != scalarValues.end() && std::isfinite(stIt->second)) {
+                        stock = static_cast<int>(std::lround(stIt->second));
+                    }
+                    float grainSize = 0.7f;
+                    const auto szIt = scalarValues.find("grainSize");
+                    if (szIt != scalarValues.end() && std::isfinite(szIt->second)) {
+                        grainSize = szIt->second;
+                    }
+                    grainTex = GetOrCreateFilmConvertGrainTex(
+                        st.novafx.filmconvert, grainSize, stock, baseW);
+                }
+                fallbackTexIds[t.id] = (grainTex != 0) ? grainTex : st.transparentFallbackTex;
+                continue;
+            }
+            if (t.srcKind == GlXmlTexSrc::Video) {
+                // Optional on-demand video plates (e.g. vhs/overlay_*.mp4, vhs/glitch_*.mp4).
+                // Selector value 0 = None; values 1..N index imageFiles[0..N-1].
+                const GLuint neutralTex = IsOsdBlueKeyVideoTex(t)
+                    ? st.blueKeyFallbackTex : st.blackFallbackTex;
+                std::string resolvedPath;
+                if (!t.imageFiles.empty()) {
+                    int rawIdx = 0;
+                    if (!t.selectorParam.empty()) {
+                        const auto selIt = scalarValues.find(t.selectorParam);
+                        if (selIt != scalarValues.end() && std::isfinite(selIt->second)) {
+                            rawIdx = static_cast<int>(std::lround(selIt->second));
+                        }
+                    }
+                    if (rawIdx >= 1) {
+                        const size_t fileIdx = static_cast<size_t>(
+                            std::clamp(rawIdx - 1, 0, static_cast<int>(t.imageFiles.size()) - 1));
+                        resolvedPath = ResolveOptionalAssetPath(t.imageFiles[fileIdx]);
+                    }
+                }
+                // Bind neutral fallback when absent or until a video-plate frame decoder provides frames
+                // (blue-key for OSD overlays so chromakey yields alpha=0, black for glitch plates).
+                (void)resolvedPath;
+                fallbackTexIds[t.id] = neutralTex;
+                continue;
+            }
             if (t.srcKind == GlXmlTexSrc::Image) {
                 GLuint texId = 0;
                 if (!t.imageFiles.empty()) {
@@ -10539,7 +10821,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 }
             }
             if (t.srcKind == GlXmlTexSrc::Original || t.srcKind == GlXmlTexSrc::Layer ||
-                t.srcKind == GlXmlTexSrc::Video || t.srcKind == GlXmlTexSrc::ColoristaRegions ||
+                t.srcKind == GlXmlTexSrc::ColoristaRegions ||
                 t.srcKind == GlXmlTexSrc::Custom) {
                 fallbackTexIds[t.id] = srcRawBuf ? srcRawBuf->tex : st.transparentFallbackTex;
                 continue;
@@ -11583,6 +11865,26 @@ void DestroyGlXmlContextResources() {
     if (removed) {
         DestroyStateResources(*removed);
     }
+}
+
+void SetOptionalAssetRoot(const std::string& dir) {
+    std::lock_guard<std::mutex> lock(OptionalAssetRootMutex());
+    std::string clean = dir;
+    while (!clean.empty() && clean.back() == '/') clean.pop_back();
+    OptionalAssetRootPath() = std::move(clean);
+}
+
+std::string ResolveOptionalAssetPath(const std::string& relPath) {
+    if (!IsSafeAssetRelPath(relPath)) return {};
+    std::string root;
+    {
+        std::lock_guard<std::mutex> lock(OptionalAssetRootMutex());
+        root = OptionalAssetRootPath();
+    }
+    if (root.empty()) return {};
+    const std::string candidate = root + "/" + relPath;
+    if (FileExistsRegular(candidate)) return candidate;
+    return {};
 }
 
 void SetXmlFxError(const std::string& msg) {

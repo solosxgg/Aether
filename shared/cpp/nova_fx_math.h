@@ -2984,5 +2984,561 @@ inline Faixas BuildFaixas(
 
 }  // namespace curvetracer
 
+// ============================================================================
+// FilmConvert Nitrate (FCLT 3D LUT + FCGS FFT grain synthesis)
+// Mirrors Nova's GraoDoFilmConvert (Lli5 / Lni5 / Lk55#24 / Lh54#g0)
+// ============================================================================
+namespace filmconvert {
+
+constexpr int kNumStocks = 19;
+constexpr int kLutDim = 64;
+constexpr int kLutTexW = 1024;
+constexpr int kLutTexH = 512;
+constexpr int kGrainGrid = 64;
+constexpr int kGrainWindowLen = 513;
+
+inline const char* PlateNameForStock(int stock) {
+    static constexpr const char* kPlates[kNumStocks] = {
+        "176ed792",  // 0: KD 5207 Vis3
+        "06fa31de",  // 1: KD 5213 Vis3
+        "a47111b4",  // 2: FJ 8543 VD
+        "735c5075",  // 3: FJ 8553 ET
+        "a47111b4",  // 4: FJ 8563 RL
+        "4d551d36",  // 5: FJ Ast 100
+        "4f67bfe1",  // 6: FJ Prov 100
+        "4f67bfe1",  // 7: FJ Velv 100
+        "176ed792",  // 8: FJ Neo
+        "176ed792",  // 9: IL D400
+        "176ed792",  // 10: IL D3200
+        "176ed792",  // 11: IL FN FP
+        "176ed792",  // 12: KD TMx 100
+        "176ed792",  // 13: KD TrX 400
+        "a0622ea8",  // 14: FJ H400 Pro
+        "dcb9df0b",  // 15: FJ H160s Pro
+        "bea3e890",  // 16: FJ SuperX 400
+        "5c248a16",  // 17: KD P400 Ptra
+        "5c248a16",  // 18: Plrd 600
+    };
+    const int idx = ClampI(stock, 0, kNumStocks - 1);
+    return kPlates[idx];
+}
+
+inline uint64_t PlateSeedForStock(int stock) {
+    static constexpr uint64_t kSeeds[kNumStocks] = {
+        0x176ed792ULL, 0x06fa31deULL, 0xa47111b4ULL, 0x735c5075ULL, 0xa47111b4ULL,
+        0x4d551d36ULL, 0x4f67bfe1ULL, 0x4f67bfe1ULL, 0x176ed792ULL, 0x176ed792ULL,
+        0x176ed792ULL, 0x176ed792ULL, 0x176ed792ULL, 0x176ed792ULL, 0xa0622ea8ULL,
+        0xdcb9df0bULL, 0xbea3e890ULL, 0x5c248a16ULL, 0x5c248a16ULL,
+    };
+    return kSeeds[ClampI(stock, 0, kNumStocks - 1)];
+}
+
+inline uint32_t ReadLeU32(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8u) |
+           (static_cast<uint32_t>(p[2]) << 16u) |
+           (static_cast<uint32_t>(p[3]) << 24u);
+}
+
+inline int16_t ReadLeI16(const uint8_t* p) {
+    const uint16_t u = static_cast<uint16_t>(
+        static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8u));
+    return static_cast<int16_t>(u);
+}
+
+inline float HalfToFloat(uint16_t h) {
+    const uint32_t sign = (static_cast<uint32_t>(h) >> 15u) & 1u;
+    const uint32_t exp = (static_cast<uint32_t>(h) >> 10u) & 0x1fu;
+    const uint32_t mant = static_cast<uint32_t>(h) & 0x3ffu;
+    float val = 0.0f;
+    if (exp == 0u) {
+        val = (static_cast<float>(mant) / 1024.0f) * 6.103515625e-5f;
+    } else if (exp == 31u) {
+        val = (mant == 0u) ? INFINITY : NAN;
+    } else {
+        const float m = 1.0f + static_cast<float>(mant) / 1024.0f;
+        val = std::ldexp(m, static_cast<int>(exp) - 15);
+    }
+    return (sign != 0u) ? -val : val;
+}
+
+inline bool ParseLutHeader(const uint8_t* data, size_t size, int& outDim, size_t& outCompLen) {
+    if (!data || size <= 16u) return false;
+    if (data[0] != 'F' || data[1] != 'C' || data[2] != 'L' || data[3] != 'T') return false;
+    const uint32_t ver = ReadLeU32(data + 4);
+    const uint32_t dim = ReadLeU32(data + 8);
+    const uint32_t compLen = ReadLeU32(data + 12);
+    if (ver != 1u || dim != static_cast<uint32_t>(kLutDim)) return false;
+    if (compLen == 0u || static_cast<size_t>(compLen) > size - 16u) return false;
+    outDim = static_cast<int>(dim);
+    outCompLen = static_cast<size_t>(compLen);
+    return true;
+}
+
+inline bool DecodeLutFromInflated(
+    const uint8_t* raw,
+    size_t rawLen,
+    int dim,
+    std::vector<uint8_t>& outRgba) {
+    if (!raw || dim != kLutDim) return false;
+    const size_t n = static_cast<size_t>(dim);
+    const size_t count = n * n * n * 3u;
+    if (rawLen < count * 2u) return false;
+
+    std::vector<int32_t> vals(count);
+    for (size_t i = 0; i < count; ++i) {
+        vals[i] = static_cast<int32_t>(ReadLeI16(raw + i * 2u));
+    }
+
+    const size_t row = n * 3u;
+    const size_t slice = n * row;
+    for (size_t z = 0; z < n; ++z) {
+        for (size_t y = 0; y < n; ++y) {
+            const size_t base = z * slice + y * row;
+            for (size_t x = 1; x < n; ++x) {
+                for (size_t c = 0; c < 3u; ++c) {
+                    const size_t idx = base + x * 3u + c;
+                    vals[idx] += vals[idx - 3u];
+                }
+            }
+        }
+    }
+    for (size_t z = 0; z < n; ++z) {
+        const size_t zBase = z * slice;
+        for (size_t y = 1; y < n; ++y) {
+            const size_t base = zBase + y * row;
+            for (size_t k = 0; k < row; ++k) {
+                const size_t idx = base + k;
+                vals[idx] += vals[idx - row];
+            }
+        }
+    }
+    for (size_t z = 1; z < n; ++z) {
+        const size_t base = z * slice;
+        for (size_t k = 0; k < slice; ++k) {
+            const size_t idx = base + k;
+            vals[idx] += vals[idx - slice];
+        }
+    }
+
+    outRgba.assign(static_cast<size_t>(kLutTexW) * static_cast<size_t>(kLutTexH) * 4u, 255u);
+    for (size_t b = 0; b < n; ++b) {
+        const size_t bx = (b % 8u) * n;
+        const size_t by = (b / 8u) * n;
+        for (size_t g = 0; g < n; ++g) {
+            const size_t rowOff = (by + g) * static_cast<size_t>(kLutTexW);
+            for (size_t r = 0; r < n; ++r) {
+                const size_t srcOff = (b * n + g) * row + r * 3u;
+                const size_t dstHi = (rowOff + bx + r) * 4u;
+                const size_t dstLo = (rowOff + bx + r + 512u) * 4u;
+                for (size_t c = 0; c < 3u; ++c) {
+                    const int v = ClampI(vals[srcOff + c], 0, 65535);
+                    outRgba[dstHi + c] = static_cast<uint8_t>((v >> 8) & 0xff);
+                    outRgba[dstLo + c] = static_cast<uint8_t>(v & 0xff);
+                }
+                outRgba[dstHi + 3u] = 255u;
+                outRgba[dstLo + 3u] = 255u;
+            }
+        }
+    }
+    return true;
+}
+
+struct GrainSig {
+    int srcW = 0;
+    int srcH = 0;
+    int m = 0;
+    std::vector<float> mats;
+};
+
+inline bool ParseGrainSig(const uint8_t* data, size_t size, GrainSig& out) {
+    if (!data || size < 20u) return false;
+    if (data[0] != 'F' || data[1] != 'C' || data[2] != 'G' || data[3] != 'S') return false;
+    const uint32_t ver = ReadLeU32(data + 4);
+    const uint32_t srcW = ReadLeU32(data + 8);
+    const uint32_t srcH = ReadLeU32(data + 12);
+    const uint32_t m = ReadLeU32(data + 16);
+    if (ver != 1u || srcW == 0u || srcH == 0u || m != static_cast<uint32_t>(kGrainGrid)) return false;
+    const size_t count = static_cast<size_t>(m) * static_cast<size_t>(m) * 9u;
+    if (size < 20u + count * 2u) return false;
+
+    out.srcW = static_cast<int>(srcW);
+    out.srcH = static_cast<int>(srcH);
+    out.m = static_cast<int>(m);
+    out.mats.resize(count);
+    for (size_t i = 0; i < count; ++i) {
+        const uint16_t bits = static_cast<uint16_t>(
+            static_cast<uint16_t>(data[20u + i * 2u]) |
+            (static_cast<uint16_t>(data[20u + i * 2u + 1u]) << 8u));
+        out.mats[i] = HalfToFloat(bits);
+    }
+    return true;
+}
+
+inline double SignedFreq(int idx, int n) {
+    const int half = (n + 1) / 2;
+    const int k = (idx < half) ? idx : (idx - n);
+    return static_cast<double>(k) / static_cast<double>(n);
+}
+
+inline double Lanczos4Kernel(double x) {
+    const double ax = std::abs(x);
+    if (ax >= 4.0) return 0.0;
+    if (ax < 1e-9) return 1.0;
+    const double px = ax * 3.14159265358979323846;
+    return (4.0 * std::sin(px) * std::sin(px * 0.25)) / (px * px);
+}
+
+inline std::vector<double> BuildGrainWindow() {
+    constexpr double kPi2 = 6.28318530717958647692;
+    std::vector<double> table(static_cast<size_t>(kGrainWindowLen), 0.0);
+    for (int fIdx = 0; fIdx < kGrainWindowLen; ++fIdx) {
+        const double freq = (static_cast<double>(fIdx) * 0.5) / 512.0;
+        double acc = 0.0;
+        for (int p = 0; p < 64; ++p) {
+            const double phase = (static_cast<double>(p) + 0.5) / 64.0;
+            double w[8]{};
+            double wSum = 0.0;
+            for (int k = 0; k < 8; ++k) {
+                const double x = static_cast<double>(k - 3) - phase;
+                const double wk = Lanczos4Kernel(x);
+                w[k] = wk;
+                wSum += wk;
+            }
+            double re = 0.0;
+            double im = 0.0;
+            for (int k = 0; k < 8; ++k) {
+                const double x = static_cast<double>(k - 3) - phase;
+                const double wn = w[k] / wSum;
+                const double ang = kPi2 * freq * x;
+                re += wn * std::cos(ang);
+                im -= wn * std::sin(ang);
+            }
+            acc += re * re + im * im;
+        }
+        table[static_cast<size_t>(fIdx)] = acc / 64.0;
+    }
+    return table;
+}
+
+inline void Fft1D(std::vector<double>& re, std::vector<double>& im, int n, bool inverse) {
+    int j = 0;
+    for (int i = 1; i < n; ++i) {
+        int bit = n >> 1;
+        while ((j & bit) != 0) {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if (i < j) {
+            std::swap(re[static_cast<size_t>(i)], re[static_cast<size_t>(j)]);
+            std::swap(im[static_cast<size_t>(i)], im[static_cast<size_t>(j)]);
+        }
+    }
+    constexpr double kTwoPi = 6.28318530717958647692;
+    for (int len = 2; len <= n; len <<= 1) {
+        const double ang = (kTwoPi / static_cast<double>(len)) * (inverse ? 1.0 : -1.0);
+        const double wLenCos = std::cos(ang);
+        const double wLenSin = std::sin(ang);
+        const int half = len >> 1;
+        for (int start = 0; start < n; start += len) {
+            double wr = 1.0;
+            double wi = 0.0;
+            for (int k = 0; k < half; ++k) {
+                const size_t i0 = static_cast<size_t>(start + k);
+                const size_t i1 = static_cast<size_t>(start + k + half);
+                const double ur = re[i0];
+                const double ui = im[i0];
+                const double vr = re[i1] * wr - im[i1] * wi;
+                const double vi = re[i1] * wi + im[i1] * wr;
+                re[i0] = ur + vr;
+                im[i0] = ui + vi;
+                re[i1] = ur - vr;
+                im[i1] = ui - vi;
+                const double nextWr = wr * wLenCos - wi * wLenSin;
+                wi = wr * wLenSin + wi * wLenCos;
+                wr = nextWr;
+            }
+        }
+    }
+    if (inverse) {
+        const double invN = 1.0 / static_cast<double>(n);
+        for (int i = 0; i < n; ++i) {
+            re[static_cast<size_t>(i)] *= invN;
+            im[static_cast<size_t>(i)] *= invN;
+        }
+    }
+}
+
+inline void Fft2D(std::vector<double>& re, std::vector<double>& im, int nx, int ny, bool inverse) {
+    const size_t tmpSz = static_cast<size_t>(std::max(nx, ny));
+    std::vector<double> tmpRe(tmpSz);
+    std::vector<double> tmpIm(tmpSz);
+    for (int y = 0; y < ny; ++y) {
+        const size_t off = static_cast<size_t>(y) * static_cast<size_t>(nx);
+        for (int x = 0; x < nx; ++x) {
+            tmpRe[static_cast<size_t>(x)] = re[off + static_cast<size_t>(x)];
+            tmpIm[static_cast<size_t>(x)] = im[off + static_cast<size_t>(x)];
+        }
+        Fft1D(tmpRe, tmpIm, nx, inverse);
+        for (int x = 0; x < nx; ++x) {
+            re[off + static_cast<size_t>(x)] = tmpRe[static_cast<size_t>(x)];
+            im[off + static_cast<size_t>(x)] = tmpIm[static_cast<size_t>(x)];
+        }
+    }
+    for (int x = 0; x < nx; ++x) {
+        for (int y = 0; y < ny; ++y) {
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(nx) + static_cast<size_t>(x);
+            tmpRe[static_cast<size_t>(y)] = re[idx];
+            tmpIm[static_cast<size_t>(y)] = im[idx];
+        }
+        Fft1D(tmpRe, tmpIm, ny, inverse);
+        for (int y = 0; y < ny; ++y) {
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(nx) + static_cast<size_t>(x);
+            re[idx] = tmpRe[static_cast<size_t>(y)];
+            im[idx] = tmpIm[static_cast<size_t>(y)];
+        }
+    }
+}
+
+inline std::vector<double> BuildResampleMatrix(double scale, int m, const std::vector<double>& window) {
+    const size_t ms = static_cast<size_t>(m);
+    std::vector<double> mat(static_cast<size_t>(kGrainGrid) * ms, 0.0);
+    const int kMax = static_cast<int>(0.5 / scale) + 2;
+    const size_t winMax = window.size() - 1u;
+    for (int f = 0; f < kGrainGrid; ++f) {
+        const double ff = SignedFreq(f, kGrainGrid);
+        for (int k = -kMax; k <= kMax; ++k) {
+            const double u = (ff + static_cast<double>(k)) * scale;
+            const double au = std::abs(u);
+            if (au > 0.5) continue;
+            const double pos = (au / 0.5) * static_cast<double>(winMax);
+            const size_t i0 = std::min(static_cast<size_t>(std::floor(pos)), winMax - 1u);
+            const double frac = pos - static_cast<double>(i0);
+            const double w = (1.0 - frac) * window[i0] + frac * window[i0 + 1u];
+            if (w == 0.0) continue;
+            double wrapped = std::fmod(u, 1.0);
+            if (wrapped < 0.0) wrapped += 1.0;
+            const double idxF = wrapped * static_cast<double>(m);
+            const int iFloor = static_cast<int>(std::floor(idxF));
+            const double t = idxF - static_cast<double>(iFloor);
+            const int c0 = ((iFloor % m) + m) % m;
+            const int c1 = (c0 + 1) % m;
+            const size_t rowOff = static_cast<size_t>(f) * ms;
+            mat[rowOff + static_cast<size_t>(c0)] += (1.0 - t) * w;
+            mat[rowOff + static_cast<size_t>(c1)] += t * w;
+        }
+    }
+    return mat;
+}
+
+class JavaRandom {
+public:
+    explicit JavaRandom(uint64_t seed)
+        : state_((seed ^ 0x5DEECE66DULL) & ((1ULL << 48u) - 1ULL)) {}
+
+    double nextGaussian() {
+        if (hasNext_) {
+            hasNext_ = false;
+            return nextVal_;
+        }
+        double v1 = 0.0;
+        double v2 = 0.0;
+        double s = 0.0;
+        do {
+            v1 = 2.0 * nextDouble() - 1.0;
+            v2 = 2.0 * nextDouble() - 1.0;
+            s = v1 * v1 + v2 * v2;
+        } while (s >= 1.0 || s == 0.0);
+        const double mult = std::sqrt(-2.0 * std::log(s) / s);
+        nextVal_ = v2 * mult;
+        hasNext_ = true;
+        return v1 * mult;
+    }
+
+private:
+    uint32_t nextBits(int bits) {
+        state_ = (state_ * 0x5DEECE66DULL + 0xBULL) & ((1ULL << 48u) - 1ULL);
+        return static_cast<uint32_t>(state_ >> static_cast<unsigned>(48 - bits));
+    }
+
+    double nextDouble() {
+        const uint64_t hi = static_cast<uint64_t>(nextBits(26)) << 27u;
+        const uint64_t lo = static_cast<uint64_t>(nextBits(27));
+        return static_cast<double>(hi + lo) / static_cast<double>(1ULL << 53u);
+    }
+
+    uint64_t state_;
+    double nextVal_ = 0.0;
+    bool hasNext_ = false;
+};
+
+inline int ComputeGrainTileT(float grainSize, int layerWidth) {
+    const float s = std::max(grainSize * 0.75f, 0.5f);
+    return std::max(16, static_cast<int>(static_cast<float>(layerWidth) * s));
+}
+
+inline bool SynthesizeGrain(
+    const GrainSig& sig,
+    int tileT,
+    uint64_t seed,
+    const std::vector<double>& window,
+    int& outW,
+    int& outH,
+    std::vector<uint8_t>& outRgba) {
+    if (sig.m != kGrainGrid || sig.srcW <= 0 || sig.srcH <= 0 ||
+        sig.mats.size() < static_cast<size_t>(kGrainGrid * kGrainGrid * 9) ||
+        window.size() != static_cast<size_t>(kGrainWindowLen)) {
+        return false;
+    }
+    const int m = sig.m;
+    const size_t ms = static_cast<size_t>(m);
+    const float aspect = static_cast<float>(sig.srcW) / static_cast<float>(sig.srcH);
+    const int tileT2 = std::max(8, static_cast<int>(std::rint(static_cast<double>(static_cast<float>(tileT) / aspect))));
+    const double sx = static_cast<double>(tileT) / static_cast<double>(sig.srcW);
+    const double sy = static_cast<double>(tileT2) / static_cast<double>(sig.srcH);
+
+    const std::vector<double> wy = BuildResampleMatrix(sy, m, window);
+    const std::vector<double> wx = BuildResampleMatrix(sx, m, window);
+
+    // Separable resample of 3x3 spectral covariance grid: tmp[fy][fx][9]
+    std::vector<double> tmp(static_cast<size_t>(kGrainGrid) * ms * 9u, 0.0);
+    for (int fy = 0; fy < kGrainGrid; ++fy) {
+        const size_t wyRow = static_cast<size_t>(fy) * ms;
+        const size_t dstRow = static_cast<size_t>(fy) * ms * 9u;
+        for (int ky = 0; ky < m; ++ky) {
+            const double w = wy[wyRow + static_cast<size_t>(ky)];
+            if (w == 0.0) continue;
+            const size_t srcRow = static_cast<size_t>(ky) * ms * 9u;
+            const size_t len = ms * 9u;
+            for (size_t i = 0; i < len; ++i) {
+                tmp[dstRow + i] += static_cast<double>(sig.mats[srcRow + i]) * w;
+            }
+        }
+    }
+
+    std::vector<float> spec(static_cast<size_t>(kGrainGrid * kGrainGrid * 9), 0.0f);
+    double acc9[9]{};
+    const double sxy = sx * sy;
+    for (int fy = 0; fy < kGrainGrid; ++fy) {
+        const size_t tmpRow = static_cast<size_t>(fy) * ms * 9u;
+        for (int fx = 0; fx < kGrainGrid; ++fx) {
+            for (int c = 0; c < 9; ++c) acc9[c] = 0.0;
+            const size_t wxRow = static_cast<size_t>(fx) * ms;
+            for (int kx = 0; kx < m; ++kx) {
+                const double w = wx[wxRow + static_cast<size_t>(kx)];
+                if (w == 0.0) continue;
+                const size_t srcOff = tmpRow + static_cast<size_t>(kx) * 9u;
+                for (int c = 0; c < 9; ++c) acc9[c] += tmp[srcOff + static_cast<size_t>(c)] * w;
+            }
+            const size_t dstOff = static_cast<size_t>((fy * kGrainGrid + fx) * 9);
+            for (int c = 0; c < 9; ++c) {
+                spec[dstOff + static_cast<size_t>(c)] = static_cast<float>(acc9[c] * sxy);
+            }
+        }
+    }
+
+    int w = 16;
+    while (w < tileT) w <<= 1;
+    w = std::min(1024, w);
+    int h = 16;
+    while (h < tileT2) h <<= 1;
+    h = std::min(1024, h);
+    outW = w;
+    outH = h;
+
+    const size_t nPx = static_cast<size_t>(w) * static_cast<size_t>(h);
+    std::array<std::vector<double>, 3> re;
+    std::array<std::vector<double>, 3> im;
+    JavaRandom rng(seed);
+    for (size_t c = 0; c < 3u; ++c) {
+        re[c].resize(nPx);
+        im[c].assign(nPx, 0.0);
+        for (size_t i = 0; i < nPx; ++i) {
+            re[c][i] = rng.nextGaussian();
+        }
+    }
+    for (size_t c = 0; c < 3u; ++c) {
+        Fft2D(re[c], im[c], w, h, false);
+    }
+
+    double s9[9]{};
+    for (int y = 0; y < h; ++y) {
+        double fy = SignedFreq(y, h);
+        fy = std::fmod(fy, 1.0);
+        if (fy < 0.0) fy += 1.0;
+        fy *= static_cast<double>(kGrainGrid);
+        const int iy = static_cast<int>(std::floor(fy));
+        const double ty = fy - static_cast<double>(iy);
+        for (int x = 0; x < w; ++x) {
+            double fx = SignedFreq(x, w);
+            fx = std::fmod(fx, 1.0);
+            if (fx < 0.0) fx += 1.0;
+            fx *= static_cast<double>(kGrainGrid);
+            const int ix = static_cast<int>(std::floor(fx));
+            const double tx = fx - static_cast<double>(ix);
+
+            for (int c = 0; c < 9; ++c) s9[c] = 0.0;
+            for (int dy = 0; dy < 2; ++dy) {
+                const double wyB = (dy == 0) ? (1.0 - ty) : ty;
+                const int syIdx = ((iy + dy) % kGrainGrid + kGrainGrid) % kGrainGrid;
+                for (int dx = 0; dx < 2; ++dx) {
+                    const double wxB = (dx == 0) ? (1.0 - tx) : tx;
+                    const double bw = wyB * wxB;
+                    const int sxIdx = ((ix + dx) % kGrainGrid + kGrainGrid) % kGrainGrid;
+                    const size_t sOff = static_cast<size_t>((syIdx * kGrainGrid + sxIdx) * 9);
+                    for (int c = 0; c < 9; ++c) {
+                        s9[c] += static_cast<double>(spec[sOff + static_cast<size_t>(c)]) * bw;
+                    }
+                }
+            }
+
+            // 3x3 Hermitian Cholesky: S = L * L^H
+            const double l00 = std::sqrt(std::max(s9[0], 1e-9));
+            const double l10r = s9[3] / l00;
+            const double l10i = -s9[4] / l00;
+            const double l11 = std::sqrt(std::max(s9[1] - (l10r * l10r + l10i * l10i), 1e-9));
+            const double l20r = s9[5] / l00;
+            const double l20i = -s9[6] / l00;
+            const double l21r = (s9[7] - (l20r * l10r + l20i * l10i)) / l11;
+            const double l21i = (-s9[8] - (l20i * l10r - l20r * l10i)) / l11;
+            const double d2 = s9[2] - (l20r * l20r + l20i * l20i) - (l21r * l21r + l21i * l21i);
+            const double l22 = std::sqrt(std::max(d2, 1e-9));
+
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            const double z0r = re[0][idx];
+            const double z0i = im[0][idx];
+            const double z1r = re[1][idx];
+            const double z1i = im[1][idx];
+            const double z2r = re[2][idx];
+            const double z2i = im[2][idx];
+
+            re[0][idx] = l00 * z0r;
+            im[0][idx] = l00 * z0i;
+            re[1][idx] = l10r * z0r - l10i * z0i + l11 * z1r;
+            im[1][idx] = l10r * z0i + l10i * z0r + l11 * z1i;
+            re[2][idx] = l20r * z0r - l20i * z0i + l21r * z1r - l21i * z1i + l22 * z2r;
+            im[2][idx] = l20r * z0i + l20i * z0r + l21r * z1i + l21i * z1r + l22 * z2i;
+        }
+    }
+
+    for (size_t c = 0; c < 3u; ++c) {
+        Fft2D(re[c], im[c], w, h, true);
+    }
+
+    outRgba.resize(nPx * 4u);
+    for (size_t i = 0; i < nPx; ++i) {
+        const size_t off = i * 4u;
+        for (size_t c = 0; c < 3u; ++c) {
+            const double v = ClampD(std::rint(re[c][i] + 127.5), 0.0, 255.0);
+            outRgba[off + c] = static_cast<uint8_t>(v);
+        }
+        outRgba[off + 3u] = 255u;
+    }
+    return true;
+}
+
+}  // namespace filmconvert
+
 }  // namespace nova_fx
 

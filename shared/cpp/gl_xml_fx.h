@@ -37,6 +37,8 @@ enum class GlXmlTexSrc {
     ColoristaCurves,
     ColoristaRegions,
     ColoristaKey,
+    FilmConvertLut,
+    FilmConvertGrain,
     Custom,
 };
 
@@ -206,6 +208,9 @@ sk_sp<SkImage> RunGlXmlEffectChain(
 
 void TrimGlXmlCache(bool purgePrograms);
 void DestroyGlXmlContextResources();
+
+void SetOptionalAssetRoot(const std::string& dir);
+std::string ResolveOptionalAssetPath(const std::string& relPath);
 
 void SetXmlFxError(const std::string& msg);
 std::string PopXmlFxError();
