@@ -27,7 +27,7 @@
     desc="Sapphire&#x27;s Warp Transform: scale, shift, rotation, perspective tilt and shear, as in After Effects."
     desc-en="Sapphire's Warp Transform: scale, shift, rotation, perspective tilt and shear, as in After Effects."
     category="distort"
-    stage="screen"
+    stage="warpbubble"
     tags="s_warptransform,warp transform,transformar,transform,escala,giro,perspectiva,tilt,swivel,shear,sapphire,boris,after effects">
 
     <params>

@@ -26,7 +26,7 @@
     desc="Sapphire&#x27;s Corner Pin: pins the layer&#x27;s four corners wherever you want, in perspective, with bulge, as in After Effects."
     desc-en="Sapphire's Corner Pin: pins the layer's four corners wherever you want, in perspective, with bulge, as in After Effects."
     category="distort"
-    stage="screen"
+    stage="warpbubble"
     tags="s_warpcornerpin,warp corner pin,corner pin,cantos,perspectiva,distort,distorcer,sapphire,boris,after effects">
 
     <params>

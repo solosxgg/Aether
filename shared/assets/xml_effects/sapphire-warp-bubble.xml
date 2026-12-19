@@ -34,7 +34,7 @@
     desc="Sapphire&#x27;s Warp Bubble: the layer ripples through a moving fractal noise, like bubbles under the image, as in After Effects."
     desc-en="Sapphire's Warp Bubble: the layer ripples through a moving fractal noise, like bubbles under the image, as in After Effects."
     category="distort"
-    stage="screen"
+    stage="warpbubble"
     tags="s_warpbubble,warp bubble,warpbubble,bolha,bubble,sapphire,boris,distorcer,distort,ondular,ripple,ruido,noise,shake,after effects">
 
     <params>

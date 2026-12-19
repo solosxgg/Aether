@@ -30,7 +30,7 @@
     desc="Sapphire&#x27;s Distort: the image&#x27;s own brightness warps it, like uneven glass, as in After Effects."
     desc-en="Sapphire's Distort: the image's own brightness warps it, like uneven glass, as in After Effects."
     category="distort"
-    stage="screen"
+    stage="distortrgb"
     tags="s_distort,distort,distorcer,entortar,vidro,lente,lens,warp,sapphire,boris,after effects">
 
     <params>

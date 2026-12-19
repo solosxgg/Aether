@@ -29,7 +29,7 @@
     desc="Sapphire&#x27;s Distort Blur: blurs the image along the relief of its own brightness, as in After Effects."
     desc-en="Sapphire's Distort Blur: blurs the image along the relief of its own brightness, as in After Effects."
     category="blur"
-    stage="screen"
+    stage="distortrgb"
     tags="s_distortblur,distort blur,distortblur,borrao,desfoque,blur,distorcao,distort,sapphire,boris,after effects">
 
     <params>

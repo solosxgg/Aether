@@ -36,7 +36,7 @@
     desc="Sapphire&#x27;s JPEG Damage: the image compressed like a bad JPEG, with blocks, blown-out frequencies and block errors, as in After Effects."
     desc-en="Sapphire's JPEG Damage: the image compressed like a bad JPEG, with blocks, blown-out frequencies and block errors, as in After Effects."
     category="stylize"
-    stage="screen"
+    stage="jpegdamage"
     tags="s_jpegdamage,jpeg damage,jpegdamage,jpeg,compressao,compression,artefato,artifact,bloco,block,glitch,datamosh,sapphire,boris,after effects">
 
     <params>

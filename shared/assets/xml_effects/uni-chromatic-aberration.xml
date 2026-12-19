@@ -45,6 +45,7 @@
     desc="A aberração cromática do Red Giant Universe: cada canal torcido e escalado, desfoque radial e nas bordas, textura de lente — igual ao After Effects."
     desc-en="Red Giant Universe's Chromatic Aberration: each channel distorted and scaled, radial and edge blur, lens texture — as in After Effects."
     category="distort"
+    stage="unichromab"
     tags="universe,red giant,uni,chromatic aberration,aberracao cromatica,aberração cromática,rgb,lente,lens,distorcer,distort,desfoque,blur,after effects">
 
     <params>

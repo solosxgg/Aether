@@ -1,6 +1,7 @@
 #include "gl_xml_fx.h"
 #include "interpolation.h"
 #include "mblooks_math.h"
+#include "nova_fx_math.h"
 #include "text.h"
 #include "xml.h"
 
@@ -418,6 +419,52 @@ struct AssetTexCacheEntry {
     uint64_t lastUsedSeq = 0;
 };
 
+struct NovaFxState {
+    std::unordered_map<std::string, GLuint> progs;
+    std::unordered_set<std::string> failedProgs;
+
+    std::string meiaGlsl;
+    std::string uchromabComumGlsl;
+    std::string warpComumGlsl;
+    std::string jpegComumGlsl;
+    bool loadedMeia = false;
+    bool loadedUchromabComum = false;
+    bool loadedWarpComum = false;
+    bool loadedJpegComum = false;
+
+    GLuint vhsLuts[5]{};
+    bool vhsLutsAttempted = false;
+    bool vhsLutsOk = false;
+
+    GLuint hashRuidoTex = 0;
+    bool hashRuidoTexAttempted = false;
+    uint32_t hashRuidoCpu[256]{};
+    bool hashRuidoCpuAttempted = false;
+    bool hashRuidoCpuOk = false;
+
+    GLuint termosTex = 0;
+    int termosW = 0;
+    int termosH = 0;
+    int termosWrapX = -1;
+    int termosWrapY = -1;
+    int termosMaxNivelX = 0;
+    int termosMaxNivelY = 0;
+
+    GLuint posXTex = 0;
+    int posXW = 0;
+    GLuint posYTex = 0;
+    int posYH = 0;
+
+    GLuint jpegErrosLumaTex = 0;
+    GLuint jpegErrosCromaTex = 0;
+    int jpegErrosW = 0;
+    int jpegErrosH = 0;
+    GLuint jpegDummyLumaTex = 0;
+    GLuint jpegDummyCromaTex = 0;
+    bool hasJpegChave = false;
+    nova_fx::jpegdamage::ChaveDosErros jpegLastChave{};
+};
+
 struct GlRunnerState {
     std::mutex mutex;
     GLuint vao = 0;
@@ -456,6 +503,7 @@ struct GlRunnerState {
     size_t fxCacheBytes = 0;
     uint64_t fxCacheSeq = 0;
     MbLooksState mblooks;
+    NovaFxState novafx;
 };
 
 std::mutex& StateMapMutex() {
@@ -587,7 +635,20 @@ void EvictFxCacheIfNeeded(GlRunnerState& st, const std::string& keepKey) {
 }
 
 size_t BufferByteSize(int w, int h, GLenum internalFormat) {
-    const size_t bpp = (internalFormat == GL_RGBA16F) ? 8u : 4u;
+    size_t bpp = 4u;
+    switch (internalFormat) {
+        case GL_RGBA32F:
+        case GL_RGBA32UI: bpp = 16u; break;
+        case GL_RGBA16F:
+        case GL_RG32UI:
+        case GL_RG32I: bpp = 8u; break;
+        case GL_R32F:
+        case GL_R32UI:
+        case GL_R32I: bpp = 4u; break;
+        case GL_RG8UI: bpp = 2u; break;
+        case GL_R8UI: bpp = 1u; break;
+        default: bpp = 4u; break;
+    }
     return static_cast<size_t>(std::max(0, w)) * static_cast<size_t>(std::max(0, h)) * bpp;
 }
 
@@ -721,6 +782,47 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
         st.failedAssetTexKeys.clear();
     }
     DestroyMbLooksState(st.mblooks, purgePrograms);
+    NovaFxState& nf = st.novafx;
+    auto delTex = [](GLuint& id) {
+        if (id != 0) {
+            glDeleteTextures(1, &id);
+            id = 0;
+        }
+    };
+    delTex(nf.termosTex);
+    nf.termosW = 0;
+    nf.termosH = 0;
+    nf.termosWrapX = -1;
+    nf.termosWrapY = -1;
+    delTex(nf.posXTex);
+    nf.posXW = 0;
+    delTex(nf.posYTex);
+    nf.posYH = 0;
+    delTex(nf.jpegErrosLumaTex);
+    delTex(nf.jpegErrosCromaTex);
+    nf.jpegErrosW = 0;
+    nf.jpegErrosH = 0;
+    nf.hasJpegChave = false;
+    if (purgePrograms) {
+        for (auto& kv : nf.progs) {
+            if (kv.second != 0) glDeleteProgram(kv.second);
+        }
+        nf.progs.clear();
+        nf.failedProgs.clear();
+        nf.meiaGlsl.clear(); nf.loadedMeia = false;
+        nf.uchromabComumGlsl.clear(); nf.loadedUchromabComum = false;
+        nf.warpComumGlsl.clear(); nf.loadedWarpComum = false;
+        nf.jpegComumGlsl.clear(); nf.loadedJpegComum = false;
+        for (GLuint& lut : nf.vhsLuts) delTex(lut);
+        nf.vhsLutsAttempted = false;
+        nf.vhsLutsOk = false;
+        delTex(nf.hashRuidoTex);
+        nf.hashRuidoTexAttempted = false;
+        nf.hashRuidoCpuAttempted = false;
+        nf.hashRuidoCpuOk = false;
+        delTex(nf.jpegDummyLumaTex);
+        delTex(nf.jpegDummyCromaTex);
+    }
     glReleaseShaderCompiler();
 }
 
@@ -775,6 +877,41 @@ void DestroyStateResources(GlRunnerState& st) {
     if (st.mrtFbo != 0) { glDeleteFramebuffers(1, &st.mrtFbo); st.mrtFbo = 0; }
     if (st.vao != 0) { glDeleteVertexArrays(1, &st.vao); st.vao = 0; }
     DestroyMbLooksState(st.mblooks, true);
+    {
+        NovaFxState& nf = st.novafx;
+        auto delTex = [](GLuint& id) {
+            if (id != 0) {
+                glDeleteTextures(1, &id);
+                id = 0;
+            }
+        };
+        for (auto& kv : nf.progs) {
+            if (kv.second != 0) glDeleteProgram(kv.second);
+        }
+        nf.progs.clear();
+        nf.failedProgs.clear();
+        nf.meiaGlsl.clear(); nf.loadedMeia = false;
+        nf.uchromabComumGlsl.clear(); nf.loadedUchromabComum = false;
+        nf.warpComumGlsl.clear(); nf.loadedWarpComum = false;
+        nf.jpegComumGlsl.clear(); nf.loadedJpegComum = false;
+        for (GLuint& lut : nf.vhsLuts) delTex(lut);
+        nf.vhsLutsAttempted = false;
+        nf.vhsLutsOk = false;
+        delTex(nf.hashRuidoTex);
+        nf.hashRuidoTexAttempted = false;
+        nf.hashRuidoCpuAttempted = false;
+        nf.hashRuidoCpuOk = false;
+        delTex(nf.termosTex);
+        nf.termosW = 0; nf.termosH = 0; nf.termosWrapX = -1; nf.termosWrapY = -1;
+        delTex(nf.posXTex); nf.posXW = 0;
+        delTex(nf.posYTex); nf.posYH = 0;
+        delTex(nf.jpegErrosLumaTex);
+        delTex(nf.jpegErrosCromaTex);
+        nf.jpegErrosW = 0; nf.jpegErrosH = 0;
+        nf.hasJpegChave = false;
+        delTex(nf.jpegDummyLumaTex);
+        delTex(nf.jpegDummyCromaTex);
+    }
     glReleaseShaderCompiler();
 }
 
@@ -2595,7 +2732,7 @@ CachedProgram* GetOrCompileProgram(
     return outPtr;
 }
 
-TexBuffer* AcquireBuffer(GlRunnerState& st, int w, int h, GLenum filter, GLenum wrap, GLenum internalFormat) {
+TexBuffer* AcquireBuffer(GlRunnerState& st, int w, int h, GLenum filter, GLenum wrap, GLenum internalFormat, bool allowFallback = true) {
     for (auto& ptr : st.pool) {
         TexBuffer& b = *ptr;
         if (!b.inUse && b.w == w && b.h == h && b.internalFormat == internalFormat) {
@@ -2639,15 +2776,32 @@ TexBuffer* AcquireBuffer(GlRunnerState& st, int w, int h, GLenum filter, GLenum 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(wrap));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(wrap));
     while (glGetError() != GL_NO_ERROR) {}
-    const GLenum pixType = (internalFormat == GL_RGBA16F) ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE;
-    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internalFormat), w, h, 0, GL_RGBA, pixType, nullptr);
+    GLenum pixFmt = GL_RGBA;
+    GLenum pixType = GL_UNSIGNED_BYTE;
+    int unpackAlign = 4;
+    switch (internalFormat) {
+        case GL_RGBA16F: pixFmt = GL_RGBA; pixType = GL_HALF_FLOAT; break;
+        case GL_RGBA32F: pixFmt = GL_RGBA; pixType = GL_FLOAT; break;
+        case GL_R32F: pixFmt = GL_RED; pixType = GL_FLOAT; break;
+        case GL_RGBA32UI: pixFmt = GL_RGBA_INTEGER; pixType = GL_UNSIGNED_INT; break;
+        case GL_RG32UI: pixFmt = GL_RG_INTEGER; pixType = GL_UNSIGNED_INT; break;
+        case GL_R32UI: pixFmt = GL_RED_INTEGER; pixType = GL_UNSIGNED_INT; break;
+        case GL_RG32I: pixFmt = GL_RG_INTEGER; pixType = GL_INT; break;
+        case GL_R32I: pixFmt = GL_RED_INTEGER; pixType = GL_INT; break;
+        case GL_RG8UI: pixFmt = GL_RG_INTEGER; pixType = GL_UNSIGNED_BYTE; unpackAlign = 1; break;
+        case GL_R8UI: pixFmt = GL_RED_INTEGER; pixType = GL_UNSIGNED_BYTE; unpackAlign = 1; break;
+        default: pixFmt = GL_RGBA; pixType = GL_UNSIGNED_BYTE; break;
+    }
+    if (unpackAlign != 4) glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlign);
+    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internalFormat), w, h, 0, pixFmt, pixType, nullptr);
+    if (unpackAlign != 4) glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     const bool texAllocErr = (glGetError() != GL_NO_ERROR);
 
     glGenFramebuffers(1, &nb->fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, nb->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, nb->tex, 0);
     GLenum status = texAllocErr ? GL_FRAMEBUFFER_UNSUPPORTED : glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    if (status != GL_FRAMEBUFFER_COMPLETE && internalFormat != GL_RGBA8) {
+    if (status != GL_FRAMEBUFFER_COMPLETE && allowFallback && internalFormat != GL_RGBA8) {
         nb->internalFormat = GL_RGBA8;
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, nb->tex, 0);
@@ -5886,6 +6040,1715 @@ TexBuffer* RunMbLooksBlock(
     return outBuf;
 }
 
+// ============================================================================
+// Pure GLES 3.0 multi-pass engines ported from Nova (5 stages)
+// ============================================================================
+
+inline void ReleasePoolBuffer(TexBuffer*& buf) {
+    if (buf) {
+        buf->inUse = false;
+        buf = nullptr;
+    }
+}
+
+void BindTexUnit3D(int unit, GLuint tex) {
+    glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+    glBindTexture(GL_TEXTURE_3D, tex);
+}
+
+void SetUniform3i(GLuint prog, const char* name, int a, int b, int c) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform3i(loc, a, b, c);
+}
+
+void SetUniform4i(GLuint prog, const char* name, int a, int b, int c, int d) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform4i(loc, a, b, c, d);
+}
+
+void SetUniform1iv(GLuint prog, const char* name, GLsizei count, const int32_t* v) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform1iv(loc, count, v);
+}
+
+void SetUniform1fv(GLuint prog, const char* name, GLsizei count, const float* v) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform1fv(loc, count, v);
+}
+
+void SetUniform3fv(GLuint prog, const char* name, GLsizei count, const float* v) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform3fv(loc, count, v);
+}
+
+void SetUniform4fv(GLuint prog, const char* name, GLsizei count, const float* v) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniform4fv(loc, count, v);
+}
+
+void SetUniformMatrix3fv(GLuint prog, const char* name, const float* m) {
+    const GLint loc = glGetUniformLocation(prog, name);
+    if (loc >= 0) glUniformMatrix3fv(loc, 1, GL_FALSE, m);
+}
+
+bool EnsureNovaHeaders(NovaFxState& nf, bool needMeiaUchromab, bool needWarp, bool needJpeg) {
+    if (needMeiaUchromab) {
+        if (!nf.loadedMeia) {
+            nf.loadedMeia = true;
+            ReadAssetText("mblooks/meia.glsl", nf.meiaGlsl);
+        }
+        if (!nf.loadedUchromabComum) {
+            nf.loadedUchromabComum = true;
+            ReadAssetText("unichromab/comum.glsl", nf.uchromabComumGlsl);
+        }
+        if (nf.meiaGlsl.empty() || nf.uchromabComumGlsl.empty()) return false;
+    }
+    if (needWarp) {
+        if (!nf.loadedWarpComum) {
+            nf.loadedWarpComum = true;
+            ReadAssetText("swarpbubble/comum.glsl", nf.warpComumGlsl);
+        }
+        if (nf.warpComumGlsl.empty()) return false;
+    }
+    if (needJpeg) {
+        if (!nf.loadedJpegComum) {
+            nf.loadedJpegComum = true;
+            ReadAssetText("sjpegdamage/comum.glsl", nf.jpegComumGlsl);
+        }
+        if (nf.jpegComumGlsl.empty()) return false;
+    }
+    return true;
+}
+
+GLuint GetNovaProg(GlRunnerState& st, const std::string& cacheKey, const std::string& assetRelPath) {
+    NovaFxState& nf = st.novafx;
+    if (auto it = nf.progs.find(cacheKey); it != nf.progs.end()) {
+        return it->second;
+    }
+    if (nf.failedProgs.count(cacheKey)) {
+        return 0;
+    }
+    const bool isCroma = (cacheKey.size() > 2 && cacheKey.compare(cacheKey.size() - 2, 2, "#c") == 0);
+    const bool isUchromab = (cacheKey.rfind("univhs/", 0) == 0 || cacheKey.rfind("unichromab/", 0) == 0);
+    const bool isWarp = (cacheKey.rfind("sdistortrgb/", 0) == 0 || cacheKey.rfind("swarpbubble/", 0) == 0);
+    const bool isJpeg = (cacheKey.rfind("sjpegdamage/", 0) == 0);
+    if (!EnsureNovaHeaders(nf, isUchromab, isWarp, isJpeg)) {
+        nf.failedProgs.insert(cacheKey);
+        return 0;
+    }
+    std::string body;
+    if (!ReadAssetText(assetRelPath, body)) {
+        nf.failedProgs.insert(cacheKey);
+        return 0;
+    }
+    std::string fullSrc = "#version 300 es\n";
+    if (isJpeg && isCroma) {
+        fullSrc += "#define CROMA\n";
+    }
+    if (isUchromab) {
+        fullSrc += nf.meiaGlsl;
+        fullSrc += "\n";
+        fullSrc += nf.uchromabComumGlsl;
+        fullSrc += "\n";
+    } else if (isWarp) {
+        fullSrc += nf.warpComumGlsl;
+        fullSrc += "\n";
+    } else if (isJpeg) {
+        fullSrc += nf.jpegComumGlsl;
+        fullSrc += "\n";
+    }
+    fullSrc += body;
+
+    GLuint prog = LinkProgram(kFullscreenVert, fullSrc.c_str(), cacheKey.c_str());
+    if (prog == 0) {
+        nf.failedProgs.insert(cacheKey);
+        return 0;
+    }
+    nf.progs[cacheKey] = prog;
+    return prog;
+}
+
+template <typename Fn>
+bool RunNovaPassToFbo(
+    GlRunnerState& st,
+    GLuint prog,
+    GLuint dstFbo,
+    int vpW,
+    int vpH,
+    int uW,
+    int uH,
+    const std::vector<std::pair<const char*, GLuint>>& tex2Ds,
+    Fn&& setUniforms) {
+    if (prog == 0 || dstFbo == 0) return false;
+    glUseProgram(prog);
+    int unit = 0;
+    for (const auto& kv : tex2Ds) {
+        BindTexUnit2D(unit, kv.second);
+        SetUniform1i(prog, kv.first, unit);
+        ++unit;
+    }
+    SetUniform2i(prog, "uTamanho", uW, uH);
+    SetUniform1i(prog, "uDePe", 1);
+    setUniforms(prog, unit);
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    DrawFullscreen(dstFbo, vpW, vpH, st.vao);
+    glUseProgram(0);
+    UnbindTexUnits(unit + 4);
+    return true;
+}
+
+bool EnsureNovaVhsLuts(GlRunnerState& st) {
+    NovaFxState& nf = st.novafx;
+    if (nf.vhsLutsAttempted) return nf.vhsLutsOk;
+    nf.vhsLutsAttempted = true;
+    std::vector<uint8_t> bytes;
+    constexpr size_t kLutFloatsPerLut = 729u * 3u;
+    constexpr size_t kExpectedBytes = 5u * kLutFloatsPerLut * 4u;
+    if (!ReadAssetBytes("univhs/luts.bin", bytes) || bytes.size() != kExpectedBytes) {
+        return false;
+    }
+    std::vector<float> rgba(729u * 4u, 1.0f);
+    for (size_t i = 0; i < 5u; ++i) {
+        glGenTextures(1, &nf.vhsLuts[i]);
+        if (nf.vhsLuts[i] == 0) {
+            return false;
+        }
+        const float* src = reinterpret_cast<const float*>(bytes.data() + i * kLutFloatsPerLut * 4u);
+        for (size_t k = 0; k < 729u; ++k) {
+            rgba[k * 4u + 0u] = src[k * 3u + 0u];
+            rgba[k * 4u + 1u] = src[k * 3u + 1u];
+            rgba[k * 4u + 2u] = src[k * 3u + 2u];
+            rgba[k * 4u + 3u] = 1.0f;
+        }
+        glBindTexture(GL_TEXTURE_3D, nf.vhsLuts[i]);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA16F, 9, 9, 9, 0, GL_RGBA, GL_FLOAT, rgba.data());
+        glBindTexture(GL_TEXTURE_3D, 0);
+    }
+    nf.vhsLutsOk = true;
+    return true;
+}
+
+bool EnsureNovaHashRuidoCpu(GlRunnerState& st) {
+    NovaFxState& nf = st.novafx;
+    if (nf.hashRuidoCpuAttempted) return nf.hashRuidoCpuOk;
+    nf.hashRuidoCpuAttempted = true;
+    std::vector<uint8_t> bytes;
+    if (!ReadAssetBytes("swarpbubble/hash_ruido.bin", bytes) || bytes.size() != 1024u) {
+        return false;
+    }
+    std::memcpy(nf.hashRuidoCpu, bytes.data(), 1024u);
+    nf.hashRuidoCpuOk = true;
+    return true;
+}
+
+GLuint EnsureNovaHashRuidoTex(GlRunnerState& st) {
+    NovaFxState& nf = st.novafx;
+    if (nf.hashRuidoTex != 0) return nf.hashRuidoTex;
+    if (nf.hashRuidoTexAttempted) return 0;
+    nf.hashRuidoTexAttempted = true;
+    if (!EnsureNovaHashRuidoCpu(st)) return 0;
+    glGenTextures(1, &nf.hashRuidoTex);
+    if (nf.hashRuidoTex == 0) return 0;
+    glBindTexture(GL_TEXTURE_2D, nf.hashRuidoTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, 256, 1, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, nf.hashRuidoCpu);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return nf.hashRuidoTex;
+}
+
+bool EnsureNovaTermosTex(GlRunnerState& st, int cw, int ch, int wrapX, int wrapY) {
+    NovaFxState& nf = st.novafx;
+    if (nf.termosTex != 0 && nf.termosW == cw && nf.termosH == ch &&
+        nf.termosWrapX == wrapX && nf.termosWrapY == wrapY) {
+        return true;
+    }
+    const nova_fx::warpbubble::TabelaResult tab = nova_fx::warpbubble::TabelaDosTermos(cw, ch, wrapX, wrapY);
+    if (!tab.valid) return false;
+    if (nf.termosTex == 0) {
+        glGenTextures(1, &nf.termosTex);
+        if (nf.termosTex == 0) return false;
+        glBindTexture(GL_TEXTURE_2D, nf.termosTex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 33, 32, 0, GL_RGBA, GL_FLOAT, tab.data.data());
+    } else {
+        glBindTexture(GL_TEXTURE_2D, nf.termosTex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 33, 32, GL_RGBA, GL_FLOAT, tab.data.data());
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    nf.termosW = cw;
+    nf.termosH = ch;
+    nf.termosWrapX = wrapX;
+    nf.termosWrapY = wrapY;
+    nf.termosMaxNivelX = tab.maxNivelX;
+    nf.termosMaxNivelY = tab.maxNivelY;
+    return true;
+}
+
+GLuint UploadNova1DFloatTex(GLuint& texId, int& cachedN, const std::vector<float>& vals) {
+    if (vals.empty()) return 0;
+    const int n = static_cast<int>(vals.size());
+    if (texId == 0) {
+        glGenTextures(1, &texId);
+        if (texId == 0) return 0;
+        glBindTexture(GL_TEXTURE_2D, texId);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, n, 1, 0, GL_RED, GL_FLOAT, vals.data());
+        cachedN = n;
+    } else {
+        glBindTexture(GL_TEXTURE_2D, texId);
+        if (cachedN != n) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, n, 1, 0, GL_RED, GL_FLOAT, vals.data());
+            cachedN = n;
+        } else {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, n, 1, GL_RED, GL_FLOAT, vals.data());
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return texId;
+}
+
+GLuint EnsureNovaJpegDummyTex(GlRunnerState& st, bool croma) {
+    NovaFxState& nf = st.novafx;
+    GLuint& slot = croma ? nf.jpegDummyCromaTex : nf.jpegDummyLumaTex;
+    if (slot != 0) return slot;
+    glGenTextures(1, &slot);
+    if (slot == 0) return 0;
+    glBindTexture(GL_TEXTURE_2D, slot);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    const int32_t zeros[2] = {0, 0};
+    if (croma) {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32I, 1, 1, 0, GL_RG_INTEGER, GL_INT, zeros);
+    } else {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32I, 1, 1, 0, GL_RED_INTEGER, GL_INT, zeros);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return slot;
+}
+
+TexBuffer* RunNovaPiramide(
+    GlRunnerState& st,
+    GLuint srcTex,
+    int cw,
+    int ch,
+    float raioPct,
+    bool escalaX,
+    bool escalaY,
+    const char* assetKeyPrefix) {
+    const nova_fx::PiramidePlano plano = nova_fx::CalcPiramide(cw, ch, raioPct, escalaX, escalaY);
+    if (plano.passos.empty()) {
+        return nullptr;
+    }
+    const std::string key = std::string(assetKeyPrefix) + "nivel.frag";
+    const GLuint prog = GetNovaProg(st, key, "unichromab/nivel.frag");
+    if (prog == 0) return nullptr;
+
+    TexBuffer* curBuf = nullptr;
+    TexBuffer* salvoBuf = nullptr;
+    int downIdx = 0;
+    for (const nova_fx::PiramidePasso& step : plano.passos) {
+        if (step.desce) {
+            if (plano.salvo >= 0 && downIdx == plano.salvo) {
+                salvoBuf = curBuf;
+            }
+            ++downIdx;
+        }
+        const GLuint uEntrada = curBuf ? curBuf->tex : srcTex;
+        GLuint uOutra1 = uEntrada;
+        if (step.temPeso1 && plano.salvo >= 0) {
+            uOutra1 = salvoBuf ? salvoBuf->tex : srcTex;
+        }
+        const GLuint uOutra2 = step.temPeso2 ? srcTex : uEntrada;
+        TexBuffer* dstBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+        if (!dstBuf) {
+            if (salvoBuf && salvoBuf != curBuf) ReleasePoolBuffer(salvoBuf);
+            ReleasePoolBuffer(curBuf);
+            return nullptr;
+        }
+        const bool ok = RunNovaPassToFbo(
+            st, prog, dstBuf->fbo, cw, ch, cw, ch,
+            {{"uEntrada", uEntrada}, {"uOutra1", uOutra1}, {"uOutra2", uOutra2}},
+            [&](GLuint p, int&) {
+                SetUniform4f(p, "uS", step.s[0], step.s[1], step.s[2], step.s[3]);
+                SetUniform4f(p, "uD", step.d[0], step.d[1], step.d[2], step.d[3]);
+                SetUniform1f(p, "uDR1", step.dR1);
+                SetUniform1f(p, "uPad", 5.0f);
+                SetUniform4i(p, "uTesoura", step.tesoura[0], step.tesoura[1], step.tesoura[2], step.tesoura[3]);
+                SetUniform1i(p, "uH", step.h ? 1 : 0);
+                SetUniform1i(p, "uV", step.v ? 1 : 0);
+                SetUniform1f(p, "uPeso1", step.temPeso1 ? step.peso1 : -1.0f);
+                SetUniform1f(p, "uPeso2", step.temPeso2 ? step.peso2 : -1.0f);
+            });
+        if (!ok) {
+            ReleasePoolBuffer(dstBuf);
+            if (salvoBuf && salvoBuf != curBuf) ReleasePoolBuffer(salvoBuf);
+            ReleasePoolBuffer(curBuf);
+            return nullptr;
+        }
+        if (curBuf && curBuf != salvoBuf) {
+            ReleasePoolBuffer(curBuf);
+        }
+        if (step.temPeso1 && salvoBuf) {
+            ReleasePoolBuffer(salvoBuf);
+        }
+        curBuf = dstBuf;
+    }
+    if (salvoBuf && salvoBuf != curBuf) {
+        ReleasePoolBuffer(salvoBuf);
+    }
+    return curBuf;
+}
+
+bool BuildNovaSat(
+    GlRunnerState& st,
+    GLuint srcTex,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    TexBuffer*& outSatL,
+    TexBuffer*& outSatY) {
+    outSatL = nullptr;
+    outSatY = nullptr;
+    const GLuint pSegX = GetNovaProg(st, "swarpbubble/sat_segx.frag", "swarpbubble/sat_segx.frag");
+    const GLuint pAcumX = GetNovaProg(st, "swarpbubble/sat_acumx.frag", "swarpbubble/sat_acumx.frag");
+    const GLuint pLocal = GetNovaProg(st, "swarpbubble/sat_local.frag", "swarpbubble/sat_local.frag");
+    const GLuint pAcumY = GetNovaProg(st, "swarpbubble/sat_acumy.frag", "swarpbubble/sat_acumy.frag");
+    if (!pSegX || !pAcumX || !pLocal || !pAcumY) return false;
+
+    const int sxW = std::max(1, (cw + 7) / 8);
+    const int syH = std::max(1, (ch + 7) / 8);
+    TexBuffer* segX = AcquireBuffer(st, sxW, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA32UI, false);
+    TexBuffer* acumX = AcquireBuffer(st, sxW, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA32UI, false);
+    TexBuffer* satL = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA32UI, false);
+    TexBuffer* satY = AcquireBuffer(st, cw, syH, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA32UI, false);
+    if (!segX || !acumX || !satL || !satY) {
+        ReleasePoolBuffer(segX);
+        ReleasePoolBuffer(acumX);
+        ReleasePoolBuffer(satL);
+        ReleasePoolBuffer(satY);
+        return false;
+    }
+
+    auto setBase = [&](GLuint p, int&) {
+        SetUniform2i(p, "uOrigem", x0, y0);
+    };
+    if (!RunNovaPassToFbo(st, pSegX, segX->fbo, sxW, ch, cw, ch, {{"uEntrada", srcTex}}, setBase) ||
+        !RunNovaPassToFbo(st, pAcumX, acumX->fbo, sxW, ch, cw, ch, {{"uTrechos", segX->tex}}, setBase) ||
+        !RunNovaPassToFbo(st, pLocal, satL->fbo, cw, ch, cw, ch,
+                          {{"uEntrada", srcTex}, {"uAcumX", acumX->tex}}, setBase) ||
+        !RunNovaPassToFbo(st, pAcumY, satY->fbo, cw, syH, cw, ch, {{"uLocal", satL->tex}}, setBase)) {
+        ReleasePoolBuffer(segX);
+        ReleasePoolBuffer(acumX);
+        ReleasePoolBuffer(satL);
+        ReleasePoolBuffer(satY);
+        return false;
+    }
+    ReleasePoolBuffer(segX);
+    ReleasePoolBuffer(acumX);
+    outSatL = satL;
+    outSatY = satY;
+    return true;
+}
+
+template <typename EvalFn>
+TexBuffer* RunNovaVhs(
+    GlRunnerState& st,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    const GlXmlFrameInfo& frame,
+    EvalFn&& evalParam) {
+    if (!EnsureNovaVhsLuts(st)) return nullptr;
+    const GLuint pEnt = GetNovaProg(st, "univhs/entrada.frag", "univhs/entrada.frag");
+    const GLuint pCanal = GetNovaProg(st, "univhs/canal.frag", "univhs/canal.frag");
+    const GLuint pTrans = GetNovaProg(st, "univhs/transformar.frag", "univhs/transformar.frag");
+    const GLuint pSoma = GetNovaProg(st, "univhs/soma.frag", "univhs/soma.frag");
+    const GLuint pLum = GetNovaProg(st, "univhs/luminosidade.frag", "univhs/luminosidade.frag");
+    const GLuint pCor = GetNovaProg(st, "univhs/cor.frag", "univhs/cor.frag");
+    const GLuint pDobra = GetNovaProg(st, "univhs/dobra.frag", "univhs/dobra.frag");
+    const GLuint pFrente = GetNovaProg(st, "univhs/frente.frag", "univhs/frente.frag");
+    const GLuint pFita = GetNovaProg(st, "univhs/fita.frag", "univhs/fita.frag");
+    const GLuint pCompor = GetNovaProg(st, "univhs/compor.frag", "univhs/compor.frag");
+    const GLuint pSaida = GetNovaProg(st, "univhs/saida.frag", "univhs/saida.frag");
+    if (!pEnt || !pCanal || !pTrans || !pSoma || !pLum || !pCor ||
+        !pDobra || !pFrente || !pFita || !pCompor || !pSaida) {
+        return nullptr;
+    }
+
+    nova_fx::vhs::Values v{};
+    v.tapeStyle = static_cast<int>(std::lround(evalParam("tapeStyle", 0, 0.0f)));
+    v.frameStyle = static_cast<int>(std::lround(evalParam("frameStyle", 0, 1.0f)));
+    v.imageOffset = evalParam("imageOffset", 0, 0.0f);
+    v.colorControls = evalParam("colorControls", 0, 1.0f) > 0.5f;
+    v.blackLevel = evalParam("blackLevel", 0, 10.0f);
+    v.saturation = evalParam("saturation", 0, 100.0f);
+    v.lumaBlur = evalParam("lumaBlur", 0, 2.0f);
+    v.chromaBlur = evalParam("chromaBlur", 0, 5.0f);
+    v.sharpenRadius = evalParam("sharpenRadius", 0, 5.0f);
+    v.sharpenMix = evalParam("sharpenMix", 0, 0.0f);
+    v.chromaOffsetX = evalParam("chromaOffsetX", 0, 10.0f);
+    v.chromaOffsetY = evalParam("chromaOffsetY", 0, 0.0f);
+    v.chromaWeaveX = evalParam("chromaWeaveX", 0, 0.0f);
+    v.chromaWeaveY = evalParam("chromaWeaveY", 0, 0.0f);
+    v.speedX = evalParam("speedX", 0, 1.0f);
+    v.speedY = evalParam("speedY", 0, 1.0f);
+    v.colorMix = evalParam("colorMix", 0, 100.0f);
+    v.redOffset = evalParam("redOffset", 0, 10.0f);
+    v.greenOffset = evalParam("greenOffset", 0, 0.0f);
+    v.blueOffset = evalParam("blueOffset", 0, -10.0f);
+    v.redBlur = evalParam("redBlur", 0, 25.0f);
+    v.greenBlur = evalParam("greenBlur", 0, 55.0f);
+    v.blueBlur = evalParam("blueBlur", 0, 45.0f);
+    v.tapeDamage = evalParam("tapeDamage", 0, 1.0f) > 0.5f;
+    v.popLines = evalParam("popLines", 0, 25.0f);
+    v.popLinesOnly = evalParam("popLinesOnly", 0, 0.0f) > 0.5f;
+    v.frameJitter = evalParam("frameJitter", 0, 2.0f);
+    v.interlace = evalParam("interlace", 0, 0.0f);
+    v.interlaceScale = evalParam("interlaceScale", 0, 4.0f);
+    for (int i = 0; i < 4; ++i) {
+        v.interlaceColor1[i] = evalParam("interlaceColor1", i, v.interlaceColor1[i]);
+        v.interlaceColor2[i] = evalParam("interlaceColor2", i, v.interlaceColor2[i]);
+    }
+    v.tapeNoiseType = static_cast<int>(std::lround(evalParam("tapeNoiseType", 0, 2.0f)));
+    v.tapeOffset = static_cast<int>(std::lround(evalParam("tapeOffset", 0, 0.0f)));
+    v.tapeNoise = evalParam("tapeNoise", 0, 100.0f);
+    v.distortion = evalParam("distortion", 0, 3.0f);
+    v.noiseScale = evalParam("noiseScale", 0, 1.0f);
+    v.wrinkle = evalParam("wrinkle", 0, 1.0f) > 0.5f;
+    v.scrollSpeed = evalParam("scrollSpeed", 0, 5.0f);
+    v.percentChance = evalParam("percentChance", 0, 40.0f);
+    v.wrinkleRadius = evalParam("wrinkleRadius", 0, 5.0f);
+    v.randomSeed = static_cast<int>(std::lround(evalParam("randomSeed", 0, 9300.0f)));
+    v.blend = evalParam("blend", 0, 0.0f);
+    v.postNoise = evalParam("postNoise", 0, 0.0f);
+    v.renderAlpha = evalParam("renderAlpha", 0, 1.0f) > 0.5f;
+
+    const float escala = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0f) ? frame.pixelScale : 1.0f;
+    const double fps = (frame.fps > 1.0f) ? static_cast<double>(frame.fps) : 30.0;
+    const int64_t framePeriodUs = static_cast<int64_t>(std::llround(1000000.0 / fps));
+    const int64_t timeUs = static_cast<int64_t>(std::llround(static_cast<double>(frame.localTimeMs) * 1000.0));
+    const int64_t quadro = nova_fx::vhs::Quadro(timeUs, framePeriodUs);
+    const double stepSec = static_cast<double>(framePeriodUs) / 1000000.0;
+    const double timeSec = static_cast<double>(quadro) * stepSec;
+
+    TexBuffer* origBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+    if (!origBuf) return nullptr;
+    const float entDesloc = v.quatroPorTres() ? (v.imageOffset * escala) : 0.0f;
+    if (!RunNovaPassToFbo(st, pEnt, origBuf->fbo, cw, ch, cw, ch, {{"uEntrada", chainInBuf->tex}},
+                          [&](GLuint p, int&) {
+                              SetUniform2i(p, "uOrigem", x0, y0);
+                              SetUniform1f(p, "uDesloc", entDesloc);
+                          })) {
+        ReleasePoolBuffer(origBuf);
+        return nullptr;
+    }
+
+    TexBuffer* curBuf = origBuf;
+    const float chBlurs[3] = {v.redBlur, v.greenBlur, v.blueBlur};
+    const float chOffs[3] = {v.redOffset, v.greenOffset, v.blueOffset};
+    if (v.colorControls) {
+        TexBuffer* chBufs[3]{nullptr, nullptr, nullptr};
+        for (int c = 0; c < 3; ++c) {
+            TexBuffer* ext = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+            if (!ext || !RunNovaPassToFbo(st, pCanal, ext->fbo, cw, ch, cw, ch, {{"uEntrada", origBuf->tex}},
+                                          [&](GLuint p, int&) { SetUniform1i(p, "uCanal", c); })) {
+                ReleasePoolBuffer(ext);
+                for (TexBuffer*& cb : chBufs) ReleasePoolBuffer(cb);
+                ReleasePoolBuffer(origBuf);
+                return nullptr;
+            }
+            TexBuffer* blurred = (chBlurs[c] > 0.0f)
+                ? RunNovaPiramide(st, ext->tex, cw, ch, chBlurs[c] / 10.0f, true, false, "univhs/")
+                : nullptr;
+            if (blurred) {
+                ReleasePoolBuffer(ext);
+                ext = blurred;
+            }
+            const float dx = chOffs[c] * escala;
+            if (std::abs(dx) > 1e-5f) {
+                TexBuffer* tr = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+                if (!tr || !RunNovaPassToFbo(st, pTrans, tr->fbo, cw, ch, cw, ch, {{"uEntrada", ext->tex}},
+                                             [&](GLuint p, int&) {
+                                                 SetUniform2f(p, "uInv", 1.0f, 1.0f);
+                                                 SetUniform2f(p, "uDesloc", dx, 0.0f);
+                                                 SetUniform1i(p, "uEspelho", 0);
+                                             })) {
+                    ReleasePoolBuffer(tr);
+                    ReleasePoolBuffer(ext);
+                    for (TexBuffer*& cb : chBufs) ReleasePoolBuffer(cb);
+                    ReleasePoolBuffer(origBuf);
+                    return nullptr;
+                }
+                ReleasePoolBuffer(ext);
+                ext = tr;
+            }
+            chBufs[c] = ext;
+        }
+
+        TexBuffer* somaBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+        if (!somaBuf || !RunNovaPassToFbo(st, pSoma, somaBuf->fbo, cw, ch, cw, ch,
+                                          {{"uVermelho", chBufs[0]->tex},
+                                           {"uVerde", chBufs[1]->tex},
+                                           {"uEntrada", chBufs[2]->tex}},
+                                          [](GLuint, int&) {})) {
+            ReleasePoolBuffer(somaBuf);
+            for (TexBuffer*& cb : chBufs) ReleasePoolBuffer(cb);
+            ReleasePoolBuffer(origBuf);
+            return nullptr;
+        }
+        for (TexBuffer*& cb : chBufs) ReleasePoolBuffer(cb);
+
+        TexBuffer* cromaBuf = somaBuf;
+        if (v.chromaBlur > 0.0f) {
+            if (TexBuffer* chH = RunNovaPiramide(st, cromaBuf->tex, cw, ch, v.chromaBlur / 3.0f, true, false, "univhs/")) {
+                ReleasePoolBuffer(cromaBuf);
+                cromaBuf = chH;
+            }
+            if (TexBuffer* chV = RunNovaPiramide(st, cromaBuf->tex, cw, ch, v.chromaBlur / 6.0f, false, true, "univhs/")) {
+                ReleasePoolBuffer(cromaBuf);
+                cromaBuf = chV;
+            }
+        }
+
+        float weave[2]{};
+        nova_fx::vhs::DeslocamentoDaCroma(v, quadro, weave);
+        const float wx = weave[0] * escala;
+        const float wy = weave[1] * escala;
+        if (std::abs(wx) > 1e-5f || std::abs(wy) > 1e-5f) {
+            TexBuffer* cromaShift = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+            if (!cromaShift || !RunNovaPassToFbo(st, pTrans, cromaShift->fbo, cw, ch, cw, ch,
+                                                 {{"uEntrada", cromaBuf->tex}},
+                                                 [&](GLuint p, int&) {
+                                                     SetUniform2f(p, "uInv", 1.0f, 1.0f);
+                                                     SetUniform2f(p, "uDesloc", wx, wy);
+                                                     SetUniform1i(p, "uEspelho", 1);
+                                                 })) {
+                ReleasePoolBuffer(cromaShift);
+                ReleasePoolBuffer(cromaBuf);
+                ReleasePoolBuffer(origBuf);
+                return nullptr;
+            }
+            ReleasePoolBuffer(cromaBuf);
+            cromaBuf = cromaShift;
+        }
+
+        TexBuffer* lumBase = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+        if (!lumBase || !RunNovaPassToFbo(st, pLum, lumBase->fbo, cw, ch, cw, ch,
+                                          {{"uEntrada", origBuf->tex}}, [](GLuint, int&) {})) {
+            ReleasePoolBuffer(lumBase);
+            ReleasePoolBuffer(cromaBuf);
+            ReleasePoolBuffer(origBuf);
+            return nullptr;
+        }
+        TexBuffer* lumBlur = lumBase;
+        if (v.lumaBlur > 0.0f) {
+            if (TexBuffer* b = RunNovaPiramide(st, lumBase->tex, cw, ch, v.lumaBlur / 10.0f, true, true, "univhs/")) {
+                ReleasePoolBuffer(lumBase);
+                lumBlur = b;
+            }
+        }
+        TexBuffer* lumSharp = nullptr;
+        if (v.sharpenMix > 0.0f && v.sharpenRadius > 0.0f) {
+            lumSharp = RunNovaPiramide(st, lumBlur->tex, cw, ch, v.sharpenRadius / 10.0f, true, true, "univhs/");
+        }
+
+        const bool comLut = (v.tapeStyle >= 1 && v.tapeStyle <= 5);
+        const int lutIdx = comLut ? (v.tapeStyle - 1) : 0;
+        TexBuffer* corOut = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+        if (!corOut || !RunNovaPassToFbo(
+                st, pCor, corOut->fbo, cw, ch, cw, ch,
+                {{"uEntrada", cromaBuf->tex},
+                 {"uLuma", lumBlur->tex},
+                 {"uLumaBorrada", lumSharp ? lumSharp->tex : lumBlur->tex},
+                 {"uOriginal", origBuf->tex}},
+                [&](GLuint p, int& unit) {
+                    BindTexUnit3D(unit, st.novafx.vhsLuts[lutIdx]);
+                    SetUniform1i(p, "uLut", unit++);
+                    SetUniform1f(p, "uNitidez", v.sharpenMix / 100.0f);
+                    SetUniform1i(p, "uComLut", comLut ? 1 : 0);
+                    SetUniform1i(p, "uControles", 1);
+                    SetUniform1f(p, "uSat", v.saturation / 100.0f);
+                    SetUniform1f(p, "uPreto", v.blackLevel / 100.0f);
+                    SetUniform1f(p, "uMixCor", v.colorMix / 100.0f);
+                    SetUniform1f(p, "uInterlace", v.interlace / 100.0f);
+                    SetUniform1f(p, "uEscalaI", 2.0f * v.interlaceScale);
+                    SetUniform3f(p, "uCor1", v.interlaceColor1[0], v.interlaceColor1[1], v.interlaceColor1[2]);
+                    SetUniform3f(p, "uCor2", v.interlaceColor2[0], v.interlaceColor2[1], v.interlaceColor2[2]);
+                })) {
+            ReleasePoolBuffer(corOut);
+            ReleasePoolBuffer(lumSharp);
+            ReleasePoolBuffer(lumBlur);
+            ReleasePoolBuffer(cromaBuf);
+            ReleasePoolBuffer(origBuf);
+            return nullptr;
+        }
+        ReleasePoolBuffer(lumSharp);
+        ReleasePoolBuffer(lumBlur);
+        ReleasePoolBuffer(cromaBuf);
+        curBuf = corOut;
+    } else if ((v.tapeStyle >= 1 && v.tapeStyle <= 5) || v.interlace != 0.0f) {
+        const bool comLut = (v.tapeStyle >= 1 && v.tapeStyle <= 5);
+        const int lutIdx = comLut ? (v.tapeStyle - 1) : 0;
+        TexBuffer* corOut = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+        if (!corOut || !RunNovaPassToFbo(
+                st, pCor, corOut->fbo, cw, ch, cw, ch,
+                {{"uEntrada", origBuf->tex},
+                 {"uLuma", origBuf->tex},
+                 {"uLumaBorrada", origBuf->tex},
+                 {"uOriginal", origBuf->tex}},
+                [&](GLuint p, int& unit) {
+                    BindTexUnit3D(unit, st.novafx.vhsLuts[lutIdx]);
+                    SetUniform1i(p, "uLut", unit++);
+                    SetUniform1f(p, "uNitidez", 0.0f);
+                    SetUniform1i(p, "uComLut", comLut ? 1 : 0);
+                    SetUniform1i(p, "uControles", 0);
+                    SetUniform1f(p, "uSat", 1.0f);
+                    SetUniform1f(p, "uPreto", 0.0f);
+                    SetUniform1f(p, "uMixCor", v.colorMix / 100.0f);
+                    SetUniform1f(p, "uInterlace", v.interlace / 100.0f);
+                    SetUniform1f(p, "uEscalaI", 2.0f * v.interlaceScale);
+                    SetUniform3f(p, "uCor1", v.interlaceColor1[0], v.interlaceColor1[1], v.interlaceColor1[2]);
+                    SetUniform3f(p, "uCor2", v.interlaceColor2[0], v.interlaceColor2[1], v.interlaceColor2[2]);
+                })) {
+            ReleasePoolBuffer(corOut);
+            ReleasePoolBuffer(origBuf);
+            return nullptr;
+        }
+        curBuf = corOut;
+    }
+
+    if (v.tapeDamage) {
+        double rolagem = 0.0;
+        if (nova_fx::vhs::RolagemDaDobra(v, quadro, stepSec, rolagem)) {
+            float faixa[3]{};
+            nova_fx::vhs::FaixaDaDobra(rolagem, v.wrinkleRadius, ch, faixa);
+            if (faixa[1] > faixa[0] && faixa[2] < static_cast<float>(ch)) {
+                TexBuffer* dBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+                if (!dBuf || !RunNovaPassToFbo(st, pDobra, dBuf->fbo, cw, ch, cw, ch,
+                                               {{"uEntrada", curBuf->tex}},
+                                               [&](GLuint p, int&) {
+                                                   SetUniform1f(p, "uY0", faixa[0]);
+                                                   SetUniform1f(p, "uY1", faixa[1]);
+                                                   SetUniform1f(p, "uRoll", faixa[2]);
+                                               })) {
+                    ReleasePoolBuffer(dBuf);
+                    if (curBuf != origBuf) ReleasePoolBuffer(curBuf);
+                    ReleasePoolBuffer(origBuf);
+                    return nullptr;
+                }
+                if (TexBuffer* dBlur = RunNovaPiramide(st, dBuf->tex, cw, ch, 1.0f / 10.0f, false, true, "univhs/")) {
+                    ReleasePoolBuffer(dBuf);
+                    dBuf = dBlur;
+                }
+                TexBuffer* frOut = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+                if (!frOut || !RunNovaPassToFbo(st, pFrente, frOut->fbo, cw, ch, cw, ch,
+                                                {{"uEntrada", dBuf->tex}, {"uFundo", curBuf->tex}},
+                                                [](GLuint, int&) {})) {
+                    ReleasePoolBuffer(frOut);
+                    ReleasePoolBuffer(dBuf);
+                    if (curBuf != origBuf) ReleasePoolBuffer(curBuf);
+                    ReleasePoolBuffer(origBuf);
+                    return nullptr;
+                }
+                ReleasePoolBuffer(dBuf);
+                if (curBuf != origBuf) ReleasePoolBuffer(curBuf);
+                curBuf = frOut;
+            }
+        }
+
+        const bool temFita = (v.tapeNoiseType != 0) && (!v.popLinesOnly || v.popLines > 0.0f);
+        if (temFita) {
+            int fTipo = 0;
+            float fCroma = 0.0f;
+            nova_fx::vhs::TipoDaFita(v, quadro, fTipo, fCroma);
+            const int fIndice = nova_fx::vhs::IndiceDaFita(v, quadro);
+            const nova_fx::vhs::LinhaPop pop = nova_fx::vhs::CalcLinhaPop(v, quadro);
+            const float fAperto = v.quatroPorTres() ? nova_fx::vhs::Aperto(cw, ch) : 1.0f;
+            TexBuffer* fitaBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+            if (!fitaBuf || !RunNovaPassToFbo(
+                    st, pFita, fitaBuf->fbo, cw, ch, cw, ch,
+                    {{"uEntrada", curBuf->tex}},
+                    [&](GLuint p, int&) {
+                        SetUniform1i(p, "uTipo", fTipo);
+                        SetUniform1f(p, "uCromaExtra", fCroma);
+                        SetUniform1i(p, "uIndice", fIndice);
+                        SetUniform1i(p, "uSemente", v.randomSeed);
+                        SetUniform1f(p, "uEscala", v.noiseScale);
+                        SetUniform1f(p, "uAperto", fAperto);
+                        SetUniform1i(p, "uPop", pop.active ? 1 : 0);
+                        SetUniform1f(p, "uPopY", pop.centro);
+                        SetUniform1i(p, "uPopEstilo", pop.estilo);
+                        SetUniform1i(p, "uSoPop", v.popLinesOnly ? 1 : 0);
+                    })) {
+                ReleasePoolBuffer(fitaBuf);
+                if (curBuf != origBuf) ReleasePoolBuffer(curBuf);
+                ReleasePoolBuffer(origBuf);
+                return nullptr;
+            }
+
+            TexBuffer* compBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+            const float distNorm = v.distortion / 100.0f;
+            const float mixRuido = v.tapeNoise / 100.0f;
+            const float mixFrente = (100.0f - v.blend) / 100.0f;
+            if (!compBuf || !RunNovaPassToFbo(
+                    st, pCompor, compBuf->fbo, cw, ch, cw, ch,
+                    {{"uEntrada", curBuf->tex}, {"uMapa", fitaBuf->tex}, {"uOriginal", origBuf->tex}},
+                    [&](GLuint p, int&) {
+                        SetUniform2f(p, "uDist", distNorm, 0.0f);
+                        SetUniform1f(p, "uMixRuido", mixRuido);
+                        SetUniform1f(p, "uMixFrente", mixFrente);
+                        SetUniform1i(p, "uSoPop", v.popLinesOnly ? 1 : 0);
+                    })) {
+                ReleasePoolBuffer(compBuf);
+                ReleasePoolBuffer(fitaBuf);
+                if (curBuf != origBuf) ReleasePoolBuffer(curBuf);
+                ReleasePoolBuffer(origBuf);
+                return nullptr;
+            }
+            ReleasePoolBuffer(fitaBuf);
+            if (curBuf != origBuf) ReleasePoolBuffer(curBuf);
+            curBuf = compBuf;
+        }
+    }
+
+    const float tremorPx = v.tapeDamage ? (nova_fx::vhs::Tremor(v, timeSec) * escala) : 0.0f;
+    float corte0 = 0.0f, corte1 = 1.0f;
+    if (v.quatroPorTres()) {
+        const float c = nova_fx::ClampF(nova_fx::vhs::Corte(cw, ch), 0.0f, 0.5f);
+        corte0 = c;
+        corte1 = 1.0f - c;
+    }
+    const int frameSeed = static_cast<int>(nova_fx::vhs::FloorMod(
+        static_cast<int64_t>(v.randomSeed) + quadro * 10007LL, 2147483647LL));
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf || !RunNovaPassToFbo(
+            st, pSaida, outBuf->fbo, baseW, baseH, cw, ch,
+            {{"uEntrada", curBuf->tex}, {"uOriginal8", chainInBuf->tex}},
+            [&](GLuint p, int&) {
+                SetUniform2i(p, "uOrigem", x0, y0);
+                SetUniform1f(p, "uTremor", tremorPx);
+                SetUniform2f(p, "uCorte", corte0, corte1);
+                SetUniform1f(p, "uPosRuido", v.postNoise / 100.0f);
+                SetUniform1i(p, "uSementeQuadro", frameSeed);
+                SetUniform1i(p, "uAlfa", v.renderAlpha ? 1 : 0);
+            })) {
+        ReleasePoolBuffer(outBuf);
+        if (curBuf != origBuf) ReleasePoolBuffer(curBuf);
+        ReleasePoolBuffer(origBuf);
+        return nullptr;
+    }
+    if (curBuf != origBuf) ReleasePoolBuffer(curBuf);
+    ReleasePoolBuffer(origBuf);
+    return outBuf;
+}
+
+template <typename EvalFn, typename HasFn>
+TexBuffer* RunNovaDistortRgb(
+    GlRunnerState& st,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    const GlXmlFrameInfo& frame,
+    EvalFn&& evalParam,
+    HasFn&& hasParam) {
+    const GLuint pBrilho = GetNovaProg(st, "sdistortrgb/brilho.frag", "sdistortrgb/brilho.frag");
+    const GLuint pCaixa = GetNovaProg(st, "sdistortrgb/caixa.frag", "sdistortrgb/caixa.frag");
+    const GLuint pCampo = GetNovaProg(st, "sdistortrgb/campo.frag", "sdistortrgb/campo.frag");
+    const GLuint pWarp = GetNovaProg(st, "sdistortrgb/warp.frag", "sdistortrgb/warp.frag");
+    const GLuint pBorrao = GetNovaProg(st, "sdistortrgb/borrao.frag", "sdistortrgb/borrao.frag");
+    if (!pBrilho || !pCaixa || !pCampo || !pWarp || !pBorrao) return nullptr;
+
+    nova_fx::distort::Values v{};
+    v.hasBlurAmount = hasParam("blurAmount");
+    v.blurAmount = evalParam("blurAmount", 0, 1.0f);
+    v.warpAmount = evalParam("warpAmount", 0, 0.0f);
+    v.subpixel = evalParam("subpixel", 0, 1.0f) > 0.5f;
+    v.hasFine = hasParam("fine");
+    v.fine = v.hasFine && (evalParam("fine", 0, 0.0f) > 0.5f);
+    v.amount = v.hasBlurAmount ? 1.0f : evalParam("amount", 0, 1.0f);
+    v.blurLens = evalParam("blurLens", 0, 96.0f);
+    v.rotate = v.hasBlurAmount ? evalParam("rotateBlurDir", 0, 0.0f) : evalParam("rotateWarpDir", 0, 0.0f);
+    v.warpRed = v.hasFine ? 1.0f : evalParam("warpRed", 0, 0.5f);
+    v.warpGreen = v.hasFine ? 1.0f : evalParam("warpGreen", 0, 0.75f);
+    v.warpBlue = v.hasFine ? 1.0f : evalParam("warpBlue", 0, 1.0f);
+    v.colorFlag = v.hasFine ? 1.0f : 0.0f;
+    v.relX = evalParam("amountRelX", 0, 1.0f);
+    v.relY = evalParam("amountRelY", 0, 1.0f);
+    v.wrapX = nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapX", 0, 2.0f))), 0, 2) + 1;
+    v.wrapY = nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapY", 0, 2.0f))), 0, 2) + 1;
+    v.useFilter = evalParam("useFilter", 0, 1.0f) > 0.5f;
+
+    if (!EnsureNovaTermosTex(st, cw, ch, v.wrapX, v.wrapY)) return nullptr;
+
+    TexBuffer* lumA = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RG32UI, false);
+    TexBuffer* lumB = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RG32UI, false);
+    TexBuffer* campoBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RG32UI, false);
+    if (!lumA || !lumB || !campoBuf) {
+        ReleasePoolBuffer(lumA);
+        ReleasePoolBuffer(lumB);
+        ReleasePoolBuffer(campoBuf);
+        return nullptr;
+    }
+
+    if (!RunNovaPassToFbo(st, pBrilho, lumA->fbo, cw, ch, cw, ch, {{"uEntrada", chainInBuf->tex}},
+                          [&](GLuint p, int&) { SetUniform2i(p, "uOrigem", x0, y0); })) {
+        ReleasePoolBuffer(lumA);
+        ReleasePoolBuffer(lumB);
+        ReleasePoolBuffer(campoBuf);
+        return nullptr;
+    }
+
+    const float escala = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0f) ? frame.pixelScale : 1.0f;
+    const float blurPx = v.blurLens * escala;
+    TexBuffer* curLum = lumA;
+    TexBuffer* altLum = lumB;
+    if (blurPx > 0.0f) {
+        for (int pass = 0; pass < 6; ++pass) {
+            const bool vert = (pass >= 3);
+            const int qual = pass % 3;
+            if (!RunNovaPassToFbo(st, pCaixa, altLum->fbo, cw, ch, cw, ch, {},
+                                  [&](GLuint p, int& unit) {
+                                      BindTexUnit2D(unit, curLum->tex);
+                                      SetUniform1i(p, "uEntradaF", unit++);
+                                      SetUniform1i(p, "uVertical", vert ? 1 : 0);
+                                      SetUniform1i(p, "uQual", qual);
+                                      SetUniform1f(p, "uLargura", blurPx);
+                                  })) {
+                ReleasePoolBuffer(lumA);
+                ReleasePoolBuffer(lumB);
+                ReleasePoolBuffer(campoBuf);
+                return nullptr;
+            }
+            std::swap(curLum, altLum);
+        }
+    }
+
+    const float fineScale = v.fine ? 0.1f : 1.0f;
+    const float ganho = 0.4f * static_cast<float>(cw) * (blurPx + static_cast<float>(cw) / 80.0f) * v.amount * fineScale;
+    const double rotRad = static_cast<double>(v.rotate) * (3.141592653589793 / 180.0);
+    if (!RunNovaPassToFbo(st, pCampo, campoBuf->fbo, cw, ch, cw, ch, {},
+                          [&](GLuint p, int& unit) {
+                              BindTexUnit2D(unit, curLum->tex);
+                              SetUniform1i(p, "uBorrado", unit++);
+                              SetUniform1f(p, "uGanho", ganho);
+                              SetUniform2f(p, "uRel", v.relX, v.relY);
+                              SetUniform2f(p, "uGiro", static_cast<float>(std::cos(rotRad)),
+                                           static_cast<float>(std::sin(rotRad)));
+                          })) {
+        ReleasePoolBuffer(lumA);
+        ReleasePoolBuffer(lumB);
+        ReleasePoolBuffer(campoBuf);
+        return nullptr;
+    }
+    ReleasePoolBuffer(lumA);
+    ReleasePoolBuffer(lumB);
+
+    TexBuffer* satL = nullptr;
+    TexBuffer* satY = nullptr;
+    if (!BuildNovaSat(st, chainInBuf->tex, x0, y0, cw, ch, satL, satY)) {
+        ReleasePoolBuffer(campoBuf);
+        return nullptr;
+    }
+
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf) {
+        ReleasePoolBuffer(campoBuf);
+        ReleasePoolBuffer(satL);
+        ReleasePoolBuffer(satY);
+        return nullptr;
+    }
+
+    const float razao = static_cast<float>(ch) / static_cast<float>(std::max(1, cw));
+    const float maxNx = static_cast<float>(st.novafx.termosMaxNivelX) - 1.01f;
+    const float maxNy = static_cast<float>(st.novafx.termosMaxNivelY) - 1.01f;
+    bool ok = false;
+    if (v.hasBlurAmount) {
+        ok = RunNovaPassToFbo(
+            st, pBorrao, outBuf->fbo, baseW, baseH, cw, ch,
+            {{"uEntrada", chainInBuf->tex}, {"uCampo", campoBuf->tex}},
+            [&](GLuint p, int& unit) {
+                SetUniform2i(p, "uOrigem", x0, y0);
+                BindTexUnit2D(unit, satL->tex);
+                SetUniform1i(p, "uSatL", unit++);
+                BindTexUnit2D(unit, satY->tex);
+                SetUniform1i(p, "uSatY", unit++);
+                BindTexUnit2D(unit, st.novafx.termosTex);
+                SetUniform1i(p, "uTermos", unit++);
+                SetUniform2f(p, "uPontas", v.warpAmount - 0.5f * v.blurAmount, v.warpAmount + 0.5f * v.blurAmount);
+                SetUniform1f(p, "uRazao", razao);
+                SetUniform2i(p, "uModo", v.wrapX, v.wrapY);
+                SetUniform1i(p, "uSubpixel", v.subpixel ? 1 : 0);
+                SetUniform1i(p, "uMaxPassos", 512);
+                SetUniform1i(p, "uFiltro", v.useFilter ? 1 : 0);
+                SetUniform2f(p, "uMaxNivel", maxNx, maxNy);
+            });
+    } else {
+        ok = RunNovaPassToFbo(
+            st, pWarp, outBuf->fbo, baseW, baseH, cw, ch,
+            {{"uEntrada", chainInBuf->tex}, {"uCampo", campoBuf->tex}},
+            [&](GLuint p, int& unit) {
+                SetUniform2i(p, "uOrigem", x0, y0);
+                BindTexUnit2D(unit, satL->tex);
+                SetUniform1i(p, "uSatL", unit++);
+                BindTexUnit2D(unit, satY->tex);
+                SetUniform1i(p, "uSatY", unit++);
+                BindTexUnit2D(unit, st.novafx.termosTex);
+                SetUniform1i(p, "uTermos", unit++);
+                SetUniform4f(p, "uWarp", v.warpRed, v.warpGreen, v.warpBlue, v.colorFlag);
+                SetUniform1f(p, "uRazao", razao);
+                SetUniform2i(p, "uModo", v.wrapX, v.wrapY);
+                SetUniform1i(p, "uFiltro", v.useFilter ? 1 : 0);
+                SetUniform2f(p, "uMaxNivel", maxNx, maxNy);
+            });
+    }
+    ReleasePoolBuffer(campoBuf);
+    ReleasePoolBuffer(satL);
+    ReleasePoolBuffer(satY);
+    if (!ok) {
+        ReleasePoolBuffer(outBuf);
+        return nullptr;
+    }
+    return outBuf;
+}
+
+template <typename EvalFn>
+TexBuffer* RunNovaChromab(
+    GlRunnerState& st,
+    const GlXmlChainItem& item,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    const GlXmlFrameInfo& frame,
+    EvalFn&& evalParam) {
+    const GLuint pCanais = GetNovaProg(st, "unichromab/canais.frag", "unichromab/canais.frag");
+    const GLuint pPolar = GetNovaProg(st, "unichromab/polar_ida.frag", "unichromab/polar_ida.frag");
+    const GLuint pCompor = GetNovaProg(st, "unichromab/compor.frag", "unichromab/compor.frag");
+    const GLuint pComposto = GetNovaProg(st, "unichromab/composto.frag", "unichromab/composto.frag");
+    const GLuint pLente = GetNovaProg(st, "unichromab/lente.frag", "unichromab/lente.frag");
+    const GLuint pSaida = GetNovaProg(st, "unichromab/saida.frag", "unichromab/saida.frag");
+    if (!pCanais || !pPolar || !pCompor || !pComposto || !pLente || !pSaida) return nullptr;
+
+    nova_fx::chromab::Values v{};
+    v.masterDistortion = evalParam("masterDistortion", 0, 1.0f);
+    v.masterScale = evalParam("masterScale", 0, 1.0f);
+    v.redDistortion = evalParam("redDistortion", 0, 30.0f);
+    v.redScale = evalParam("redScale", 0, 1.01f);
+    v.greenDistortion = evalParam("greenDistortion", 0, 25.0f);
+    v.greenScale = evalParam("greenScale", 0, 1.0f);
+    v.blueDistortion = evalParam("blueDistortion", 0, 20.0f);
+    v.blueScale = evalParam("blueScale", 0, 0.99f);
+    v.lensDistortion = evalParam("lensDistortion", 0, 0.0f);
+    v.flatten = evalParam("flatten", 0, 0.0f);
+    v.edgeBlur = evalParam("edgeBlur", 0, 1.0f);
+    v.radialBlur = evalParam("radialBlur", 0, 3.0f);
+    v.edgeRadius = evalParam("edgeRadius", 0, 800.0f);
+    v.edgeFalloff = evalParam("edgeFalloff", 0, 800.0f);
+    v.aspect = evalParam("aspect", 0, 1.0f);
+    v.lensTexture = static_cast<int>(std::lround(evalParam("lensTexture", 0, 1.0f)));
+    v.textureAmount = evalParam("textureAmount", 0, 20.0f);
+    v.maskRadius = evalParam("maskRadius", 0, 800.0f);
+    v.maskFalloff = evalParam("maskFalloff", 0, 800.0f);
+    v.textureMask = evalParam("textureMask", 0, 1.0f) > 0.5f;
+    v.linkAspect = evalParam("linkAspect", 0, 1.0f) > 0.5f;
+    v.maskAspect = evalParam("maskAspect", 0, 1.0f);
+    v.stretchMap = evalParam("stretchMap", 0, 1.0f) > 0.5f;
+
+    const float escala = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0f) ? frame.pixelScale : 1.0f;
+    const nova_fx::chromab::Canais canais = nova_fx::chromab::CalcCanais(v, cw, ch);
+    const nova_fx::chromab::Mascaras masc = nova_fx::chromab::CalcMascaras(v, cw, ch, static_cast<double>(escala));
+
+    TexBuffer* canaisBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
+    if (!canaisBuf) return nullptr;
+
+    float lenteA[12]{};
+    float lenteB[9]{};
+    for (int i = 0; i < 3; ++i) {
+        std::memcpy(lenteA + i * 4, canais.lentes[i].a, sizeof(float) * 4);
+        std::memcpy(lenteB + i * 3, canais.lentes[i].b, sizeof(float) * 3);
+    }
+    if (!RunNovaPassToFbo(
+            st, pCanais, canaisBuf->fbo, cw, ch, cw, ch,
+            {{"uEntrada", chainInBuf->tex}},
+            [&](GLuint p, int&) {
+                SetUniform2i(p, "uOrigem", x0, y0);
+                SetUniform3i(p, "uAtivo", canais.ligado[0] ? 1 : 0, canais.ligado[1] ? 1 : 0, canais.ligado[2] ? 1 : 0);
+                SetUniform3f(p, "uInvEscala", canais.invEscala[0], canais.invEscala[1], canais.invEscala[2]);
+                SetUniform4fv(p, "uLenteA[0]", 3, lenteA);
+                SetUniform3fv(p, "uLenteB[0]", 3, lenteB);
+            })) {
+        ReleasePoolBuffer(canaisBuf);
+        return nullptr;
+    }
+
+    TexBuffer* polarBlur = nullptr;
+    if (std::abs(v.radialBlur) > 0.0f) {
+        TexBuffer* polarIda = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+        if (!polarIda || !RunNovaPassToFbo(
+                st, pPolar, polarIda->fbo, cw, ch, cw, ch,
+                {{"uEntrada", canaisBuf->tex}},
+                [&](GLuint p, int&) {
+                    SetUniform4fv(p, "uMascA", 1, masc.borda.a);
+                    SetUniform4fv(p, "uMascB", 1, masc.borda.b);
+                    SetUniform4fv(p, "uMascC", 1, masc.borda.c);
+                })) {
+            ReleasePoolBuffer(polarIda);
+            ReleasePoolBuffer(canaisBuf);
+            return nullptr;
+        }
+        polarBlur = RunNovaPiramide(st, polarIda->tex, cw, ch, v.radialBlur, false, true, "unichromab/");
+        if (!polarBlur) {
+            polarBlur = polarIda;
+        } else {
+            ReleasePoolBuffer(polarIda);
+        }
+    }
+
+    TexBuffer* layerTexBuf = nullptr;
+    GLuint texLayerId = st.transparentFallbackTex;
+    int texLayerW = 1, texLayerH = 1;
+    bool hasTextureLayer = false;
+    if (v.lensTexture == 2 && std::abs(v.textureAmount) > 1e-5f) {
+        auto ltIt = item.layerTextures.find("textureLayer");
+        if (ltIt != item.layerTextures.end() && ltIt->second) {
+            GrBackendTexture layerBackendTex;
+            GrGLTextureInfo layerGlInfo{};
+            if (SkImages::GetBackendTextureFromImage(ltIt->second, &layerBackendTex, false) &&
+                GrBackendTextures::GetGLTextureInfo(layerBackendTex, &layerGlInfo) &&
+                layerGlInfo.fID != 0) {
+                texLayerW = std::max(1, ltIt->second->width());
+                texLayerH = std::max(1, ltIt->second->height());
+                layerTexBuf = AcquireBuffer(st, texLayerW, texLayerH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+                if (layerTexBuf) {
+                    glUseProgram(st.unpremulProg);
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, layerGlInfo.fID);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                    glUniform1i(st.unpremulTexLoc, 0);
+                    DrawFullscreen(layerTexBuf->fbo, texLayerW, texLayerH, st.vao);
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                    glUseProgram(0);
+                    texLayerId = layerTexBuf->tex;
+                    hasTextureLayer = true;
+                }
+            }
+        }
+    }
+
+    const bool comEdgeBlur = (v.edgeBlur > 0.0f);
+    TexBuffer* comporBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+    if (!comporBuf || !RunNovaPassToFbo(
+            st, pCompor, comporBuf->fbo, cw, ch, cw, ch,
+            {{"uEntrada", canaisBuf->tex},
+             {"uPolar", polarBlur ? polarBlur->tex : canaisBuf->tex},
+             {"uTextura", texLayerId}},
+            [&](GLuint p, int&) {
+                SetUniform1i(p, "uRadial", polarBlur ? 1 : 0);
+                SetUniform2i(p, "uOrigemTextura", 0, 0);
+                SetUniform2f(p, "uTamanhoBuffer", static_cast<float>(texLayerW), static_cast<float>(texLayerH));
+                SetUniform1i(p, "uComTextura", hasTextureLayer ? 1 : 0);
+                SetUniform1i(p, "uMascaraDaTextura", v.textureMask ? 1 : 0);
+                SetUniform1f(p, "uQuantidade", v.textureAmount * 0.01f);
+                SetUniform1i(p, "uPreparaComposto", comEdgeBlur ? 1 : 0);
+                SetUniform4fv(p, "uMascA", 1, masc.borda.a);
+                SetUniform4fv(p, "uMascB", 1, masc.borda.b);
+                SetUniform4fv(p, "uMascC", 1, masc.borda.c);
+                SetUniform4fv(p, "uTexA", 1, masc.textura.a);
+                SetUniform4fv(p, "uTexB", 1, masc.textura.b);
+                SetUniform4fv(p, "uTexC", 1, masc.textura.c);
+            })) {
+        ReleasePoolBuffer(comporBuf);
+        ReleasePoolBuffer(layerTexBuf);
+        ReleasePoolBuffer(polarBlur);
+        ReleasePoolBuffer(canaisBuf);
+        return nullptr;
+    }
+    ReleasePoolBuffer(layerTexBuf);
+    ReleasePoolBuffer(polarBlur);
+    ReleasePoolBuffer(canaisBuf);
+
+    TexBuffer* curBuf = comporBuf;
+    if (comEdgeBlur) {
+        std::vector<float> raios;
+        nova_fx::chromab::RaiosDoComposto(v.edgeBlur * 0.5f, 5, 1.0f, raios);
+        std::vector<TexBuffer*> levels{curBuf};
+        for (float r : raios) {
+            if (r > 0.0f) {
+                TexBuffer* next = RunNovaPiramide(st, levels.back()->tex, cw, ch, r, true, true, "unichromab/");
+                levels.push_back(next ? next : levels.back());
+            }
+        }
+        while (levels.size() < 5) {
+            levels.push_back(levels.back());
+        }
+        TexBuffer* compostoBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+        if (!compostoBuf || !RunNovaPassToFbo(
+                st, pComposto, compostoBuf->fbo, cw, ch, cw, ch,
+                {{"uEntrada", levels[0]->tex},
+                 {"uN1", levels[1]->tex},
+                 {"uN2", levels[2]->tex},
+                 {"uN3", levels[3]->tex},
+                 {"uN4", levels[4]->tex}},
+                [&](GLuint p, int&) {
+                    SetUniform4fv(p, "uMascA", 1, masc.borda.a);
+                    SetUniform4fv(p, "uMascB", 1, masc.borda.b);
+                    SetUniform4fv(p, "uMascC", 1, masc.borda.c);
+                })) {
+            ReleasePoolBuffer(compostoBuf);
+            for (TexBuffer* lb : levels) {
+                if (lb && lb->inUse) {
+                    TexBuffer* tmp = lb;
+                    ReleasePoolBuffer(tmp);
+                }
+            }
+            return nullptr;
+        }
+        for (TexBuffer* lb : levels) {
+            if (lb && lb->inUse) {
+                TexBuffer* tmp = lb;
+                ReleasePoolBuffer(tmp);
+            }
+        }
+        curBuf = compostoBuf;
+    }
+
+    if (v.lensDistortion != 0.0f || v.flatten != 0.0f) {
+        const nova_fx::chromab::Lente lens = nova_fx::chromab::CalcLente(v.lensDistortion, v.flatten, cw, ch, 1.0);
+        TexBuffer* lenteBuf = AcquireBuffer(st, cw, ch, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA16F, false);
+        if (!lenteBuf || !RunNovaPassToFbo(
+                st, pLente, lenteBuf->fbo, cw, ch, cw, ch,
+                {{"uEntrada", curBuf->tex}},
+                [&](GLuint p, int&) {
+                    SetUniform4fv(p, "uLenteA", 1, lens.a);
+                    SetUniform3fv(p, "uLenteB", 1, lens.b);
+                })) {
+            ReleasePoolBuffer(lenteBuf);
+            ReleasePoolBuffer(curBuf);
+            return nullptr;
+        }
+        ReleasePoolBuffer(curBuf);
+        curBuf = lenteBuf;
+    }
+
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf || !RunNovaPassToFbo(
+            st, pSaida, outBuf->fbo, baseW, baseH, cw, ch,
+            {{"uEntrada", curBuf->tex}, {"uOriginal8", chainInBuf->tex}},
+            [&](GLuint p, int&) { SetUniform2i(p, "uOrigem", x0, y0); })) {
+        ReleasePoolBuffer(outBuf);
+        ReleasePoolBuffer(curBuf);
+        return nullptr;
+    }
+    ReleasePoolBuffer(curBuf);
+    return outBuf;
+}
+
+template <typename EvalFn, typename HasFn>
+TexBuffer* RunNovaWarpBubble(
+    GlRunnerState& st,
+    const GlXmlEffectDef& def,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    const GlXmlFrameInfo& frame,
+    EvalFn&& evalParam,
+    HasFn&& hasParam) {
+    const GLuint hashTex = EnsureNovaHashRuidoTex(st);
+    const GLuint pGrade = GetNovaProg(st, "swarpbubble/grade.frag", "swarpbubble/grade.frag");
+    const GLuint pAmplia = GetNovaProg(st, "swarpbubble/amplia.frag", "swarpbubble/amplia.frag");
+    const GLuint pFinalX = GetNovaProg(st, "swarpbubble/finalx.frag", "swarpbubble/finalx.frag");
+    const GLuint pWarp = GetNovaProg(st, "swarpbubble/warp.frag", "swarpbubble/warp.frag");
+    if (!hashTex || !pGrade || !pAmplia || !pFinalX || !pWarp) return nullptr;
+
+    int fonte = 0;  // 0=bubble, 1=waves, 2=corner-pin, 3=puddle, 4=transform
+    if (def.id == "nova.effect.swarpwaves") fonte = 1;
+    else if (def.id == "nova.effect.swarpcornerpin") fonte = 2;
+    else if (def.id == "nova.effect.swarppuddle") fonte = 3;
+    else if (def.id == "nova.effect.swarptransform") fonte = 4;
+
+    const int defWrap = (fonte == 2 || fonte == 4) ? 0 : 2;
+    const int wrapX = nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapX", 0, static_cast<float>(defWrap)))), 0, 2) + 1;
+    const int wrapY = nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapY", 0, static_cast<float>(defWrap)))), 0, 2) + 1;
+    const bool useFilter = evalParam("useFilter", 0, 1.0f) > 0.5f;
+    if (!EnsureNovaTermosTex(st, cw, ch, wrapX, wrapY)) return nullptr;
+
+    const double escala = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0) ? static_cast<double>(frame.pixelScale) : 1.0;
+    const double timeSec = static_cast<double>(frame.localTimeMs) * 0.001;
+    const float razao = static_cast<float>(ch) / static_cast<float>(std::max(1, cw));
+    const float maxNx = static_cast<float>(st.novafx.termosMaxNivelX) - 1.01f;
+    const float maxNy = static_cast<float>(st.novafx.termosMaxNivelY) - 1.01f;
+
+    TexBuffer* finalXBuf = nullptr;
+    float zDist = 1.0f;
+    float cosRot = 1.0f, sinRot = 0.0f;
+    nova_fx::warpbubble::Onda onda{};
+    nova_fx::warpbubble::Pino pino{};
+    nova_fx::warpbubble::Poca poca{};
+    float trArr[20]{};
+    GLuint posYTex = 0;
+
+    if (fonte == 0) {
+        nova_fx::warpbubble::BubbleValues bv{};
+        bv.amplitude = evalParam("amplitude", 0, 0.25f);
+        bv.frequency = evalParam("frequency", 0, 16.0f);
+        bv.frequencyRelX = evalParam("frequencyRelX", 0, 1.0f);
+        bv.octaves = evalParam("octaves", 0, 1.0f);
+        bv.seed = evalParam("seed", 0, 0.23f);
+        bv.rotateWarpDir = evalParam("rotateWarpDir", 0, 0.0f);
+        bv.shiftStartX = evalParam("shiftStartX", 0, 0.0f);
+        bv.shiftStartY = evalParam("shiftStartY", 0, 0.0f);
+        bv.shiftSpeedX = evalParam("shiftSpeedX", 0, 96.0f);
+        bv.shiftSpeedY = evalParam("shiftSpeedY", 0, 0.0f);
+        bv.zDist = evalParam("zDist", 0, 1.0f);
+
+        const nova_fx::warpbubble::Piramide pir = nova_fx::warpbubble::CalcPiramide(bv, cw, ch, timeSec, escala);
+        const GLuint posXTex = UploadNova1DFloatTex(st.novafx.posXTex, st.novafx.posXW, pir.posX);
+        posYTex = UploadNova1DFloatTex(st.novafx.posYTex, st.novafx.posYH, pir.posY);
+        if (!posXTex || !posYTex) return nullptr;
+
+        TexBuffer* gradeBuf = AcquireBuffer(st, pir.nx, pir.ny, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RG32UI, false);
+        if (!gradeBuf || !RunNovaPassToFbo(
+                st, pGrade, gradeBuf->fbo, pir.nx, pir.ny, cw, ch, {},
+                [&](GLuint p, int& unit) {
+                    BindTexUnit2D(unit, hashTex);
+                    SetUniform1i(p, "uHash", unit++);
+                    SetUniform2i(p, "uOrigemGrade", pir.ix, pir.iy);
+                    SetUniform1i(p, "uSemente", pir.seedInt);
+                })) {
+            ReleasePoolBuffer(gradeBuf);
+            return nullptr;
+        }
+
+        int curW = pir.nx;
+        int curH = pir.ny;
+        for (const nova_fx::warpbubble::Passo& step : pir.passos) {
+            const int prevW = curW;
+            TexBuffer* next = AcquireBuffer(st, step.w, step.h, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RG32UI, false);
+            const float octPeso = (step.octave >= 0) ? std::ldexp(1.0f, -step.octave) : 1.0f;
+            if (!next || !RunNovaPassToFbo(
+                    st, pAmplia, next->fbo, step.w, step.h, cw, ch, {},
+                    [&](GLuint p, int& unit) {
+                        BindTexUnit2D(unit, hashTex);
+                        SetUniform1i(p, "uHash", unit++);
+                        BindTexUnit2D(unit, gradeBuf->tex);
+                        SetUniform1i(p, "uGrade", unit++);
+                        SetUniform2i(p, "uAmplia", step.w > prevW ? 1 : 0, step.h > curH ? 1 : 0);
+                        SetUniform2i(p, "uDesl", step.parX, step.parY);
+                        SetUniform2i(p, "uOrigemGrade", step.iniX, step.iniY);
+                        SetUniform1i(p, "uSemente", pir.seedInt);
+                        SetUniform1i(p, "uOitava", step.octave);
+                        SetUniform1f(p, "uPesoOitava", octPeso);
+                    })) {
+                ReleasePoolBuffer(next);
+                ReleasePoolBuffer(gradeBuf);
+                return nullptr;
+            }
+            ReleasePoolBuffer(gradeBuf);
+            gradeBuf = next;
+            curW = step.w;
+            curH = step.h;
+        }
+
+        finalXBuf = AcquireBuffer(st, cw, curH, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RG32UI, false);
+        if (!finalXBuf || !RunNovaPassToFbo(
+                st, pFinalX, finalXBuf->fbo, cw, curH, cw, ch, {},
+                [&](GLuint p, int& unit) {
+                    BindTexUnit2D(unit, gradeBuf->tex);
+                    SetUniform1i(p, "uGrade", unit++);
+                    BindTexUnit2D(unit, posXTex);
+                    SetUniform1i(p, "uPos", unit++);
+                    SetUniform1f(p, "uEscala", pir.ampNivel);
+                })) {
+            ReleasePoolBuffer(finalXBuf);
+            ReleasePoolBuffer(gradeBuf);
+            return nullptr;
+        }
+        ReleasePoolBuffer(gradeBuf);
+        zDist = pir.zDist;
+        cosRot = pir.cosRot;
+        sinRot = pir.sinRot;
+    } else if (fonte == 1) {
+        zDist = evalParam("zDist", 0, 1.0f);
+        onda = nova_fx::warpbubble::CalcOnda(
+            zDist,
+            evalParam("angle", 0, -45.0f),
+            evalParam("displaceAngle", 0, -90.0f),
+            evalParam("amplitude", 0, 0.09999084f),
+            evalParam("frequency", 0, 8.0f),
+            evalParam("phaseStart", 0, 0.0f),
+            evalParam("phaseSpeed", 0, 0.0f),
+            timeSec);
+    } else if (fonte == 2) {
+        static constexpr double kDefCorners[4][2] = {
+            {0.09, 0.41}, {0.69, 0.11}, {0.22, 0.79}, {0.80, 0.82}
+        };
+        const char* names[4] = {"corner1", "corner2", "corner3", "corner4"};
+        double dst[4][2]{};
+        for (int i = 0; i < 4; ++i) {
+            if (hasParam(names[i])) {
+                dst[i][0] = static_cast<double>(evalParam(names[i], 0, static_cast<float>(kDefCorners[i][0])));
+                dst[i][1] = static_cast<double>(evalParam(names[i], 1, static_cast<float>(kDefCorners[i][1])));
+            } else {
+                dst[i][0] = kDefCorners[i][0];
+                dst[i][1] = kDefCorners[i][1];
+            }
+        }
+        pino = nova_fx::warpbubble::CalcPino(cw, ch, dst, evalParam("bulgeX", 0, 0.0f), evalParam("bulgeY", 0, 0.0f));
+        if (!pino.valid) return nullptr;
+    } else if (fonte == 3) {
+        const float cx = hasParam("center") ? evalParam("center", 0, 0.5f) : 0.5f;
+        const float cy = hasParam("center") ? evalParam("center", 1, 0.5f) : 0.5f;
+        zDist = evalParam("zDist", 0, 1.0f);
+        poca = nova_fx::warpbubble::CalcPoca(
+            cw, ch, cx, cy,
+            evalParam("relHeight", 0, 0.75f),
+            evalParam("rotatePuddle", 0, 0.0f),
+            zDist,
+            evalParam("frequency", 0, 8.0f),
+            evalParam("phaseStart", 0, 0.0f),
+            evalParam("phaseSpeed", 0, 1.0f),
+            evalParam("innerRadius", 0, 0.0f),
+            evalParam("innerSoftness", 0, 96.0f),
+            evalParam("outerRadius", 0, 1344.0f),
+            evalParam("outerSoftness", 0, 403.2f),
+            evalParam("amplitude", 0, 0.09999084f),
+            timeSec, escala);
+    } else {
+        const float sx = hasParam("shift") ? evalParam("shift", 0, 0.5f) : 0.5f;
+        const float sy = hasParam("shift") ? evalParam("shift", 1, 0.5f) : 0.5f;
+        nova_fx::warpbubble::CalcTransformacao(
+            cw, ch,
+            evalParam("scaleX", 0, 1.0f),
+            evalParam("scaleY", 0, 1.0f),
+            sx, sy,
+            evalParam("zDist", 0, 1.0f),
+            evalParam("rotate", 0, 0.0f),
+            evalParam("swivel", 0, 0.0f),
+            evalParam("tilt", 0, 0.0f),
+            evalParam("perspectiveAmount", 0, 1.0f),
+            evalParam("shearX", 0, 0.0f),
+            evalParam("shearY", 0, 0.0f),
+            nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapX", 0, 0.0f))), 0, 2),
+            nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapY", 0, 0.0f))), 0, 2),
+            trArr);
+    }
+
+    TexBuffer* satL = nullptr;
+    TexBuffer* satY = nullptr;
+    if (!BuildNovaSat(st, chainInBuf->tex, x0, y0, cw, ch, satL, satY)) {
+        ReleasePoolBuffer(finalXBuf);
+        return nullptr;
+    }
+
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf || !RunNovaPassToFbo(
+            st, pWarp, outBuf->fbo, baseW, baseH, cw, ch,
+            {{"uEntrada", chainInBuf->tex}},
+            [&](GLuint p, int& unit) {
+                SetUniform2i(p, "uOrigem", x0, y0);
+                BindTexUnit2D(unit, satL->tex);
+                SetUniform1i(p, "uSatL", unit++);
+                BindTexUnit2D(unit, satY->tex);
+                SetUniform1i(p, "uSatY", unit++);
+                BindTexUnit2D(unit, st.novafx.termosTex);
+                SetUniform1i(p, "uTermos", unit++);
+                if (finalXBuf) {
+                    BindTexUnit2D(unit, finalXBuf->tex);
+                    SetUniform1i(p, "uFinalX", unit++);
+                    BindTexUnit2D(unit, posYTex);
+                    SetUniform1i(p, "uPosY", unit++);
+                }
+                SetUniform2f(p, "uGiro", cosRot, sinRot);
+                SetUniform1f(p, "uZ", zDist);
+                SetUniform1f(p, "uRazao", razao);
+                SetUniform2i(p, "uModo", wrapX, wrapY);
+                SetUniform1i(p, "uFiltro", useFilter ? 1 : 0);
+                SetUniform2f(p, "uMaxNivel", maxNx, maxNy);
+                SetUniform1i(p, "uFonte", fonte);
+                SetUniform4f(p, "uOnda", onda.dirX, onda.dirY, onda.dispX, onda.dispY);
+                SetUniform2f(p, "uOndaF", onda.freq, onda.phase);
+                SetUniformMatrix3fv(p, "uPino", pino.hom);
+                SetUniform2f(p, "uBulge", pino.bulgeX, pino.bulgeY);
+                SetUniform4f(p, "uPoca", poca.cx, poca.cy, poca.cosRot, poca.sinRot);
+                SetUniform4f(p, "uPoca2", poca.zDist, poca.zY, poca.freq, poca.phase);
+                SetUniform4f(p, "uPoca3", poca.ini, poca.kIni, poca.fim, poca.kFim);
+                SetUniform1f(p, "uPocaAmp", poca.amp);
+                SetUniform1fv(p, "uTr[0]", 20, trArr);
+            })) {
+        ReleasePoolBuffer(outBuf);
+        ReleasePoolBuffer(finalXBuf);
+        ReleasePoolBuffer(satL);
+        ReleasePoolBuffer(satY);
+        return nullptr;
+    }
+    ReleasePoolBuffer(finalXBuf);
+    ReleasePoolBuffer(satL);
+    ReleasePoolBuffer(satY);
+    return outBuf;
+}
+
+template <typename EvalFn>
+TexBuffer* RunNovaJpegDamage(
+    GlRunnerState& st,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    const GlXmlFrameInfo& frame,
+    EvalFn&& evalParam) {
+    const char* names[2] = {"plano.frag", "fdct_lin.frag"};
+    (void)names;
+    const GLuint pPlano[2] = {
+        GetNovaProg(st, "sjpegdamage/plano.frag", "sjpegdamage/plano.frag"),
+        GetNovaProg(st, "sjpegdamage/plano.frag#c", "sjpegdamage/plano.frag")
+    };
+    const GLuint pFdctLin[2] = {
+        GetNovaProg(st, "sjpegdamage/fdct_lin.frag", "sjpegdamage/fdct_lin.frag"),
+        GetNovaProg(st, "sjpegdamage/fdct_lin.frag#c", "sjpegdamage/fdct_lin.frag")
+    };
+    const GLuint pFdctCol[2] = {
+        GetNovaProg(st, "sjpegdamage/fdct_col.frag", "sjpegdamage/fdct_col.frag"),
+        GetNovaProg(st, "sjpegdamage/fdct_col.frag#c", "sjpegdamage/fdct_col.frag")
+    };
+    const GLuint pIdctCol[2] = {
+        GetNovaProg(st, "sjpegdamage/idct_col.frag", "sjpegdamage/idct_col.frag"),
+        GetNovaProg(st, "sjpegdamage/idct_col.frag#c", "sjpegdamage/idct_col.frag")
+    };
+    const GLuint pIdctLin[2] = {
+        GetNovaProg(st, "sjpegdamage/idct_lin.frag", "sjpegdamage/idct_lin.frag"),
+        GetNovaProg(st, "sjpegdamage/idct_lin.frag#c", "sjpegdamage/idct_lin.frag")
+    };
+    const GLuint pSaida = GetNovaProg(st, "sjpegdamage/saida.frag", "sjpegdamage/saida.frag");
+    if (!pPlano[0] || !pPlano[1] || !pFdctLin[0] || !pFdctLin[1] ||
+        !pFdctCol[0] || !pFdctCol[1] || !pIdctCol[0] || !pIdctCol[1] ||
+        !pIdctLin[0] || !pIdctLin[1] || !pSaida) {
+        return nullptr;
+    }
+
+    nova_fx::jpegdamage::Values v{};
+    v.quality = evalParam("quality", 0, 0.1f);
+    v.resFactor = nova_fx::ClampI(static_cast<int>(std::floor(evalParam("resFactor", 0, 1.0f) + 0.5f)), 1, 4096);
+    v.resRelX = evalParam("resRelX", 0, 1.0f);
+    v.allFreqScale = evalParam("allFreqScale", 0, 1.0f);
+    v.xFreqScale = evalParam("xFreqScale", 0, 1.0f);
+    v.yFreqScale = evalParam("yFreqScale", 0, 1.0f);
+    v.lowFreqScale = evalParam("lowFreqScale", 0, 1.0f);
+    v.midFreqScale = evalParam("midFreqScale", 0, 1.0f);
+    v.highFreqScale = evalParam("highFreqScale", 0, 1.0f);
+    v.affectLuma = evalParam("affectLuma", 0, 1.0f);
+    v.affectChroma = evalParam("affectChroma", 0, 0.5f);
+    v.errorRate = evalParam("errorRate", 0, 0.0f);
+    v.errBlockDensity = evalParam("errBlockDensity", 0, 0.75f);
+    v.errorAmp = evalParam("errorAmp", 0, 1.0f);
+    v.errorCoherence = evalParam("errorCoherence", 0, 1.0f);
+    v.jitterFrames = static_cast<int>(evalParam("jitterFrames", 0, 1.0f));
+    v.randSeed = evalParam("randSeed", 0, 0.123f);
+    v.scaleLights = evalParam("scaleLights", 0, 1.0f);
+    v.offsetDarks = evalParam("offsetDarks", 0, 0.0f);
+    v.saturation = evalParam("saturation", 0, 1.0f);
+
+    const double fps = (frame.fps > 1.0f) ? static_cast<double>(frame.fps) : 30.0;
+    const int64_t framePeriodUs = static_cast<int64_t>(std::llround(1000000.0 / fps));
+    const int64_t timeUs = static_cast<int64_t>(std::llround(static_cast<double>(frame.localTimeMs) * 1000.0));
+    const int64_t quadro = nova_fx::jpegdamage::Quadro(timeUs, framePeriodUs);
+    const nova_fx::jpegdamage::Plano plano = nova_fx::jpegdamage::CalcPlano(v, cw, ch);
+
+    GLuint erroTex[2]{};
+    if (plano.comErros) {
+        if (!EnsureNovaHashRuidoCpu(st)) return nullptr;
+        const nova_fx::jpegdamage::ChaveDosErros chave = nova_fx::jpegdamage::CalcChaveDosErros(v, plano, quadro);
+        NovaFxState& nf = st.novafx;
+        const bool sameKey = nf.hasJpegChave && (chave == nf.jpegLastChave) &&
+                             nf.jpegErrosLumaTex && nf.jpegErrosCromaTex &&
+                             nf.jpegErrosW == plano.larguraY && nf.jpegErrosH == plano.alturaY;
+        if (!sameKey) {
+            std::vector<int32_t> lumaErrs, cromaErrs;
+            nova_fx::jpegdamage::GerarErros(v, plano, quadro, nf.hashRuidoCpu, lumaErrs, cromaErrs);
+            const int lW = plano.larguraY;
+            const int lH = plano.alturaY;
+            const int cW = lW / 2;
+            const int cH = lH / 2;
+            auto uploadErr = [&](GLuint& tid, bool isCroma, int w, int h, const int32_t* data) -> bool {
+                const bool needRealloc = (tid == 0 || nf.jpegErrosW != lW || nf.jpegErrosH != lH);
+                if (tid == 0) {
+                    glGenTextures(1, &tid);
+                    if (tid == 0) return false;
+                    glBindTexture(GL_TEXTURE_2D, tid);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                } else {
+                    glBindTexture(GL_TEXTURE_2D, tid);
+                }
+                const GLint intFmt = isCroma ? GL_RG32I : GL_R32I;
+                const GLenum pixFmt = isCroma ? GL_RG_INTEGER : GL_RED_INTEGER;
+                if (needRealloc) {
+                    glTexImage2D(GL_TEXTURE_2D, 0, intFmt, w, h, 0, pixFmt, GL_INT, data);
+                } else {
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, pixFmt, GL_INT, data);
+                }
+                glBindTexture(GL_TEXTURE_2D, 0);
+                return true;
+            };
+            if (!uploadErr(nf.jpegErrosLumaTex, false, lW, lH, lumaErrs.data()) ||
+                !uploadErr(nf.jpegErrosCromaTex, true, cW, cH, cromaErrs.data())) {
+                return nullptr;
+            }
+            nf.jpegErrosW = lW;
+            nf.jpegErrosH = lH;
+            nf.jpegLastChave = chave;
+            nf.hasJpegChave = true;
+        }
+        erroTex[0] = nf.jpegErrosLumaTex;
+        erroTex[1] = nf.jpegErrosCromaTex;
+    } else {
+        erroTex[0] = EnsureNovaJpegDummyTex(st, false);
+        erroTex[1] = EnsureNovaJpegDummyTex(st, true);
+        if (!erroTex[0] || !erroTex[1]) return nullptr;
+    }
+
+    auto setCommon = [&](GLuint p) {
+        SetUniform2i(p, "uTamanho", cw, ch);
+        SetUniform2i(p, "uOrigem", x0, y0);
+        SetUniform1i(p, "uDePe", 1);
+        SetUniform2i(p, "uPasso", plano.passoX, plano.passoY);
+        SetUniform2i(p, "uReduzida", plano.larguraReduzida, plano.alturaReduzida);
+        SetUniform4i(p, "uFaixaY0", plano.faixaY0[0], plano.faixaY0[1], plano.faixaY0[2], plano.faixaY0[3]);
+        SetUniform4i(p, "uFaixaH", plano.faixaH[0], plano.faixaH[1], plano.faixaH[2], plano.faixaH[3]);
+        SetUniform4i(p, "uFaixaT", plano.faixaT[0], plano.faixaT[1], plano.faixaT[2], plano.faixaT[3]);
+    };
+
+    TexBuffer* sampOut[2]{nullptr, nullptr};
+    for (int chIdx = 0; chIdx < 2; ++chIdx) {
+        const bool isCroma = (chIdx == 1);
+        const int pw = isCroma ? (plano.larguraY / 2) : plano.larguraY;
+        const int ph = isCroma ? (plano.alturaY / 2) : plano.alturaY;
+        const GLenum byteFmt = isCroma ? GL_RG8UI : GL_R8UI;
+        const GLenum intFmt = isCroma ? GL_RG32I : GL_R32I;
+
+        TexBuffer* pBuf = AcquireBuffer(st, pw, ph, GL_NEAREST, GL_CLAMP_TO_EDGE, byteFmt, false);
+        TexBuffer* linBuf = AcquireBuffer(st, pw, ph, GL_NEAREST, GL_CLAMP_TO_EDGE, intFmt, false);
+        TexBuffer* colBuf = AcquireBuffer(st, pw, ph, GL_NEAREST, GL_CLAMP_TO_EDGE, intFmt, false);
+        TexBuffer* iColBuf = AcquireBuffer(st, pw, ph, GL_NEAREST, GL_CLAMP_TO_EDGE, intFmt, false);
+        TexBuffer* iLinBuf = AcquireBuffer(st, pw, ph, GL_NEAREST, GL_CLAMP_TO_EDGE, byteFmt, false);
+        if (!pBuf || !linBuf || !colBuf || !iColBuf || !iLinBuf) {
+            ReleasePoolBuffer(pBuf);
+            ReleasePoolBuffer(linBuf);
+            ReleasePoolBuffer(colBuf);
+            ReleasePoolBuffer(iColBuf);
+            ReleasePoolBuffer(iLinBuf);
+            ReleasePoolBuffer(sampOut[0]);
+            return nullptr;
+        }
+
+        const bool okP =
+            RunNovaPassToFbo(st, pPlano[chIdx], pBuf->fbo, pw, ph, cw, ch, {{"uEntrada", chainInBuf->tex}},
+                             [&](GLuint p, int&) { setCommon(p); }) &&
+            RunNovaPassToFbo(st, pFdctLin[chIdx], linBuf->fbo, pw, ph, cw, ch, {},
+                             [&](GLuint p, int& unit) {
+                                 BindTexUnit2D(unit, pBuf->tex);
+                                 SetUniform1i(p, "uPlano", unit++);
+                                 setCommon(p);
+                             }) &&
+            RunNovaPassToFbo(st, pFdctCol[chIdx], colBuf->fbo, pw, ph, cw, ch, {},
+                             [&](GLuint p, int& unit) {
+                                 BindTexUnit2D(unit, linBuf->tex);
+                                 SetUniform1i(p, "uLinhas", unit++);
+                                 BindTexUnit2D(unit, erroTex[chIdx]);
+                                 SetUniform1i(p, "uErros", unit++);
+                                 setCommon(p);
+                                 SetUniform1i(p, "uComErros", plano.comErros ? 1 : 0);
+                                 SetUniform1iv(p, "uDiv", 64, isCroma ? plano.divCroma : plano.divLuma);
+                                 SetUniform1iv(p, "uQ", 64, isCroma ? plano.qCroma : plano.qLuma);
+                             }) &&
+            RunNovaPassToFbo(st, pIdctCol[chIdx], iColBuf->fbo, pw, ph, cw, ch, {},
+                             [&](GLuint p, int& unit) {
+                                 BindTexUnit2D(unit, colBuf->tex);
+                                 SetUniform1i(p, "uCoef", unit++);
+                                 setCommon(p);
+                             }) &&
+            RunNovaPassToFbo(st, pIdctLin[chIdx], iLinBuf->fbo, pw, ph, cw, ch, {},
+                             [&](GLuint p, int& unit) {
+                                 BindTexUnit2D(unit, iColBuf->tex);
+                                 SetUniform1i(p, "uColunas", unit++);
+                                 setCommon(p);
+                             });
+        ReleasePoolBuffer(pBuf);
+        ReleasePoolBuffer(linBuf);
+        ReleasePoolBuffer(colBuf);
+        ReleasePoolBuffer(iColBuf);
+        if (!okP) {
+            ReleasePoolBuffer(iLinBuf);
+            ReleasePoolBuffer(sampOut[0]);
+            return nullptr;
+        }
+        sampOut[chIdx] = iLinBuf;
+    }
+
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf || !RunNovaPassToFbo(
+            st, pSaida, outBuf->fbo, baseW, baseH, cw, ch,
+            {{"uEntrada", chainInBuf->tex}},
+            [&](GLuint p, int& unit) {
+                BindTexUnit2D(unit, sampOut[0]->tex);
+                SetUniform1i(p, "uY", unit++);
+                BindTexUnit2D(unit, sampOut[1]->tex);
+                SetUniform1i(p, "uC", unit++);
+                setCommon(p);
+                SetUniform1f(p, "uSat", plano.saturacao);
+                SetUniform1f(p, "uLuzes", plano.luzes);
+                SetUniform1f(p, "uEscuros", plano.escuros);
+            })) {
+        ReleasePoolBuffer(outBuf);
+        ReleasePoolBuffer(sampOut[0]);
+        ReleasePoolBuffer(sampOut[1]);
+        return nullptr;
+    }
+    ReleasePoolBuffer(sampOut[0]);
+    ReleasePoolBuffer(sampOut[1]);
+    return outBuf;
+}
+
 sk_sp<SkImage> RunGlXmlEffectChain(
     GrDirectContext* grContext,
     const std::vector<GlXmlChainItem>& items,
@@ -6121,16 +7984,6 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             flushLooksBlock();
         }
 
-        const bool perPassPrograms = def.hasPerPassShaders || def.textures.size() > maxUnitCount;
-        CachedProgram* sharedProg = nullptr;
-        if (!perPassPrograms) {
-            sharedProg = GetOrCompileProgram(st, def, def.id, def.shaderBody, -1);
-            if (!sharedProg) {
-                ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
-                continue;
-            }
-        }
-
         // Evaluate animated parameters once per frame
         auto evalParamAt = [&](const std::string& name, int idx, float fallback, float tMs) -> float {
             if (auto d = def.defaults.find(name); d != def.defaults.end()) {
@@ -6143,6 +7996,54 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             }
             return fallback;
         };
+
+        if (def.stage == "univhs" || def.stage == "distortrgb" ||
+            def.stage == "unichromab" || def.stage == "warpbubble" ||
+            def.stage == "jpegdamage") {
+            const int cw = std::clamp(static_cast<int>(std::lround(camX * static_cast<float>(baseW))), 1, baseW);
+            const int ch = std::clamp(static_cast<int>(std::lround(camY * static_cast<float>(baseH))), 1, baseH);
+            const int x0 = std::clamp(static_cast<int>(std::lround(origX * static_cast<float>(baseW))), 0, std::max(0, baseW - cw));
+            const int y0 = std::clamp(static_cast<int>(std::lround(origY * static_cast<float>(baseH))), 0, std::max(0, baseH - ch));
+            auto evalNow = [&](const std::string& name, int idx, float fallback) -> float {
+                return evalParamAt(name, idx, fallback, frame.localTimeMs);
+            };
+            auto hasParam = [&](const std::string& name) -> bool {
+                if (def.defaults.find(name) != def.defaults.end()) return true;
+                for (const Property& prop : layerEffect.props) {
+                    if (prop.name == name) return true;
+                }
+                return false;
+            };
+            TexBuffer* novaOut = nullptr;
+            if (def.stage == "univhs") {
+                novaOut = RunNovaVhs(st, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
+            } else if (def.stage == "distortrgb") {
+                novaOut = RunNovaDistortRgb(st, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow, hasParam);
+            } else if (def.stage == "unichromab") {
+                novaOut = RunNovaChromab(st, item, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
+            } else if (def.stage == "warpbubble") {
+                novaOut = RunNovaWarpBubble(st, def, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow, hasParam);
+            } else if (def.stage == "jpegdamage") {
+                novaOut = RunNovaJpegDamage(st, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
+            }
+            if (novaOut) {
+                chainInBuf = novaOut;
+                anyApplied = true;
+                ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+                continue;
+            }
+            ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+        }
+
+        const bool perPassPrograms = def.hasPerPassShaders || def.textures.size() > maxUnitCount;
+        CachedProgram* sharedProg = nullptr;
+        if (!perPassPrograms) {
+            sharedProg = GetOrCompileProgram(st, def, def.id, def.shaderBody, -1);
+            if (!sharedProg) {
+                ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+                continue;
+            }
+        }
 
         float shutterStartMs = frame.localTimeMs;
         float shutterEndMs = frame.localTimeMs;

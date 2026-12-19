@@ -26,7 +26,7 @@
     desc="Sapphire&#x27;s Warp Waves: the layer ripples in straight waves, with direction, displacement and an animatable phase, as in After Effects."
     desc-en="Sapphire's Warp Waves: the layer ripples in straight waves, with direction, displacement and an animatable phase, as in After Effects."
     category="distort"
-    stage="screen"
+    stage="warpbubble"
     tags="s_warpwaves,warp waves,warpwaves,ondulacao,onda,ondas,waves,distorcao,distort,sapphire,boris,after effects">
 
     <params>

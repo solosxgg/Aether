@@ -32,7 +32,7 @@
     desc="Sapphire&#x27;s Warp Puddle: circular ripples around a centre, with inner and outer radius, as in After Effects."
     desc-en="Sapphire's Warp Puddle: circular ripples around a centre, with inner and outer radius, as in After Effects."
     category="distort"
-    stage="screen"
+    stage="warpbubble"
     tags="s_warppuddle,warp puddle,puddle,poça,poca,agua,onda,ondas,ripple,distorcao,distort,sapphire,boris,after effects">
 
     <params>

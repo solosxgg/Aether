@@ -36,7 +36,7 @@
     desc="Sapphire&#x27;s Distort RGB: the image&#x27;s brightness warps each color channel by a different amount, splitting red, green and blue along the edges, as in After Effects."
     desc-en="Sapphire's Distort RGB: the image's brightness warps each color channel by a different amount, splitting red, green and blue along the edges, as in After Effects."
     category="distort"
-    stage="screen"
+    stage="distortrgb"
     tags="s_distortrgb,distort rgb,distortrgb,rgb split,aberracao cromatica,chromatic,canais,distorcer,sapphire,boris,after effects">
 
     <params>

@@ -49,7 +49,7 @@
     desc="Red Giant Universe&#x27;s VHS: smeared, offset channels, blurry chroma, tape noise, pop lines, interlace, wrinkle and jitter — as in After Effects."
     desc-en="Red Giant Universe's VHS: smeared, offset channels, blurry chroma, tape noise, pop lines, interlace, wrinkle and jitter — as in After Effects."
     category="stylize"
-    stage="screen"
+    stage="univhs"
     tags="universe,red giant,uni,vhs,fita,tape,retro,80s,90s,glitch,ruido,noise,after effects">
 
     <params>
