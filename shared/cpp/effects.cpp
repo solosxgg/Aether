@@ -3081,6 +3081,180 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                     --gLayerRefDepth;
                                 }
                             }
+                            bool hasElement3dInChain = false;
+                            for (const GlXmlChainItem& item : xmlChain) {
+                                if (item.def && (item.def->id == "nova.effect.aeelement" || item.def->stage == "element3d")) {
+                                    hasElement3dInChain = true;
+                                    break;
+                                }
+                            }
+                            frameInfo.hasVectorOutlines = false;
+                            frameInfo.vectorOutlines.clear();
+                            frameInfo.vectorOutlineHash = 0;
+                            frameInfo.vectorBoundsW = 0.0f;
+                            frameInfo.vectorBoundsH = 0.0f;
+                            if (hasElement3dInChain && workRect.width() > 1.0f && workRect.height() > 1.0f) {
+                                std::vector<SkPath> rawPaths;
+                                if (layer.text) {
+                                    rawPaths = TextGlyphPaths(layer, frameInfo.localTimeMs, scene.fps);
+                                } else if (!layer.video && layer.fillType != "media" &&
+                                           (layer.kind == "shape" || layer.outlineEdited || layer.keyedPoints)) {
+                                    SkPath sp = ShapePath(layer, frameInfo.localTimeMs);
+                                    if (!sp.isEmpty()) rawPaths.push_back(std::move(sp));
+                                }
+                                if (!rawPaths.empty()) {
+                                    // Transform paths into workRect pixel space and compute combined bounds
+                                    SkRect totalBounds = SkRect::MakeEmpty();
+                                    std::vector<SkPath> placedPaths;
+                                    placedPaths.reserve(rawPaths.size());
+                                    for (const SkPath& rp : rawPaths) {
+                                        SkPath tp = rp.makeTransform(placed);
+                                        if (tp.isEmpty()) continue;
+                                        const SkRect b = tp.getBounds();
+                                        if (!b.isFinite() || b.isEmpty()) continue;
+                                        totalBounds.join(b);
+                                        placedPaths.push_back(std::move(tp));
+                                    }
+                                    if (!placedPaths.empty() && totalBounds.isFinite() &&
+                                        totalBounds.width() > 0.5f && totalBounds.height() > 0.5f) {
+                                        const float aspect = workRect.width() / workRect.height();
+                                        const float cx = totalBounds.centerX();
+                                        const float cy = totalBounds.centerY();
+                                        const float naturalScale = 2.0f / std::max(1.0f, workRect.height());
+                                        const float fitX = (aspect * 1.85f) / totalBounds.width();
+                                        const float fitY = 1.65f / totalBounds.height();
+                                        const float scale = std::min(naturalScale, std::min(fitX, fitY));
+                                        const float flatTol = std::clamp(std::min(totalBounds.height() * 0.008f, 1.5f), 0.25f, 3.0f);
+                                        const float flatTol2 = flatTol * flatTol;
+
+                                        auto flattenQuad = [&](auto& self, std::vector<Element3dVec2>& dst,
+                                                               SkPoint p0, SkPoint p1, SkPoint p2, int depth) -> void {
+                                            if (depth >= 5) {
+                                                dst.push_back({(p2.fX - cx) * scale, (cy - p2.fY) * scale});
+                                                return;
+                                            }
+                                            const float mx = 0.5f * (p0.fX + p2.fX);
+                                            const float my = 0.5f * (p0.fY + p2.fY);
+                                            const float dx = p1.fX - mx;
+                                            const float dy = p1.fY - my;
+                                            if (dx * dx + dy * dy <= flatTol2) {
+                                                dst.push_back({(p2.fX - cx) * scale, (cy - p2.fY) * scale});
+                                                return;
+                                            }
+                                            const SkPoint p01{(p0.fX + p1.fX) * 0.5f, (p0.fY + p1.fY) * 0.5f};
+                                            const SkPoint p12{(p1.fX + p2.fX) * 0.5f, (p1.fY + p2.fY) * 0.5f};
+                                            const SkPoint p012{(p01.fX + p12.fX) * 0.5f, (p01.fY + p12.fY) * 0.5f};
+                                            self(self, dst, p0, p01, p012, depth + 1);
+                                            self(self, dst, p012, p12, p2, depth + 1);
+                                        };
+                                        auto flattenCubic = [&](auto& self, std::vector<Element3dVec2>& dst,
+                                                                SkPoint p0, SkPoint p1, SkPoint p2, SkPoint p3, int depth) -> void {
+                                            if (depth >= 5) {
+                                                dst.push_back({(p3.fX - cx) * scale, (cy - p3.fY) * scale});
+                                                return;
+                                            }
+                                            const float d1x = p1.fX - (p0.fX + (p3.fX - p0.fX) * (1.0f / 3.0f));
+                                            const float d1y = p1.fY - (p0.fY + (p3.fY - p0.fY) * (1.0f / 3.0f));
+                                            const float d2x = p2.fX - (p0.fX + (p3.fX - p0.fX) * (2.0f / 3.0f));
+                                            const float d2y = p2.fY - (p0.fY + (p3.fY - p0.fY) * (2.0f / 3.0f));
+                                            if (d1x * d1x + d1y * d1y <= flatTol2 && d2x * d2x + d2y * d2y <= flatTol2) {
+                                                dst.push_back({(p3.fX - cx) * scale, (cy - p3.fY) * scale});
+                                                return;
+                                            }
+                                            const SkPoint p01{(p0.fX + p1.fX) * 0.5f, (p0.fY + p1.fY) * 0.5f};
+                                            const SkPoint p12{(p1.fX + p2.fX) * 0.5f, (p1.fY + p2.fY) * 0.5f};
+                                            const SkPoint p23{(p2.fX + p3.fX) * 0.5f, (p2.fY + p3.fY) * 0.5f};
+                                            const SkPoint p012{(p01.fX + p12.fX) * 0.5f, (p01.fY + p12.fY) * 0.5f};
+                                            const SkPoint p123{(p12.fX + p23.fX) * 0.5f, (p12.fY + p23.fY) * 0.5f};
+                                            const SkPoint p0123{(p012.fX + p123.fX) * 0.5f, (p012.fY + p123.fY) * 0.5f};
+                                            self(self, dst, p0, p01, p012, p0123, depth + 1);
+                                            self(self, dst, p0123, p123, p23, p3, depth + 1);
+                                        };
+
+                                        uint64_t outlineHash = 14695981039346656037ull;
+                                        auto mixU64 = [&](uint64_t v) {
+                                            for (int bi = 0; bi < 8; ++bi) {
+                                                outlineHash ^= (v >> (bi * 8)) & 0xffull;
+                                                outlineHash *= 1099511628211ull;
+                                            }
+                                        };
+                                        auto mixF = [&](float v) {
+                                            uint32_t bits = 0;
+                                            std::memcpy(&bits, &v, sizeof(bits));
+                                            mixU64(static_cast<uint64_t>(bits));
+                                        };
+
+                                        constexpr size_t kMaxObjects = 64u;
+                                        constexpr size_t kMaxContoursPerObj = 64u;
+                                        constexpr size_t kMaxPtsPerContour = 1024u;
+                                        for (const SkPath& tp : placedPaths) {
+                                            if (frameInfo.vectorOutlines.size() >= kMaxObjects) break;
+                                            Element3dObjectOutline obj;
+                                            Element3dContour cur;
+                                            auto flushCur = [&]() {
+                                                if (cur.pts.size() >= 3u && obj.contours.size() < kMaxContoursPerObj) {
+                                                    obj.contours.push_back(std::move(cur));
+                                                }
+                                                cur.pts.clear();
+                                            };
+                                            SkPathIter it = tp.iter();
+                                            while (auto rec = it.next()) {
+                                                const auto& q = rec->fPoints;
+                                                switch (rec->fVerb) {
+                                                    case SkPathVerb::kMove:
+                                                        flushCur();
+                                                        cur.pts.push_back({(q[0].fX - cx) * scale, (cy - q[0].fY) * scale});
+                                                        break;
+                                                    case SkPathVerb::kLine:
+                                                        if (cur.pts.size() < kMaxPtsPerContour) {
+                                                            cur.pts.push_back({(q[1].fX - cx) * scale, (cy - q[1].fY) * scale});
+                                                        }
+                                                        break;
+                                                    case SkPathVerb::kQuad:
+                                                        if (cur.pts.size() < kMaxPtsPerContour) {
+                                                            flattenQuad(flattenQuad, cur.pts, q[0], q[1], q[2], 0);
+                                                        }
+                                                        break;
+                                                    case SkPathVerb::kConic: {
+                                                        SkPoint qs[5];
+                                                        const int nq = SkPath::ConvertConicToQuads(q[0], q[1], q[2], rec->fConicWeight, qs, 1);
+                                                        for (int qi = 0; qi < nq && cur.pts.size() < kMaxPtsPerContour; ++qi) {
+                                                            flattenQuad(flattenQuad, cur.pts, qs[2 * qi], qs[2 * qi + 1], qs[2 * qi + 2], 0);
+                                                        }
+                                                        break;
+                                                    }
+                                                    case SkPathVerb::kCubic:
+                                                        if (cur.pts.size() < kMaxPtsPerContour) {
+                                                            flattenCubic(flattenCubic, cur.pts, q[0], q[1], q[2], q[3], 0);
+                                                        }
+                                                        break;
+                                                    case SkPathVerb::kClose:
+                                                        flushCur();
+                                                        break;
+                                                }
+                                            }
+                                            flushCur();
+                                            if (!obj.contours.empty()) {
+                                                mixU64(static_cast<uint64_t>(obj.contours.size()));
+                                                for (const auto& c : obj.contours) {
+                                                    mixU64(static_cast<uint64_t>(c.pts.size()));
+                                                    for (const auto& pt : c.pts) {
+                                                        mixF(pt.x);
+                                                        mixF(pt.y);
+                                                    }
+                                                }
+                                                frameInfo.vectorOutlines.push_back(std::move(obj));
+                                            }
+                                        }
+                                        if (!frameInfo.vectorOutlines.empty()) {
+                                            frameInfo.hasVectorOutlines = true;
+                                            frameInfo.vectorOutlineHash = outlineHash;
+                                            frameInfo.vectorBoundsW = totalBounds.width() * scale;
+                                            frameInfo.vectorBoundsH = totalBounds.height() * scale;
+                                        }
+                                    }
+                                }
+                            }
                             if (sk_sp<SkImage> outImg = RunGlXmlEffectChain(direct, xmlChain, currentImg, bImg, frameInfo)) {
                                 currentImg = std::move(outImg);
                             }

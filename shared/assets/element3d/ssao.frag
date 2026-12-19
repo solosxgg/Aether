@@ -20,26 +20,30 @@ float getRand(vec2 co) {
 
 float fetchSurface(in vec2 uv, out vec3 position, out vec3 normal) {
 	vec4 n = texture(normalTexture, uv);
-	n.a = n.a > 0.0 ? 1.0 / n.a : 999999.0;
+	float rawInv = n.a;
+	float depth = rawInv > 0.0 ? 1.0 / rawInv : 999999.0;
 	vec4 vtx = vec4(uv.xy, 1.0, 1.0) * 2.0 - 1.0;
 	vec4 vp = invProjectionMatrix * vtx;
-	vp *= n.a;
+	if (abs(vp.w) > 1e-6) vp /= vp.w;
+	vp.xyz *= depth / max(abs(vp.z), 1e-4);
+	vp.w = 1.0;
 	vp = invModelviewMatrix * vp;
 	position = vp.xyz;
-	normal = n.xyz;
-	return n.a;
+	normal = length(n.xyz) > 1e-5 ? normalize(n.xyz) : vec3(0.0, 0.0, 1.0);
+	return rawInv > 0.0 ? depth : 0.0;
 }
 
-float ambientOcclusion(vec3 origPos, vec3 aoPos, vec3 origNormal, vec3 aoNormal, vec2 aoCoords) {
+float ambientOcclusion(vec3 origPos, vec3 aoPos, vec3 origNormal, vec3 aoNormal, vec2 aoCoords, float aoValid) {
+	if (aoValid <= 0.0) return 0.0;
 	float normalDiff = 1.0 - max(0.0, dot(aoNormal, origNormal) * 3.0 - 2.0);
 	vec3 diff = (aoPos + origNormal * aoContactEnhancement) - origPos;
 	float d = length(diff);
-	vec3 v = (d > 0.0) ? diff / d : diff;
+	vec3 v = (d > 1e-6) ? diff / d : vec3(0.0);
 	bool outsideSample = aoCoords.x < 0.0 || aoCoords.x > 1.0 || aoCoords.y < 0.0 || aoCoords.y > 1.0;
 	float aoFix = outsideSample ? 0.0 : normalDiff;
 	float dp = dot(origNormal, v) * aoFix;
-	float normBias = max(0.0, min(1.0, (dp - aoBias) / (1.0 - aoBias)));
-	float att = (1.0 - min(1.0, d * 0.0025));
+	float normBias = max(0.0, min(1.0, (dp - aoBias) / max(1.0 - aoBias, 1e-4)));
+	float att = 1.0 - min(1.0, d * 0.35);
 	return normBias * att * att * aoIntensity;
 }
 
@@ -47,15 +51,19 @@ void main() {
 	float samples = 0.0;
 	vec3 origPos, origNormal;
 	float na = fetchSurface(texCoords, origPos, origNormal);
+	if (na <= 0.0) {
+		fragData = vec4(1.0);
+		return;
+	}
 
-	float rad = screenSize.y * aoRadius * 0.0002;
-	float depthMult = min(10.0, max(1.0, depthInfluence * 0.4 * length(origPos)) * 0.01);
-	rad *= min(1.0, 1.0 / depthMult);
+	float rad = clamp(aoRadius * 0.0008, 0.002, 0.06);
+	float depthMult = min(4.0, max(1.0, depthInfluence * 0.35 * max(na, 0.25)));
+	rad *= 1.0 / depthMult;
 
 	float ao = 0.0;
 	float allSamples = float(aoSamples) * 4.0;
 
-	while (allSamples >= 1.0 && na > 0.0) {
+	while (allSamples >= 1.0) {
 		float w = floor(sqrt(allSamples));
 		allSamples -= w * w;
 		int iTotal = int(w * w);
@@ -71,14 +79,17 @@ void main() {
 			vec2 discSample = vec2(
 				sqrt(gridSample.x) * cos(PI2 * gridSample.y),
 				sqrt(gridSample.x) * sin(PI2 * gridSample.y));
-			discSample = pow(length(discSample), aoFalloffExponent) * normalize(discSample) * rad;
+			float dLen = length(discSample);
+			discSample = (dLen > 1e-5) ? (pow(dLen, aoFalloffExponent) * (discSample / dLen) * rad) : vec2(0.0);
 			vec3 aoPosition, aoNormal;
-			fetchSurface(texCoords + discSample, aoPosition, aoNormal);
-			ao += ambientOcclusion(origPos, aoPosition, origNormal, aoNormal, texCoords + discSample);
+			float aoDepth = fetchSurface(texCoords + discSample, aoPosition, aoNormal);
+			ao += ambientOcclusion(origPos, aoPosition, origNormal, aoNormal, texCoords + discSample, aoDepth);
 			samples++;
 		}
 	}
 
 	if (samples > 0.0) ao /= samples;
-	fragData = vec4(clamp(ao, 0.0, 1.0));
+	// Output visibility (1.0 = unoccluded, 0.0 = occluded) matching ssao_blur.frag & fisico.frag
+	float vis = 1.0 - clamp(ao, 0.0, 1.0);
+	fragData = vec4(pow(max(vis, 0.0), max(aoGamma, 0.1)));
 }

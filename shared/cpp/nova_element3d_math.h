@@ -363,7 +363,7 @@ struct alignas(16) UboModelProperties {
     float uvRepeat[2]{1.0f, 1.0f};
     float uvOffset[2]{0.0f, 0.0f};
     float normalInvert = 1.0f;
-    float flipNormal = 0.0f;
+    float flipNormal = 1.0f;
     float pad0[2]{0.0f, 0.0f};
     UboDynamicReflection dynamicReflection{};
 };
@@ -488,13 +488,13 @@ static_assert(sizeof(UboFog) == 32, "Fog std140 mismatch");
 struct alignas(16) UboShadow {
     int32_t enabled = 0;
     int32_t rayTraced = 0;
-    float penumbraDepth = 0.0f;
-    float softSamples = 4.0f;
-    float softRadius = 1.0f;
+    float penumbraDepth = 1.0f;
+    float softSamples = 2.0f;
+    float softRadius = 0.04f;
     float jitter = 0.0f;
     float reflectionInfluence = 0.0f;
     float gamma = 1.0f;
-    float bias = 0.002f;
+    float bias = 0.006f;
     int32_t smoothSample = 1;
     float invMapSize[2]{1.0f / 512.0f, 1.0f / 512.0f};
     float softBlurDepthBias = 0.01f;
@@ -1157,6 +1157,657 @@ inline void BuildExtrudedSlabMesh(const MeshParams& p, MeshData& out) {
 
         obj.vertexCount = static_cast<int>(out.verts.size()) - obj.firstVertex;
         out.objects.push_back(obj);
+    }
+}
+
+// ============================================================================
+// Vector 2D contour cleanup, polygon-with-holes triangulation & 3D extrusion
+// (Pure C++20, -fno-exceptions -fno-rtti, zero Skia dependency)
+// ============================================================================
+struct Vec2 {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+struct Contour2D {
+    std::vector<Vec2> pts;
+};
+
+struct ObjectOutline2D {
+    std::vector<Contour2D> contours;
+};
+
+inline float Cross2D(const Vec2& a, const Vec2& b, const Vec2& c) {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+inline double SignedArea2D(const std::vector<Vec2>& pts) {
+    const size_t n = pts.size();
+    if (n < 3u) return 0.0;
+    double area = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        const Vec2& a = pts[i];
+        const Vec2& b = pts[(i + 1u) % n];
+        area += static_cast<double>(a.x) * static_cast<double>(b.y) -
+                static_cast<double>(b.x) * static_cast<double>(a.y);
+    }
+    return area * 0.5;
+}
+
+inline void CleanContour2D(const std::vector<Vec2>& raw, std::vector<Vec2>& out, float eps = 1e-5f) {
+    out.clear();
+    if (raw.size() < 3u) return;
+    const float eps2 = eps * eps;
+    out.reserve(raw.size());
+    for (const Vec2& p : raw) {
+        if (!std::isfinite(p.x) || !std::isfinite(p.y)) continue;
+        if (!out.empty()) {
+            const float dx = p.x - out.back().x;
+            const float dy = p.y - out.back().y;
+            if (dx * dx + dy * dy <= eps2) continue;
+        }
+        out.push_back(p);
+    }
+    while (out.size() >= 2u) {
+        const float dx = out.back().x - out.front().x;
+        const float dy = out.back().y - out.front().y;
+        if (dx * dx + dy * dy <= eps2) {
+            out.pop_back();
+        } else {
+            break;
+        }
+    }
+    // Remove strictly collinear middle vertices so ear clipping & miter normals stay clean
+    bool removed = true;
+    while (removed && out.size() >= 3u) {
+        removed = false;
+        const size_t n = out.size();
+        for (size_t i = 0; i < n; ++i) {
+            const Vec2& prev = out[(i + n - 1u) % n];
+            const Vec2& curr = out[i];
+            const Vec2& next = out[(i + 1u) % n];
+            const float ux = curr.x - prev.x;
+            const float uy = curr.y - prev.y;
+            const float vx = next.x - curr.x;
+            const float vy = next.y - curr.y;
+            const float lenU = std::sqrt(ux * ux + uy * uy);
+            const float lenV = std::sqrt(vx * vx + vy * vy);
+            if (lenU <= eps || lenV <= eps) {
+                out.erase(out.begin() + static_cast<std::ptrdiff_t>(i));
+                removed = true;
+                break;
+            }
+            const float sinTheta = std::fabs(ux * vy - uy * vx) / (lenU * lenV);
+            const float cosTheta = (ux * vx + uy * vy) / (lenU * lenV);
+            if (sinTheta < 1e-4f && cosTheta > 0.0f) {
+                out.erase(out.begin() + static_cast<std::ptrdiff_t>(i));
+                removed = true;
+                break;
+            }
+        }
+    }
+    if (out.size() < 3u || std::fabs(SignedArea2D(out)) < 1e-9) {
+        out.clear();
+    }
+}
+
+inline bool PointInContour2D(const std::vector<Vec2>& poly, const Vec2& p) {
+    const size_t n = poly.size();
+    bool inside = false;
+    for (size_t i = 0, j = n - 1u; i < n; j = i++) {
+        const Vec2& a = poly[i];
+        const Vec2& b = poly[j];
+        if ((a.y > p.y) != (b.y > p.y)) {
+            const double xInt = static_cast<double>(b.x - a.x) * static_cast<double>(p.y - a.y) /
+                                static_cast<double>(b.y - a.y) + static_cast<double>(a.x);
+            if (static_cast<double>(p.x) < xInt) inside = !inside;
+        }
+    }
+    return inside;
+}
+
+inline bool PointInTri2D(const Vec2& p, const Vec2& a, const Vec2& b, const Vec2& c, float tol = -1e-6f) {
+    const float c1 = Cross2D(a, b, p);
+    const float c2 = Cross2D(b, c, p);
+    const float c3 = Cross2D(c, a, p);
+    return (c1 >= tol && c2 >= tol && c3 >= tol);
+}
+
+inline bool SegmentsIntersectProper2D(const Vec2& a, const Vec2& b, const Vec2& c, const Vec2& d) {
+    const float d1 = Cross2D(a, b, c);
+    const float d2 = Cross2D(a, b, d);
+    const float d3 = Cross2D(c, d, a);
+    const float d4 = Cross2D(c, d, b);
+    return ((d1 > 1e-7f && d2 < -1e-7f) || (d1 < -1e-7f && d2 > 1e-7f)) &&
+           ((d3 > 1e-7f && d4 < -1e-7f) || (d3 < -1e-7f && d4 > 1e-7f));
+}
+
+// Bridges a CW hole contour into a CCW outer contour via Eberly mutual-visibility check
+inline void BridgeHoleIntoOuter(std::vector<Vec2>& outer, const std::vector<Vec2>& hole) {
+    const size_t hn = hole.size();
+    const size_t on = outer.size();
+    if (hn < 3u || on < 3u) return;
+
+    // 1) Find rightmost vertex M on hole
+    size_t hMaxIdx = 0u;
+    for (size_t i = 1u; i < hn; ++i) {
+        if (hole[i].x > hole[hMaxIdx].x ||
+            (hole[i].x == hole[hMaxIdx].x && hole[i].y < hole[hMaxIdx].y)) {
+            hMaxIdx = i;
+        }
+    }
+    const Vec2& M = hole[hMaxIdx];
+
+    // 2) Cast ray +X from M against edges of outer to find closest intersection I
+    bool foundHit = false;
+    float bestX = 0.0f;
+    size_t hitEdgeA = 0u;
+    size_t hitEdgeB = 0u;
+    for (size_t i = 0u; i < on; ++i) {
+        const size_t j = (i + 1u) % on;
+        const Vec2& a = outer[i];
+        const Vec2& b = outer[j];
+        if ((a.y <= M.y && b.y >= M.y) || (b.y <= M.y && a.y >= M.y)) {
+            const float dy = b.y - a.y;
+            if (std::fabs(dy) < 1e-8f) {
+                if (std::fabs(a.y - M.y) < 1e-6f) {
+                    const float ex = std::max(a.x, b.x);
+                    if (ex >= M.x - 1e-6f) {
+                        const float candX = std::max(M.x, std::min(a.x, b.x));
+                        if (!foundHit || candX < bestX) {
+                            foundHit = true;
+                            bestX = candX;
+                            hitEdgeA = i;
+                            hitEdgeB = j;
+                        }
+                    }
+                }
+                continue;
+            }
+            const float t = (M.y - a.y) / dy;
+            if (t >= 0.0f && t <= 1.0f) {
+                const float ix = a.x + t * (b.x - a.x);
+                if (ix >= M.x - 1e-6f && (!foundHit || ix < bestX)) {
+                    foundHit = true;
+                    bestX = ix;
+                    hitEdgeA = i;
+                    hitEdgeB = j;
+                }
+            }
+        }
+    }
+
+    size_t bridgeIdx = 0u;
+    if (foundHit) {
+        const Vec2 I{bestX, M.y};
+        size_t Pidx = (outer[hitEdgeA].x >= outer[hitEdgeB].x) ? hitEdgeA : hitEdgeB;
+        const Vec2& P = outer[Pidx];
+
+        // Check if any reflex outer vertex falls strictly inside triangle (M, I, P)
+        float bestAngleCos = -2.0f;
+        float bestDist2 = 1e30f;
+        size_t bestReflex = Pidx;
+        const bool checkTri = std::fabs(P.y - M.y) > 1e-6f && std::fabs(I.x - M.x) > 1e-6f;
+        if (checkTri) {
+            const bool ccwTri = Cross2D(M, I, P) > 0.0f;
+            const Vec2 ta = M;
+            const Vec2 tb = ccwTri ? I : P;
+            const Vec2 tc = ccwTri ? P : I;
+            for (size_t i = 0u; i < on; ++i) {
+                if (i == Pidx) continue;
+                const Vec2& v = outer[i];
+                if (v.x < M.x - 1e-6f) continue;
+                const Vec2& prev = outer[(i + on - 1u) % on];
+                const Vec2& next = outer[(i + 1u) % on];
+                // Reflex vertex of CCW polygon has cross(prev, v, next) < 0
+                if (Cross2D(prev, v, next) >= 0.0f) continue;
+                if (PointInTri2D(v, ta, tb, tc, 0.0f)) {
+                    const float dx = v.x - M.x;
+                    const float dy = v.y - M.y;
+                    const float d2 = dx * dx + dy * dy;
+                    if (d2 > 1e-12f) {
+                        const float cosA = dx / std::sqrt(d2);
+                        if (cosA > bestAngleCos + 1e-6f ||
+                            (std::fabs(cosA - bestAngleCos) <= 1e-6f && d2 < bestDist2)) {
+                            bestAngleCos = cosA;
+                            bestDist2 = d2;
+                            bestReflex = i;
+                        }
+                    }
+                }
+            }
+        }
+        bridgeIdx = bestReflex;
+    } else {
+        // Fallback: closest mutually visible outer vertex
+        float bestD2 = 1e30f;
+        for (size_t i = 0u; i < on; ++i) {
+            const float dx = outer[i].x - M.x;
+            const float dy = outer[i].y - M.y;
+            const float d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) {
+                bool blocked = false;
+                for (size_t e = 0u; e < on; ++e) {
+                    const size_t en = (e + 1u) % on;
+                    if (e == i || en == i) continue;
+                    if (SegmentsIntersectProper2D(M, outer[i], outer[e], outer[en])) {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if (!blocked) {
+                    bestD2 = d2;
+                    bridgeIdx = i;
+                }
+            }
+        }
+    }
+
+    // Splice: outer[0..bridgeIdx], hole[hMaxIdx..wrap..hMaxIdx], outer[bridgeIdx..end]
+    std::vector<Vec2> merged;
+    merged.reserve(on + hn + 2u);
+    for (size_t i = 0u; i <= bridgeIdx; ++i) merged.push_back(outer[i]);
+    for (size_t k = 0u; k <= hn; ++k) merged.push_back(hole[(hMaxIdx + k) % hn]);
+    merged.push_back(outer[bridgeIdx]);
+    for (size_t i = bridgeIdx + 1u; i < on; ++i) merged.push_back(outer[i]);
+    outer.swap(merged);
+}
+
+inline void EarClipPolygon2D(const std::vector<Vec2>& poly, std::vector<std::array<Vec2, 3>>& outTris) {
+    const size_t n0 = poly.size();
+    if (n0 < 3u) return;
+    std::vector<size_t> idx(n0);
+    for (size_t i = 0u; i < n0; ++i) idx[i] = i;
+
+    auto removeZeroEars = [&]() {
+        bool changed = true;
+        while (changed && idx.size() > 3u) {
+            changed = false;
+            const size_t m = idx.size();
+            for (size_t i = 0u; i < m; ++i) {
+                const Vec2& a = poly[idx[(i + m - 1u) % m]];
+                const Vec2& b = poly[idx[i]];
+                const Vec2& c = poly[idx[(i + 1u) % m]];
+                if (std::fabs(Cross2D(a, b, c)) < 1e-10f) {
+                    // Check if b lies between a and c or coincides with neighbors
+                    const float dx1 = b.x - a.x, dy1 = b.y - a.y;
+                    const float dx2 = c.x - b.x, dy2 = c.y - b.y;
+                    if (dx1 * dx2 + dy1 * dy2 >= -1e-9f ||
+                        (dx1 * dx1 + dy1 * dy1 < 1e-10f) ||
+                        (dx2 * dx2 + dy2 * dy2 < 1e-10f)) {
+                        idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(i));
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+    };
+
+    const size_t maxIters = n0 * n0 + 64u;
+    size_t iters = 0u;
+    while (idx.size() > 3u && iters < maxIters) {
+        ++iters;
+        bool clipped = false;
+        const size_t m = idx.size();
+        for (size_t pass = 0u; pass < 2u && !clipped; ++pass) {
+            const float triTol = (pass == 0u) ? 0.0f : -1e-5f;
+            for (size_t i = 0u; i < m; ++i) {
+                const size_t ia = idx[(i + m - 1u) % m];
+                const size_t ib = idx[i];
+                const size_t ic = idx[(i + 1u) % m];
+                const Vec2& a = poly[ia];
+                const Vec2& b = poly[ib];
+                const Vec2& c = poly[ic];
+                if (Cross2D(a, b, c) <= 1e-9f) continue;
+
+                bool hasInside = false;
+                for (size_t j = 0u; j < m; ++j) {
+                    const size_t ij = idx[j];
+                    if (ij == ia || ij == ib || ij == ic) continue;
+                    const Vec2& p = poly[ij];
+                    // Skip bridge duplicate vertices located right on a, b, or c
+                    const auto samePt = [](const Vec2& u, const Vec2& v) {
+                        const float dx = u.x - v.x;
+                        const float dy = u.y - v.y;
+                        return dx * dx + dy * dy <= 1e-11f;
+                    };
+                    if (samePt(p, a) || samePt(p, b) || samePt(p, c)) continue;
+                    if (PointInTri2D(p, a, b, c, triTol)) {
+                        hasInside = true;
+                        break;
+                    }
+                }
+                if (!hasInside) {
+                    outTris.push_back({a, b, c});
+                    idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(i));
+                    clipped = true;
+                    break;
+                }
+            }
+        }
+        if (!clipped) {
+            removeZeroEars();
+            if (idx.size() == m) {
+                // Emergency progress on self-intersecting/degenerate font curves
+                size_t bestI = 0u;
+                float bestArea = 0.0f;
+                for (size_t i = 0u; i < m; ++i) {
+                    const float cr = Cross2D(poly[idx[(i + m - 1u) % m]], poly[idx[i]], poly[idx[(i + 1u) % m]]);
+                    if (cr > bestArea) {
+                        bestArea = cr;
+                        bestI = i;
+                    }
+                }
+                if (bestArea > 1e-10f) {
+                    outTris.push_back({
+                        poly[idx[(bestI + m - 1u) % m]],
+                        poly[idx[bestI]],
+                        poly[idx[(bestI + 1u) % m]],
+                    });
+                }
+                idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(bestI));
+            }
+        }
+    }
+    if (idx.size() == 3u) {
+        const Vec2& a = poly[idx[0u]];
+        const Vec2& b = poly[idx[1u]];
+        const Vec2& c = poly[idx[2u]];
+        if (Cross2D(a, b, c) > 1e-10f) {
+            outTris.push_back({a, b, c});
+        }
+    }
+}
+
+inline void ComputeContourMiterNormals2D(const std::vector<Vec2>& pts, std::vector<Vec2>& outNormals) {
+    const size_t n = pts.size();
+    outNormals.assign(n, {0.0f, 1.0f});
+    if (n < 3u) return;
+    // For CCW outer contour & CW hole contour, edge (a -> b) has outward normal (dy, -dx) / len
+    for (size_t i = 0u; i < n; ++i) {
+        const Vec2& prev = pts[(i + n - 1u) % n];
+        const Vec2& curr = pts[i];
+        const Vec2& next = pts[(i + 1u) % n];
+        const float dx0 = curr.x - prev.x;
+        const float dy0 = curr.y - prev.y;
+        const float dx1 = next.x - curr.x;
+        const float dy1 = next.y - curr.y;
+        const float l0 = std::max(1e-6f, std::sqrt(dx0 * dx0 + dy0 * dy0));
+        const float l1 = std::max(1e-6f, std::sqrt(dx1 * dx1 + dy1 * dy1));
+        const Vec2 n0{dy0 / l0, -dx0 / l0};
+        const Vec2 n1{dy1 / l1, -dx1 / l1};
+        const float bx = n0.x + n1.x;
+        const float by = n0.y + n1.y;
+        const float bl = std::sqrt(bx * bx + by * by);
+        if (bl < 1e-4f) {
+            outNormals[i] = n0;
+        } else {
+            const Vec2 miterDir{bx / bl, by / bl};
+            const float denom = std::max(0.4f, miterDir.x * n0.x + miterDir.y * n0.y);
+            const float miterLen = std::min(2.2f, 1.0f / denom);
+            outNormals[i] = {miterDir.x * miterLen, miterDir.y * miterLen};
+        }
+    }
+}
+
+inline void BuildExtrudedVectorMesh(
+    const std::vector<ObjectOutline2D>& objects,
+    const MeshParams& p,
+    MeshData& out) {
+    out.verts.clear();
+    out.objects.clear();
+    if (objects.empty()) return;
+
+    float gMinX = 1e30f, gMaxX = -1e30f;
+    float gMinY = 1e30f, gMaxY = -1e30f;
+    bool anyPt = false;
+    for (const auto& obj : objects) {
+        for (const auto& c : obj.contours) {
+            for (const auto& pt : c.pts) {
+                if (!std::isfinite(pt.x) || !std::isfinite(pt.y)) continue;
+                gMinX = std::min(gMinX, pt.x);
+                gMaxX = std::max(gMaxX, pt.x);
+                gMinY = std::min(gMinY, pt.y);
+                gMaxY = std::max(gMaxY, pt.y);
+                anyPt = true;
+            }
+        }
+    }
+    if (!anyPt) return;
+
+    const float spanW = std::max(1e-4f, gMaxX - gMinX);
+    const float spanH = std::max(1e-4f, gMaxY - gMinY);
+    const float halfH = std::max(0.05f, spanH * 0.5f);
+    const float halfW = std::max(0.05f, spanW * 0.5f);
+    const float refScale = std::max(spanH, spanW * 0.25f);
+    const float halfD = ClampF(p.extrude * 0.045f * refScale, 0.004f, 1.6f * refScale);
+    const float maxSafeBev = std::min(halfH * 0.14f, halfW * 0.06f);
+    const float bevSize = ClampF(p.bevelSize * 0.012f * refScale, 0.0f, maxSafeBev);
+    const float bevDepth = ClampF(p.bevelDepth * 0.018f * refScale, -halfD * 0.5f, 0.22f * refScale);
+    const float zFront = halfD + std::max(0.0f, bevDepth);
+    const float zBack = -halfD - std::max(0.0f, bevDepth);
+    const float zWallF = halfD;
+    const float zWallB = -halfD;
+    const float expandOff = ClampF(p.expand * 0.003f * refScale, -0.04f * refScale, 0.08f * refScale);
+    const int rings = (bevSize > 1e-5f || std::fabs(bevDepth) > 1e-5f)
+        ? std::max(1, ClampI(p.bevelSegments, 0, 10))
+        : 0;
+
+    out.halfW = halfW;
+    out.halfH = halfH;
+    out.halfD = halfD + std::max(0.0f, bevDepth);
+
+    auto makeVert = [&](float px, float py, float pz, const Vec3& n) -> Vertex {
+        Vertex vt;
+        vt.px = px;
+        vt.py = py;
+        vt.pz = pz;
+        vt.u = (px - gMinX) / spanW;
+        vt.v = (py - gMinY) / spanH;
+        const Vec3 nn = Vec3Normalize(n);
+        vt.nx = nn.x; vt.ny = nn.y; vt.nz = nn.z;
+        vt.snx = nn.x; vt.sny = nn.y; vt.snz = nn.z;
+        const Vec3 ref = (std::fabs(nn.y) < 0.9f) ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{1.0f, 0.0f, 0.0f};
+        const Vec3 tg = Vec3Normalize(Vec3Cross(ref, nn), {1.0f, 0.0f, 0.0f});
+        vt.tx = tg.x; vt.ty = tg.y; vt.tz = tg.z; vt.tw = 1.0f;
+        return vt;
+    };
+
+    auto evalBevelProfile = [&](float t, float& outExpand, float& outZ) {
+        const float expAmt = (p.bevelCurve >= 0.0f)
+            ? std::pow(t, 1.0f / (1.0f + p.bevelCurve * 1.5f))
+            : std::pow(t, 1.0f - p.bevelCurve * 1.5f);
+        outExpand = bevSize * expAmt;
+        outZ = bevDepth * (1.0f - t);
+    };
+
+    int objOutIdx = 0;
+    for (const auto& rawObj : objects) {
+        // 1) Clean all contours of this glyph/shape
+        struct CleanContour {
+            std::vector<Vec2> pts;
+            double absArea = 0.0;
+            bool isHole = false;
+            int parentIdx = -1;
+            std::vector<int> holes;
+            float maxX = 0.0f;
+        };
+        std::vector<CleanContour> contours;
+        contours.reserve(rawObj.contours.size());
+        for (const auto& rc : rawObj.contours) {
+            std::vector<Vec2> cleaned;
+            CleanContour2D(rc.pts, cleaned);
+            if (cleaned.size() < 3u) continue;
+            const double area = SignedArea2D(cleaned);
+            CleanContour cc;
+            cc.pts = std::move(cleaned);
+            cc.absArea = std::fabs(area);
+            cc.maxX = cc.pts[0u].x;
+            for (const Vec2& q : cc.pts) cc.maxX = std::max(cc.maxX, q.x);
+            contours.push_back(std::move(cc));
+        }
+        if (contours.empty()) continue;
+
+        // 2) Classify outer vs hole contours by even-odd nesting depth
+        const size_t nc = contours.size();
+        for (size_t i = 0u; i < nc; ++i) {
+            int depth = 0;
+            int bestParent = -1;
+            double bestParentArea = 1e300;
+            const Vec2& probe = contours[i].pts[0u];
+            for (size_t j = 0u; j < nc; ++j) {
+                if (i == j || contours[j].absArea <= contours[i].absArea) continue;
+                if (PointInContour2D(contours[j].pts, probe)) {
+                    ++depth;
+                    if (contours[j].absArea < bestParentArea) {
+                        bestParentArea = contours[j].absArea;
+                        bestParent = static_cast<int>(j);
+                    }
+                }
+            }
+            contours[i].isHole = ((depth & 1) == 1);
+            contours[i].parentIdx = bestParent;
+            const double sa = SignedArea2D(contours[i].pts);
+            if (contours[i].isHole) {
+                if (sa > 0.0) std::reverse(contours[i].pts.begin(), contours[i].pts.end());
+            } else {
+                if (sa < 0.0) std::reverse(contours[i].pts.begin(), contours[i].pts.end());
+            }
+        }
+        for (size_t i = 0u; i < nc; ++i) {
+            if (contours[i].isHole && contours[i].parentIdx >= 0) {
+                contours[static_cast<size_t>(contours[i].parentIdx)].holes.push_back(static_cast<int>(i));
+            }
+        }
+
+        // Apply optional expand offset smoothly along outward miter normals
+        std::vector<std::vector<Vec2>> miters(nc);
+        for (size_t i = 0u; i < nc; ++i) {
+            ComputeContourMiterNormals2D(contours[i].pts, miters[i]);
+            if (std::fabs(expandOff) > 1e-6f) {
+                for (size_t vi = 0u; vi < contours[i].pts.size(); ++vi) {
+                    contours[i].pts[vi].x += miters[i][vi].x * expandOff;
+                    contours[i].pts[vi].y += miters[i][vi].y * expandOff;
+                }
+                contours[i].maxX = contours[i].pts[0u].x;
+                for (const Vec2& q : contours[i].pts) contours[i].maxX = std::max(contours[i].maxX, q.x);
+            }
+        }
+
+        // 3) Compute sub-object center from its bounding box
+        float oMinX = 1e30f, oMaxX = -1e30f, oMinY = 1e30f, oMaxY = -1e30f;
+        for (const auto& c : contours) {
+            for (const Vec2& q : c.pts) {
+                oMinX = std::min(oMinX, q.x);
+                oMaxX = std::max(oMaxX, q.x);
+                oMinY = std::min(oMinY, q.y);
+                oMaxY = std::max(oMaxY, q.y);
+            }
+        }
+
+        MeshSubObject sub;
+        sub.firstVertex = static_cast<int>(out.verts.size());
+        sub.center = {0.5f * (oMinX + oMaxX), 0.5f * (oMinY + oMaxY), 0.0f};
+        sub.index = objOutIdx;
+
+        // 4) Triangulate each outer contour with its direct holes -> front & back caps
+        std::vector<std::array<Vec2, 3>> tris;
+        for (size_t i = 0u; i < nc; ++i) {
+            if (contours[i].isHole) continue;
+            std::vector<Vec2> poly = contours[i].pts;
+            std::vector<int> hList = contours[i].holes;
+            std::sort(hList.begin(), hList.end(), [&](int a, int b) {
+                return contours[static_cast<size_t>(a)].maxX > contours[static_cast<size_t>(b)].maxX;
+            });
+            for (int hi : hList) {
+                BridgeHoleIntoOuter(poly, contours[static_cast<size_t>(hi)].pts);
+            }
+            EarClipPolygon2D(poly, tris);
+        }
+
+        for (const auto& tri : tris) {
+            // Front cap (+Z, CCW)
+            PushTri(out.verts,
+                    makeVert(tri[0].x, tri[0].y, zFront, {0.0f, 0.0f, 1.0f}),
+                    makeVert(tri[1].x, tri[1].y, zFront, {0.0f, 0.0f, 1.0f}),
+                    makeVert(tri[2].x, tri[2].y, zFront, {0.0f, 0.0f, 1.0f}));
+            // Back cap (-Z, CW)
+            PushTri(out.verts,
+                    makeVert(tri[0].x, tri[0].y, zBack, {0.0f, 0.0f, -1.0f}),
+                    makeVert(tri[2].x, tri[2].y, zBack, {0.0f, 0.0f, -1.0f}),
+                    makeVert(tri[1].x, tri[1].y, zBack, {0.0f, 0.0f, -1.0f}));
+        }
+
+        // 5) Bevel strips & extruded side walls for every contour (outer AND hole!)
+        for (size_t ci = 0u; ci < nc; ++ci) {
+            const auto& pts = contours[ci].pts;
+            const auto& mn = miters[ci];
+            const size_t n = pts.size();
+            for (size_t ei = 0u; ei < n; ++ei) {
+                const size_t ej = (ei + 1u) % n;
+                const Vec2& p0 = pts[ei];
+                const Vec2& p1 = pts[ej];
+                const Vec2& m0 = mn[ei];
+                const Vec2& m1 = mn[ej];
+                const float dx = p1.x - p0.x;
+                const float dy = p1.y - p0.y;
+                const float elen = std::max(1e-6f, std::sqrt(dx * dx + dy * dy));
+                const Vec2 edgeOut{dy / elen, -dx / elen};
+
+                if (rings > 0) {
+                    for (int r = 0; r < rings; ++r) {
+                        const float t0 = static_cast<float>(r) / static_cast<float>(rings);
+                        const float t1 = static_cast<float>(r + 1) / static_cast<float>(rings);
+                        float e0 = 0.0f, zOff0 = 0.0f, e1 = 0.0f, zOff1 = 0.0f;
+                        evalBevelProfile(t0, e0, zOff0);
+                        evalBevelProfile(t1, e1, zOff1);
+
+                        const float de = e1 - e0;
+                        const float dz = zOff0 - zOff1;
+                        const Vec3 nF = Vec3Normalize({edgeOut.x * dz, edgeOut.y * dz, de}, {edgeOut.x, edgeOut.y, 0.5f});
+                        const Vec3 nB = Vec3Normalize({edgeOut.x * dz, edgeOut.y * dz, -de}, {edgeOut.x, edgeOut.y, -0.5f});
+
+                        const float ax0 = p0.x + m0.x * e0, ay0 = p0.y + m0.y * e0;
+                        const float ax1 = p1.x + m1.x * e0, ay1 = p1.y + m1.y * e0;
+                        const float bx0 = p0.x + m0.x * e1, by0 = p0.y + m0.y * e1;
+                        const float bx1 = p1.x + m1.x * e1, by1 = p1.y + m1.y * e1;
+
+                        // Front bevel band (CCW facing outward +Z)
+                        PushQuad(out.verts,
+                                 makeVert(ax0, ay0, zWallF + zOff0, nF),
+                                 makeVert(bx0, by0, zWallF + zOff1, nF),
+                                 makeVert(bx1, by1, zWallF + zOff1, nF),
+                                 makeVert(ax1, ay1, zWallF + zOff0, nF));
+
+                        // Back bevel band (CCW facing outward -Z)
+                        PushQuad(out.verts,
+                                 makeVert(bx0, by0, zWallB - zOff1, nB),
+                                 makeVert(ax0, ay0, zWallB - zOff0, nB),
+                                 makeVert(ax1, ay1, zWallB - zOff0, nB),
+                                 makeVert(bx1, by1, zWallB - zOff1, nB));
+                    }
+                }
+
+                // Side wall (outermost ring at bevSize)
+                const float wx0 = p0.x + m0.x * bevSize;
+                const float wy0 = p0.y + m0.y * bevSize;
+                const float wx1 = p1.x + m1.x * bevSize;
+                const float wy1 = p1.y + m1.y * bevSize;
+                const Vec3 sideN{edgeOut.x, edgeOut.y, 0.0f};
+                PushQuad(out.verts,
+                         makeVert(wx0, wy0, zWallF, sideN),
+                         makeVert(wx0, wy0, zWallB, sideN),
+                         makeVert(wx1, wy1, zWallB, sideN),
+                         makeVert(wx1, wy1, zWallF, sideN));
+            }
+        }
+
+        sub.vertexCount = static_cast<int>(out.verts.size()) - sub.firstVertex;
+        if (sub.vertexCount > 0) {
+            out.objects.push_back(sub);
+            ++objOutIdx;
+        }
     }
 }
 

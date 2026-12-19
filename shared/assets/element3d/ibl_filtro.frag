@@ -49,8 +49,11 @@ void main()
 		}
 	}
 
-	irradiance /= totalWeight;
+	if (totalWeight > 0.0)
+		irradiance /= totalWeight;
+	else
+		irradiance = textureLod(textureSampler, textureDirection, sampleLod);
 	
-	fragData[0] = irradiance;
+	fragData[0] = vec4(irradiance.rgb, 1.0);
 }
 
