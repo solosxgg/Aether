@@ -9,7 +9,10 @@ precision highp sampler2D;
 float meia(float x) {
     uint b = floatBitsToUint(x);
     uint e = (b >> 23) & 0xFFu;
-    if (e == 0xFFu) return x;
+    if (e == 0xFFu) {
+        if ((b & 0x007FFFFFu) != 0u) return 0.0;
+        return (b & 0x80000000u) != 0u ? -65504.0 : 65504.0;
+    }
     float a = abs(x);
     if (a >= 65504.0) return x < 0.0 ? -65504.0 : 65504.0;
     if (a < 6.103515625e-05) {
@@ -32,13 +35,15 @@ vec3 meia(vec3 v) { return vec3(meia(v.x), meia(v.y), meia(v.z)); }
  */
 float meiaPerto(float x) {
     uint b = floatBitsToUint(x);
+    if ((b & 0x7F800000u) == 0x7F800000u) {
+        if ((b & 0x007FFFFFu) != 0u) return 0.0;
+        return (b & 0x80000000u) != 0u ? -65504.0 : 65504.0;
+    }
     float normal = uintBitsToFloat((b + 0xFFFu + ((b >> 13) & 1u)) & 0xFFFFE000u);
     float a = abs(x);
     // subnormal do float16: quantum 2^-24
     float y = a < 6.103515625e-05 ? roundEven(x * 16777216.0) * 5.9604644775390625e-08 : normal;
-    y = a >= 65520.0 ? uintBitsToFloat((b & 0x80000000u) | 0x7F800000u) : y;
-    // infinito e NaN passam como vieram
-    return (b & 0x7F800000u) == 0x7F800000u ? x : y;
+    return a >= 65504.0 ? ((b & 0x80000000u) != 0u ? -65504.0 : 65504.0) : y;
 }
 
 vec4 meiaPerto(vec4 v) { return vec4(meiaPerto(v.x), meiaPerto(v.y), meiaPerto(v.z), meiaPerto(v.w)); }

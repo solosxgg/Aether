@@ -35,14 +35,14 @@ vec4 lerAe(highp sampler2D t, ivec2 p) {
 /** `CoreKernel_sRGB_to_Linear`: sRGB padrão, negativo vira 0. A forma da divisão por 1,055 dá 1 exato em 1. */
 float srgbParaLinear(float v) {
     float reto = v * 0.077399380;
-    float curva = exp2(log2((max(v, 0.0) + 0.055) / 1.055) * 2.4);
+    float curva = exp2(log2(max((max(v, 0.0) + 0.055) / 1.055, 1e-12)) * 2.4);
     return max(v < 0.04045 ? reto : curva, 0.0);
 }
 
 /** `CoreKernel_Linear_to_sRGB`. */
 float linearParaSrgb(float l) {
     float reto = l * 12.92;
-    float curva = exp2(log2(max(l, 0.0)) * 0.416666667) * 1.055 - 0.055;
+    float curva = exp2(log2(max(l, 1e-12)) * 0.416666667) * 1.055 - 0.055;
     return max(l < 0.0031308 ? reto : curva, 0.0);
 }
 
@@ -51,12 +51,12 @@ float linearParaSrgb(float l) {
  * 0,41667 em vez de 1/2,4 — não é o do motor, e a diferença aparece no 8 bits.
  */
 float decodVinheta(float v) {
-    float l = v < 0.04045 ? v * 0.0774 : exp2(log2((max(v, 0.0) + 0.055) * 0.94787) * 2.4);
+    float l = v < 0.04045 ? v * 0.0774 : exp2(log2(max((max(v, 0.0) + 0.055) * 0.94787, 1e-12)) * 2.4);
     return max(l, 0.0);
 }
 
 float codVinheta(float o) {
-    float s = o < 0.0031308 ? o * 12.92 : exp2(log2(max(o, 0.0)) * 0.41667) * 1.055 + -0.055;
+    float s = o < 0.0031308 ? o * 12.92 : exp2(log2(max(o, 1e-12)) * 0.41667) * 1.055 + -0.055;
     return max(s, 0.0);
 }
 

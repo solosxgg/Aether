@@ -314,13 +314,15 @@ struct LayerFxCacheEntry {
     std::vector<TrackedBlobState> trackedBlobs;
 };
 
-constexpr size_t kMaxPoolBytes = 48u * 1024u * 1024u;
-constexpr size_t kMaxIdlePoolEntries = 20;
+constexpr size_t kMaxPoolBytes = 192u * 1024u * 1024u;
+constexpr size_t kMaxIdlePoolEntries = 24;
+constexpr size_t kMaxMbLooksPoolBytes = 160u * 1024u * 1024u;
+constexpr size_t kMaxIdleMbLooksPoolEntries = 16;
 constexpr size_t kMaxFxCacheBytes = 32u * 1024u * 1024u;
 constexpr size_t kMaxFxCacheEntries = 8;
 constexpr size_t kMaxHistoryFramesPerEntry = 16;
-constexpr size_t kMaxCachedPrograms = 48;
-constexpr size_t kMaxTotalProgramEntries = 96;
+constexpr size_t kMaxCachedPrograms = 96;
+constexpr size_t kMaxTotalProgramEntries = 192;
 constexpr size_t kMaxLut3DCacheBytes = 8u * 1024u * 1024u;
 constexpr size_t kMaxLut3DCacheEntries = 16;
 constexpr size_t kMaxAssetTexCacheBytes = 128u * 1024u * 1024u;
@@ -371,6 +373,8 @@ struct MbLooksTex {
     int h = 0;
     GLenum fmt = 0;
     bool inUse = false;
+    uint64_t lastUsedSeq = 0;
+    size_t byteSize = 0;
 };
 
 struct MbLooksTex2DSlot {
@@ -412,7 +416,10 @@ struct MbLooksState {
     float cached4WayWidth = -1.0f;
 
     std::unordered_map<std::string, MbLooksLut3DEntry> lut3D;
-    std::vector<MbLooksTex> pool;
+    uint64_t poolSeq = 0;
+    size_t poolBytes = 0;
+    // Heap-owned entries keep MbLooksTex* pointers valid across push_back/erase.
+    std::vector<std::unique_ptr<MbLooksTex>> pool;
 };
 
 constexpr GLbitfield kComputeBarrierBits =
@@ -737,6 +744,7 @@ struct GlRunnerState {
     std::mutex mutex;
     GLuint vao = 0;
     GLuint mrtFbo = 0;
+    bool mrtRgba8Verified = false;
     GLuint unpremulProg = 0;
     GLint unpremulTexLoc = -1;
     GLuint premulProg = 0;
@@ -964,10 +972,12 @@ void EvictIdlePoolToBudget(GlRunnerState& st, size_t maxBytes, size_t maxIdleCou
 
 void ReleaseMbLooksPool(MbLooksState& mb) {
     for (auto& t : mb.pool) {
-        if (t.fbo != 0) glDeleteFramebuffers(1, &t.fbo);
-        if (t.tex != 0) glDeleteTextures(1, &t.tex);
+        if (!t) continue;
+        if (t->fbo != 0) glDeleteFramebuffers(1, &t->fbo);
+        if (t->tex != 0) glDeleteTextures(1, &t->tex);
     }
     mb.pool.clear();
+    mb.poolBytes = 0;
 }
 
 void DestroyMbLooksState(MbLooksState& mb, bool purgePrograms) {
@@ -1493,7 +1503,7 @@ void DestroyStateResources(GlRunnerState& st) {
     if (st.noiseFallbackTex != 0) { glDeleteTextures(1, &st.noiseFallbackTex); st.noiseFallbackTex = 0; }
     if (st.simplexFallbackTex != 0) { glDeleteTextures(1, &st.simplexFallbackTex); st.simplexFallbackTex = 0; }
     if (st.lutFallback3DTex != 0) { glDeleteTextures(1, &st.lutFallback3DTex); st.lutFallback3DTex = 0; }
-    if (st.mrtFbo != 0) { glDeleteFramebuffers(1, &st.mrtFbo); st.mrtFbo = 0; }
+    if (st.mrtFbo != 0) { glDeleteFramebuffers(1, &st.mrtFbo); st.mrtFbo = 0; st.mrtRgba8Verified = false; }
     if (st.vao != 0) { glDeleteVertexArrays(1, &st.vao); st.vao = 0; }
     DestroyMbLooksState(st.mblooks, true);
     {
@@ -1596,7 +1606,9 @@ in vec2 acScreenNorm;
 out vec4 fragColor;
 uniform sampler2D uTex;
 void main() {
-    vec4 c = texture(uTex, acScreenNorm);
+    ivec2 sz = textureSize(uTex, 0);
+    ivec2 p = clamp(ivec2(gl_FragCoord.xy), ivec2(0), max(sz - 1, ivec2(0)));
+    vec4 c = texelFetch(uTex, p, 0);
     if (c.a > 1e-5) {
         fragColor = vec4(c.rgb / c.a, c.a);
     } else {
@@ -1611,7 +1623,9 @@ in vec2 acScreenNorm;
 out vec4 fragColor;
 uniform sampler2D uTex;
 void main() {
-    vec4 c = texture(uTex, acScreenNorm);
+    ivec2 sz = textureSize(uTex, 0);
+    ivec2 p = clamp(ivec2(gl_FragCoord.xy), ivec2(0), max(sz - 1, ivec2(0)));
+    vec4 c = texelFetch(uTex, p, 0);
     c = mix(c, vec4(0.0), isnan(c));
     c = mix(c, vec4(0.0), isinf(c));
     c = clamp(c, 0.0, 1.0);
@@ -3405,7 +3419,6 @@ CachedProgram* GetOrCompileProgram(
     cp->lastUsedSeq = ++st.programSeq;
     std::string fragSrc = BuildFragmentShader(def, bodySrc, fixedPassIdx);
     cp->program = LinkProgram(kFullscreenVert, fragSrc.c_str(), cacheKey.c_str());
-    glReleaseShaderCompiler();
     if (!cp->program) {
         cp->failed = true;
         st.programs[cacheKey] = std::move(cp);
@@ -3638,7 +3651,6 @@ void ReleaseUnusedChainBuffers(GlRunnerState& st, const TexBuffer* keepA, const 
             b->inUse = false;
         }
     }
-    EvictIdlePoolToBudget(st, kMaxPoolBytes, kMaxIdlePoolEntries);
 }
 
 void DrawFullscreen(GLuint fbo, int w, int h, GLuint vao) {
@@ -4163,6 +4175,7 @@ bool CopyTexBufferToCachedTex(GlRunnerState& st, const TexBuffer* src, CachedTex
     const GLenum fmt = src->internalFormat;
     const size_t bpp = (fmt == GL_RGBA16F) ? 8u : 4u;
     const size_t neededBytes = static_cast<size_t>(src->w) * static_cast<size_t>(src->h) * bpp;
+    bool allocated = false;
     if (dst.tex == 0 || dst.w != src->w || dst.h != src->h || dst.internalFormat != fmt) {
         DeleteCachedTex(st, dst);
         glGenTextures(1, &dst.tex);
@@ -4179,6 +4192,7 @@ bool CopyTexBufferToCachedTex(GlRunnerState& st, const TexBuffer* src, CachedTex
         dst.internalFormat = fmt;
         dst.byteSize = neededBytes;
         st.fxCacheBytes += neededBytes;
+        allocated = true;
     } else {
         glBindTexture(GL_TEXTURE_2D, dst.tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(src->filter));
@@ -4189,7 +4203,8 @@ bool CopyTexBufferToCachedTex(GlRunnerState& st, const TexBuffer* src, CachedTex
     }
 
     ResetMrtAttachments(st.mrtFbo, dst.tex);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+    const bool ok = !allocated || (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    if (ok) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, src->fbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, st.mrtFbo);
         glBlitFramebuffer(0, 0, src->w, src->h, 0, 0, dst.w, dst.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -4198,17 +4213,16 @@ bool CopyTexBufferToCachedTex(GlRunnerState& st, const TexBuffer* src, CachedTex
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    return true;
+    if (!ok) DeleteCachedTex(st, dst);
+    return ok;
 }
 
 void BlitCachedTexToBuffer(GlRunnerState& st, const CachedTex& src, const TexBuffer* dst) {
     if (!dst || src.tex == 0 || src.w <= 0 || src.h <= 0) return;
     ResetMrtAttachments(st.mrtFbo, src.tex);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, st.mrtFbo);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst->fbo);
-        glBlitFramebuffer(0, 0, src.w, src.h, 0, 0, dst->w, dst->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, st.mrtFbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst->fbo);
+    glBlitFramebuffer(0, 0, src.w, src.h, 0, 0, dst->w, dst->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     ResetMrtAttachments(st.mrtFbo, 0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
@@ -5281,6 +5295,7 @@ GLuint GetOrLoadLut3D(GlRunnerState& st, const std::string& rawPath) {
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
     glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, lutSize, lutSize, lutSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glBindTexture(GL_TEXTURE_3D, 0);
 
     Lut3DCacheEntry entry;
@@ -5300,7 +5315,11 @@ uniform int uCanais;
 out vec4 fragColor;
 
 float mbFinite(float v) {
-    return (floatBitsToUint(v) & 0x7F800000u) == 0x7F800000u ? 0.0 : v;
+    uint b = floatBitsToUint(v);
+    if ((b & 0x7F800000u) == 0x7F800000u) {
+        return (b & 0x007FFFFFu) != 0u ? 0.0 : ((b & 0x80000000u) != 0u ? -65504.0 : 65504.0);
+    }
+    return clamp(v, -65504.0, 65504.0);
 }
 
 vec4 mbFinite4(vec4 v) {
@@ -5321,7 +5340,7 @@ void main() {
         acc += v * w;
         wsum += w;
     }
-    vec4 res = acc / max(wsum, 1e-6);
+    vec4 res = mbFinite4(acc / max(wsum, 1e-6));
     if (uCanais == 1) {
         float lum = meiaPerto(res.r);
         fragColor = vec4(lum, lum, lum, 1.0);
@@ -5389,36 +5408,64 @@ GLuint GetMbLooksSepGaussProg(MbLooksState& mb) {
     return prog;
 }
 
-MbLooksTex* AcquireMbLooksTex(MbLooksState& mb, int w, int h, GLenum fmt) {
-    for (auto& t : mb.pool) {
-        if (!t.inUse && t.w == w && t.h == h && t.fmt == fmt) {
-            t.inUse = true;
-            return &t;
-        }
-    }
-    if (mb.pool.size() >= 24) {
+void EvictIdleMbLooksPool(MbLooksState& mb, size_t maxBytes, size_t maxIdleCount) {
+    while (true) {
+        size_t idleCount = 0;
+        size_t victimIdx = SIZE_MAX;
+        uint64_t bestSeq = UINT64_MAX;
         for (size_t i = 0; i < mb.pool.size(); ++i) {
-            if (!mb.pool[i].inUse) {
-                if (mb.pool[i].fbo != 0) glDeleteFramebuffers(1, &mb.pool[i].fbo);
-                if (mb.pool[i].tex != 0) glDeleteTextures(1, &mb.pool[i].tex);
-                mb.pool.erase(mb.pool.begin() + static_cast<std::ptrdiff_t>(i));
-                break;
+            const MbLooksTex* t = mb.pool[i].get();
+            if (!t || t->inUse) continue;
+            ++idleCount;
+            if (t->lastUsedSeq < bestSeq) {
+                bestSeq = t->lastUsedSeq;
+                victimIdx = i;
             }
         }
+        if (victimIdx == SIZE_MAX) break;
+        const bool overBytes = mb.poolBytes > maxBytes;
+        const bool overCount = idleCount > maxIdleCount;
+        if (!overBytes && !overCount) break;
+        MbLooksTex* victim = mb.pool[victimIdx].get();
+        if (victim->fbo != 0) glDeleteFramebuffers(1, &victim->fbo);
+        if (victim->tex != 0) glDeleteTextures(1, &victim->tex);
+        if (mb.poolBytes >= victim->byteSize) {
+            mb.poolBytes -= victim->byteSize;
+        } else {
+            mb.poolBytes = 0;
+        }
+        mb.pool.erase(mb.pool.begin() + static_cast<std::ptrdiff_t>(victimIdx));
     }
-    MbLooksTex item;
-    item.w = w;
-    item.h = h;
-    item.fmt = fmt;
-    item.inUse = true;
-    glGenTextures(1, &item.tex);
-    if (item.tex == 0) return nullptr;
-    glBindTexture(GL_TEXTURE_2D, item.tex);
+}
+
+MbLooksTex* AcquireMbLooksTex(MbLooksState& mb, int w, int h, GLenum fmt) {
+    for (auto& ptr : mb.pool) {
+        if (ptr && !ptr->inUse && ptr->w == w && ptr->h == h && ptr->fmt == fmt) {
+            ptr->inUse = true;
+            ptr->lastUsedSeq = ++mb.poolSeq;
+            return ptr.get();
+        }
+    }
+    const size_t wantedBytes = BufferByteSize(w, h, fmt);
+    const size_t targetCap = (kMaxMbLooksPoolBytes > wantedBytes) ? (kMaxMbLooksPoolBytes - wantedBytes) : 0;
+    const size_t maxIdle = (kMaxIdleMbLooksPoolEntries > 0) ? (kMaxIdleMbLooksPoolEntries - 1) : 0;
+    EvictIdleMbLooksPool(mb, targetCap, maxIdle);
+
+    auto item = std::make_unique<MbLooksTex>();
+    item->w = w;
+    item->h = h;
+    item->fmt = fmt;
+    item->inUse = true;
+    item->lastUsedSeq = ++mb.poolSeq;
+    item->byteSize = wantedBytes;
+    glGenTextures(1, &item->tex);
+    if (item->tex == 0) return nullptr;
+    glBindTexture(GL_TEXTURE_2D, item->tex);
     while (glGetError() != GL_NO_ERROR) {}
     glTexStorage2D(GL_TEXTURE_2D, 1, fmt, w, h);
     if (glGetError() != GL_NO_ERROR) {
         glBindTexture(GL_TEXTURE_2D, 0);
-        glDeleteTextures(1, &item.tex);
+        glDeleteTextures(1, &item->tex);
         return nullptr;
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -5426,21 +5473,23 @@ MbLooksTex* AcquireMbLooksTex(MbLooksState& mb, int w, int h, GLenum fmt) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     if (fmt != GL_R32F) {
-        glGenFramebuffers(1, &item.fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, item.fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, item.tex, 0);
+        glGenFramebuffers(1, &item->fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, item->fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, item->tex, 0);
         const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         if (status != GL_FRAMEBUFFER_COMPLETE) {
             glBindTexture(GL_TEXTURE_2D, 0);
-            glDeleteFramebuffers(1, &item.fbo);
-            glDeleteTextures(1, &item.tex);
+            glDeleteFramebuffers(1, &item->fbo);
+            glDeleteTextures(1, &item->tex);
             return nullptr;
         }
     }
     glBindTexture(GL_TEXTURE_2D, 0);
-    mb.pool.push_back(item);
-    return &mb.pool.back();
+    mb.poolBytes += item->byteSize;
+    MbLooksTex* outPtr = item.get();
+    mb.pool.push_back(std::move(item));
+    return outPtr;
 }
 
 void ReleaseMbLooksTex(MbLooksTex* t) {
@@ -5680,6 +5729,7 @@ MbLooksTex* RunMbLooksGaussBlur(
     int canais,
     bool soLinhas) {
     MbLooksState& mb = st.mblooks;
+    if (!std::isfinite(sigma) || sigma < 0.0f) sigma = 0.0f;
     // Keep mblooks blur on the GLES 3.0 RGBA16F fragment path. Its pool textures
     // are FBO-backed, so exposing them as images forces Mali AFBC materialization.
     GLuint sepProg = GetMbLooksSepGaussProg(mb);
@@ -5820,19 +5870,66 @@ std::string FindMbLooksLutPath(const GlXmlEffectDef& def, const LayerEffect& lay
     return {};
 }
 
+bool IsMbLooksToolNoOp(const GlXmlEffectDef& def, const LayerEffect& layerEffect, const std::vector<float>& params) {
+    const std::string& code = def.looksCode;
+    auto pAt = [&](size_t idx, float defVal = 0.0f) -> float {
+        return (idx < params.size()) ? params[idx] : defVal;
+    };
+    if (code == "expo") {
+        return std::fabs(pAt(0, 0.0f)) <= 1e-6f;
+    }
+    if (code == "wmcl") {
+        return std::fabs(pAt(0, 0.0f)) <= 1e-6f &&
+               std::fabs(pAt(1, 0.0f)) <= 1e-6f &&
+               std::fabs(pAt(2, 0.0f)) <= 1e-6f;
+    }
+    if (code == "fltr") {
+        return std::fabs(pAt(0, 1.0f) - 1.0f) <= 1e-6f &&
+               std::fabs(pAt(1, 1.0f) - 1.0f) <= 1e-6f &&
+               std::fabs(pAt(2, 1.0f) - 1.0f) <= 1e-6f &&
+               std::fabs(pAt(3, 0.0f)) <= 1e-6f;
+    }
+    if (code == "cont") {
+        return std::fabs(pAt(0, mblooks::kPadroesContrast[0])) <= 1e-6f &&
+               std::fabs(pAt(2, mblooks::kPadroesContrast[2])) <= 1e-6f;
+    }
+    if (code == "cmix") {
+        const auto cm = mblooks::CalcChannelMixer(params);
+        if (cm.mono) return false;
+        if (std::fabs(cm.k) <= 1e-6f) return true;
+        return std::fabs(cm.r[0] - 1.0f) <= 1e-6f && std::fabs(cm.r[1]) <= 1e-6f && std::fabs(cm.r[2]) <= 1e-6f &&
+               std::fabs(cm.g[0]) <= 1e-6f && std::fabs(cm.g[1] - 1.0f) <= 1e-6f && std::fabs(cm.g[2]) <= 1e-6f &&
+               std::fabs(cm.b[0]) <= 1e-6f && std::fabs(cm.b[1]) <= 1e-6f && std::fabs(cm.b[2] - 1.0f) <= 1e-6f;
+    }
+    if (code == "husa") {
+        return static_cast<double>(pAt(0, 0.0f)) == 0.0 &&
+               static_cast<double>(pAt(1, 100.0f)) == 100.0;
+    }
+    if (code == "satu") {
+        return static_cast<double>(pAt(0, mblooks::kPadroesSaturation[0])) == 100.0 &&
+               static_cast<double>(pAt(1, mblooks::kPadroesSaturation[1])) == 0.0;
+    }
+    if (code == "rhsl") {
+        return mblooks::CalcHslColors(params).vazia();
+    }
+    if (code == "lutc") {
+        return FindMbLooksLutPath(def, layerEffect).empty();
+    }
+    return false;
+}
+
 MbLooksTex* RunMbLooksTool(
     GlRunnerState& st,
     const GlXmlChainItem& item,
+    const std::vector<float>& params,
     MbLooksTex* inBuf,
     int w,
     int h,
     int frameIndex,
-    float localTimeMs,
     bool& outOk) {
     outOk = false;
     if (!item.def || !item.layerEffect || !inBuf) return nullptr;
     const std::string& code = item.def->looksCode;
-    const std::vector<float> params = EvaluateEffectFloatParams(*item.def, *item.layerEffect, localTimeMs);
 
     auto pAt = [&](size_t idx, float defVal = 0.0f) -> float {
         return (idx < params.size()) ? params[idx] : defVal;
@@ -6653,6 +6750,20 @@ TexBuffer* RunMbLooksBlock(
     const float clampedStrength = std::clamp(strength, 0.0f, 1.0f);
     if (clampedStrength <= 0.0001f) return entry8Buf;
 
+    struct ActiveMbTool {
+        const GlXmlChainItem* item = nullptr;
+        std::vector<float> params;
+    };
+    std::vector<ActiveMbTool> activeTools;
+    activeTools.reserve(blockItems.size());
+    for (const GlXmlChainItem* itemPtr : blockItems) {
+        if (!itemPtr || !itemPtr->def || !itemPtr->layerEffect) continue;
+        std::vector<float> params = EvaluateEffectFloatParams(*itemPtr->def, *itemPtr->layerEffect, frame.localTimeMs);
+        if (IsMbLooksToolNoOp(*itemPtr->def, *itemPtr->layerEffect, params)) continue;
+        activeTools.push_back({itemPtr, std::move(params)});
+    }
+    if (activeTools.empty()) return entry8Buf;
+
     GLuint entradaProg = GetMbLooksFragProg(st.mblooks, "entrada.frag");
     GLuint converterProg = GetMbLooksFragProg(st.mblooks, "converter.frag");
     GLuint forcaProg = (clampedStrength < 0.9999f) ? GetMbLooksFragProg(st.mblooks, "forca.frag") : 0;
@@ -6673,8 +6784,8 @@ TexBuffer* RunMbLooksBlock(
     bool inVideo = false;
     const int frameIdx = static_cast<int>(std::lround(frame.localTimeMs * frame.fps / 1000.0f));
 
-    for (const GlXmlChainItem* itemPtr : blockItems) {
-        if (!itemPtr || !itemPtr->def) continue;
+    for (const ActiveMbTool& tool : activeTools) {
+        const GlXmlChainItem* itemPtr = tool.item;
         const bool wantsVideo = mblooks::IsMbLooksVideoTool(itemPtr->def->looksCode);
         if (inVideo != wantsVideo) {
             MbLooksTex* conv = AcquireMbLooksTex(st.mblooks, w, h, GL_RGBA16F);
@@ -6691,7 +6802,7 @@ TexBuffer* RunMbLooksBlock(
         }
 
         bool toolOk = false;
-        MbLooksTex* next = RunMbLooksTool(st, *itemPtr, cur, w, h, frameIdx, frame.localTimeMs, toolOk);
+        MbLooksTex* next = RunMbLooksTool(st, *itemPtr, tool.params, cur, w, h, frameIdx, toolOk);
         if (!toolOk) {
             if (cur != linearEntry) ReleaseMbLooksTex(cur);
             ReleaseMbLooksTex(linearEntry);
@@ -11459,35 +11570,73 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         GlRunnerState& state;
         ~BufferGuard() {
             ReleaseAllBuffers(state);
-            for (auto& t : state.mblooks.pool) t.inUse = false;
+            for (auto& t : state.mblooks.pool) {
+                if (t) t->inUse = false;
+            }
+            EvictIdleMbLooksPool(state.mblooks, kMaxMbLooksPoolBytes, kMaxIdleMbLooksPoolEntries);
         }
     } bufferGuard{st};
 
+    const size_t cleanUnitCount = std::min<size_t>(maxUnitCount, 16u);
+    auto restoreRawGlState = [&]() {
+        for (size_t u = 0; u < cleanUnitCount; ++u) {
+            glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(u));
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glBindTexture(GL_TEXTURE_3D, 0);
+            glBindSampler(static_cast<GLuint>(u), 0);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_BLEND);
+        glBlendEquation(GL_FUNC_ADD);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindVertexArray(0);
+        glUseProgram(0);
+        grContext->resetContext(kAll_GrBackendState);
+    };
+
     // Reset raw GL state that Skia Ganesh GL leaves dirty
+    for (size_t u = 0; u < cleanUnitCount; ++u) {
+        glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(u));
+        glBindSampler(static_cast<GLuint>(u), 0);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindVertexArray(0);
+    glUseProgram(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
     glDisable(GL_DITHER);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_FALSE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
     auto unpremulInto = [&](GLuint srcId, const TexBuffer* dst) {
         glUseProgram(st.unpremulProg);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, srcId);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glUniform1i(st.unpremulTexLoc, 0);
         DrawFullscreen(dst->fbo, dst->w, dst->h, st.vao);
+        glBindTexture(GL_TEXTURE_2D, 0);
     };
 
     TexBuffer* chainInBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
     if (!chainInBuf) {
-        grContext->resetContext();
+        restoreRawGlState();
         return nullptr;
     }
     unpremulInto(srcGlInfo.fID, chainInBuf);
@@ -12921,6 +13070,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
 
                 if (pass.additive) {
                     glEnable(GL_BLEND);
+                    glBlendEquation(GL_FUNC_ADD);
                     glBlendFunc(GL_ONE, GL_ONE);
                 } else {
                     glDisable(GL_BLEND);
@@ -13042,14 +13192,11 @@ sk_sp<SkImage> RunGlXmlEffectChain(
     flushLooksBlock();
 
     if (!anyApplied) {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glBindVertexArray(0);
-        glUseProgram(0);
-        grContext->resetContext();
+        restoreRawGlState();
         return nullptr;
     }
 
-    // 3) Premultiply final output into a fresh GL texture owned by Skia
+    // 3) Premultiply final output into a fresh immutable GL texture owned by Skia
     GLuint outTex = 0;
     glGenTextures(1, &outTex);
     glBindTexture(GL_TEXTURE_2D, outTex);
@@ -13057,40 +13204,28 @@ sk_sp<SkImage> RunGlXmlEffectChain(
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, baseW, baseH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, baseW, baseH);
 
     ResetMrtAttachments(st.mrtFbo, outTex);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-        SetXmlFxError("Output FBO incomplete");
-        ResetMrtAttachments(st.mrtFbo, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glDeleteTextures(1, &outTex);
-        grContext->resetContext();
-        return nullptr;
+    if (!st.mrtRgba8Verified) {
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            SetXmlFxError("Output FBO incomplete");
+            ResetMrtAttachments(st.mrtFbo, 0);
+            glDeleteTextures(1, &outTex);
+            restoreRawGlState();
+            return nullptr;
+        }
+        st.mrtRgba8Verified = true;
     }
 
     glUseProgram(st.premulProg);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, chainInBuf->tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    chainInBuf->filter = GL_NEAREST;
-    chainInBuf->wrap = GL_CLAMP_TO_EDGE;
     glUniform1i(st.premulTexLoc, 0);
     DrawFullscreen(st.mrtFbo, baseW, baseH, st.vao);
 
     ResetMrtAttachments(st.mrtFbo, 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glBindVertexArray(0);
-    glUseProgram(0);
-
-    // Reset Skia's GL state cache after raw GL calls
-    grContext->resetContext();
+    restoreRawGlState();
 
     GrGLTextureInfo outGlInfo;
     outGlInfo.fTarget = GL_TEXTURE_2D;
