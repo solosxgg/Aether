@@ -1072,7 +1072,7 @@ private fun CurveTile(
     onLongClick: (() -> Unit)? = null,
 ) {
     val press = remember { MutableInteractionSource() }
-    Column(
+    Box(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp)
             .buttonLabel(name)
             .pressShape(press, TileShape)
@@ -1091,18 +1091,22 @@ private fun CurveTile(
                 },
             )
             .padding(horizontal = 3.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        CurveThumb(preview, if (lit) Am.Accent else Am.OnDark, thumbSize = 84.px)
-        Text(
-            name,
-            color = if (lit) Am.Accent else CaptionColour,
-            fontSize = deskSp(6.8f),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            CurveThumb(preview, if (lit) Am.Accent else Am.OnDark, thumbSize = 84.px)
+            Text(
+                name,
+                color = if (lit) Am.Accent else CaptionColour,
+                fontSize = deskSp(6.8f),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         HoldName(name)
     }
 }
