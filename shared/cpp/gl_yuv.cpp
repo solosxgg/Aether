@@ -213,6 +213,17 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
     }
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (drawn) {
+        // Wait specifically for this YUV blit via GL fence before caller releases AHardwareBuffer
+        // (avoids full Skia Ganesh flushAndSubmit(GrSyncCpu::kYes) overhead in copyFrame).
+        if (GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)) {
+            glFlush();
+            (void)glClientWaitSync(fence, 0, 1000000000ull);
+            glDeleteSync(fence);
+        } else {
+            glFinish();
+        }
+    }
     fDestroyImage(display, image);
     context->resetContext();
     if (!drawn) {

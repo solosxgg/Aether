@@ -2758,6 +2758,63 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         outwardPadY = std::max(outwardPadY, ry);
                         inwardPadX = std::max(inwardPadX, rx);
                         inwardPadY = std::max(inwardPadY, ry);
+                    } else if (e.id == "nova.effect.sdistortrgb" ||
+                               e.id == "nova.effect.aeoptics" ||
+                               e.id == "nova.effect.ae.unsharpmask" ||
+                               e.id == "nova.effect.ae.sharpen" ||
+                               e.id == "nova.effect.vegassharpen" ||
+                               e.id == "nova.effect.vegasunsharpmask" ||
+                               e.id == "nova.effect.sharpen" ||
+                               e.id == "nova.effect.filmconvert.nitrate" ||
+                               e.id == "nova.effect.rsmb" ||
+                               e.id == "nova.effect.rsmbpro") {
+                        inwardPadX = std::max(inwardPadX, 64.0f);
+                        inwardPadY = std::max(inwardPadY, 64.0f);
+                    } else if (e.id == "nova.effect.aevibrance" ||
+                               e.id == "nova.effect.vibrance" ||
+                               e.id == "nova.effect.vc-color-vibrance" ||
+                               e.id == "nova.effect.ae.exposure" ||
+                               e.id == "nova.effect.ae.brightnesscontrast" ||
+                               e.id == "nova.effect.ae.colorbalancehls" ||
+                               e.id == "nova.effect.aecolorcontrol" ||
+                               e.id == "nova.effect.aeinvert" ||
+                               e.id == "nova.effect.aelevels" ||
+                               e.id == "nova.effect.ae.posterize" ||
+                               e.id == "nova.effect.ae.threshold" ||
+                               e.id == "nova.effect.ae.ccthreshold" ||
+                               e.id == "nova.effect.ae.ccthresholdrgb" ||
+                               e.id == "nova.effect.ae.tinthlsh" ||
+                               e.id == "nova.effect.aetint" ||
+                               e.id == "nova.effect.ae.shiftchannels" ||
+                               e.id == "nova.effect.ae.alphafrommax" ||
+                               e.id == "nova.effect.ae.alphalevels" ||
+                               e.id == "nova.effect.brightcontrast" ||
+                               e.id == "nova.effect.bccbrightnesscontrast" ||
+                               e.id == "nova.effect.bcccolorcorrection" ||
+                               e.id == "nova.effect.bcccolorize" ||
+                               e.id == "nova.effect.bccfilmgrain" ||
+                               e.id == "nova.effect.vegasbrightnesscontrast" ||
+                               e.id == "nova.effect.color-balance" ||
+                               e.id == "nova.effect.color-isolation" ||
+                               e.id == "nova.effect.colortemp" ||
+                               e.id == "nova.effect.channelmixer" ||
+                               e.id == "nova.effect.posterize" ||
+                               e.id == "nova.effect.selectivecolor" ||
+                               e.id == "nova.effect.solarize" ||
+                               e.id == "nova.effect.threshold" ||
+                               e.id == "nova.effect.sgrain" ||
+                               e.id == "nova.effect.sinvert" ||
+                               e.id == "nova.effect.sshowbadcolors" ||
+                               e.id == "nova.effect.stint" ||
+                               e.id == "nova.effect.vignette" ||
+                               e.id == "nova.effect.node-color-grading" ||
+                               e.id == "nv.effect.nodevideo-effect-basic-color-correction" ||
+                               e.id == "nv.effect.nodevideo-effect-lut" ||
+                               e.id == "nv.effect.nodevideo-rendercommand-color-curve" ||
+                               e.id == "nv.effect.nodevideo-rendercommand-color-grading" ||
+                               e.id == "nv.effect.nodevideo-rendercommand-hsl-curve" ||
+                               e.id.rfind("nova.effect.capcut.", 0) == 0) {
+                        // Pure point-op / full-frame color effects: zero extra workRect padding needed
                     } else {
                         allBoundedFx = false;
                     }

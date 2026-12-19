@@ -338,7 +338,22 @@ private:
             const float fit = std::min(1.0f, std::min(static_cast<float>(maxW) / sw, static_cast<float>(maxH) / sh));
             const int w = std::max(1, static_cast<int>(std::lround(sw * fit)));
             const int h = std::max(1, static_cast<int>(std::lround(sh * fit)));
-            const int64_t qTime = static_cast<int64_t>(std::llround(time * 10.0));
+            const auto isStaticAnim = [](const Anim& a) { return a.keys.empty() && a.links.empty(); };
+            bool staticSolid = !target->video && target->effects.empty() && !target->text &&
+                target->parent == 0 && target->kind == "shape" && target->fillType == "color" &&
+                isStaticAnim(target->location) && isStaticAnim(target->pivot) &&
+                isStaticAnim(target->scale) && isStaticAnim(target->rotation) &&
+                isStaticAnim(target->skew) && isStaticAnim(target->opacity) &&
+                isStaticAnim(target->fillColor) && isStaticAnim(target->tilt);
+            if (staticSolid) {
+                for (const Property& prop : target->props) {
+                    if (!isStaticAnim(prop.anim)) {
+                        staticSolid = false;
+                        break;
+                    }
+                }
+            }
+            const int64_t qTime = staticSolid ? -1 : static_cast<int64_t>(std::llround(time * 10.0));
             for (const auto& entry : fLayerRefCache) {
                 if (entry.layerId == layerId && entry.qTime == qTime && entry.w == w && entry.h == h && entry.image) {
                     return entry.image;
@@ -1100,7 +1115,7 @@ sk_sp<SkImage> EngineImpl::copyFrame(AHardwareBuffer* buffer, bool opaque, int c
         !bounds.intersect(SkIRect::MakeLTRB(crop.left, crop.top, crop.right, crop.bottom))) return nullptr;
     const float fit = maxSide > 0 ? std::min(1.0f, (float)maxSide / std::max(bounds.width(), bounds.height())) : 1.0f;
     if (converted && fit == 1 && bounds == SkIRect::MakeWH(imported->width(), imported->height())) {
-        fGanesh->flushAndSubmit(GrSyncCpu::kYes);
+        // GlYuv::convert already fenced its raw GL blit before returning; no full Skia CPU sync needed.
         return imported;
     }
     const auto info = SkImageInfo::Make(std::max(1, (int)std::lround(bounds.width() * fit)), std::max(1, (int)std::lround(bounds.height() * fit)),

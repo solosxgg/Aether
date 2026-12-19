@@ -29,6 +29,15 @@ inline int ClampI(int v, int lo, int hi) {
     return std::max(lo, std::min(hi, v));
 }
 
+// Aether stores #AARRGGBB color properties in {A, R, G, B} order (scene.cpp ParseValue /
+// gl_xml_fx.cpp ParseHexColor). Unpack into linear-slot RGBA float[4] without R/B or A/R swaps.
+inline void UnpackArgbToRgba(float a, float r, float g, float b, float outRgba[4]) {
+    outRgba[0] = ClampF(r, 0.0f, 1.0f);
+    outRgba[1] = ClampF(g, 0.0f, 1.0f);
+    outRgba[2] = ClampF(b, 0.0f, 1.0f);
+    outRgba[3] = ClampF(a, 0.0f, 1.0f);
+}
+
 // ============================================================================
 // Minimal column-major 3D math (OpenGL / GLSL convention)
 // ============================================================================
@@ -1520,11 +1529,16 @@ inline void EarClipPolygon2D(const std::vector<Vec2>& poly, std::vector<std::arr
     }
 }
 
-inline void ComputeContourMiterNormals2D(const std::vector<Vec2>& pts, std::vector<Vec2>& outNormals) {
+inline void ComputeContourMiterNormals2D(
+    const std::vector<Vec2>& pts,
+    std::vector<Vec2>& outNormals,
+    float maxOffset = -1.0f) {
     const size_t n = pts.size();
     outNormals.assign(n, {0.0f, 1.0f});
     if (n < 3u) return;
-    // For CCW outer contour & CW hole contour, edge (a -> b) has outward normal (dy, -dx) / len
+    // For CCW outer contour & CW hole contour, edge (a -> b) has outward normal (dy, -dx) / len.
+    // Clamp miter length both by angle limit and by adjacent edge lengths when maxOffset > 0
+    // so narrow curved hole contours (like 'e' or 'a') never fold or self-intersect.
     for (size_t i = 0u; i < n; ++i) {
         const Vec2& prev = pts[(i + n - 1u) % n];
         const Vec2& curr = pts[i];
@@ -1544,8 +1558,19 @@ inline void ComputeContourMiterNormals2D(const std::vector<Vec2>& pts, std::vect
             outNormals[i] = n0;
         } else {
             const Vec2 miterDir{bx / bl, by / bl};
-            const float denom = std::max(0.4f, miterDir.x * n0.x + miterDir.y * n0.y);
-            const float miterLen = std::min(2.2f, 1.0f / denom);
+            const float denom = std::max(0.45f, miterDir.x * n0.x + miterDir.y * n0.y);
+            float miterLen = std::min(1.6f, 1.0f / denom);
+            if (maxOffset > 1e-6f) {
+                const float maxSafe = 0.45f * std::min(l0, l1) / maxOffset;
+                const float edgeClamp = ClampF(maxSafe, 0.35f, 1.6f);
+                // Only clamp concave/inner corners tightly so smooth curved holes stay open
+                const float cross = dx0 * dy1 - dy0 * dx1;
+                if (cross < 0.0f) {
+                    miterLen = std::min(miterLen, edgeClamp);
+                } else {
+                    miterLen = std::min(miterLen, std::max(0.75f, edgeClamp));
+                }
+            }
             outNormals[i] = {miterDir.x * miterLen, miterDir.y * miterLen};
         }
     }
@@ -1583,7 +1608,7 @@ inline void BuildExtrudedVectorMesh(
     const float refScale = std::max(spanH, spanW * 0.25f);
     const float halfD = ClampF(p.extrude * 0.045f * refScale, 0.004f, 1.6f * refScale);
     const float maxSafeBev = std::min(halfH * 0.14f, halfW * 0.06f);
-    const float bevSize = ClampF(p.bevelSize * 0.012f * refScale, 0.0f, maxSafeBev);
+    const float bevSize = ClampF(p.bevelSize * 0.022f * refScale, 0.0f, maxSafeBev);
     const float bevDepth = ClampF(p.bevelDepth * 0.018f * refScale, -halfD * 0.5f, 0.22f * refScale);
     const float zFront = halfD + std::max(0.0f, bevDepth);
     const float zBack = -halfD - std::max(0.0f, bevDepth);
@@ -1612,14 +1637,6 @@ inline void BuildExtrudedVectorMesh(
         const Vec3 tg = Vec3Normalize(Vec3Cross(ref, nn), {1.0f, 0.0f, 0.0f});
         vt.tx = tg.x; vt.ty = tg.y; vt.tz = tg.z; vt.tw = 1.0f;
         return vt;
-    };
-
-    auto evalBevelProfile = [&](float t, float& outExpand, float& outZ) {
-        const float expAmt = (p.bevelCurve >= 0.0f)
-            ? std::pow(t, 1.0f / (1.0f + p.bevelCurve * 1.5f))
-            : std::pow(t, 1.0f - p.bevelCurve * 1.5f);
-        outExpand = bevSize * expAmt;
-        outZ = bevDepth * (1.0f - t);
     };
 
     int objOutIdx = 0;
@@ -1683,12 +1700,30 @@ inline void BuildExtrudedVectorMesh(
 
         // Apply optional expand offset smoothly along outward miter normals
         std::vector<std::vector<Vec2>> miters(nc);
+        std::vector<float> contourBevSize(nc, bevSize);
         for (size_t i = 0u; i < nc; ++i) {
-            ComputeContourMiterNormals2D(contours[i].pts, miters[i]);
+            if (contours[i].isHole && bevSize > 1e-6f) {
+                float hMinX = contours[i].pts[0u].x, hMaxX = hMinX;
+                float hMinY = contours[i].pts[0u].y, hMaxY = hMinY;
+                for (const Vec2& q : contours[i].pts) {
+                    hMinX = std::min(hMinX, q.x);
+                    hMaxX = std::max(hMaxX, q.x);
+                    hMinY = std::min(hMinY, q.y);
+                    hMaxY = std::max(hMaxY, q.y);
+                }
+                const float hMinSpan = std::min(hMaxX - hMinX, hMaxY - hMinY);
+                // Keep hole bevel strictly below 35% of the hole's minimum radius so 'e'/'a'/'o' holes never pinch closed
+                const float holeLimit = std::max(0.0f, hMinSpan * 0.17f);
+                contourBevSize[i] = std::min(bevSize, holeLimit);
+            }
+            ComputeContourMiterNormals2D(contours[i].pts, miters[i], contourBevSize[i]);
             if (std::fabs(expandOff) > 1e-6f) {
+                const float maxExp = contours[i].isHole
+                    ? std::min(std::fabs(expandOff), contourBevSize[i] * 0.5f) * (expandOff >= 0.0f ? 1.0f : -1.0f)
+                    : expandOff;
                 for (size_t vi = 0u; vi < contours[i].pts.size(); ++vi) {
-                    contours[i].pts[vi].x += miters[i][vi].x * expandOff;
-                    contours[i].pts[vi].y += miters[i][vi].y * expandOff;
+                    contours[i].pts[vi].x += miters[i][vi].x * maxExp;
+                    contours[i].pts[vi].y += miters[i][vi].y * maxExp;
                 }
                 contours[i].maxX = contours[i].pts[0u].x;
                 for (const Vec2& q : contours[i].pts) contours[i].maxX = std::max(contours[i].maxX, q.x);
@@ -1744,62 +1779,129 @@ inline void BuildExtrudedVectorMesh(
             const auto& pts = contours[ci].pts;
             const auto& mn = miters[ci];
             const size_t n = pts.size();
+            const float cBevSize = contourBevSize[ci];
+            const bool isHole = contours[ci].isHole;
+
+            // Compute unit outward vertex directions (smoothed tangentially along the contour,
+            // never averaged with flat front/back caps) so bevel rim highlights catch light crisply.
+            std::vector<Vec2> smoothDir(n, {0.0f, 1.0f});
+            for (size_t vi = 0u; vi < n; ++vi) {
+                const Vec2& prev = pts[(vi + n - 1u) % n];
+                const Vec2& curr = pts[vi];
+                const Vec2& next = pts[(vi + 1u) % n];
+                const float dx0 = curr.x - prev.x, dy0 = curr.y - prev.y;
+                const float dx1 = next.x - curr.x, dy1 = next.y - curr.y;
+                const float l0 = std::max(1e-6f, std::sqrt(dx0 * dx0 + dy0 * dy0));
+                const float l1 = std::max(1e-6f, std::sqrt(dx1 * dx1 + dy1 * dy1));
+                const Vec2 n0{dy0 / l0, -dx0 / l0};
+                const Vec2 n1{dy1 / l1, -dx1 / l1};
+                const float dotN = n0.x * n1.x + n0.y * n1.y;
+                if (dotN > 0.35f) {
+                    const float sx = n0.x + n1.x, sy = n0.y + n1.y;
+                    const float sl = std::sqrt(sx * sx + sy * sy);
+                    smoothDir[vi] = (sl > 1e-5f) ? Vec2{sx / sl, sy / sl} : n0;
+                } else {
+                    smoothDir[vi] = n1;
+                }
+            }
+
+            // Clamp per-vertex bevel offset so adjacent segments on tight holes never cross
+            std::vector<Vec2> safeOff(n, {0.0f, 0.0f});
+            float hCx = 0.0f, hCy = 0.0f;
+            if (isHole && n > 0u) {
+                for (const Vec2& q : pts) { hCx += q.x; hCy += q.y; }
+                hCx /= static_cast<float>(n);
+                hCy /= static_cast<float>(n);
+            }
+            for (size_t vi = 0u; vi < n; ++vi) {
+                float ox = mn[vi].x * cBevSize;
+                float oy = mn[vi].y * cBevSize;
+                if (isHole) {
+                    const float rx = hCx - pts[vi].x;
+                    const float ry = hCy - pts[vi].y;
+                    const float distC = std::sqrt(rx * rx + ry * ry);
+                    const float oLen = std::sqrt(ox * ox + oy * oy);
+                    const float maxR = distC * 0.35f;
+                    if (oLen > maxR && oLen > 1e-6f) {
+                        const float k = maxR / oLen;
+                        ox *= k;
+                        oy *= k;
+                    }
+                }
+                safeOff[vi] = {ox, oy};
+            }
+
+            auto evalContourBevel = [&](float t, float& outFrac, float& outZ) {
+                const float expAmt = (p.bevelCurve >= 0.0f)
+                    ? std::pow(t, 1.0f / (1.0f + p.bevelCurve * 1.5f))
+                    : std::pow(t, 1.0f - p.bevelCurve * 1.5f);
+                outFrac = expAmt;
+                outZ = bevDepth * (1.0f - t);
+            };
+
             for (size_t ei = 0u; ei < n; ++ei) {
                 const size_t ej = (ei + 1u) % n;
                 const Vec2& p0 = pts[ei];
                 const Vec2& p1 = pts[ej];
-                const Vec2& m0 = mn[ei];
-                const Vec2& m1 = mn[ej];
                 const float dx = p1.x - p0.x;
                 const float dy = p1.y - p0.y;
                 const float elen = std::max(1e-6f, std::sqrt(dx * dx + dy * dy));
                 const Vec2 edgeOut{dy / elen, -dx / elen};
+                const Vec2 nDir0 = (edgeOut.x * smoothDir[ei].x + edgeOut.y * smoothDir[ei].y > 0.35f) ? smoothDir[ei] : edgeOut;
+                const Vec2 nDir1 = (edgeOut.x * smoothDir[ej].x + edgeOut.y * smoothDir[ej].y > 0.35f) ? smoothDir[ej] : edgeOut;
 
-                if (rings > 0) {
+                if (rings > 0 && (cBevSize > 1e-6f || std::fabs(bevDepth) > 1e-6f)) {
                     for (int r = 0; r < rings; ++r) {
                         const float t0 = static_cast<float>(r) / static_cast<float>(rings);
                         const float t1 = static_cast<float>(r + 1) / static_cast<float>(rings);
-                        float e0 = 0.0f, zOff0 = 0.0f, e1 = 0.0f, zOff1 = 0.0f;
-                        evalBevelProfile(t0, e0, zOff0);
-                        evalBevelProfile(t1, e1, zOff1);
+                        float f0 = 0.0f, zOff0 = 0.0f, f1 = 0.0f, zOff1 = 0.0f;
+                        evalContourBevel(t0, f0, zOff0);
+                        evalContourBevel(t1, f1, zOff1);
 
-                        const float de = e1 - e0;
+                        const float de = (f1 - f0) * std::max(cBevSize, bevDepth * 0.35f);
                         const float dz = zOff0 - zOff1;
-                        const Vec3 nF = Vec3Normalize({edgeOut.x * dz, edgeOut.y * dz, de}, {edgeOut.x, edgeOut.y, 0.5f});
-                        const Vec3 nB = Vec3Normalize({edgeOut.x * dz, edgeOut.y * dz, -de}, {edgeOut.x, edgeOut.y, -0.5f});
+                        // Keep crisp angled crease normal strictly separate from flat (0,0,±1) caps
+                        const float rawLen = std::sqrt(dz * dz + de * de);
+                        const float horizW = (rawLen > 1e-6f) ? ClampF(std::fabs(dz) / rawLen, 0.35f, 0.96f) : 0.7071f;
+                        const float vertW = std::sqrt(std::max(0.0f, 1.0f - horizW * horizW));
+                        const Vec3 nF0 = Vec3Normalize({nDir0.x * horizW, nDir0.y * horizW, vertW});
+                        const Vec3 nF1 = Vec3Normalize({nDir1.x * horizW, nDir1.y * horizW, vertW});
+                        const Vec3 nB0 = Vec3Normalize({nDir0.x * horizW, nDir0.y * horizW, -vertW});
+                        const Vec3 nB1 = Vec3Normalize({nDir1.x * horizW, nDir1.y * horizW, -vertW});
 
-                        const float ax0 = p0.x + m0.x * e0, ay0 = p0.y + m0.y * e0;
-                        const float ax1 = p1.x + m1.x * e0, ay1 = p1.y + m1.y * e0;
-                        const float bx0 = p0.x + m0.x * e1, by0 = p0.y + m0.y * e1;
-                        const float bx1 = p1.x + m1.x * e1, by1 = p1.y + m1.y * e1;
+                        const float ax0 = p0.x + safeOff[ei].x * f0, ay0 = p0.y + safeOff[ei].y * f0;
+                        const float ax1 = p1.x + safeOff[ej].x * f0, ay1 = p1.y + safeOff[ej].y * f0;
+                        const float bx0 = p0.x + safeOff[ei].x * f1, by0 = p0.y + safeOff[ei].y * f1;
+                        const float bx1 = p1.x + safeOff[ej].x * f1, by1 = p1.y + safeOff[ej].y * f1;
 
                         // Front bevel band (CCW facing outward +Z)
                         PushQuad(out.verts,
-                                 makeVert(ax0, ay0, zWallF + zOff0, nF),
-                                 makeVert(bx0, by0, zWallF + zOff1, nF),
-                                 makeVert(bx1, by1, zWallF + zOff1, nF),
-                                 makeVert(ax1, ay1, zWallF + zOff0, nF));
+                                 makeVert(ax0, ay0, zWallF + zOff0, nF0),
+                                 makeVert(bx0, by0, zWallF + zOff1, nF0),
+                                 makeVert(bx1, by1, zWallF + zOff1, nF1),
+                                 makeVert(ax1, ay1, zWallF + zOff0, nF1));
 
                         // Back bevel band (CCW facing outward -Z)
                         PushQuad(out.verts,
-                                 makeVert(bx0, by0, zWallB - zOff1, nB),
-                                 makeVert(ax0, ay0, zWallB - zOff0, nB),
-                                 makeVert(ax1, ay1, zWallB - zOff0, nB),
-                                 makeVert(bx1, by1, zWallB - zOff1, nB));
+                                 makeVert(bx0, by0, zWallB - zOff1, nB0),
+                                 makeVert(ax0, ay0, zWallB - zOff0, nB0),
+                                 makeVert(ax1, ay1, zWallB - zOff0, nB1),
+                                 makeVert(bx1, by1, zWallB - zOff1, nB1));
                     }
                 }
 
-                // Side wall (outermost ring at bevSize)
-                const float wx0 = p0.x + m0.x * bevSize;
-                const float wy0 = p0.y + m0.y * bevSize;
-                const float wx1 = p1.x + m1.x * bevSize;
-                const float wy1 = p1.y + m1.y * bevSize;
-                const Vec3 sideN{edgeOut.x, edgeOut.y, 0.0f};
+                // Side wall (outermost ring at contour's safe bevel offset)
+                const float wx0 = p0.x + safeOff[ei].x;
+                const float wy0 = p0.y + safeOff[ei].y;
+                const float wx1 = p1.x + safeOff[ej].x;
+                const float wy1 = p1.y + safeOff[ej].y;
+                const Vec3 sideN0{nDir0.x, nDir0.y, 0.0f};
+                const Vec3 sideN1{nDir1.x, nDir1.y, 0.0f};
                 PushQuad(out.verts,
-                         makeVert(wx0, wy0, zWallF, sideN),
-                         makeVert(wx0, wy0, zWallB, sideN),
-                         makeVert(wx1, wy1, zWallB, sideN),
-                         makeVert(wx1, wy1, zWallF, sideN));
+                         makeVert(wx0, wy0, zWallF, sideN0),
+                         makeVert(wx0, wy0, zWallB, sideN0),
+                         makeVert(wx1, wy1, zWallB, sideN1),
+                         makeVert(wx1, wy1, zWallF, sideN1));
             }
         }
 
@@ -1874,15 +1976,31 @@ inline Mat4 ComputeSubObjectTransform(
     float tx = 0.0f, ty = 0.0f, tz = 0.0f;
     float rx = 0.0f, ry = 0.0f, rz = 0.0f;
 
-    if (mo.enabled) {
+    const bool rRotActive = (std::fabs(mo.rotRandomDeg) > 1e-4f);
+    const bool moActive = mo.enabled && (
+        std::fabs(mo.size - 1.0f) > 1e-4f ||
+        std::fabs(mo.sizeRandom) > 1e-4f ||
+        std::fabs(mo.rotXDeg) > 1e-4f ||
+        std::fabs(mo.rotYDeg) > 1e-4f ||
+        std::fabs(mo.rotZDeg) > 1e-4f ||
+        rRotActive ||
+        std::fabs(mo.displace) > 1e-4f ||
+        std::fabs(mo.scatter) > 1e-4f ||
+        std::fabs(mo.noise) > 1e-4f);
+    const bool aeActive = ae.enabled && (std::fabs(ae.animationPct) > 1e-4f);
+    if (!moActive && !aeActive) {
+        return Mat4Identity();
+    }
+
+    if (moActive) {
         const float rSize = (HashObj(i, 11) * 2.0f - 1.0f) * (mo.sizeRandom * 0.01f);
         const float s = std::max(0.01f, mo.size * (1.0f + rSize));
         sx = s; sy = s; sz = s;
 
-        const float rRot = (HashObj(i, 23) * 2.0f - 1.0f) * mo.rotRandomDeg;
-        rx = (mo.rotXDeg + rRot * 0.6f) * kDegToRad;
+        const float rRot = rRotActive ? ((HashObj(i, 23) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
+        rx = (mo.rotXDeg + rRot * 0.5f) * kDegToRad;
         ry = (mo.rotYDeg + rRot) * kDegToRad;
-        rz = (mo.rotZDeg + rRot * 0.4f) * kDegToRad;
+        rz = (mo.rotZDeg + rRot * 0.25f) * kDegToRad;
 
         const float dispRand = 1.0f + (HashObj(i, 37) * 2.0f - 1.0f) * (mo.displaceRandom * 0.01f);
         const float dispAmt = mo.displace * dispRand * 0.02f;
@@ -1905,7 +2023,7 @@ inline Mat4 ComputeSubObjectTransform(
         }
     }
 
-    if (ae.enabled) {
+    if (aeActive) {
         const float anim = ClampF(ae.animationPct * 0.01f, 0.0f, 1.0f);
         float order = 0.0f;
         if (ae.disconnect && totalObjects > 1) {
@@ -1926,7 +2044,6 @@ inline Mat4 ComputeSubObjectTransform(
         sz *= scaleAe;
         outAlphaScale = scaleAe;
         tz -= t * 0.45f;
-        ry += t * 0.65f;
     }
 
     m = Mat4Mul(m, Mat4Translate(obj.center.x + tx, obj.center.y + ty, obj.center.z + tz));
