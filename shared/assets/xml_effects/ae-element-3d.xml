@@ -34,6 +34,7 @@
     desc="O texto em 3D de verdade do Element: extrusão com bisel, material e luz, com a câmera da composição."
     desc-en="Real 3D text from Element: extrusion with bevel, material and lighting, seen by the composition camera."
     category="stylize"
+    stage="element3d"
     layer="text"
     tags="element 3d,element,video copilot,texto 3d,extrusão,bisel,bevel,3d,volume,metal,after effects">
 

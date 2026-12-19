@@ -52,4 +52,4 @@ Thumbs.db
 /docs/THEMES.md
 /third_party/gn-src/
 docs/REAL_3D.md
-!shared/assets/filmconvert/**/*.bin
+!shared/assets/**/*.bin
