@@ -31,7 +31,7 @@ import java.util.zip.ZipInputStream
  *   vhs/rewind.mp4
  *
  * Build the archive from Nova's extracted assets with:
- *   cd <dir-containing-vhs-folder> && zip -0 -r vhs-plates.zip vhs/*.mp4
+ *   cd <dir-containing-vhs-folder> && zip -0 -r vhs-plates.zip vhs/overlay_1.mp4 ...
  */
 internal object VhsPlatePack {
     const val RELEASE_TAG = "effect-assets-1"
