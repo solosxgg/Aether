@@ -126,6 +126,7 @@ struct GlXmlEffectDef {
     bool needsState = false;
     bool hasLayerSelfFallback = false;
     bool hasPerPassShaders = false;
+    bool usesTime = false;
     bool hasShutter = false;
     bool shutterFrames = false;
     int maxHistoryOffset = 0;
@@ -173,6 +174,8 @@ struct GlXmlFrameInfo {
     static constexpr int kMaxGlyphBoxes = 24;
     int glyphCount = 0;
     float glyphBoxes[kMaxGlyphBoxes * 4] = {};
+    bool allowStaticOutputCache = false;
+    uint64_t staticSourceKey = 0;
 };
 
 // Parses an XML effect definition (<effect> with <params>, <passes>, <shader>).
@@ -207,6 +210,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
     const GlXmlFrameInfo& frame);
 
 void TrimGlXmlCache(bool purgePrograms);
+void InvalidateGlXmlStaticChainCache();
 void DestroyGlXmlContextResources();
 
 void SetOptionalAssetRoot(const std::string& dir);

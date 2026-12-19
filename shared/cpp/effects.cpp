@@ -2703,8 +2703,67 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
             if (!direct || direct->backend() != GrBackendApi::kOpenGL) {
                 SetXmlFxError("XML FX skipped: backend != GL");
             } else if (area.isFinite() && !area.isEmpty()) {
-                const float padX = std::clamp(area.width() * 0.35f, 256.0f, 384.0f);
-                const float padY = std::clamp(area.height() * 0.5f, 256.0f, 384.0f);
+                const float defaultPadX = std::clamp(area.width() * 0.35f, 256.0f, 384.0f);
+                const float defaultPadY = std::clamp(area.height() * 0.5f, 256.0f, 384.0f);
+                const float ltForPad = layer.localTime(timeMs);
+                bool allBoundedFx = true;
+                bool pureXmlChain = true;
+                float outwardPadX = 0.0f;
+                float outwardPadY = 0.0f;
+                float inwardPadX = 0.0f;
+                float inwardPadY = 0.0f;
+                for (const LayerEffect& e : layer.effects) {
+                    if (e.hidden) continue;
+                    const Definition* d = find(e.id);
+                    if (!d || !d->glXml || e.id == kLift) {
+                        allBoundedFx = false;
+                        pureXmlChain = false;
+                        break;
+                    }
+                    const auto* defDefaults = &d->defaults;
+                    if (e.id == "nova.effect.mblooks" || e.id.rfind("nova.effect.mblooks.", 0) == 0) {
+                        if (e.id == "nova.effect.mblooks.diffusion" ||
+                            e.id == "nova.effect.mblooks.opticaldiffusion" ||
+                            e.id == "nova.effect.mblooks.hazeflare" ||
+                            e.id == "nova.effect.mblooks.edgesoftness" ||
+                            e.id == "nova.effect.mblooks.telecinenet" ||
+                            e.id == "nova.effect.mblooks.pop" ||
+                            e.id == "nova.effect.mblooks.shadowshighlights" ||
+                            e.id == "nova.effect.mblooks.chromab" ||
+                            e.id == "nova.effect.mblooks.lensdistortion") {
+                            inwardPadX = std::max(inwardPadX, 64.0f);
+                            inwardPadY = std::max(inwardPadY, 64.0f);
+                        }
+                    } else if (e.id == "nova.effect.ssharpen") {
+                        const float smallDet = std::clamp(Value(e, defDefaults, "smallDetailSize", 0, ltForPad, 2.4f), 0.0f, 12.0f);
+                        const float reach = std::clamp(smallDet * 8.0f, 16.0f, 80.0f);
+                        inwardPadX = std::max(inwardPadX, reach);
+                        inwardPadY = std::max(inwardPadY, reach);
+                    } else if (e.id == "nova.effect.unsharpmask") {
+                        const float rad = std::clamp(Value(e, defDefaults, "radius", 0, ltForPad, 2.0f), 0.0f, 250.0f);
+                        const float reach = std::clamp(rad * 2.5f, 8.0f, 128.0f);
+                        inwardPadX = std::max(inwardPadX, reach);
+                        inwardPadY = std::max(inwardPadY, reach);
+                    } else if (e.id == "nova.effect.sglow") {
+                        const float gw = std::max(0.0f, Value(e, defDefaults, "glowWidth", 0, ltForPad, 96.0f));
+                        const float wx = std::max(0.0f, Value(e, defDefaults, "widthX", 0, ltForPad, 1.0f));
+                        const float wy = std::max(0.0f, Value(e, defDefaults, "widthY", 0, ltForPad, 1.0f));
+                        const float wr = std::max(0.0f, Value(e, defDefaults, "widthRed", 0, ltForPad, 1.0f));
+                        const float wg = std::max(0.0f, Value(e, defDefaults, "widthGreen", 0, ltForPad, 1.2f));
+                        const float wb = std::max(0.0f, Value(e, defDefaults, "widthBlue", 0, ltForPad, 1.4f));
+                        const float wRgb = std::max({wr, wg, wb});
+                        const float rx = std::clamp(gw * wx * wRgb, 0.0f, 384.0f);
+                        const float ry = std::clamp(gw * wy * wRgb, 0.0f, 384.0f);
+                        outwardPadX = std::max(outwardPadX, rx);
+                        outwardPadY = std::max(outwardPadY, ry);
+                        inwardPadX = std::max(inwardPadX, rx);
+                        inwardPadY = std::max(inwardPadY, ry);
+                    } else {
+                        allBoundedFx = false;
+                    }
+                }
+                const float padX = allBoundedFx ? outwardPadX : defaultPadX;
+                const float padY = allBoundedFx ? outwardPadY : defaultPadY;
                 SkRect workRect = area.makeOutset(padX, padY);
                 if (const LayerEffect* exp = layer.text ? layer.effect("absent.textexplosion") : nullptr; exp && !exp->hidden) {
                     const float lt = layer.localTime(timeMs);
@@ -2728,11 +2787,23 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                 if (hasClip && !workRect.intersects(clipBounds)) {
                     return true;
                 }
+                if (allBoundedFx && hasClip) {
+                    const float clipMarginX = (area.left() < clipBounds.left() - 0.5f || area.right() > clipBounds.right() + 0.5f)
+                        ? std::min(inwardPadX, 192.0f) : 0.0f;
+                    const float clipMarginY = (area.top() < clipBounds.top() - 0.5f || area.bottom() > clipBounds.bottom() + 0.5f)
+                        ? std::min(inwardPadY, 192.0f) : 0.0f;
+                    SkRect bounded = workRect;
+                    if (bounded.intersect(clipBounds.makeOutset(clipMarginX, clipMarginY))) {
+                        workRect = bounded;
+                    }
+                }
                 constexpr float kMaxWorkDim = 2560.0f;
                 if (workRect.width() > kMaxWorkDim || workRect.height() > kMaxWorkDim) {
                     if (hasClip) {
+                        const float mx = allBoundedFx ? std::min(inwardPadX, 192.0f) : defaultPadX;
+                        const float my = allBoundedFx ? std::min(inwardPadY, 192.0f) : defaultPadY;
                         SkRect bounded = workRect;
-                        if (bounded.intersect(clipBounds.makeOutset(padX, padY))) {
+                        if (bounded.intersect(clipBounds.makeOutset(mx, my))) {
                             workRect = bounded;
                         }
                     }
@@ -2872,6 +2943,59 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         frameInfo.baseW = w;
                         frameInfo.baseH = h;
                         frameInfo.pixelScale = 0.5f * (sx + sy);
+                        if (pureXmlChain && !layer.video && !layer.text && !layer.keyedPoints &&
+                            layer.kind == "shape" && layer.fillType == "media" && !layer.mediaUri.empty() &&
+                            !layer.sprite && !layer.liveBones && !layer.textAnim &&
+                            layer.paint.empty() && layer.strokes.empty() &&
+                            layer.brushMask.strokes.empty() &&
+                            layer.borders.empty() && layer.shadow.size.empty() &&
+                            !layer.stroke.present && !over) {
+                            uint64_t sh = 14695981039346656037ull;
+                            auto mixBytes = [&](const void* data, size_t len) {
+                                const auto* p = static_cast<const uint8_t*>(data);
+                                for (size_t i = 0; i < len; ++i) {
+                                    sh ^= static_cast<uint64_t>(p[i]);
+                                    sh *= 1099511628211ull;
+                                }
+                            };
+                            auto mixFloat = [&](float v) {
+                                const float clean = (v == 0.0f) ? 0.0f : v;
+                                uint32_t bits = 0;
+                                std::memcpy(&bits, &clean, sizeof(bits));
+                                mixBytes(&bits, sizeof(bits));
+                            };
+                            const float ltKey = frameInfo.localTimeMs;
+                            mixBytes(&layer.id, sizeof(layer.id));
+                            const size_t uriLen = layer.mediaUri.size();
+                            mixBytes(&uriLen, sizeof(uriLen));
+                            mixBytes(layer.mediaUri.data(), uriLen);
+                            const size_t modeLen = layer.mediaFillMode.size();
+                            mixBytes(&modeLen, sizeof(modeLen));
+                            if (modeLen > 0) mixBytes(layer.mediaFillMode.data(), modeLen);
+                            mixFloat(layer.mediaCrop.left);
+                            mixFloat(layer.mediaCrop.top);
+                            mixFloat(layer.mediaCrop.right);
+                            mixFloat(layer.mediaCrop.bottom);
+                            mixFloat(area.left());
+                            mixFloat(area.top());
+                            mixFloat(area.right());
+                            mixFloat(area.bottom());
+                            mixFloat(workRect.left());
+                            mixFloat(workRect.top());
+                            mixFloat(workRect.right());
+                            mixFloat(workRect.bottom());
+                            mixFloat(sx);
+                            mixFloat(sy);
+                            mixFloat(layer.opacity.get(0, ltKey, 1.0f));
+                            for (int c = 0; c < 4; ++c) {
+                                mixFloat(layer.fillColor.get(c, ltKey, c == 0 ? 1.0f : 0.0f));
+                            }
+                            float placedVals[9];
+                            placed.get9(placedVals);
+                            for (float pv : placedVals) mixFloat(pv);
+                            frameInfo.allowStaticOutputCache = true;
+                            frameInfo.staticSourceKey = sh;
+                        }
                         if (const Layer* cam = ActiveCamera(scene.layers, timeMs)) {
                             const Placement cp = EffectivePlacement(scene.layers, *cam, timeMs);
                             const float fov = cam->camera.fov.get(0, cam->localTime(timeMs), 60.0f);

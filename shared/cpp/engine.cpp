@@ -1150,7 +1150,12 @@ sk_sp<SkImage> EngineImpl::copyFrame(AHardwareBuffer* buffer, bool opaque, int c
 bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBuffer* buffer,
                             const void* pixels, int width, int height, size_t rowBytes, bool opaque, int colorStandard, int colorRange, const FrameCrop& crop) {
     const auto key = std::make_pair(uri, layerId);
-    if (!buffer && !pixels) { fPictures.erase(key); fMasks.erase(key); fVideoFrames.erase(key); fMosh.erase(key); fTrails.drop(key); this->forgetImported(key); return true; }
+    if (!buffer && !pixels) {
+        fPictures.erase(key); fMasks.erase(key); fVideoFrames.erase(key); fMosh.erase(key); fTrails.drop(key);
+        this->forgetImported(key);
+        if (this->gl()) InvalidateGlXmlStaticChainCache();
+        return true;
+    }
     sk_sp<SkImage> image, mask;
     if (buffer) {
         image = this->copyFrame(buffer, opaque, colorStandard, colorRange, crop, &key);
@@ -1171,6 +1176,7 @@ bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBu
     fMasks.erase(key);
     if (!image) { fPictures.erase(key); return false; }
     if (!fPictures.count(key)) fEffects.forgetHeld();
+    if (!buffer && this->gl()) InvalidateGlXmlStaticChainCache();
     fPictures[key] = std::move(image);
     if (mask) fMasks[key] = std::move(mask);
     return true;
