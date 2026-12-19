@@ -84,6 +84,7 @@ import app.absentmotion.platform.Uri
 import app.absentmotion.platform.rememberLauncherForActivityResult
 import app.absentmotion.stickers.LocalSticker
 import app.absentmotion.stickers.OnlineSticker
+import app.absentmotion.stickers.OnlineStickerSource
 import app.absentmotion.stickers.StickerApiErrorKind
 import app.absentmotion.stickers.StickerApiException
 import app.absentmotion.stickers.StickerRepository
@@ -95,19 +96,29 @@ import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.ceil
 
-private enum class StickerChip(val labelRes: Int, val query: String?, val localOnly: Boolean = false, val favoritesOnly: Boolean = false) {
-    Trending(R.string.stickers_tab_trending, null),
-    Downloaded(R.string.stickers_tab_downloaded, null, localOnly = true),
-    Favorites(R.string.stickers_tab_favorites, null, localOnly = true, favoritesOnly = true),
+private enum class StickerMode(
+    val labelRes: Int,
+    val subtitleRes: Int,
+    val onlineSource: OnlineStickerSource? = null,
+    val favoritesOnly: Boolean = false,
+) {
+    Animated(R.string.stickers_tab_animated, R.string.stickers_subtitle_animated, OnlineStickerSource.Animated),
+    Simple(R.string.stickers_tab_simple, R.string.stickers_subtitle_simple, OnlineStickerSource.Simple),
+    Giphy(R.string.stickers_tab_giphy, R.string.stickers_powered, OnlineStickerSource.Giphy),
+    Downloaded(R.string.stickers_tab_downloaded, R.string.stickers_subtitle_local),
+    Favorites(R.string.stickers_tab_favorites, R.string.stickers_subtitle_local, favoritesOnly = true),
+}
+
+private enum class StickerCategory(val labelRes: Int, val query: String) {
     Fire(R.string.stickers_cat_fire, "fire"),
-    Neon(R.string.stickers_cat_neon, "neon"),
-    Sparkles(R.string.stickers_cat_sparkles, "sparkles"),
-    Arrows(R.string.stickers_cat_arrows, "arrows"),
-    Effects(R.string.stickers_cat_effects, "effects"),
-    Anime(R.string.stickers_cat_anime, "anime"),
-    Social(R.string.stickers_cat_social, "social"),
-    Text(R.string.stickers_cat_text, "text"),
-    Meme(R.string.stickers_cat_meme, "meme"),
+    Hearts(R.string.stickers_cat_hearts, "heart"),
+    Sparkles(R.string.stickers_cat_sparkles, "sparkle"),
+    Faces(R.string.stickers_cat_faces, "face"),
+    Hands(R.string.stickers_cat_hands, "hand"),
+    Animals(R.string.stickers_cat_animals, "animal"),
+    Food(R.string.stickers_cat_food, "food"),
+    Arrows(R.string.stickers_cat_arrows, "arrow"),
+    Symbols(R.string.stickers_cat_symbols, "symbol"),
 }
 
 private sealed class StickerMenuTarget {
@@ -123,7 +134,8 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val gridState = rememberLazyGridState()
 
-    var chip by remember { mutableStateOf(StickerChip.Trending) }
+    var mode by remember { mutableStateOf(StickerMode.Animated) }
+    var category by remember { mutableStateOf<StickerCategory?>(null) }
     var input by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var searchToken by remember { mutableIntStateOf(0) }
@@ -131,7 +143,6 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
     var moreToken by remember { mutableIntStateOf(0) }
 
     var apiKey by remember { mutableStateOf(StickerRepository.effectiveApiKey(context)) }
-    var setupKeyInput by remember { mutableStateOf("") }
     var keyDialogOpen by remember { mutableStateOf(false) }
     var dialogKeyInput by remember { mutableStateOf(StickerRepository.savedApiKey(context)) }
 
@@ -160,21 +171,15 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
         debouncedQuery = trimmed
     }
 
-    val activeOnlineQuery = if (!chip.localOnly) {
-        debouncedQuery.ifEmpty { chip.query.orEmpty() }
+    val activeOnlineQuery = if (mode.onlineSource != null) {
+        debouncedQuery.ifEmpty { category?.query.orEmpty() }
     } else ""
 
-    LaunchedEffect(chip, activeOnlineQuery, apiKey, searchToken, retryToken) {
-        if (chip.localOnly) {
+    LaunchedEffect(mode, activeOnlineQuery, apiKey, searchToken, retryToken) {
+        val source = mode.onlineSource
+        if (source == null) {
             loading = false
             errorKind = null
-            return@LaunchedEffect
-        }
-        if (apiKey.isBlank()) {
-            onlineItems = emptyList()
-            nextOffset = null
-            loading = false
-            errorKind = StickerApiErrorKind.MissingKey
             return@LaunchedEffect
         }
         loading = true
@@ -184,7 +189,7 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
         onlineItems = emptyList()
         nextOffset = null
         try {
-            val page = StickerRepository.fetchPage(apiKey, activeOnlineQuery, 0)
+            val page = StickerRepository.fetchOnlinePage(context, source, apiKey, activeOnlineQuery, 0)
             onlineItems = page.items
             nextOffset = page.nextOffset
         } catch (e: CancellationException) {
@@ -204,13 +209,13 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(nearEnd, nextOffset, loading, errorKind, moreFailed, moreToken, chip, activeOnlineQuery, apiKey) {
-        if (chip.localOnly || !nearEnd || loading || errorKind != null || moreFailed || loadingMore) return@LaunchedEffect
+    LaunchedEffect(nearEnd, nextOffset, loading, errorKind, moreFailed, moreToken, mode, activeOnlineQuery, apiKey) {
+        val source = mode.onlineSource ?: return@LaunchedEffect
+        if (!nearEnd || loading || errorKind != null || moreFailed || loadingMore) return@LaunchedEffect
         val offset = nextOffset ?: return@LaunchedEffect
-        if (apiKey.isBlank()) return@LaunchedEffect
         loadingMore = true
         val page = try {
-            StickerRepository.fetchPage(apiKey, activeOnlineQuery, offset)
+            StickerRepository.fetchOnlinePage(context, source, apiKey, activeOnlineQuery, offset)
         } catch (e: CancellationException) {
             loadingMore = false
             throw e
@@ -299,16 +304,22 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
         StickerRepository.setSavedApiKey(context, raw)
         apiKey = StickerRepository.effectiveApiKey(context)
         dialogKeyInput = StickerRepository.savedApiKey(context)
-        setupKeyInput = ""
         keyDialogOpen = false
+        if (apiKey.isBlank() && mode == StickerMode.Giphy) {
+            mode = StickerMode.Animated
+        }
         retryToken++
         if (apiKey.isNotBlank()) {
             Toast.makeText(context, context.getString(R.string.stickers_key_saved), Toast.LENGTH_SHORT).show()
         }
     }
 
-    val shownLocal = remember(localItems, chip, debouncedQuery) {
-        val base = if (chip.favoritesOnly) localItems.filter { it.favorite } else localItems
+    val visibleModes = remember(apiKey) {
+        StickerMode.entries.filter { it != StickerMode.Giphy || apiKey.isNotBlank() }
+    }
+
+    val shownLocal = remember(localItems, mode, debouncedQuery) {
+        val base = if (mode.favoritesOnly) localItems.filter { it.favorite } else localItems
         if (debouncedQuery.isEmpty()) base else base.filter { it.title.contains(debouncedQuery, ignoreCase = true) }
     }
 
@@ -328,16 +339,11 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
                     StickerHeaderIconButton(ChromeIcons.CloseThick, stringResource(R.string.action_close)) { onClose() }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(stringResource(R.string.stickers_title), color = Am.OnDark, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(stringResource(R.string.stickers_powered), color = Am.Caption, fontSize = 11.sp, maxLines = 1)
+                        Text(stringResource(mode.subtitleRes), color = Am.Caption, fontSize = 11.sp, maxLines = 1)
                     }
-                    Box(Modifier.size(42.dp), Alignment.Center) {
-                        StickerHeaderIconButton(ChromeIcons.Key, stringResource(R.string.stickers_key_button)) {
-                            dialogKeyInput = StickerRepository.savedApiKey(context)
-                            keyDialogOpen = true
-                        }
-                        if (apiKey.isBlank()) {
-                            Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(7.dp).clip(CircleShape).background(Am.Warning))
-                        }
+                    StickerHeaderIconButton(ChromeIcons.Key, stringResource(R.string.stickers_key_button)) {
+                        dialogKeyInput = StickerRepository.savedApiKey(context)
+                        keyDialogOpen = true
                     }
                 }
 
@@ -349,7 +355,10 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
                     Icon(TextIcons.Search, null, Modifier.size(18.dp), tint = Am.Caption)
                     BasicTextField(
                         value = input,
-                        onValueChange = { input = it },
+                        onValueChange = {
+                            input = it
+                            if (it.isNotBlank()) category = null
+                        },
                         modifier = Modifier.weight(1f).padding(start = 10.dp),
                         singleLine = true,
                         textStyle = TextStyle(color = Am.OnDark, fontSize = 15.sp).withUiFont(),
@@ -382,37 +391,31 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(StickerChip.entries) { option ->
-                        val selected = option == chip && (option.localOnly || debouncedQuery.isEmpty())
-                        Box(
-                            Modifier.fillMaxHeight().clip(RoundedCornerShape(17.dp))
-                                .background(if (selected) Am.Accent else Am.Field)
-                                .clickable {
-                                    chip = option
-                                    if (!option.localOnly && input.isNotEmpty()) {
-                                        input = ""
-                                        debouncedQuery = ""
-                                    }
-                                    searchToken++
-                                }
-                                .padding(horizontal = 14.dp),
-                            Alignment.Center,
-                        ) {
-                            Text(
-                                stringResource(option.labelRes),
-                                color = if (selected) Am.OnAccent else Am.OnDark,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                            )
+                    items(visibleModes, key = { it.name }) { option ->
+                        val selected = option == mode
+                        StickerFilterChip(stringResource(option.labelRes), selected) {
+                            mode = option
+                            searchToken++
+                        }
+                    }
+                    items(StickerCategory.entries, key = { it.name }) { cat ->
+                        val selected = mode.onlineSource != null && category == cat && debouncedQuery.isEmpty()
+                        StickerFilterChip(stringResource(cat.labelRes), selected) {
+                            if (mode.onlineSource == null) mode = StickerMode.Animated
+                            category = if (category == cat && input.isEmpty()) null else cat
+                            if (input.isNotEmpty()) {
+                                input = ""
+                                debouncedQuery = ""
+                            }
+                            searchToken++
                         }
                     }
                 }
 
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (chip.localOnly) {
+                    if (mode.onlineSource == null) {
                         Column(Modifier.fillMaxSize()) {
-                            if (chip == StickerChip.Downloaded) {
+                            if (mode == StickerMode.Downloaded) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                                     horizontalArrangement = Arrangement.End,
@@ -426,7 +429,7 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
                             if (shownLocal.isEmpty()) {
                                 Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), Alignment.Center) {
                                     Text(
-                                        stringResource(if (chip.favoritesOnly) R.string.stickers_empty_favorites else R.string.stickers_empty_downloaded),
+                                        stringResource(if (mode.favoritesOnly) R.string.stickers_empty_favorites else R.string.stickers_empty_downloaded),
                                         color = Am.Caption,
                                         fontSize = 14.sp,
                                         textAlign = TextAlign.Center,
@@ -458,14 +461,6 @@ internal fun StickersSheet(state: EditorState, onClose: () -> Unit) {
                         }
                     } else {
                         when {
-                            apiKey.isBlank() || errorKind == StickerApiErrorKind.MissingKey -> {
-                                ApiKeySetupCard(
-                                    value = setupKeyInput,
-                                    onValueChange = { setupKeyInput = it },
-                                    onSave = { saveApiKey(setupKeyInput) },
-                                    modifier = Modifier.align(Alignment.Center).padding(20.dp),
-                                )
-                            }
                             loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                                 CircularProgressIndicator(Modifier.size(28.dp), color = Am.Accent, strokeWidth = 3.dp)
                             }
@@ -664,26 +659,21 @@ private fun StickerTile(
 }
 
 @Composable
-private fun ApiKeySetupCard(
-    value: String,
-    onValueChange: (String) -> Unit,
-    onSave: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier.widthIn(max = 360.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Am.Panel)
-            .border(1.dp, Am.Line, RoundedCornerShape(16.dp)).padding(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun StickerFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxHeight().clip(RoundedCornerShape(17.dp))
+            .background(if (selected) Am.Accent else Am.Field)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        Alignment.Center,
     ) {
-        Icon(ChromeIcons.Key, null, Modifier.size(28.dp), tint = Am.Accent)
-        Spacer(Modifier.height(10.dp))
-        Text(stringResource(R.string.stickers_key_setup_title), color = Am.OnDark, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.stickers_key_setup_hint), color = Am.Caption, fontSize = 12.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(14.dp))
-        KeyInputField(value, onValueChange)
-        Spacer(Modifier.height(12.dp))
-        StickerPillButton(stringResource(R.string.stickers_key_save), primary = true, onClick = onSave)
+        Text(
+            label,
+            color = if (selected) Am.OnAccent else Am.OnDark,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+        )
     }
 }
 

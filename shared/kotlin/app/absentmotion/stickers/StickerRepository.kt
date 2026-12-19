@@ -23,6 +23,12 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.UUID
 
+enum class OnlineStickerSource {
+    Animated,
+    Simple,
+    Giphy,
+}
+
 enum class StickerApiErrorKind {
     MissingKey,
     InvalidKey,
@@ -40,6 +46,7 @@ data class OnlineSticker(
     val previewUrl: String,
     val mediaUrl: String,
     val extension: String,
+    val source: String = "noto",
 )
 
 data class OnlineStickerPage(
@@ -66,6 +73,10 @@ object StickerRepository {
     private const val PREFS_NAME = "stickers"
     private const val KEY_API = "giphy_api_key"
     private const val PAGE_SIZE = 30
+    private const val CATALOG_PAGE_SIZE = 40
+    private const val CATALOG_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+    private const val NOTO_CATALOG_URL = "https://googlefonts.github.io/noto-emoji-animation/data/api.json"
+    private const val OPENMOJI_CATALOG_URL = "https://cdn.jsdelivr.net/npm/openmoji@15.0.0/data/openmoji.json"
     private const val TIMEOUT_MS = 18_000
     private const val MAX_JSON_BYTES = 4 * 1024 * 1024
     private const val MAX_THUMB_BYTES = 4 * 1024 * 1024
@@ -73,7 +84,12 @@ object StickerRepository {
     private const val MAX_DISK_THUMBS = 240
     private const val THUMB_SIDE = 240
 
+    private data class CatalogItem(val sticker: OnlineSticker, val searchText: String)
+
     private val catalogLock = Mutex()
+    private val remoteCatalogLock = Mutex()
+    private var notoCatalogCache: List<CatalogItem>? = null
+    private var openMojiCatalogCache: List<CatalogItem>? = null
     private val thumbMemory = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>): Boolean = size > 64
     }
@@ -103,6 +119,8 @@ object StickerRepository {
 
     private fun thumbsDir(context: Context): File = File(rootDir(context), "thumbs").apply { mkdirs() }
 
+    private fun remoteCatalogDir(context: Context): File = File(rootDir(context), "catalog").apply { mkdirs() }
+
     private fun catalogFile(context: Context): File = File(rootDir(context), "catalog.json")
 
     fun localFile(context: Context, sticker: LocalSticker): File = File(mediaDir(context), sticker.fileName)
@@ -112,6 +130,170 @@ object StickerRepository {
 
     fun searchUrl(apiKey: String, query: String, offset: Int, limit: Int = PAGE_SIZE): String =
         "https://api.giphy.com/v1/stickers/search?api_key=${encode(apiKey)}&q=${encode(query)}&limit=$limit&offset=${offset.coerceAtLeast(0)}&rating=pg-13"
+
+    suspend fun fetchOnlinePage(
+        context: Context,
+        source: OnlineStickerSource,
+        apiKey: String,
+        query: String?,
+        offset: Int,
+    ): OnlineStickerPage = when (source) {
+        OnlineStickerSource.Animated -> filterAndSlice(loadNotoCatalog(context), query, offset)
+        OnlineStickerSource.Simple -> filterAndSlice(loadOpenMojiCatalog(context), query, offset)
+        OnlineStickerSource.Giphy -> fetchPage(apiKey, query, offset)
+    }
+
+    private suspend fun loadNotoCatalog(context: Context): List<CatalogItem> = remoteCatalogLock.withLock {
+        notoCatalogCache?.let { return it }
+        withContext(Dispatchers.IO) {
+            notoCatalogCache?.let { return@withContext it }
+            val json = loadCatalogJson(context, "noto_animated.json", NOTO_CATALOG_URL)
+            val parsed = parseNotoCatalog(json)
+            notoCatalogCache = parsed
+            parsed
+        }
+    }
+
+    private suspend fun loadOpenMojiCatalog(context: Context): List<CatalogItem> = remoteCatalogLock.withLock {
+        openMojiCatalogCache?.let { return it }
+        withContext(Dispatchers.IO) {
+            openMojiCatalogCache?.let { return@withContext it }
+            val json = loadCatalogJson(context, "openmoji.json", OPENMOJI_CATALOG_URL)
+            val parsed = parseOpenMojiCatalog(json)
+            openMojiCatalogCache = parsed
+            parsed
+        }
+    }
+
+    private fun loadCatalogJson(context: Context, fileName: String, url: String): String {
+        val file = File(remoteCatalogDir(context), fileName)
+        val now = System.currentTimeMillis()
+        if (file.isFile && file.length() > 0L && now - file.lastModified() < CATALOG_TTL_MS) {
+            val cached = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+            if (!cached.isNullOrBlank()) return cached
+        }
+        return try {
+            val raw = fetchApi(url, MAX_JSON_BYTES)
+            val text = String(raw, Charsets.UTF_8)
+            runCatching { writeAtomic(file, raw) }
+            text
+        } catch (e: Exception) {
+            if (file.isFile && file.length() > 0L) {
+                val stale = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+                if (!stale.isNullOrBlank()) return stale
+            }
+            throw e
+        }
+    }
+
+    private fun parseNotoCatalog(jsonText: String): List<CatalogItem> {
+        val root = JSONObject(jsonText)
+        val icons = root.optJSONArray("icons") ?: return emptyList()
+        val out = ArrayList<CatalogItem>(icons.length())
+        for (i in 0 until icons.length()) {
+            val obj = icons.optJSONObject(i) ?: continue
+            val codepoint = obj.optString("codepoint").trim()
+            if (codepoint.isEmpty()) continue
+            val name = obj.optString("name").trim()
+            val tagsArr = obj.optJSONArray("tags")
+            val catsArr = obj.optJSONArray("categories")
+            val tagList = ArrayList<String>()
+            if (tagsArr != null) {
+                for (j in 0 until tagsArr.length()) {
+                    val t = tagsArr.optString(j).trim()
+                    if (t.isNotEmpty()) tagList.add(t)
+                }
+            }
+            val catList = ArrayList<String>()
+            if (catsArr != null) {
+                for (j in 0 until catsArr.length()) {
+                    val c = catsArr.optString(j).trim()
+                    if (c.isNotEmpty()) catList.add(c)
+                }
+            }
+            val rawTitle = tagList.firstOrNull()
+                ?.trim(':')
+                ?.replace('-', ' ')
+                ?.replace('_', ' ')
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: name.removePrefix("emoji_u").replace('_', ' ').trim().ifEmpty { codepoint }
+            val url = "https://fonts.gstatic.com/s/e/notoemoji/latest/$codepoint/512.webp"
+            val search = buildString {
+                append(rawTitle).append(' ')
+                append(name).append(' ')
+                append(codepoint).append(' ')
+                tagList.forEach { append(it).append(' ') }
+                catList.forEach { append(it).append(' ') }
+            }.lowercase()
+            out.add(
+                CatalogItem(
+                    sticker = OnlineSticker(
+                        id = "noto_$codepoint",
+                        title = rawTitle,
+                        width = 512,
+                        height = 512,
+                        previewUrl = url,
+                        mediaUrl = url,
+                        extension = "webp",
+                        source = "noto",
+                    ),
+                    searchText = search,
+                ),
+            )
+        }
+        return out
+    }
+
+    private fun parseOpenMojiCatalog(jsonText: String): List<CatalogItem> {
+        val array = JSONArray(jsonText)
+        val out = ArrayList<CatalogItem>(array.length())
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            if (obj.optString("skintone").isNotBlank()) continue
+            val hexcode = obj.optString("hexcode").trim()
+            if (hexcode.isEmpty()) continue
+            val annotation = obj.optString("annotation").trim()
+            val tags = obj.optString("tags").trim()
+            val openmojiTags = obj.optString("openmoji_tags").trim()
+            val group = obj.optString("group").trim()
+            val subgroups = obj.optString("subgroups").trim()
+            val title = annotation.ifEmpty { hexcode }
+            val previewUrl = "https://cdn.jsdelivr.net/gh/hfg-gmuend/openmoji@15.0.0/color/72x72/$hexcode.png"
+            val mediaUrl = "https://cdn.jsdelivr.net/gh/hfg-gmuend/openmoji@15.0.0/color/618x618/$hexcode.png"
+            val search = "$annotation $tags $openmojiTags $group $subgroups $hexcode".lowercase()
+            out.add(
+                CatalogItem(
+                    sticker = OnlineSticker(
+                        id = "openmoji_$hexcode",
+                        title = title,
+                        width = 618,
+                        height = 618,
+                        previewUrl = previewUrl,
+                        mediaUrl = mediaUrl,
+                        extension = "png",
+                        source = "openmoji",
+                    ),
+                    searchText = search,
+                ),
+            )
+        }
+        return out
+    }
+
+    private fun filterAndSlice(items: List<CatalogItem>, query: String?, offset: Int): OnlineStickerPage {
+        val terms = query?.trim()?.lowercase()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }.orEmpty()
+        val filtered = if (terms.isEmpty()) {
+            items
+        } else {
+            items.filter { entry -> terms.all { term -> entry.searchText.contains(term) } }
+        }
+        val start = offset.coerceAtLeast(0).coerceAtMost(filtered.size)
+        val end = (start + CATALOG_PAGE_SIZE).coerceAtMost(filtered.size)
+        val pageItems = filtered.subList(start, end).map { it.sticker }
+        val next = if (end < filtered.size) end else null
+        return OnlineStickerPage(pageItems, next)
+    }
 
     suspend fun fetchPage(apiKey: String, query: String?, offset: Int): OnlineStickerPage = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
@@ -180,6 +362,7 @@ object StickerRepository {
             previewUrl = previewUrl,
             mediaUrl = mediaSelection.url,
             extension = mediaSelection.extension,
+            source = "giphy",
         )
     }
 
@@ -252,7 +435,9 @@ object StickerRepository {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val w = bounds.outWidth
         val h = bounds.outHeight
-        if (w <= 0 || h <= 0) return null
+        if (w <= 0 || h <= 0) {
+            return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+        }
         var sample = 1
         val longest = maxOf(w, h)
         while (longest / (sample * 2) >= THUMB_SIDE) sample *= 2
@@ -260,7 +445,10 @@ object StickerRepository {
             inSampleSize = sample
             inScaled = false
         }
-        return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap() }.getOrNull()
+        return runCatching {
+            (BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                ?: BitmapFactory.decodeByteArray(bytes, 0, bytes.size))?.asImageBitmap()
+        }.getOrNull()
     }
 
     suspend fun listLocal(context: Context): List<LocalSticker> = catalogLock.withLock {
@@ -309,7 +497,7 @@ object StickerRepository {
                 downloadedAt = now,
                 lastUsedAt = now,
                 favorite = markFavorite ?: (existingIdx >= 0 && catalog[existingIdx].favorite),
-                source = "giphy",
+                source = sticker.source,
                 remoteUrl = sticker.mediaUrl,
                 previewUrl = sticker.previewUrl,
             )
