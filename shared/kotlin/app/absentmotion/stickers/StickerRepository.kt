@@ -248,7 +248,7 @@ object StickerRepository {
     }
 
     private fun decodeThumbBitmap(bytes: ByteArray): ImageBitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val w = bounds.outWidth
         val h = bounds.outHeight
@@ -256,7 +256,7 @@ object StickerRepository {
         var sample = 1
         val longest = maxOf(w, h)
         while (longest / (sample * 2) >= THUMB_SIDE) sample *= 2
-        val opts = BitmapFactory.Options().apply {
+        val opts = android.graphics.BitmapFactory.Options().apply {
             inSampleSize = sample
             inScaled = false
         }
@@ -452,7 +452,7 @@ object StickerRepository {
     }
 
     private fun measureImage(bytes: ByteArray): Pair<Int, Int>? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         return if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else null
     }
