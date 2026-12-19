@@ -397,8 +397,6 @@ struct MbLooksState {
     std::string comumGlsl;
     std::unordered_map<std::string, GLuint> fragProgs;
     std::unordered_set<std::string> failedShaders;
-    GLuint gaussComp4 = 0;
-    GLuint gaussComp1 = 0;
     GLuint gaussSepFrag = 0;
     GLuint potenciaTex = 0;
 
@@ -415,6 +413,34 @@ struct MbLooksState {
 
     std::unordered_map<std::string, MbLooksLut3DEntry> lut3D;
     std::vector<MbLooksTex> pool;
+};
+
+constexpr GLbitfield kComputeBarrierBits =
+    GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT;
+
+void ResetComputeBindings(const MbLooksState& mb) {
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (mb.memoryBarrier != nullptr) {
+        mb.memoryBarrier(kComputeBarrierBits);
+    }
+    if (mb.bindImageTexture != nullptr) {
+        for (GLuint unit = 0; unit < 4u; ++unit) {
+            mb.bindImageTexture(unit, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
+        }
+    }
+    glUseProgram(0);
+}
+
+class ComputeBindingGuard {
+public:
+    explicit ComputeBindingGuard(const MbLooksState& mb) : mb_(mb) {}
+    ~ComputeBindingGuard() { ResetComputeBindings(mb_); }
+
+    ComputeBindingGuard(const ComputeBindingGuard&) = delete;
+    ComputeBindingGuard& operator=(const ComputeBindingGuard&) = delete;
+
+private:
+    const MbLooksState& mb_;
 };
 
 struct Lut3DCacheEntry {
@@ -945,6 +971,7 @@ void ReleaseMbLooksPool(MbLooksState& mb) {
 }
 
 void DestroyMbLooksState(MbLooksState& mb, bool purgePrograms) {
+    ResetComputeBindings(mb);
     ReleaseMbLooksPool(mb);
     if (!purgePrograms) return;
     for (auto& kv : mb.fragProgs) {
@@ -955,8 +982,6 @@ void DestroyMbLooksState(MbLooksState& mb, bool purgePrograms) {
     mb.glslLoaded = false;
     mb.meiaGlsl.clear();
     mb.comumGlsl.clear();
-    if (mb.gaussComp4 != 0) { glDeleteProgram(mb.gaussComp4); mb.gaussComp4 = 0; }
-    if (mb.gaussComp1 != 0) { glDeleteProgram(mb.gaussComp1); mb.gaussComp1 = 0; }
     if (mb.gaussSepFrag != 0) { glDeleteProgram(mb.gaussSepFrag); mb.gaussSepFrag = 0; }
     if (mb.potenciaTex != 0) { glDeleteTextures(1, &mb.potenciaTex); mb.potenciaTex = 0; }
     auto delSlot = [](MbLooksTex2DSlot& s) {
@@ -1322,6 +1347,7 @@ void DestroyElement3dState(NovaFxState::Element3dState& e, bool purgePrograms) {
 
 void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
     std::lock_guard<std::mutex> lock(st.mutex);
+    ResetComputeBindings(st.mblooks);
     for (auto it = st.pool.begin(); it != st.pool.end();) {
         if (!(*it)->inUse) {
             DeleteTexBuffer(st, **it);
@@ -1418,6 +1444,7 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
 
 void DestroyStateResources(GlRunnerState& st) {
     std::lock_guard<std::mutex> lock(st.mutex);
+    ResetComputeBindings(st.mblooks);
     for (auto& ptr : st.pool) {
         if (ptr) DeleteTexBuffer(st, *ptr);
     }
@@ -1517,6 +1544,7 @@ void DestroyStateResources(GlRunnerState& st) {
 void PurgeGlXmlEffectResources(const std::string& defId) {
     GlRunnerState& st = GetState();
     std::lock_guard<std::mutex> lock(st.mutex);
+    ResetComputeBindings(st.mblooks);
     const std::string prefix = defId + "#p";
     for (auto it = st.programs.begin(); it != st.programs.end();) {
         if (it->first == defId || it->first.compare(0, prefix.size(), prefix) == 0) {
@@ -5347,47 +5375,6 @@ GLuint GetMbLooksFragProg(MbLooksState& mb, const std::string& filename) {
     return prog;
 }
 
-GLuint GetMbLooksComputeProg(MbLooksState& mb, int canais) {
-    ProbeMbLooksCompute(mb);
-    if (!mb.computeSupported) return 0;
-    GLuint& slot = (canais == 1) ? mb.gaussComp1 : mb.gaussComp4;
-    if (slot != 0) return slot;
-    const std::string failKey = std::string("gauss.comp#") + std::to_string(canais);
-    if (mb.failedShaders.count(failKey)) return 0;
-    if (!EnsureMbLooksHeaders(mb)) return 0;
-    std::string compBody;
-    if (!ReadAssetText("mblooks/gauss.comp", compBody)) {
-        mb.failedShaders.insert(failKey);
-        return 0;
-    }
-    const std::string fullSrc = "#version 310 es\n#define CANAIS " + std::to_string(canais) + "\n" +
-                                mb.meiaGlsl + "\n" + compBody;
-    GLuint cs = CompileShader(GL_COMPUTE_SHADER, fullSrc.c_str(), failKey.c_str());
-    if (cs == 0) {
-        mb.failedShaders.insert(failKey);
-        return 0;
-    }
-    GLuint prog = glCreateProgram();
-    if (prog == 0) {
-        glDeleteShader(cs);
-        mb.failedShaders.insert(failKey);
-        return 0;
-    }
-    glAttachShader(prog, cs);
-    glLinkProgram(prog);
-    glDetachShader(prog, cs);
-    glDeleteShader(cs);
-    GLint ok = 0;
-    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        glDeleteProgram(prog);
-        mb.failedShaders.insert(failKey);
-        return 0;
-    }
-    slot = prog;
-    return prog;
-}
-
 GLuint GetMbLooksSepGaussProg(MbLooksState& mb) {
     if (mb.gaussSepFrag != 0) return mb.gaussSepFrag;
     if (mb.failedShaders.count("gauss_sep_frag")) return 0;
@@ -5596,6 +5583,18 @@ void UnbindTexUnits(int maxUnit) {
     }
 }
 
+void BeginComputePass(const MbLooksState& mb) {
+    ResetComputeBindings(mb);
+    UnbindTexUnits(7);
+}
+
+void DispatchComputeSafe(const MbLooksState& mb, GLuint groupsX, GLuint groupsY, GLuint groupsZ) {
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    mb.memoryBarrier(kComputeBarrierBits);
+    mb.dispatchCompute(groupsX, groupsY, groupsZ);
+    mb.memoryBarrier(kComputeBarrierBits);
+}
+
 void SetUniform1i(GLuint prog, const char* name, int v) {
     const GLint loc = glGetUniformLocation(prog, name);
     if (loc >= 0) glUniform1i(loc, v);
@@ -5681,81 +5680,8 @@ MbLooksTex* RunMbLooksGaussBlur(
     int canais,
     bool soLinhas) {
     MbLooksState& mb = st.mblooks;
-    GLuint compProg = GetMbLooksComputeProg(mb, canais);
-    if (compProg != 0 && mb.computeSupported) {
-        const GLenum outFmt = (canais == 1) ? GL_R32F : GL_RGBA16F;
-        MbLooksTex* ida = AcquireMbLooksTex(mb, w, h, outFmt);
-        MbLooksTex* hor = AcquireMbLooksTex(mb, w, h, outFmt);
-        MbLooksTex* dst = soLinhas ? nullptr : AcquireMbLooksTex(mb, w, h, outFmt);
-        if (ida && hor && (soLinhas || dst)) {
-            const mblooks::GaussParams g = mblooks::CalcGauss(static_cast<double>(sigma));
-            glUseProgram(compProg);
-            SetUniform2i(compProg, "uTamanho", w, h);
-            SetUniform1i(compProg, "uDePe", 1);
-            SetUniform1i(compProg, "uPrimeira", 0);
-            SetUniform1f(compProg, "uA0", g.a0);
-            SetUniform1f(compProg, "uA1", g.a1);
-            SetUniform1f(compProg, "uA2", g.a2);
-            SetUniform1f(compProg, "uA3", g.a3);
-            SetUniform1f(compProg, "uB1", g.b1);
-            SetUniform1f(compProg, "uB2", g.b2);
-            SetUniform1f(compProg, "uCoefP", g.coefP);
-            SetUniform1f(compProg, "uCoefN", g.coefN);
-
-            const GLuint groupsRow = static_cast<GLuint>((h + 63) / 64);
-            const GLuint groupsCol = static_cast<GLuint>((w + 63) / 64);
-
-            // Horizontal forward (rows)
-            BindTexUnit2D(0, inputTex);
-            SetUniform1i(compProg, "uEntrada", 0);
-            SetUniform1i(compProg, "uLinhas", 1);
-            SetUniform1i(compProg, "uVolta", 0);
-            mb.bindImageTexture(0, ida->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
-            mb.dispatchCompute(groupsRow, 1, 1);
-            mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
-
-            // Horizontal backward (rows)
-            BindTexUnit2D(1, ida->tex);
-            SetUniform1i(compProg, "uIda", 1);
-            SetUniform1i(compProg, "uVolta", 1);
-            mb.bindImageTexture(0, hor->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
-            mb.dispatchCompute(groupsRow, 1, 1);
-            mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
-
-            MbLooksTex* result = hor;
-            if (!soLinhas) {
-                // Vertical forward (columns)
-                BindTexUnit2D(0, hor->tex);
-                SetUniform1i(compProg, "uEntrada", 0);
-                SetUniform1i(compProg, "uLinhas", 0);
-                SetUniform1i(compProg, "uVolta", 0);
-                mb.bindImageTexture(0, ida->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
-                mb.dispatchCompute(groupsCol, 1, 1);
-                mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
-
-                // Vertical backward (columns)
-                BindTexUnit2D(1, ida->tex);
-                SetUniform1i(compProg, "uIda", 1);
-                SetUniform1i(compProg, "uVolta", 1);
-                mb.bindImageTexture(0, dst->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
-                mb.dispatchCompute(groupsCol, 1, 1);
-                mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
-
-                ReleaseMbLooksTex(hor);
-                result = dst;
-            }
-            mb.bindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, outFmt);
-            glUseProgram(0);
-            UnbindTexUnits(1);
-            ReleaseMbLooksTex(ida);
-            return result;
-        }
-        ReleaseMbLooksTex(ida);
-        ReleaseMbLooksTex(hor);
-        ReleaseMbLooksTex(dst);
-    }
-
-    // GLES 3.0 separable fragment fallback (+ optional downsample when sigma is large)
+    // Keep mblooks blur on the GLES 3.0 RGBA16F fragment path. Its pool textures
+    // are FBO-backed, so exposing them as images forces Mali AFBC materialization.
     GLuint sepProg = GetMbLooksSepGaussProg(mb);
     if (sepProg == 0) return nullptr;
 
@@ -8708,8 +8634,7 @@ bool EnsureRsmbBuffers(NovaFxState::RsmbState& r, int cw, int ch) {
 inline void DispatchRsmb2D(const MbLooksState& mb, int w, int h) {
     const GLuint gx = static_cast<GLuint>(std::max(1, (w + 15) / 16));
     const GLuint gy = static_cast<GLuint>(std::max(1, (h + 7) / 8));
-    mb.dispatchCompute(gx, gy, 1u);
-    mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
+    DispatchComputeSafe(mb, gx, gy, 1u);
 }
 
 void RunRsmbBinomial(
@@ -8761,6 +8686,7 @@ void RunRsmbGauss(
     int h,
     int radius) {
     const std::array<float, 8> pesos = nova_fx::rsmb::PesosGauss(radius);
+    UnbindTexUnits(4);
     glUseProgram(r.pGauss);
     SetUniform2i(r.pGauss, "uTam", w, h);
     SetUniform1i(r.pGauss, "uRaio", radius);
@@ -8885,8 +8811,7 @@ const NovaFxState::RsmbImgTex* RunRsmbBlockMatch(
         mb.bindImageTexture(0, alt->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
         const int nFilas = (modo < 2) ? lh : lw;
         const GLuint groups1D = static_cast<GLuint>(std::max(1, (nFilas + 31) / 32));
-        mb.dispatchCompute(groups1D, 1u, 1u);
-        mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
+        DispatchComputeSafe(mb, groups1D, 1u, 1u);
 
         std::swap(cur, alt);
     }
@@ -9046,29 +8971,33 @@ TexBuffer* RunNovaRsmb(
                              r.lastDelinearize == delinearize &&
                              dtMs > 0.0f && dtMs <= frameMs * 2.5f;
 
-    if (canSwapPrev) {
-        std::swap(r.pyrPrev, r.pyrCurr);
-    } else {
-        BuildRsmbPyramid(mb, r, prevTex, x0, y0, cw, ch, delinearize, r.pyrPrev);
+    const NovaFxState::RsmbImgTex* flowTex = nullptr;
+    {
+        ComputeBindingGuard guard(mb);
+        BeginComputePass(mb);
+        if (canSwapPrev) {
+            std::swap(r.pyrPrev, r.pyrCurr);
+        } else {
+            BuildRsmbPyramid(mb, r, prevTex, x0, y0, cw, ch, delinearize, r.pyrPrev);
+        }
+        BuildRsmbPyramid(mb, r, chainInBuf->tex, x0, y0, cw, ch, delinearize, r.pyrCurr);
+        chainInBuf->filter = GL_NEAREST;
+        chainInBuf->wrap = GL_CLAMP_TO_EDGE;
+
+        r.pyrValid = true;
+        r.lastKey = cacheKey;
+        r.lastTimeMs = frame.localTimeMs;
+        r.lastBaseW = baseW;
+        r.lastBaseH = baseH;
+        r.lastX0 = x0;
+        r.lastY0 = y0;
+        r.lastCw = cw;
+        r.lastCh = ch;
+        r.lastDelinearize = delinearize;
+
+        flowTex = RunRsmbFlow(mb, r, motionSensitivity);
     }
-    BuildRsmbPyramid(mb, r, chainInBuf->tex, x0, y0, cw, ch, delinearize, r.pyrCurr);
-    chainInBuf->filter = GL_NEAREST;
-    chainInBuf->wrap = GL_CLAMP_TO_EDGE;
-
-    r.pyrValid = true;
-    r.lastKey = cacheKey;
-    r.lastTimeMs = frame.localTimeMs;
-    r.lastBaseW = baseW;
-    r.lastBaseH = baseH;
-    r.lastX0 = x0;
-    r.lastY0 = y0;
-    r.lastCw = cw;
-    r.lastCh = ch;
-    r.lastDelinearize = delinearize;
-
-    const NovaFxState::RsmbImgTex* flowTex = RunRsmbFlow(mb, r, motionSensitivity);
-    mb.bindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
-    mb.bindImageTexture(1, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+    UnbindTexUnits(4);
 
     glUseProgram(r.pBorrao);
     BindTexUnit2D(0, chainInBuf->tex);
@@ -9335,51 +9264,53 @@ TexBuffer* RunNovaGlowAe(
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
 
-    glUseProgram(g.pLimiar);
-    BindTexUnit2D(0, premulBuf->tex);
-    SetUniform1i(g.pLimiar, "uEntrada", 0);
-    SetUniform2i(g.pLimiar, "uTam", baseW, baseH);
-    SetUniform1f(g.pLimiar, "uLo", uLo);
-    SetUniform1f(g.pLimiar, "uHi", uHi);
-    SetUniform1i(g.pLimiar, "uBaseAlfa", basedOn);
-    mb.bindImageTexture(0, g.tex[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
-    mb.bindImageTexture(2, g.tex[1], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
-    mb.dispatchCompute(static_cast<GLuint>((baseW + 15) / 16), static_cast<GLuint>((baseH + 7) / 8), 1u);
-    mb.bindImageTexture(2, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
-    mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-
     int readIdx = 0;
     int writeIdx = 1;
-    const float sigma = static_cast<float>(static_cast<double>(rScaled) / 2.5);
-    if (sigma > 0.0f && rw > 0 && rh > 0) {
-        const nova_fx::glowae::DericheCoefs c = nova_fx::glowae::CalcDericheCoefs(sigma);
-        glUseProgram(g.pDeriche);
-        SetUniform1f(g.pDeriche, "uA0", c.a0);
-        SetUniform1f(g.pDeriche, "uA1", c.a1);
-        SetUniform1f(g.pDeriche, "uA2", c.a2);
-        SetUniform1f(g.pDeriche, "uA3", c.a3);
-        SetUniform1f(g.pDeriche, "uB1", c.b1);
-        SetUniform1f(g.pDeriche, "uB2", c.b2);
-        SetUniform2i(g.pDeriche, "uOrigem", rx0, ry0);
-        SetUniform2i(g.pDeriche, "uTam", rw, rh);
-        SetUniform1i(g.pDeriche, "uDePe", 1);
+    {
+        ComputeBindingGuard guard(mb);
+        BeginComputePass(mb);
 
-        const bool dirs[2] = {false, true};
-        for (bool isVert : dirs) {
-            if (isVert && !vert) continue;
-            if (!isVert && !horiz) continue;
-            SetUniform1i(g.pDeriche, "uVertical", isVert ? 1 : 0);
-            mb.bindImageTexture(1, g.tex[readIdx], 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
-            mb.bindImageTexture(0, g.tex[writeIdx], 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32F);
-            const int lines = isVert ? rw : rh;
-            mb.dispatchCompute(static_cast<GLuint>((lines * 4 + 31) / 32), 1u, 1u);
-            mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-            std::swap(readIdx, writeIdx);
+        glUseProgram(g.pLimiar);
+        BindTexUnit2D(0, premulBuf->tex);
+        SetUniform1i(g.pLimiar, "uEntrada", 0);
+        SetUniform2i(g.pLimiar, "uTam", baseW, baseH);
+        SetUniform1f(g.pLimiar, "uLo", uLo);
+        SetUniform1f(g.pLimiar, "uHi", uHi);
+        SetUniform1i(g.pLimiar, "uBaseAlfa", basedOn);
+        mb.bindImageTexture(0, g.tex[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+        mb.bindImageTexture(2, g.tex[1], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+        DispatchComputeSafe(
+            mb, static_cast<GLuint>((baseW + 15) / 16), static_cast<GLuint>((baseH + 7) / 8), 1u);
+        mb.bindImageTexture(2, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+
+        const float sigma = static_cast<float>(static_cast<double>(rScaled) / 2.5);
+        if (sigma > 0.0f && rw > 0 && rh > 0) {
+            const nova_fx::glowae::DericheCoefs c = nova_fx::glowae::CalcDericheCoefs(sigma);
+            glUseProgram(g.pDeriche);
+            SetUniform1f(g.pDeriche, "uA0", c.a0);
+            SetUniform1f(g.pDeriche, "uA1", c.a1);
+            SetUniform1f(g.pDeriche, "uA2", c.a2);
+            SetUniform1f(g.pDeriche, "uA3", c.a3);
+            SetUniform1f(g.pDeriche, "uB1", c.b1);
+            SetUniform1f(g.pDeriche, "uB2", c.b2);
+            SetUniform2i(g.pDeriche, "uOrigem", rx0, ry0);
+            SetUniform2i(g.pDeriche, "uTam", rw, rh);
+            SetUniform1i(g.pDeriche, "uDePe", 1);
+
+            const bool dirs[2] = {false, true};
+            for (bool isVert : dirs) {
+                if (isVert && !vert) continue;
+                if (!isVert && !horiz) continue;
+                SetUniform1i(g.pDeriche, "uVertical", isVert ? 1 : 0);
+                mb.bindImageTexture(1, g.tex[readIdx], 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
+                mb.bindImageTexture(0, g.tex[writeIdx], 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32F);
+                const int lines = isVert ? rw : rh;
+                DispatchComputeSafe(mb, static_cast<GLuint>((lines * 4 + 31) / 32), 1u, 1u);
+                std::swap(readIdx, writeIdx);
+            }
         }
     }
-    mb.bindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32F);
-    mb.bindImageTexture(1, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
-    mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+    UnbindTexUnits(4);
 
     TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
     if (!outBuf) {
@@ -9502,7 +9433,6 @@ TexBuffer* RunNovaSUltraGlow(
     const float glowUnderSource = evalParam("glowUnderSource", 0, 0.0f);
 
     const MbLooksState& mb = st.mblooks;
-    const GLbitfield kBarrier = GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT;
 
     auto runLimiar = [&](GLuint srcTex, bool daFonte, GLuint dstTex) {
         glUseProgram(s.pLimiar);
@@ -9513,8 +9443,8 @@ TexBuffer* RunNovaSUltraGlow(
         SetUniform1f(s.pLimiar, "glowFromAlpha", glowFromAlpha);
         SetUniform3f(s.pLimiar, "uLimiar", plan.limiar[0], plan.limiar[1], plan.limiar[2]);
         mb.bindImageTexture(0, dstTex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
-        mb.dispatchCompute(static_cast<GLuint>((baseW + 15) / 16), static_cast<GLuint>((baseH + 7) / 8), 1u);
-        mb.memoryBarrier(kBarrier);
+        DispatchComputeSafe(
+            mb, static_cast<GLuint>((baseW + 15) / 16), static_cast<GLuint>((baseH + 7) / 8), 1u);
     };
 
     auto runAfim = [&](GLuint texA, GLuint texB, int modo, const float a[3], const float b[3], GLuint dstTex) {
@@ -9528,8 +9458,9 @@ TexBuffer* RunNovaSUltraGlow(
         SetUniform3f(s.pAfim, "uA", a[0], a[1], a[2]);
         SetUniform3f(s.pAfim, "uB", b[0], b[1], b[2]);
         mb.bindImageTexture(0, dstTex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
-        mb.dispatchCompute(static_cast<GLuint>((baseW + 15) / 16), static_cast<GLuint>((baseH + 7) / 8), 1u);
-        mb.memoryBarrier(kBarrier);
+        DispatchComputeSafe(
+            mb, static_cast<GLuint>((baseW + 15) / 16), static_cast<GLuint>((baseH + 7) / 8), 1u);
+        UnbindTexUnits(2);
     };
 
     auto runCaixas = [&](int srcSlot, int dstSlot, const float lx[3], const float ly[3], bool subpx, bool cortar) {
@@ -9550,8 +9481,7 @@ TexBuffer* RunNovaSUltraGlow(
             SetUniform1i(s.pCaixa, "uEntrada", 0);
             mb.bindImageTexture(0, s.tex[curOut], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
             const int lines = vert ? baseW : baseH;
-            mb.dispatchCompute(static_cast<GLuint>((lines + 31) / 32), 1u, 1u);
-            mb.memoryBarrier(kBarrier);
+            DispatchComputeSafe(mb, static_cast<GLuint>((lines + 31) / 32), 1u, 1u);
             std::swap(curIn, curOut);
         }
     };
@@ -9559,41 +9489,46 @@ TexBuffer* RunNovaSUltraGlow(
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
 
-    runLimiar(chainInBuf->tex, true, s.tex[0]);
-
-    if (plan.hasBias) {
-        const float ones[3] = {1.0f, 1.0f, 1.0f};
-        const float shift[3] = {plan.negBias ? -1.0f : 0.0f, plan.negBias ? -1.0f : 0.0f, plan.negBias ? -1.0f : 0.0f};
-        runAfim(s.tex[0], 0, 0, ones, shift, s.tex[1]);
-        const float bWidths[3] = {plan.biasWidth, plan.biasWidth, plan.biasWidth};
-        runCaixas(1, 2, bWidths, bWidths, true, true);
-        const float sc[3] = {plan.biasScale, plan.biasScale, plan.biasScale};
-        const float off[3] = {plan.biasOffset, plan.biasOffset, plan.biasOffset};
-        runAfim(s.tex[1], 0, 0, sc, off, s.tex[0]);
-    }
-
     int curLightSlot = 0;
-    if (show != 1) {
-        runCaixas(0, 1, plan.primaryX, plan.primaryY, subpixel, false);
-        const float zeros[3] = {0.0f, 0.0f, 0.0f};
-        runAfim(s.tex[0], 0, 0, plan.mulMain, zeros, s.tex[2]);
-        curLightSlot = 2;
-    }
+    {
+        ComputeBindingGuard guard(mb);
+        BeginComputePass(mb);
 
-    for (const nova_fx::sultraglow::AfterGlowPass& ag : plan.afterGlows) {
-        const int workA = (curLightSlot + 1) % 3;
-        const int workB = (curLightSlot + 2) % 3;
-        runLimiar(s.tex[curLightSlot], false, s.tex[workA]);
-        if (show == 1) {
-            curLightSlot = workA;
-            continue;
+        runLimiar(chainInBuf->tex, true, s.tex[0]);
+
+        if (plan.hasBias) {
+            const float ones[3] = {1.0f, 1.0f, 1.0f};
+            const float shift[3] = {plan.negBias ? -1.0f : 0.0f, plan.negBias ? -1.0f : 0.0f, plan.negBias ? -1.0f : 0.0f};
+            runAfim(s.tex[0], 0, 0, ones, shift, s.tex[1]);
+            const float bWidths[3] = {plan.biasWidth, plan.biasWidth, plan.biasWidth};
+            runCaixas(1, 2, bWidths, bWidths, true, true);
+            const float sc[3] = {plan.biasScale, plan.biasScale, plan.biasScale};
+            const float off[3] = {plan.biasOffset, plan.biasOffset, plan.biasOffset};
+            runAfim(s.tex[1], 0, 0, sc, off, s.tex[0]);
         }
-        runCaixas(workA, workB, ag.wx, ag.wy, subpixel, false);
-        const float zeros[3] = {0.0f, 0.0f, 0.0f};
-        runAfim(s.tex[workA], s.tex[curLightSlot], 1, ag.mul, zeros, s.tex[workB]);
-        curLightSlot = workB;
+
+        if (show != 1) {
+            runCaixas(0, 1, plan.primaryX, plan.primaryY, subpixel, false);
+            const float zeros[3] = {0.0f, 0.0f, 0.0f};
+            runAfim(s.tex[0], 0, 0, plan.mulMain, zeros, s.tex[2]);
+            curLightSlot = 2;
+        }
+
+        for (const nova_fx::sultraglow::AfterGlowPass& ag : plan.afterGlows) {
+            const int workA = (curLightSlot + 1) % 3;
+            const int workB = (curLightSlot + 2) % 3;
+            runLimiar(s.tex[curLightSlot], false, s.tex[workA]);
+            if (show == 1) {
+                curLightSlot = workA;
+                continue;
+            }
+            runCaixas(workA, workB, ag.wx, ag.wy, subpixel, false);
+            const float zeros[3] = {0.0f, 0.0f, 0.0f};
+            runAfim(s.tex[workA], s.tex[curLightSlot], 1, ag.mul, zeros, s.tex[workB]);
+            curLightSlot = workB;
+        }
     }
-    mb.bindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    UnbindTexUnits(4);
 
     TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
     if (!outBuf) {
@@ -11764,7 +11699,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 const float dtMs = frame.localTimeMs - cacheEntry->lastTimeMs;
                 const bool dimChanged = (cacheEntry->w != baseW || cacheEntry->h != baseH);
                 const bool isFresh = inserted || dimChanged || cacheEntry->lastTimeMs < -1e8f ||
-                                     dtMs <= 0.0f || dtMs > frameMs * 2.5f;
+                                     dtMs < 0.0f || dtMs > frameMs * 2.5f;
                 if (isFresh) {
                     ClearEntryHistory(st, *cacheEntry);
                     ClearEntryState(st, *cacheEntry, &def, dimChanged);
@@ -11810,12 +11745,14 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                     cacheEntry->w = baseW;
                     cacheEntry->h = baseH;
                     cacheEntry->lastTimeMs = frame.localTimeMs;
-                    CachedTex pushed;
-                    if (CopyTexBufferToCachedTex(st, chainInBuf, pushed)) {
-                        cacheEntry->historyRing.push_front(pushed);
-                        while (cacheEntry->historyRing.size() > 1u) {
-                            DeleteCachedTex(st, cacheEntry->historyRing.back());
-                            cacheEntry->historyRing.pop_back();
+                    if (isFresh || dtMs > 0.0f || cacheEntry->historyRing.empty()) {
+                        CachedTex pushed;
+                        if (CopyTexBufferToCachedTex(st, chainInBuf, pushed)) {
+                            cacheEntry->historyRing.push_front(pushed);
+                            while (cacheEntry->historyRing.size() > 1u) {
+                                DeleteCachedTex(st, cacheEntry->historyRing.back());
+                                cacheEntry->historyRing.pop_back();
+                            }
                         }
                     }
                     EvictFxCacheIfNeeded(st, cacheEntry->key);
