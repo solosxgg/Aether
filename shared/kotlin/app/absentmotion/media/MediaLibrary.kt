@@ -79,11 +79,22 @@ class MediaLibrary(context: Context, private val engine: EngineThread) {
         loadPictures(scene.node.imageUris(), loaded,
             { uri -> Triple(scene.media(uri) ?: loaded[uri]?.first, versionOf(uri)?.let { if (alight) "$it#alight" else it }, generation) },
             { uri ->
-                withContext(Dispatchers.IO) { decodePicture(resolver, Uri.parse(uri), limit, alightColours = alight) }
-                    .also { Log.i("AMMedia", "picture $uri ${it?.width}x${it?.height} limit $limit") }
+                withContext(Dispatchers.IO) { readAnimatedBytes(resolver, Uri.parse(uri)) ?: decodePicture(resolver, Uri.parse(uri), limit, alightColours = alight) }
+                    .also { loadedMedia ->
+                        when (loadedMedia) {
+                            is Bitmap -> Log.i("AMMedia", "picture $uri ${loadedMedia.width}x${loadedMedia.height} limit $limit")
+                            is ByteArray -> Log.i("AMMedia", "animated $uri ${loadedMedia.size} bytes limit $limit")
+                        }
+                    }
             },
             forget = { uri -> engine.setPicture(uri, null) },
-        ) { uri, bitmap -> try { engine.setPicture(uri, bitmap) } finally { bitmap.recycle() } }
+        ) { uri, loadedMedia ->
+            when (loadedMedia) {
+                is ByteArray -> engine.setAnimatedPicture(uri, loadedMedia, limit, raw = alight)
+                is Bitmap -> try { engine.setPicture(uri, loadedMedia) } finally { loadedMedia.recycle() }
+                else -> false
+            }
+        }
         for (uri in scene.node.imageUris()) engine.publishSource(uri, pictureIdentity(loaded[uri]?.second, loaded[uri]?.third?.first, engine.instance))
         val budget = ModelDetail.budget.value
         for (uri in scene.node.modelUris()) {
@@ -116,6 +127,39 @@ class MediaLibrary(context: Context, private val engine: EngineThread) {
 }
 
 internal const val MIN_PICTURE_LIMIT = 4096
+private const val MAX_ANIMATED_BYTES = 32 * 1024 * 1024
+
+internal fun isAnimatedContainerHeader(head: ByteArray): Boolean {
+    if (head.size >= 6) {
+        val tag = String(head, 0, 6, Charsets.ISO_8859_1)
+        if (tag == "GIF87a" || tag == "GIF89a") return true
+    }
+    if (head.size >= 16 &&
+        head[0] == 'R'.code.toByte() && head[1] == 'I'.code.toByte() && head[2] == 'F'.code.toByte() && head[3] == 'F'.code.toByte() &&
+        head[8] == 'W'.code.toByte() && head[9] == 'E'.code.toByte() && head[10] == 'B'.code.toByte() && head[11] == 'P'.code.toByte()
+    ) {
+        if (head.size >= 21 && head[12] == 'V'.code.toByte() && head[13] == 'P'.code.toByte() && head[14] == '8'.code.toByte() && head[15] == 'X'.code.toByte()) {
+            if ((head[20].toInt() and 0x02) != 0) return true
+        }
+        val limit = head.size - 4
+        for (i in 12..limit) {
+            if (head[i] == 'A'.code.toByte() && head[i + 1] == 'N'.code.toByte() && head[i + 2] == 'I'.code.toByte() && head[i + 3] == 'M'.code.toByte()) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+private fun readAnimatedBytes(resolver: ContentResolver, uri: Uri): ByteArray? = try {
+    val head = resolver.openInputStream(uri)?.use { it.readAtMost(64) } ?: return null
+    if (!isAnimatedContainerHeader(head)) return null
+    resolver.openInputStream(uri)?.use { it.readAtMost(MAX_ANIMATED_BYTES + 1) }?.takeIf { it.size in 1..MAX_ANIMATED_BYTES }
+} catch (_: Exception) {
+    null
+} catch (_: OutOfMemoryError) {
+    null
+}
 
 internal fun pictureIdentity(version: String?, generation: Int?, instance: Long): String? = if (version == null || generation == null) null else "$version@$instance.$generation"
 

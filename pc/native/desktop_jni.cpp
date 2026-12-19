@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include "effects.h"
+#include "animated_image.h"
 #include "interpolation.h"
 #include "scene.h"
 #include "easing.h"
@@ -115,6 +116,7 @@ struct Desktop {
     am::EffectRuntime runtime;
     std::map<std::string, sk_sp<SkImage>> pictures;
     std::map<std::string, sk_sp<SkImage>> masks;
+    am::AnimatedImageCache animatedPictures;
     std::map<std::pair<std::string, int64_t>, sk_sp<SkImage>> layerPictures;
     std::map<std::pair<std::string, int64_t>, DesktopMosh> mosh;
     am::Trails trails;
@@ -145,7 +147,7 @@ struct Desktop {
             trails.layerBudget = std::min(trails.layerBudget, trails.budget / 3);
         }
     }
-    ~Desktop() { exportPending.reset(); exportSurface.reset(); previewSurface.reset(); trails.clear(); mosh.clear(); layerPictures.clear(); masks.clear(); pictures.clear(); }
+    ~Desktop() { exportPending.reset(); exportSurface.reset(); previewSurface.reset(); trails.clear(); mosh.clear(); layerPictures.clear(); animatedPictures.clear(); masks.clear(); pictures.clear(); }
     am::MediaPictures maskLookup() {
         return [this](const std::string& uri, int64_t) -> sk_sp<SkImage> {
             auto it = masks.find(uri);
@@ -171,6 +173,9 @@ struct Desktop {
         fx.steady = [this](const am::Layer& l, float a, float b) { return runtime.steady(l, a, b); };
         fx.turn = [this](const am::Layer& l, double t, SkPoint* c) { return runtime.turnCorners(l, t, c); };
         fx.past = [this](const std::string& uri, int64_t layer, int copy, float gain) { return trails.at(uri, layer, copy, gain); };
+        fx.animatedPicture = [this](const std::string& uri, int64_t, double localMs) -> sk_sp<SkImage> {
+            return animatedPictures.frameAt(uri, localMs, {});
+        };
         fx.draw = [this](SkCanvas* c, const am::Scene& s, const am::Layer& l, double t, const SkRect& r, const SkMatrix& m, const std::function<void(SkCanvas*)>& src, const std::function<void(SkCanvas*)>& below, const std::function<void(SkCanvas*)>& over) {
             return runtime.draw(c, s, l, t, r, m, src, below, [this](int w, int h, const std::function<void(SkCanvas*)>& paint, std::vector<uint8_t>* rgba) {
                 return offscreen(w, h, false, paint, rgba);
@@ -363,6 +368,7 @@ JNIEXPORT void JNICALL JNI(trim)(JNIEnv*, jobject, jlong h) {
     AutoReleaseScope autoreleaseScope;
     am::TrimRansomCache();
     Desktop* d = ptr(h);
+    d->animatedPictures.trim();
     d->previewSurface.reset();
     if (!d->exportPending) d->exportSurface.reset();
     std::vector<uint8_t>().swap(d->frameBytes);
@@ -373,6 +379,7 @@ JNIEXPORT void JNICALL JNI(release)(JNIEnv* e, jobject o, jlong h) {
     d->trails.clear();
     d->mosh.clear();
     d->layerPictures.clear();
+    d->animatedPictures.clear();
     d->masks.clear();
     JNI(trim)(e, o, h);
 }
@@ -421,10 +428,32 @@ JNIEXPORT jboolean JNICALL JNI(setPicture)(JNIEnv* e, jobject, jlong h, jstring 
         data = SkData::MakeUninitialized(size);
         if (!file.read(static_cast<char*>(data->writable_data()), (std::streamsize)size)) data = nullptr;
     }
-    auto image = data ? PictureAsStored(data, raw) : nullptr;
-    if (!image) return false;
     auto* d = ptr(h);
     const auto key = str(e, uri);
+    std::unique_ptr<SkCodec> codec = data ? SkCodec::MakeFromData(data) : nullptr;
+    if (codec && codec->getFrameCount() > 1) {
+        sk_sp<SkImage> frame0;
+        bool isAnimated = false;
+        if (!d->animatedPictures.install(key, data, 1024, raw == JNI_TRUE, &frame0, &isAnimated) || !frame0) {
+            return false;
+        }
+        d->masks.erase(key);
+        if (!frame0->isOpaque() && frame0->width() > 0 && frame0->height() > 0) {
+            const float scale = std::min(1.0f, 256.0f / std::max(frame0->width(), frame0->height()));
+            auto surface = SkSurfaces::Raster(SkImageInfo::MakeA8(std::max(1, (int)std::lround(frame0->width() * scale)), std::max(1, (int)std::lround(frame0->height() * scale))));
+            if (surface) {
+                surface->getCanvas()->clear(SK_ColorTRANSPARENT);
+                surface->getCanvas()->drawImageRect(frame0, SkRect::MakeWH((float)surface->width(), (float)surface->height()), SkSamplingOptions(SkFilterMode::kLinear));
+                if (auto mask = surface->makeImageSnapshot()) d->masks[key] = std::move(mask);
+            }
+        }
+        if (!d->pictures.count(key)) d->runtime.forgetHeld();
+        d->pictures[key] = std::move(frame0);
+        return true;
+    }
+    d->animatedPictures.erase(key);
+    auto image = data ? PictureAsStored(data, raw) : nullptr;
+    if (!image) return false;
     d->masks.erase(key);
     if (!image->isOpaque() && image->width() > 0 && image->height() > 0) {
         const float scale = std::min(1.0f, 256.0f / std::max(image->width(), image->height()));
@@ -446,6 +475,7 @@ JNIEXPORT jboolean JNICALL JNI(setFrame)(JNIEnv* e, jobject, jlong h, jstring ur
     auto info = SkImageInfo::Make(w, height, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType, SkColorSpace::MakeSRGB());
     Desktop* d = ptr(h);
     const auto key = str(e, uri);
+    d->animatedPictures.erase(key);
     d->masks.erase(key);
     if (!d->pictures.count(key)) d->runtime.forgetHeld();
     d->pictures[key] = SkImages::RasterFromData(info, data, (size_t)w * 4);
@@ -467,6 +497,7 @@ JNIEXPORT void JNICALL JNI(dropVideo)(JNIEnv* e, jobject, jlong h, jstring uri) 
     std::erase_if(d->mosh, [&](const auto& item) { return item.first.first == key; });
     std::erase_if(d->layerPictures, [&](const auto& item) { return item.first.first == key; });
     d->trails.dropUri(key);
+    d->animatedPictures.erase(key);
     d->masks.erase(key);
     d->pictures.erase(key);
 }
@@ -722,6 +753,7 @@ JNIEXPORT jboolean JNICALL JNI(setPixels)(JNIEnv* e, jobject, jlong h, jstring u
     auto info = SkImageInfo::Make(w, height, kBGRA_8888_SkColorType, kUnpremul_SkAlphaType, SkColorSpace::MakeSRGB());
     Desktop* d = ptr(h);
     const auto key = str(e, uri);
+    d->animatedPictures.erase(key);
     if (!d->pictures.count(key)) d->runtime.forgetHeld();
     d->masks.erase(key);
     d->pictures[key] = SkImages::RasterFromData(info, data, (size_t)w * 4);
@@ -762,6 +794,7 @@ JNIEXPORT jboolean JNICALL JNI(setModel)(JNIEnv* e, jobject, jstring uri, jfloat
 }
 JNIEXPORT void JNICALL JNI(dropPicture)(JNIEnv* e, jobject, jlong h, jstring uri) {
     const auto key = str(e, uri);
+    ptr(h)->animatedPictures.erase(key);
     ptr(h)->pictures.erase(key);
     ptr(h)->masks.erase(key);
 }

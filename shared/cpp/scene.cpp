@@ -1307,7 +1307,13 @@ void DrawMedia(SkCanvas* canvas, const Layer& layer, const SkPath& path, float o
                const MediaPictures& pictures, float t, double timeMs) {
     const ResolvedSprite sprite = ResolveSprite(EffectSiblings(), layer, timeMs);
     const std::string& uri = sprite.active ? sprite.uri : layer.mediaUri;
-    auto image = pictures(uri, layer.id);
+    sk_sp<SkImage> image;
+    if (const LayerEffects* fx = CurrentLayerEffects(); fx && fx->animatedPicture && timeMs >= 0.0) {
+        const double sampledMs = layer.steppedMs(timeMs);
+        const double localMs = std::max(0.0, sampledMs - static_cast<double>(layer.startTime));
+        image = fx->animatedPicture(uri, layer.id, localMs);
+    }
+    if (!image) image = pictures(uri, layer.id);
     if (!image && sprite.active) image = pictures(layer.mediaUri, layer.id);
     if (!image) return;
     const SkRect bounds = path.getBounds();

@@ -172,6 +172,20 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeSetPicture)(JNIEnv* env, jclass, jlong e
     return ok;
 }
 
+JNIEXPORT jboolean JNICALL JNI_FN(nativeSetAnimatedPicture)(JNIEnv* env, jclass, jlong engine, jbyteArray uri,
+                                                            jbyteArray bytes, jint maxSide, jboolean raw) {
+    std::string text((size_t)env->GetArrayLength(uri), '\0');
+    env->GetByteArrayRegion(uri, 0, (jsize)text.size(), reinterpret_cast<jbyte*>(text.data()));
+    if (!bytes) {
+        return engineOf(engine)->setAnimatedPicture(text, nullptr, 0, maxSide, raw == JNI_TRUE);
+    }
+    const jsize len = env->GetArrayLength(bytes);
+    if (len <= 0) return false;
+    std::vector<uint8_t> buf((size_t)len);
+    env->GetByteArrayRegion(bytes, 0, len, reinterpret_cast<jbyte*>(buf.data()));
+    return engineOf(engine)->setAnimatedPicture(text, buf.data(), buf.size(), maxSide, raw == JNI_TRUE);
+}
+
 JNIEXPORT jboolean JNICALL JNI_FN(nativeSetVideoFrame)(JNIEnv* env, jclass, jlong engine, jbyteArray uri, jlong layerId,
                                                        jlong pts, jobject hardwareBuffer, jint standard, jint range, jint left, jint top, jint right, jint bottom) {
     std::string text((size_t)env->GetArrayLength(uri), '\0');

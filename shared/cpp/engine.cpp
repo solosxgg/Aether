@@ -1,4 +1,5 @@
 #include "text.h"
+#include "animated_image.h"
 #include "engine.h"
 #include "preview.h"
 #include "effects.h"
@@ -223,6 +224,7 @@ public:
     int maxPictureSize() const override { return fGraphite ? fGraphite->maxTextureSize() : fGanesh->maxTextureSize(); }
     bool setPicture(const std::string& uri, int64_t layerId, AHardwareBuffer* buffer,
                     const void* pixels, int width, int height, size_t rowBytes, bool opaque, int colorStandard, int colorRange, const FrameCrop& crop) override;
+    bool setAnimatedPicture(const std::string& uri, const void* bytes, size_t size, int maxSide, bool raw) override;
     bool setVideoFrame(const std::string& uri, int64_t layerId, int64_t pts, AHardwareBuffer* buffer, int colorStandard, int colorRange, const FrameCrop& crop) override;
     bool setVideoPixels(const std::string& uri, int64_t layerId, int64_t pts, const void* pixels, int width, int height, size_t rowBytes) override;
     void forgetVideoFrames(const std::string& uri, int64_t layerId) override;
@@ -321,6 +323,18 @@ private:
             });
         }
         fx.upload = [this](const sk_sp<SkImage>& image, bool mipmapped) { return this->upload(image, mipmapped); };
+        fx.animatedPicture = [this](const std::string& uri, int64_t, double localMs) -> sk_sp<SkImage> {
+            if (!fAnimatedPictures.contains(uri)) return nullptr;
+            return fAnimatedPictures.frameAt(uri, localMs, [this](const sk_sp<SkImage>& raster) -> sk_sp<SkImage> {
+                if (!raster || fGpuFailed) return raster;
+                if (fRecorder) {
+                    if (auto tex = SkImages::TextureFromImage(fRecorder.get(), raster.get(), {false})) return tex;
+                } else if (fGanesh) {
+                    if (auto tex = SkImages::TextureFromImage(fGanesh.get(), raster.get(), skgpu::Mipmapped::kNo, skgpu::Budgeted::kNo)) return tex;
+                }
+                return raster;
+            });
+        };
         fx.past = [this](const std::string& uri, int64_t id, int copy, float gain) { return fTrails.at(uri, id, copy, gain); };
         fx.renderLayer = [this](int64_t layerId, double time, int maxW, int maxH) -> sk_sp<SkImage> {
             if (!fGanesh) return nullptr;
@@ -437,6 +451,7 @@ private:
     SceneKeys fSceneKeys;
     std::map<std::pair<std::string, int64_t>, sk_sp<SkImage>> fPictures;
     std::map<std::pair<std::string, int64_t>, sk_sp<SkImage>> fMasks;
+    AnimatedImageCache fAnimatedPictures;
     struct VideoFrames {
         std::map<int64_t, sk_sp<SkImage>> frames;
         std::map<std::pair<int64_t, int64_t>, sk_sp<SkImage>> flows;
@@ -1166,11 +1181,13 @@ bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBu
                             const void* pixels, int width, int height, size_t rowBytes, bool opaque, int colorStandard, int colorRange, const FrameCrop& crop) {
     const auto key = std::make_pair(uri, layerId);
     if (!buffer && !pixels) {
+        if (layerId == 0) fAnimatedPictures.erase(uri);
         fPictures.erase(key); fMasks.erase(key); fVideoFrames.erase(key); fMosh.erase(key); fTrails.drop(key);
         this->forgetImported(key);
         if (this->gl()) InvalidateGlXmlStaticChainCache();
         return true;
     }
+    if (layerId == 0) fAnimatedPictures.erase(uri);
     sk_sp<SkImage> image, mask;
     if (buffer) {
         image = this->copyFrame(buffer, opaque, colorStandard, colorRange, crop, &key);
@@ -1193,6 +1210,54 @@ bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBu
     if (!fPictures.count(key)) fEffects.forgetHeld();
     if (!buffer && this->gl()) InvalidateGlXmlStaticChainCache();
     fPictures[key] = std::move(image);
+    if (mask) fMasks[key] = std::move(mask);
+    return true;
+}
+
+bool EngineImpl::setAnimatedPicture(const std::string& uri, const void* bytes, size_t size, int maxSide, bool raw) {
+    const auto key = std::make_pair(uri, int64_t{0});
+    if (!bytes || size == 0) {
+        fAnimatedPictures.erase(uri);
+        fPictures.erase(key);
+        fMasks.erase(key);
+        if (this->gl()) InvalidateGlXmlStaticChainCache();
+        return true;
+    }
+    sk_sp<SkData> encoded = SkData::MakeWithCopy(bytes, size);
+    sk_sp<SkImage> frame0;
+    bool isAnimated = false;
+    const int capped = maxSide > 0 ? std::min(maxSide, maxPictureSize()) : maxPictureSize();
+    if (!fAnimatedPictures.install(uri, encoded, capped, raw, &frame0, &isAnimated) || !frame0) {
+        return false;
+    }
+    sk_sp<SkImage> mask;
+    SkPixmap pm;
+    if (!frame0->isOpaque() && frame0->peekPixels(&pm)) {
+        bool hasOpaqueOrTranslucent = false;
+        for (int y = 0; y < pm.height() && !hasOpaqueOrTranslucent; ++y) {
+            const uint8_t* row = static_cast<const uint8_t*>(pm.addr()) + static_cast<size_t>(y) * pm.rowBytes();
+            for (int x = 0; x < pm.width(); ++x) {
+                if (row[x * 4 + 3] > 0) {
+                    hasOpaqueOrTranslucent = true;
+                    break;
+                }
+            }
+        }
+        if (hasOpaqueOrTranslucent) {
+            mask = AlphaMask(pm);
+        }
+    }
+    sk_sp<SkImage> uploaded = frame0;
+    if (fRecorder) {
+        if (auto tex = SkImages::TextureFromImage(fRecorder.get(), frame0.get(), {uri.find('#') == std::string::npos})) uploaded = std::move(tex);
+    } else if (fGanesh && uri.find('#') == std::string::npos) {
+        if (auto tex = SkImages::TextureFromImage(fGanesh.get(), frame0.get(), skgpu::Mipmapped::kYes, skgpu::Budgeted::kNo)) uploaded = std::move(tex);
+    }
+    fVideoFrames.erase(key);
+    fMasks.erase(key);
+    if (!fPictures.count(key)) fEffects.forgetHeld();
+    if (this->gl()) InvalidateGlXmlStaticChainCache();
+    fPictures[key] = std::move(uploaded);
     if (mask) fMasks[key] = std::move(mask);
     return true;
 }
@@ -1292,6 +1357,7 @@ double EngineImpl::heldMegabytes() const {
         for (const auto& [pair, image] : video.flows) bytes += 8.0 * image->width() * image->height();
     }
     for (const auto& [key, image] : fPictures) bytes += 4.0 * image->width() * image->height();
+    bytes += static_cast<double>(fAnimatedPictures.cacheBytes());
     for (const auto& [key, mosh] : fMosh) {
         for (const auto& [step, mark] : mosh.marks) bytes += 4.0 * mark.first->width() * mark.first->height();
     }
@@ -1681,6 +1747,7 @@ void EngineImpl::syncPipelines() {
 
 void EngineImpl::trim(bool purgePrograms) {
     TrimRansomCache();
+    fAnimatedPictures.trim();
     fTrails.clear();
     fEffects.forgetHeld();
     fLayerRefCache.clear();
@@ -1714,6 +1781,7 @@ void EngineImpl::clearScene() {
     fSceneKeys.layers.clear();
     fPictures.clear();
     fMasks.clear();
+    fAnimatedPictures.clear();
     fVideoFrames.clear();
     fMosh.clear();
     this->trim(true);
@@ -1938,6 +2006,7 @@ bool EngineImpl::readSurface(SkSurface* surface, const SkImageInfo& out, bool ti
 
 int EngineImpl::failGpu(Target* target) {
     fGpuFailed = true;
+    fAnimatedPictures.dropGpu();
     if (fDevice) vkDeviceWaitIdle(fDevice);
     if (target && target->swapchain) {
         target->surfaces.clear();

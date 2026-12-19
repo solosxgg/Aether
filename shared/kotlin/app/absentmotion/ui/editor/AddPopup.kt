@@ -117,8 +117,11 @@ fun AddButton(state: EditorState, modifier: Modifier = Modifier) {
 
 private class Tab(@StringRes val label: Int, val icon: ImageVector)
 
+private const val STICKERS_TAB = 3
+
 private val Tabs = listOf(
     Tab(R.string.add_tab_shape, ChromeIcons.ShapeTab), Tab(R.string.add_tab_media, ChromeIcons.MediaTab), Tab(R.string.add_tab_audio, ChromeIcons.AudioTab),
+    Tab(R.string.add_tab_stickers, ChromeIcons.StickerTab),
     Tab(R.string.add_tab_object_asset, ChromeIcons.ObjectTab), Tab(R.string.add_tab_template, ChromeIcons.TemplateTab),
     Tab(R.string.add_tab_tools, app.absentmotion.ui.home.HomeIcons.ToolsTab),
 )
@@ -126,6 +129,14 @@ private val Tabs = listOf(
 @Composable
 internal fun AddPopup(state: EditorState, modifier: Modifier = Modifier, library: AddLibrary, side: (@Composable (content: @Composable () -> Unit, rail: @Composable () -> Unit) -> Unit)? = null) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    fun selectTab(i: Int) {
+        if (i == STICKERS_TAB) {
+            state.addOpen = false
+            state.stickersOpen = true
+        } else {
+            selectedTab = i
+        }
+    }
     BackHandler(side == null && state.toolOpen == 0) { state.addOpen = false }
     if (side != null) {
         side({
@@ -145,12 +156,14 @@ internal fun AddPopup(state: EditorState, modifier: Modifier = Modifier, library
                     Column(Modifier.fillMaxWidth().heightIn(min = this@BoxWithConstraints.maxHeight), Arrangement.SpaceBetween) {
                         val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
                         Column(Modifier.padding(top = 4.dp).railSlide(Tabs.size, 58.dp) { i ->
-                            if (i != selectedTab) {
+                            if (i == STICKERS_TAB) {
+                                selectTab(i)
+                            } else if (i != selectedTab) {
                                 selectedTab = i
                                 if (state.settings.vibration) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
                             }
                         }) {
-                            Tabs.forEachIndexed { i, tab -> TabButton(tab, active = i == selectedTab, enabled = true, Modifier.fillMaxWidth().height(58.dp), rail = true) { selectedTab = i } }
+                            Tabs.forEachIndexed { i, tab -> TabButton(tab, active = i == selectedTab, enabled = true, Modifier.fillMaxWidth().height(58.dp), rail = true) { selectTab(i) } }
                         }
                         QuickBar(state, Modifier.fillMaxWidth(), close = false)
                     }
@@ -165,7 +178,7 @@ internal fun AddPopup(state: EditorState, modifier: Modifier = Modifier, library
                 val tabWidth = minOf(64.dp, (maxWidth - 6.dp) / (Tabs.size - 1))
                 val scroll = androidx.compose.foundation.rememberScrollState()
                 Row(Modifier.fillMaxHeight().scrollShade(scroll.canScrollBackward, scroll.canScrollForward, vertical = false, depth = 36.dp).horizontalScroll(scroll).padding(start = 6.dp)) {
-                    Tabs.forEachIndexed { i, tab -> TabButton(tab, active = i == selectedTab, enabled = true, Modifier.width(tabWidth).tutorialTarget(if (i == 1) "add_tab_media" else if (i == 2) "add_tab_audio" else null)) { selectedTab = i } }
+                    Tabs.forEachIndexed { i, tab -> TabButton(tab, active = i == selectedTab, enabled = true, Modifier.width(tabWidth).tutorialTarget(if (i == 1) "add_tab_media" else if (i == 2) "add_tab_audio" else null)) { selectTab(i) } }
                 }
                 if (selectedTab == 1) MediaPickBar(state, library)
             }
@@ -181,7 +194,7 @@ internal val LocalSideLibrary = androidx.compose.runtime.compositionLocalOf { fa
 
 @Composable
 private fun TabPage(tab: Int, state: EditorState, library: AddLibrary) {
-    when (tab) { 0 -> ShapePages(state, Modifier.fillMaxSize()); 1 -> MediaTab(state, Modifier.fillMaxSize(), library); 3 -> ObjectPage(state, Modifier.fillMaxSize()); 4 -> TemplatePage(state, Modifier.fillMaxSize()); 5 -> ToolsPage(state, Modifier.fillMaxSize()); else -> AudioTab(state, Modifier.fillMaxSize(), library) }
+    when (tab) { 0 -> ShapePages(state, Modifier.fillMaxSize()); 1 -> MediaTab(state, Modifier.fillMaxSize(), library); 4 -> ObjectPage(state, Modifier.fillMaxSize()); 5 -> TemplatePage(state, Modifier.fillMaxSize()); 6 -> ToolsPage(state, Modifier.fillMaxSize()); else -> AudioTab(state, Modifier.fillMaxSize(), library) }
 }
 
 internal fun Modifier.railSlide(count: Int, step: androidx.compose.ui.unit.Dp, pick: (Int) -> Unit): Modifier = pointerInput(count, step) {

@@ -171,9 +171,13 @@ private fun DeskWorkspaceBody(state: EditorState, onExit: () -> Unit, library: A
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 DeskLibraryRail(libraryTab, libraryShown, Modifier.width(RailWidth.dp).fillMaxHeight()) { index ->
-                    val next = !(libraryShown && libraryTab == index)
-                    libraryTab = index
-                    if (both) libraryOpen = next else { soloLibrary = next; if (next) soloInspector = false }
+                    if (index == 8) {
+                        state.stickersOpen = true
+                    } else {
+                        val next = !(libraryShown && libraryTab == index)
+                        libraryTab = index
+                        if (both) libraryOpen = next else { soloLibrary = next; if (next) soloInspector = false }
+                    }
                 }
                 DeskMasterMeter(state, DeskRailHeight, Modifier.width(MeterWidth.dp).fillMaxHeight())
                 if (libraryShown) {

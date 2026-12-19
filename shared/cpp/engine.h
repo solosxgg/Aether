@@ -98,6 +98,7 @@ public:
     virtual int maxPictureSize() const = 0;
     virtual bool setPicture(const std::string& uri, int64_t layerId, AHardwareBuffer* buffer,
                             const void* pixels, int width, int height, size_t rowBytes, bool opaque, int colorStandard = 0, int colorRange = 0, const FrameCrop& crop = {}) = 0;
+    virtual bool setAnimatedPicture(const std::string& uri, const void* bytes, size_t size, int maxSide, bool raw) = 0;
     virtual bool setVideoFrame(const std::string& uri, int64_t layerId, int64_t pts, AHardwareBuffer* buffer, int colorStandard = 0, int colorRange = 0, const FrameCrop& crop = {}) = 0;
     // Imports a decoded frame that is already in memory, for the Prepare Optical Flow job.
     virtual bool setVideoPixels(const std::string& uri, int64_t layerId, int64_t pts, const void* pixels, int width, int height, size_t rowBytes) = 0;

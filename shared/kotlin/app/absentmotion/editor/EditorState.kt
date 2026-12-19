@@ -297,6 +297,7 @@ class EditorState(
 
     var cameraOpen by mutableStateOf(false)
     var captionsOpen by mutableStateOf(false)
+    var stickersOpen by mutableStateOf(false)
     internal var recordOpen by mutableStateOf(false)
     var bodyShown = false
     var sourcePick by mutableStateOf<SourcePick?>(null)

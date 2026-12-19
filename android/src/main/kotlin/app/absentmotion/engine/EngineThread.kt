@@ -757,6 +757,14 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         }
     }
 
+    suspend fun setAnimatedPicture(uri: String, bytes: ByteArray?, maxSide: Int, raw: Boolean = false): Boolean = withContext(dispatcher) {
+        if (closed) return@withContext false
+        engine().setAnimatedPicture(uri, bytes, maxSide, raw).also { set ->
+            if (bytes == null) pictureLoads.removed(uri) else if (set && pictureLoads.installed(uri)) pictureRevision.update { it + 1 }
+            renderNow()
+        }
+    }
+
     suspend fun setModel(uri: String, mesh: Mesh?, textures: List<Bitmap?>): Boolean = withContext(dispatcher) {
         if (closed) return@withContext false
         val engine = engine()

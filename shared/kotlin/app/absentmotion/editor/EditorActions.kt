@@ -491,6 +491,16 @@ fun EditorState.addImage(media: MediaDeclaration) {
     addOpen = false
 }
 
+fun EditorState.addSticker(media: MediaDeclaration) {
+    val durationSec = maxOf(settings.defaultLayerDuration, 3)
+    val layer = scene.stickerLayer(media, frame, durationSec) ?: return
+    edit { it.add(layer, listOf(media)) }
+    selectedId = layer.id
+    panel = EditorPanel.Tools
+    stickersOpen = false
+    addOpen = false
+}
+
 fun EditorState.addSvg(layer: Layer) {
     edit { it.add(layer) }
     selectedId = layer.id
@@ -514,6 +524,27 @@ fun Scene.imageLayer(media: MediaDeclaration, frame: Int, seconds: Int): Layer? 
         "fillType" to "media", "fillImage" to media.uri, "mediaFillMode" to "fill", "s" to ".rect")))
         .withTransform("location", scene.width / 2f, scene.height / 2f, 0f)
         .withProp("size", "vec2", raw.first / 2f, raw.second / 2f)
+    if (media.orientation != 0) layer = layer.withTransform("rotation", media.orientation.toFloat())
+    return layer
+}
+
+fun Scene.stickerLayer(media: MediaDeclaration, frame: Int, seconds: Int): Layer? {
+    if (media.width <= 0 || media.height <= 0) return null
+    val scene = this
+    val turned = media.orientation == 90 || media.orientation == 270
+    val w = (if (turned) media.height else media.width).toFloat()
+    val h = (if (turned) media.width else media.height).toFloat()
+    val scale = minOf((scene.width * 0.40f) / w, (scene.height * 0.70f) / h)
+    val fittedW = (w * scale).coerceAtLeast(1f)
+    val fittedH = (h * scale).coerceAtLeast(1f)
+    val rawW = if (turned) fittedH else fittedW
+    val rawH = if (turned) fittedW else fittedH
+    val id = Layer.newId()
+    var layer = Layer(XmlNode("shape", linkedMapOf("id" to "$id", "label" to media.title,
+        "startTime" to "${scene.frameStart(frame)}", "endTime" to "${scene.endTimeFor(frame, seconds * 1000)}",
+        "fillType" to "media", "fillImage" to media.uri, "mediaFillMode" to "fill", "s" to ".rect")))
+        .withTransform("location", scene.width / 2f, scene.height / 2f, 0f)
+        .withProp("size", "vec2", rawW / 2f, rawH / 2f)
     if (media.orientation != 0) layer = layer.withTransform("rotation", media.orientation.toFloat())
     return layer
 }

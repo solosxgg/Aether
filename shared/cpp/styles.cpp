@@ -809,7 +809,7 @@ Drawn DrawLayerBody(SkCanvas* canvas, const Layer& l, double timeMs, float t, co
             atop.setBlendMode(SkBlendMode::kSrcATop);
             canvas->saveLayer(nullptr, &atop);
             if (l.fillType == "media") {
-                DrawMedia(canvas, l, area, 1.0f, pictures, t);
+                DrawMedia(canvas, l, area, 1.0f, pictures, t, timeMs);
             } else {
                 SkPaint paint;
                 paint.setAntiAlias(true);

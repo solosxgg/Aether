@@ -444,6 +444,23 @@ class EngineThread(private val background: Int, private val context: Context? = 
         !closed && engine().setPicture(uri, bitmap, layerId).also { requestRender() }
     }
 
+    suspend fun setAnimatedPicture(uri: String, bytes: ByteArray?, maxSide: Int, raw: Boolean = false): Boolean = withContext(dispatcher) {
+        if (closed) return@withContext false
+        val native = engine()
+        if (bytes == null) {
+            native.setPicture(uri, null)
+            requestRender()
+            return@withContext true
+        }
+        val tmp = java.io.File.createTempFile("am-anim-", ".bin")
+        try {
+            tmp.writeBytes(bytes)
+            native.setPictureFile(uri, tmp.absolutePath, raw).also { if (it) requestRender() }
+        } finally {
+            tmp.delete()
+        }
+    }
+
     suspend fun setModel(uri: String, mesh: Mesh?, textures: List<Bitmap?>): Boolean = withContext(dispatcher) {
         if (closed) return@withContext false
         val native = engine()

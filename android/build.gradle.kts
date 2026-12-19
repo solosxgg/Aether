@@ -16,6 +16,12 @@ val toolVerificationOff = providers.gradleProperty("toolVerificationOff").orNull
 val testCopy = providers.gradleProperty("amTest").orNull == "true"
 val testModels = providers.gradleProperty("amTestModels").orNull?.takeIf { testCopy }
 val testModelAssets = layout.buildDirectory.dir("generated/testModels")
+val localPropsFile = rootProject.file("local.properties")
+val localProps = Properties().apply { if (localPropsFile.isFile) localPropsFile.inputStream().use { load(it) } }
+val giphyApiKey = (providers.gradleProperty("GIPHY_API_KEY").orNull
+    ?: localProps.getProperty("GIPHY_API_KEY")
+    ?: providers.environmentVariable("GIPHY_API_KEY").orNull
+    ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
 if (toolVerificationOff && gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) || it.contains("bundle", ignoreCase = true) || it == "build" || it == "assemble" }) {
     throw GradleException("toolVerificationOff is for debug builds only: release builds always check tool signatures")
 }
@@ -44,6 +50,7 @@ android {
         versionName = appVersion.getProperty("versionName")
         buildConfigField("boolean", "COMPATIBLE", "false")
         buildConfigField("boolean", "TOOL_VERIFY_OFF", "false")
+        buildConfigField("String", "GIPHY_API_KEY", "\"$giphyApiKey\"")
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_static") }
         }

@@ -44,6 +44,9 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
     fun setPicture(uri: String, bitmap: Bitmap?, layerId: Long = 0): Boolean =
         nativeSetPicture(handle, uri.toByteArray(), layerId, bitmap, null, bitmap?.hasAlpha() == false, 0, 0, 0, 0, 0, 0)
 
+    fun setAnimatedPicture(uri: String, bytes: ByteArray?, maxSide: Int, raw: Boolean = false): Boolean =
+        nativeSetAnimatedPicture(handle, uri.toByteArray(), bytes, maxSide, raw)
+
     fun setPicture(uri: String, buffer: HardwareBuffer, layerId: Long = 0, opaque: Boolean = true, standard: Int = 0, range: Int = 0, crop: Rect? = null): Boolean =
         nativeSetPicture(handle, uri.toByteArray(), layerId, null, buffer, opaque, standard, range, crop?.left ?: 0, crop?.top ?: 0, crop?.right ?: 0, crop?.bottom ?: 0)
 
@@ -196,6 +199,7 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
         @JvmStatic private external fun nativeMaxPictureSize(engine: Long): Int
         @JvmStatic private external fun nativeSetPicture(engine: Long, uri: ByteArray, layerId: Long,
                                                         bitmap: Bitmap?, buffer: HardwareBuffer?, opaque: Boolean, standard: Int, range: Int, left: Int, top: Int, right: Int, bottom: Int): Boolean
+        @JvmStatic private external fun nativeSetAnimatedPicture(engine: Long, uri: ByteArray, bytes: ByteArray?, maxSide: Int, raw: Boolean): Boolean
         @JvmStatic private external fun nativeSetVideoFrame(engine: Long, uri: ByteArray, layerId: Long, pts: Long, buffer: HardwareBuffer, standard: Int, range: Int, left: Int, top: Int, right: Int, bottom: Int): Boolean
         @JvmStatic private external fun nativeInterpolateVideo(engine: Long, uri: ByteArray, layerId: Long, frames: LongArray, t: Float,
                                                                mode: Int, soft: Boolean, blur: Float, params: FloatArray, made: Bitmap?, cells: ShortArray?): Boolean
