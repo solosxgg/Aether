@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.Dp
 import app.absentmotion.engine.NativeEngine
 import app.absentmotion.model.Easing
 import app.absentmotion.model.handles
@@ -64,9 +65,9 @@ internal fun ChevronIcon(next: Boolean, tint: Color, modifier: Modifier = Modifi
 }
 
 @Composable
-internal fun CurveThumb(easing: Easing, tint: Color, modifier: Modifier = Modifier) {
+internal fun CurveThumb(easing: Easing, tint: Color, modifier: Modifier = Modifier, thumbSize: Dp = 68.px) {
     val bounce = remember(easing) { if (easing.type == "bounce") NativeEngine.ease(easing.toString(), FloatArray(60) { it / 59f }) else null }
-    Canvas(modifier.size(68.px)) {
+    Canvas(modifier.size(thumbSize)) {
         val k = size.width / 68f
         scale(k, k, Offset.Zero) { drawThumb(easing, tint, bounce) }
     }
@@ -96,12 +97,34 @@ private fun DrawScope.drawThumb(easing: Easing, tint: Color, bounce: FloatArray?
     when (easing.type) {
         "cubicBezier" -> if (easing.p.size >= 4) {
             val p = easing.p
-            drawPath(
-                Path().apply { moveTo(tx(0f), ty(0f)); cubicTo(tx(p[0]), ty(p[1]), tx(p[2]), ty(p[3]), tx(1f), ty(1f)) },
-                line, style = curve,
-            )
-            segment(0f, p[0], 0f, p[1]); dot(p[0], p[1])
-            segment(1f, p[2], 1f, p[3]); dot(p[2], p[3])
+            val lo = minOf(0f, p[1], p[3])
+            val hi = maxOf(1f, p[1], p[3])
+            val hasOvershoot = lo < -0.001f || hi > 1.001f
+            if (hasOvershoot) {
+                val pad = (hi - lo) * 0.12f
+                val vMin = lo - pad
+                val vMax = hi + pad
+                val span = (vMax - vMin).coerceAtLeast(1f)
+                fun oy(v: Float) = 64f - 60f * ((v - vMin) / span)
+                val refColor = tint.copy(alpha = 0.25f)
+                drawLine(refColor, Offset(tx(0f), oy(0f)), Offset(tx(1f), oy(0f)), 1.5f)
+                drawLine(refColor, Offset(tx(0f), oy(1f)), Offset(tx(1f), oy(1f)), 1.5f)
+                drawPath(
+                    Path().apply { moveTo(tx(0f), oy(0f)); cubicTo(tx(p[0]), oy(p[1]), tx(p[2]), oy(p[3]), tx(1f), oy(1f)) },
+                    line, style = curve,
+                )
+                drawLine(tint.copy(alpha = 0.7f), Offset(tx(0f), oy(0f)), Offset(tx(p[0]), oy(p[1])), 3.4f, StrokeCap.Round)
+                drawCircle(tint, 4.6f, Offset(tx(p[0]), oy(p[1])))
+                drawLine(tint.copy(alpha = 0.7f), Offset(tx(1f), oy(1f)), Offset(tx(p[2]), oy(p[3])), 3.4f, StrokeCap.Round)
+                drawCircle(tint, 4.6f, Offset(tx(p[2]), oy(p[3])))
+            } else {
+                drawPath(
+                    Path().apply { moveTo(tx(0f), ty(0f)); cubicTo(tx(p[0]), ty(p[1]), tx(p[2]), ty(p[3]), tx(1f), ty(1f)) },
+                    line, style = curve,
+                )
+                segment(0f, p[0], 0f, p[1]); dot(p[0], p[1])
+                segment(1f, p[2], 1f, p[3]); dot(p[2], p[3])
+            }
         }
         "bounce" -> if (bounce != null) {
             polyline({ bounce[(it * (bounce.size - 1)).roundToInt()] }, bounce.size)

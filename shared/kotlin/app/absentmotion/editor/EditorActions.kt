@@ -327,6 +327,28 @@ fun EditorState.pasteCurveToAll() {
     editKeyValue { it.withEasingEverywhere(ref, curve) }
 }
 
+val EditorState.easingSegmentCount: Int
+    get() {
+        val ref = keyTarget?.ref ?: return 0
+        val layer = keyLayer ?: return 0
+        return (layer.keyframes(ref).size - 1).coerceAtLeast(0)
+    }
+
+val EditorState.canApplyCurveToAll: Boolean
+    get() {
+        val ref = keyTarget?.ref ?: return false
+        return compatibleCurve(ref, easing) != null && easingSegmentCount >= 1
+    }
+
+fun EditorState.applyCurrentCurveToAll(): Int {
+    val ref = keyTarget?.ref ?: return 0
+    val curve = compatibleCurve(ref, easing) ?: return 0
+    val count = easingSegmentCount
+    if (count < 1) return 0
+    editKeyValue { it.withEasingEverywhere(ref, curve) }
+    return count
+}
+
 internal fun Scene.centred(layer: Layer, timeMs: Int): Layer {
     val local = withWorldLocation(layer, timeMs) { _, _ -> width / 2f to height / 2f }.location
     return layer.withTransform("location", local[0], local[1], if (layer.kind == "camera") -cameraZoom else 0f)
