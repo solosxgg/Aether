@@ -1,0 +1,116 @@
+[
+    {
+        "nome": "TextEvo",
+        "seletores": [
+            {
+                "tipo": "expressao",
+                "base": "LETRAS",
+                "quantidade": {
+                    "kind": "VEC3",
+                    "staticValue": [
+                        100.0,
+                        100.0,
+                        100.0
+                    ],
+                    "expressao": "var fx= effect(\"TextEvo\");\nif(fx.active){\n    var v = fx(1);\n\nvar delay = fx(2);\nvar sens = parseInt(fx(3));\nvar demi = Math.ceil(textTotal / 2);\nvar fromIndex = fx(4);\nseedRandom(textIndex+fx(5),true);\n\nswitch (sens) {\n    case 1:\n        offset = (textIndex - 1) * thisComp.frameDuration * delay;\n        break;\n    case 2:\n        offset = (textTotal - textIndex) * thisComp.frameDuration * delay;\n        break;\n    case 3:\n        if (textTotal & 1) {\n            if (textIndex == demi) {\n                offset = 0\n            } else if (textIndex < demi) {\n                offset = (textTotal - textIndex - demi + 1) * thisComp.frameDuration * delay\n            } else {\n                offset = (textIndex - demi) * thisComp.frameDuration * delay\n            }\n        } else {\n            if (textIndex == demi || textIndex == demi + 1) {\n                offset = 0\n            } else if (textIndex < demi) {\n                offset = (textTotal - textIndex - demi) * thisComp.frameDuration * delay\n            } else {\n                offset = (textIndex - demi - 1) * thisComp.frameDuration * delay\n            }\n        }\n        break;\n    case 4:\n        if (textIndex <= textTotal / 2) {\n            offset = (textIndex - 1) * thisComp.frameDuration * delay\n        } else {\n            offset = (textTotal - textIndex) * thisComp.frameDuration * delay\n        }\n        break;\n    case 5:\n        offset = thisComp.frameDuration * random(delay * textTotal);\n        break;\n    case 6:\n        if (textIndex == fromIndex) {\n            offset = 0\n        } else if (textIndex < fromIndex) {\n            offset = (fromIndex - textIndex) * thisComp.frameDuration * delay\n        } else {\n            offset = (textIndex - fromIndex) * thisComp.frameDuration * delay\n        }\n        break\n}\nt = time - offset;\nv.valueAtTime(t)\n\t\n}else{\n    0;\n}\n"
+                }
+            }
+        ],
+        "ancora": {
+            "kind": "VEC2",
+            "staticValue": [
+                0.0,
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");x=fx(8),y=fx(9),z=fx(10);v=[x,y,z];"
+        },
+        "posicao": {
+            "kind": "VEC2",
+            "staticValue": [
+                0.0,
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");x=fx(13),y=fx(14),z=fx(15);v=[x,y,z];"
+        },
+        "escala": {
+            "kind": "VEC2",
+            "staticValue": [
+                100.0,
+                100.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");if(fx(19).value){var x =fx(21);var y = fx(22); var z = fx(23); [x,y,z];}else{var xyz = fx(18);[xyz,xyz,xyz];}"
+        },
+        "inclinacao": {
+            "kind": "FLOAT",
+            "staticValue": [
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(27)"
+        },
+        "eixoDaInclinacao": {
+            "kind": "FLOAT",
+            "staticValue": [
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(28)"
+        },
+        "rotacao": {
+            "kind": "FLOAT",
+            "staticValue": [
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(31)"
+        },
+        "opacidade": {
+            "kind": "FLOAT",
+            "staticValue": [
+                100.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(38)"
+        },
+        "tracking": {
+            "kind": "FLOAT",
+            "staticValue": [
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(43)"
+        },
+        "desfoque": {
+            "kind": "VEC2",
+            "staticValue": [
+                0.0,
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(47)"
+        },
+        "ancoraDaLinha": {
+            "kind": "FLOAT",
+            "staticValue": [
+                50.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(42)"
+        },
+        "espacamentoDasLinhas": {
+            "kind": "VEC2",
+            "staticValue": [
+                0.0,
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(44)"
+        },
+        "deslocamentoDaLetra": {
+            "kind": "FLOAT",
+            "staticValue": [
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(45)"
+        },
+        "valorDaLetra": {
+            "kind": "FLOAT",
+            "staticValue": [
+                0.0
+            ],
+            "expressao": "var fx= effect(\"TextEvo\");fx(46)"
+        }
+    }
+]

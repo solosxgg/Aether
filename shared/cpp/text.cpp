@@ -18,6 +18,7 @@
 #include <android/asset_manager.h>
 #endif
 #include "drawing.h"
+#include "nova_batch3d_math.h"
 #include "textanim.h"
 #include "warp.h"
 #include "include/core/SkContourMeasure.h"
@@ -602,6 +603,37 @@ float ExplosionPad(const Layer& layer, float t) {
     const float spread = std::max(0.0f, exp->value("spread", t, 340.0f));
     return spread * 1.5f * tPos;
 }
+SkVector TextEvoPad(const Layer& layer, float t) {
+    const LayerEffect* evo = nullptr;
+    for (const LayerEffect& e : layer.effects) {
+        if (!e.hidden && e.id == "nova.effect.aetextevo") evo = &e;
+    }
+    if (!evo || !layer.text) return {0.0f, 0.0f};
+    const float textSize = std::max(1.0f, layer.text->size);
+    const bool sep = evo->value("separateXYZ", t, 0.0f) >= 0.5f;
+    const float uniScale = evo->value("scale", t, 100.0f) * 0.01f;
+    const float sx = sep ? evo->value("scaleX", t, 100.0f) * 0.01f : uniScale;
+    const float sy = sep ? evo->value("scaleY", t, 100.0f) * 0.01f : uniScale;
+    const float sz = sep ? evo->value("scaleZ", t, 100.0f) * 0.01f : uniScale;
+    const float posX = std::fabs(evo->value("positionX", t, 0.0f)) + std::fabs(evo->value("anchorX", t, 0.0f));
+    const float posY = std::fabs(evo->value("positionY", t, 0.0f)) + std::fabs(evo->value("anchorY", t, 0.0f));
+    const float posZ = std::fabs(evo->value("positionZ", t, 0.0f)) + std::fabs(evo->value("anchorZ", t, 0.0f));
+    const Property* blurProp = evo->prop("blur");
+    const float blurX = blurProp ? std::max(0.0f, blurProp->anim.get(0, t, 0.0f)) * 1.35f : 0.0f;
+    const float blurY = blurProp ? std::max(0.0f, blurProp->anim.get(1, t, 0.0f)) * 1.35f : 0.0f;
+    const Property* lineSpProp = evo->prop("lineSpacing");
+    const float linePad = lineSpProp ? (std::fabs(lineSpProp->anim.get(0, t, 0.0f)) + std::fabs(lineSpProp->anim.get(1, t, 0.0f))) * 2.0f : 0.0f;
+    const float trackPad = std::fabs(evo->value("tracking", t, 0.0f)) * 4.0f;
+    const float strokePad = std::max(0.0f, evo->value("strokeWidth", t, 0.0f));
+    const bool is3D = posZ > 1e-4f ||
+                      std::fabs(evo->value("rotationX", t, 0.0f)) > 1e-4f ||
+                      std::fabs(evo->value("rotationY", t, 0.0f)) > 1e-4f ||
+                      (sep && std::fabs(sz - 1.0f) > 1e-4f);
+    const float perspPad = is3D ? textSize * 0.75f + posZ * 0.5f : 0.0f;
+    const float padX = std::min(1600.0f, posX + textSize * std::max(0.0f, std::fabs(sx) - 1.0f) * 0.75f + blurX + trackPad + strokePad + perspPad);
+    const float padY = std::min(1600.0f, posY + textSize * std::max(0.0f, std::fabs(sy) - 1.0f) * 0.90f + blurY + linePad + strokePad + perspPad);
+    return {padX, padY};
+}
 }
 SkPath TextPath(const Layer& layer, float t) {
     auto& text = *layer.text;
@@ -615,6 +647,8 @@ SkPath TextPath(const Layer& layer, float t) {
     if (pad > 1e-3f) box.outset(pad, pad);
     const SkVector animPad = TextAnimatorPad(layer, t);
     if (animPad.fX > 1e-3f || animPad.fY > 1e-3f) box.outset(animPad.fX, animPad.fY);
+    const SkVector evoPad = TextEvoPad(layer, t);
+    if (evoPad.fX > 1e-3f || evoPad.fY > 1e-3f) box.outset(evoPad.fX, evoPad.fY);
     if (RansomEffect(layer)) box.join(TextInkBounds(layer));
     return SkPath::Rect(box);
 }
@@ -720,7 +754,26 @@ const SkRect& InkBounds(TextLayout& text) {
 namespace {
 const char* const kTextIds[] = {"absent.textprogress", "absent.texttransform", "absent.textrandomizer", "absent.countupdown",
                                 "absent.timecode", "absent.textpath", "absent.textshake", "absent.textblips", "absent.fontweight", "absent.textspacing",
-                                "absent.ransomnote", "absent.textexplosion"};
+                                "absent.ransomnote", "absent.textexplosion", "nova.effect.aetextevo"};
+
+const LayerEffect* TextEvoEffect(const Layer& l) {
+    const LayerEffect* found = nullptr;
+    for (const LayerEffect& e : l.effects) {
+        if (!e.hidden && e.id == "nova.effect.aetextevo") found = &e;
+    }
+    return found;
+}
+
+float EvalTextEvoUnitWeight(const Layer& l, const LayerEffect& e, float t, int fps,
+                            int unitIdx0Based, int unitTotal, int directionSens,
+                            float delayFrames, int fromIndex1Based, int64_t randomSeed) {
+    const double durationSec = static_cast<double>(std::max(0, l.endTime - l.startTime)) * 0.001;
+    const double effFps = fps > 0 ? static_cast<double>(fps) : 30.0;
+    const float offFrames = nova_fx::textevo::OffsetFrames(
+        unitIdx0Based + 1, unitTotal, directionSens, delayFrames, fromIndex1Based, randomSeed);
+    const float tChar = nova_fx::textevo::OffsetTimeNorm(t, durationSec, effFps, offFrames);
+    return nova_fx::textevo::StrengthWeight(e.value("strength", tChar, 100.0f));
+}
 
 const LayerEffect* RansomEffect(const Layer& l) {
     const LayerEffect* found = nullptr;
@@ -1226,18 +1279,23 @@ void CombineUnitChannelWeights(const std::vector<int>& itemUnit, const std::vect
     }
 }
 
-std::string ApplyCharacterAnimators(const Layer& l, float t, float seconds, const std::string& input,
+std::string ApplyCharacterAnimators(const Layer& l, float t, float seconds, int fps, const std::string& input,
                                     const std::vector<int>& wordBreaks, int* alignModeOut) {
-    if (!l.textAnim) return input;
-    bool hasCharOps = false;
-    for (const TextAnimator& a : l.textAnim->animators) {
-        if (!a.enabled) continue;
-        if (a.hasCharacterAlignment) *alignModeOut = std::clamp(static_cast<int>(std::lround(a.characterAlignment.get(0, t, 0.0f))), 0, 2);
-        if (a.hasCharacterOffset || a.hasCharacterValue) hasCharOps = true;
+    const LayerEffect* evo = TextEvoEffect(l);
+    const bool evoHasCharOps = evo && (std::fabs(evo->value("characterOffset", t, 0.0f)) > 1e-4f ||
+                                       std::llround(static_cast<double>(evo->value("characterReplace", t, 0.0f))) > 0);
+    bool hasCharOps = evoHasCharOps;
+    if (l.textAnim) {
+        for (const TextAnimator& a : l.textAnim->animators) {
+            if (!a.enabled) continue;
+            if (a.hasCharacterAlignment) *alignModeOut = std::clamp(static_cast<int>(std::lround(a.characterAlignment.get(0, t, 0.0f))), 0, 2);
+            if (a.hasCharacterOffset || a.hasCharacterValue) hasCharOps = true;
+        }
     }
     if (!hasCharOps) return input;
 
     std::string current = input;
+    if (l.textAnim) {
     for (size_t animIdx = 0; animIdx < l.textAnim->animators.size(); ++animIdx) {
         const TextAnimator& anim = l.textAnim->animators[animIdx];
         if (!anim.enabled || (!anim.hasCharacterOffset && !anim.hasCharacterValue)) continue;
@@ -1330,6 +1388,86 @@ std::string ApplyCharacterAnimators(const Layer& l, float t, float seconds, cons
             }
         }
         current = std::move(next);
+    }
+    }
+    if (evoHasCharOps) {
+        const textanim::Segments seg = textanim::Split(current, wordBreaks);
+        const int numChars = seg.characters;
+        if (numChars > 0) {
+            std::vector<int> charStart(static_cast<size_t>(numChars), 0);
+            std::vector<int> charEnd(static_cast<size_t>(numChars), 0);
+            std::vector<int> charLine(static_cast<size_t>(numChars), 0);
+            int lineIdx = 0;
+            int prevC = -1;
+            for (size_t b = 0; b < current.size(); ++b) {
+                const int c = seg.character[b];
+                if (c >= 0 && c != prevC) {
+                    charStart[static_cast<size_t>(c)] = static_cast<int>(b);
+                    charLine[static_cast<size_t>(c)] = lineIdx;
+                    prevC = c;
+                }
+                if (c >= 0) charEnd[static_cast<size_t>(c)] = static_cast<int>(b + 1);
+                if (current[b] == '\n') lineIdx++;
+            }
+            const int numLines = lineIdx + 1;
+            std::vector<int> nonSpaceId(static_cast<size_t>(numChars), -1);
+            int nonSpaceCount = 0;
+            for (int c = 0; c < numChars; ++c) {
+                if (seg.word[static_cast<size_t>(charStart[static_cast<size_t>(c)])] >= 0) nonSpaceId[static_cast<size_t>(c)] = nonSpaceCount++;
+            }
+            int unitKind = 0;
+            bool excludeSpaces = false;
+            nova_fx::textevo::ResolveBasedOn(Choice(*evo, "basedOn", t, 0, 4), &unitKind, &excludeSpaces);
+            int unitTotal = numChars;
+            std::vector<int> itemUnit(static_cast<size_t>(numChars), -1);
+            if (unitKind == 0 && !excludeSpaces) {
+                for (int c = 0; c < numChars; ++c) itemUnit[static_cast<size_t>(c)] = c;
+            } else if (unitKind == 0 && excludeSpaces) {
+                unitTotal = nonSpaceCount;
+                itemUnit = nonSpaceId;
+            } else if (unitKind == 1) {
+                unitTotal = seg.words;
+                for (int c = 0; c < numChars; ++c) itemUnit[static_cast<size_t>(c)] = seg.word[static_cast<size_t>(charStart[static_cast<size_t>(c)])];
+            } else {
+                unitTotal = numLines;
+                itemUnit = charLine;
+            }
+            const int dirSens = Choice(*evo, "direction", t, 0, 5) + 1;
+            const float delayFrames = evo->value("delay", t, 1.0f);
+            const int fromIdx = static_cast<int>(std::lround(static_cast<double>(evo->value("fromIndex", t, 0.0f))));
+            const int64_t seed = static_cast<int64_t>(std::llround(static_cast<double>(evo->value("randomSeed", t, 0.0f))));
+            const double charOffsetVal = static_cast<double>(evo->value("characterOffset", t, 0.0f));
+            const int64_t charReplaceVal = static_cast<int64_t>(std::llround(static_cast<double>(evo->value("characterReplace", t, 0.0f))));
+            std::string next;
+            next.reserve(current.size());
+            for (int c = 0; c < numChars; ++c) {
+                const std::string cluster = current.substr(
+                    static_cast<size_t>(charStart[static_cast<size_t>(c)]),
+                    static_cast<size_t>(charEnd[static_cast<size_t>(c)] - charStart[static_cast<size_t>(c)]));
+                const std::vector<uint32_t> cps = textanim::CodePoints(cluster);
+                if (cps.empty() || textanim::Space(cps[0])) {
+                    next += cluster;
+                    continue;
+                }
+                const int u = itemUnit[static_cast<size_t>(c)];
+                const float w = u >= 0 ? EvalTextEvoUnitWeight(l, *evo, t, fps, u, unitTotal, dirSens, delayFrames, fromIdx, seed) : 0.0f;
+                uint32_t cp = cps[0];
+                if (std::fabs(charOffsetVal) > 1e-4) {
+                    const int64_t delta = static_cast<int64_t>(std::llround(charOffsetVal * static_cast<double>(w)));
+                    cp = textanim::ShiftCharacterCodepoint(cp, delta, 0);
+                }
+                if (charReplaceVal > 0) {
+                    cp = textanim::OverrideCharacterCodepoint(cp, charReplaceVal, w, 0);
+                }
+                if (cp == cps[0]) {
+                    next += cluster;
+                } else {
+                    next += textanim::Utf8(cp);
+                    for (size_t k = 1; k < cps.size(); ++k) next += textanim::Utf8(cps[k]);
+                }
+            }
+            current = std::move(next);
+        }
     }
     return current;
 }
@@ -1681,7 +1819,243 @@ void ApplyTextAnimators(const Layer& l, float t, float seconds, const textanim::
     }
 }
 
-void Apply(const Layer& l, float t, float seconds, const std::string& shown, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
+void ApplyTextEvo(const Layer& l, const LayerEffect& e, float t, int fps, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
+    if (!glyphs || glyphs->empty()) return;
+
+    int unitKind = 0;
+    bool excludeSpaces = false;
+    nova_fx::textevo::ResolveBasedOn(Choice(e, "basedOn", t, 0, 4), &unitKind, &excludeSpaces);
+    int unitCount = 0;
+    const std::vector<int> unit = Units(*glyphs, seg, unitKind, excludeSpaces, &unitCount);
+    if (unitCount <= 0) return;
+
+    const int dirSens = Choice(e, "direction", t, 0, 5) + 1;
+    const float delayFrames = e.value("delay", t, 1.0f);
+    const int fromIdx = static_cast<int>(std::lround(static_cast<double>(e.value("fromIndex", t, 0.0f))));
+    const int64_t seed = static_cast<int64_t>(std::llround(static_cast<double>(e.value("randomSeed", t, 0.0f))));
+
+    std::vector<float> unitW(static_cast<size_t>(unitCount), 0.0f);
+    for (int u = 0; u < unitCount; ++u) {
+        unitW[static_cast<size_t>(u)] = EvalTextEvoUnitWeight(l, e, t, fps, u, unitCount, dirSens, delayFrames, fromIdx, seed);
+    }
+
+    const float anchorX = e.value("anchorX", t, 0.0f);
+    const float anchorY = e.value("anchorY", t, 0.0f);
+    const float anchorZ = e.value("anchorZ", t, 0.0f);
+    const float posX = e.value("positionX", t, 0.0f);
+    const float posY = e.value("positionY", t, 0.0f);
+    const float posZ = e.value("positionZ", t, 0.0f);
+    const bool separateXYZ = e.value("separateXYZ", t, 0.0f) >= 0.5f;
+    const float uniScale = e.value("scale", t, 100.0f) * 0.01f;
+    const float scaleX = separateXYZ ? e.value("scaleX", t, 100.0f) * 0.01f : uniScale;
+    const float scaleY = separateXYZ ? e.value("scaleY", t, 100.0f) * 0.01f : uniScale;
+    const float scaleZ = separateXYZ ? e.value("scaleZ", t, 100.0f) * 0.01f : uniScale;
+    const float skewDeg = e.value("skew", t, 0.0f);
+    const float skewAxisDeg = e.value("skewAxis", t, 0.0f);
+    const float rotXDeg = e.value("rotationX", t, 0.0f);
+    const float rotYDeg = e.value("rotationY", t, 0.0f);
+    const float rotZDeg = e.value("rotation", t, 0.0f) + e.value("rotationZ", t, 0.0f);
+    const float opacityTarget = std::clamp(e.value("opacity", t, 100.0f) * 0.01f, 0.0f, 1.0f);
+    const float strokeWidthDelta = e.value("strokeWidth", t, 0.0f);
+    const float lineAnchor = std::clamp(e.value("lineAnchor", t, 50.0f) * 0.01f, 0.0f, 1.0f);
+    const float tracking = e.value("tracking", t, 0.0f);
+    const Property* lineSpProp = e.prop("lineSpacing");
+    const float lineSpacingX = lineSpProp ? lineSpProp->anim.get(0, t, 0.0f) : 0.0f;
+    const float lineSpacingY = lineSpProp ? lineSpProp->anim.get(1, t, 0.0f) : 0.0f;
+    const Property* blurProp = e.prop("blur");
+    const float blurXVal = blurProp ? std::max(0.0f, blurProp->anim.get(0, t, 0.0f)) : 0.0f;
+    const float blurYVal = blurProp ? std::max(0.0f, blurProp->anim.get(1, t, 0.0f)) : 0.0f;
+
+    const bool hasAnyChange =
+        std::fabs(anchorX) > 1e-4f || std::fabs(anchorY) > 1e-4f || std::fabs(anchorZ) > 1e-4f ||
+        std::fabs(posX) > 1e-4f || std::fabs(posY) > 1e-4f || std::fabs(posZ) > 1e-4f ||
+        std::fabs(scaleX - 1.0f) > 1e-4f || std::fabs(scaleY - 1.0f) > 1e-4f || std::fabs(scaleZ - 1.0f) > 1e-4f ||
+        std::fabs(skewDeg) > 1e-4f ||
+        std::fabs(rotXDeg) > 1e-4f || std::fabs(rotYDeg) > 1e-4f || std::fabs(rotZDeg) > 1e-4f ||
+        opacityTarget < 1.0f - 1e-4f || std::fabs(strokeWidthDelta) > 1e-4f ||
+        std::fabs(tracking) > 1e-4f || std::fabs(lineSpacingX) > 1e-4f || std::fabs(lineSpacingY) > 1e-4f ||
+        blurXVal > 1e-4f || blurYVal > 1e-4f;
+    if (!hasAnyChange) return;
+
+    const bool is3D = std::fabs(anchorZ) > 1e-4f || std::fabs(posZ) > 1e-4f ||
+                      std::fabs(rotXDeg) > 1e-4f || std::fabs(rotYDeg) > 1e-4f ||
+                      (separateXYZ && std::fabs(scaleZ - 1.0f) > 1e-4f);
+    const float textSize = l.text ? std::max(1.0f, l.text->size) : 54.0f;
+
+    if (std::fabs(strokeWidthDelta) > 1e-4f) {
+        float baseStrokeW = 0.0f;
+        SkColor4f baseStrokeCol = {0.0f, 0.0f, 0.0f, 1.0f};
+        ResolveBaseStroke(l, t, &baseStrokeW, &baseStrokeCol);
+        for (Glyph& g : *glyphs) {
+            if (!g.strokeModified) {
+                g.strokeWidth = baseStrokeW;
+                g.strokeRgb = baseStrokeCol;
+                g.strokeAlpha = baseStrokeCol.fA;
+            }
+        }
+    }
+
+    if (std::fabs(lineSpacingX) > 1e-4f || std::fabs(lineSpacingY) > 1e-4f || std::fabs(tracking) > 1e-4f) {
+        int maxLine = 0;
+        for (const Glyph& g : *glyphs) maxLine = std::max(maxLine, g.line);
+        const float midLine = static_cast<float>(maxLine) * 0.5f;
+        if (std::fabs(lineSpacingX) > 1e-4f || std::fabs(lineSpacingY) > 1e-4f) {
+            for (size_t i = 0; i < glyphs->size(); ++i) {
+                const int u = unit[i];
+                const float w = u >= 0 ? unitW[static_cast<size_t>(u)] : 0.0f;
+                const float dl = static_cast<float>((*glyphs)[i].line) - midLine;
+                const float dx = dl * lineSpacingX * w;
+                const float dy = dl * lineSpacingY * w;
+                (*glyphs)[i].at.fX += dx;
+                (*glyphs)[i].at.fY += dy;
+                if ((*glyphs)[i].bounds.isFinite() && !(*glyphs)[i].bounds.isEmpty()) (*glyphs)[i].bounds.offset(dx, dy);
+            }
+        }
+        if (std::fabs(tracking) > 1e-4f) {
+            for (int line = 0; line <= maxLine; ++line) {
+                std::vector<size_t> indices;
+                for (size_t i = 0; i < glyphs->size(); ++i) {
+                    if ((*glyphs)[i].line == line) indices.push_back(i);
+                }
+                if (indices.size() <= 1) continue;
+                std::stable_sort(indices.begin(), indices.end(), [&](size_t a, size_t b) {
+                    return (*glyphs)[a].at.fX < (*glyphs)[b].at.fX;
+                });
+                std::vector<float> shifts(indices.size(), 0.0f);
+                float accum = 0.0f;
+                for (size_t k = 1; k < indices.size(); ++k) {
+                    const int offPrev = (*glyphs)[indices[k - 1]].offset;
+                    const int offCur = (*glyphs)[indices[k]].offset;
+                    const int prevChar = (offPrev >= 0 && offPrev < static_cast<int>(seg.character.size())) ? seg.character[static_cast<size_t>(offPrev)] : -1;
+                    const int curChar = (offCur >= 0 && offCur < static_cast<int>(seg.character.size())) ? seg.character[static_cast<size_t>(offCur)] : -1;
+                    if (curChar != prevChar || curChar < 0) {
+                        const int uPrev = unit[indices[k - 1]];
+                        const int uCur = unit[indices[k]];
+                        const float wPrev = uPrev >= 0 ? unitW[static_cast<size_t>(uPrev)] : 0.0f;
+                        const float wCur = uCur >= 0 ? unitW[static_cast<size_t>(uCur)] : 0.0f;
+                        accum += tracking * 0.5f * (wPrev + wCur);
+                    }
+                    shifts[k] = accum;
+                }
+                const float baseShift = accum * lineAnchor;
+                for (size_t k = 0; k < indices.size(); ++k) {
+                    const float dx = shifts[k] - baseShift;
+                    Glyph& g = (*glyphs)[indices[k]];
+                    g.at.fX += dx;
+                    if (g.bounds.isFinite() && !g.bounds.isEmpty()) g.bounds.offset(dx, 0.0f);
+                }
+            }
+        }
+    }
+
+    std::vector<SkRect> unitBox(static_cast<size_t>(unitCount), SkRect::MakeEmpty());
+    std::vector<SkPoint> unitFallback(static_cast<size_t>(unitCount), {0.0f, 0.0f});
+    for (size_t i = 0; i < glyphs->size(); ++i) {
+        const int u = unit[i];
+        if (u < 0) continue;
+        const SkRect& b = (*glyphs)[i].bounds;
+        if (b.isFinite() && !b.isEmpty()) unitBox[static_cast<size_t>(u)].join(b);
+        unitFallback[static_cast<size_t>(u)] = (*glyphs)[i].at;
+    }
+
+    for (size_t i = 0; i < glyphs->size(); ++i) {
+        const int u = unit[i];
+        if (u < 0) continue;
+        const float w = unitW[static_cast<size_t>(u)];
+        if (std::fabs(w) <= 1e-5f) continue;
+
+        Glyph& g = (*glyphs)[i];
+        const float wa = std::clamp(w, 0.0f, 1.0f);
+        if (opacityTarget < 1.0f - 1e-4f) {
+            g.alpha *= std::clamp(1.0f + (opacityTarget - 1.0f) * wa, 0.0f, 1.0f);
+        }
+        if (blurXVal > 1e-4f || blurYVal > 1e-4f) {
+            const float wb = std::clamp(std::fabs(w), 0.0f, 2.0f);
+            g.blurX = std::max(g.blurX, blurXVal * 0.45f * wb);
+            g.blurY = std::max(g.blurY, blurYVal * 0.45f * wb);
+        }
+        if (std::fabs(strokeWidthDelta) > 1e-4f) {
+            g.strokeModified = true;
+            g.strokeWidth = std::max(0.0f, g.strokeWidth + strokeWidthDelta * w);
+        }
+
+        const SkRect& box = unitBox[static_cast<size_t>(u)];
+        const SkPoint pivot = box.isEmpty() ? unitFallback[static_cast<size_t>(u)] : box.center();
+        const float ax = anchorX * w;
+        const float ay = anchorY * w;
+        const float az = anchorZ * w;
+        const float sx = std::max(0.0f, 1.0f + (scaleX - 1.0f) * w);
+        const float sy = std::max(0.0f, 1.0f + (scaleY - 1.0f) * w);
+        const float sz = is3D ? std::max(0.0f, 1.0f + (scaleZ - 1.0f) * w) : 1.0f;
+
+        const nova_fx::textevo::Mat2 sm = nova_fx::textevo::SkewScaleMatrix(sx, sy, skewDeg * w, skewAxisDeg);
+        const nova_fx::textevo::Mat3 rm = nova_fx::textevo::EulerXYZ(rotXDeg * w, rotYDeg * w, rotZDeg * w);
+
+        const float p00 = rm.r00 * sm.m00 + rm.r01 * sm.m10;
+        const float p01 = rm.r00 * sm.m01 + rm.r01 * sm.m11;
+        const float p10 = rm.r10 * sm.m00 + rm.r11 * sm.m10;
+        const float p11 = rm.r10 * sm.m01 + rm.r11 * sm.m11;
+        const float p20 = rm.r20 * sm.m00 + rm.r21 * sm.m10;
+        const float p21 = rm.r20 * sm.m01 + rm.r21 * sm.m11;
+
+        const float pzLocal = -az * sz;
+        const float tx = rm.r02 * pzLocal + pivot.fX + posX * w;
+        const float ty = rm.r12 * pzLocal + pivot.fY + posY * w;
+        const float tz = rm.r22 * pzLocal + posZ * w;
+
+        if (!is3D) {
+            SkMatrix m = SkMatrix::Translate(-(pivot.fX + ax), -(pivot.fY + ay));
+            SkMatrix aff = SkMatrix::MakeAll(p00, p01, tx, p10, p11, ty, 0.0f, 0.0f, 1.0f);
+            m.postConcat(aff);
+            g.matrix.postConcat(m);
+            continue;
+        }
+
+        const float halfW = (box.isEmpty() ? textSize : box.width() * 0.5f) * sx;
+        const float halfH = (box.isEmpty() ? textSize : box.height() * 0.5f) * sy;
+        const float dist = std::max({420.0f, textSize * 9.0f, std::hypot(halfW, halfH) * 2.5f});
+        const float w0 = 1.0f + tz / dist;
+        if (w0 <= 0.05f) {
+            g.alpha = 0.0f;
+            continue;
+        }
+        const SkRect& gb = g.bounds;
+        if (gb.isFinite() && !gb.isEmpty()) {
+            const float corners[4][2] = {
+                {gb.left() - (pivot.fX + ax), gb.top() - (pivot.fY + ay)},
+                {gb.right() - (pivot.fX + ax), gb.top() - (pivot.fY + ay)},
+                {gb.left() - (pivot.fX + ax), gb.bottom() - (pivot.fY + ay)},
+                {gb.right() - (pivot.fX + ax), gb.bottom() - (pivot.fY + ay)},
+            };
+            bool behind = false;
+            for (const auto& c : corners) {
+                if ((p20 / dist) * c[0] + (p21 / dist) * c[1] + w0 <= 0.02f) {
+                    behind = true;
+                    break;
+                }
+            }
+            if (behind) {
+                g.alpha = 0.0f;
+                continue;
+            }
+        }
+        SkMatrix persp = SkMatrix::MakeAll(p00, p01, 0.0f, p10, p11, 0.0f, p20 / dist, p21 / dist, w0);
+        persp.postTranslate(tx, ty);
+        SkMatrix m = SkMatrix::Translate(-(pivot.fX + ax), -(pivot.fY + ay));
+        m.postConcat(persp);
+        g.matrix.postConcat(m);
+        g.depth += tz;
+    }
+
+    if (is3D) {
+        const bool anyDepth = std::any_of(glyphs->begin(), glyphs->end(), [](const Glyph& g) { return std::fabs(g.depth) > 1e-3f; });
+        if (anyDepth) {
+            std::stable_sort(glyphs->begin(), glyphs->end(), [](const Glyph& a, const Glyph& b) { return a.depth > b.depth; });
+        }
+    }
+}
+
+void Apply(const Layer& l, float t, float seconds, int fps, const std::string& shown, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
     const LayerEffect* blips = nullptr;
     for (const LayerEffect& e : l.effects) {
         if (!e.hidden && e.id == "absent.textblips") blips = &e;
@@ -1693,6 +2067,10 @@ void Apply(const Layer& l, float t, float seconds, const std::string& shown, con
         }
         if (!e.hidden && e.id == "absent.textexplosion") {
             ApplyTextExplosion(l, e, t, seconds, seg, glyphs);
+            continue;
+        }
+        if (!e.hidden && e.id == "nova.effect.aetextevo") {
+            ApplyTextEvo(l, e, t, fps, seg, glyphs);
             continue;
         }
         const bool progress = e.id == "absent.textprogress", shake = e.id == "absent.textshake";
@@ -1977,7 +2355,7 @@ std::vector<Glyph> Animate(const Layer& l, float t, int fps, std::string* shownO
     bool tabular = false;
     const std::string baseShown = Shown(l, t, fps, all, &tabular);
     int charAlign = 0;
-    std::string shown = ApplyCharacterAnimators(l, t, seconds, baseShown, WordBreaks(baseShown), &charAlign);
+    std::string shown = ApplyCharacterAnimators(l, t, seconds, fps, baseShown, WordBreaks(baseShown), &charAlign);
     std::vector<Glyph> glyphs = Collect(PiecesFrom(*l.text, l, t, shown, tabular));
     if (charAlign != 0 && shown != baseShown) {
         const std::vector<Glyph> baseGlyphs = Collect(PiecesFrom(*l.text, l, t, baseShown, tabular));
@@ -2015,7 +2393,7 @@ std::vector<Glyph> Animate(const Layer& l, float t, int fps, std::string* shownO
         }
     }
     Cut(l, t, &glyphs);
-    Apply(l, t, seconds, shown, textanim::Split(shown, WordBreaks(shown)), &glyphs);
+    Apply(l, t, seconds, fps, shown, textanim::Split(shown, WordBreaks(shown)), &glyphs);
     OnPath(l, t, &glyphs);
     if (shownOut) *shownOut = std::move(shown);
     return glyphs;
