@@ -24,7 +24,7 @@
     desc="After Effects&#x27; ReelSmart Motion Blur Pro: the same motion-vector blur as RSMB, with the tracked frame (previous or next), track enhance and Display from there."
     desc-en="After Effects' ReelSmart Motion Blur Pro: the same motion-vector blur as RSMB, with the tracked frame (previous or next), track enhance and Display from there."
     category="blur"
-    stage="screen"
+    stage="rsmb"
     tags="rsmb,rsmb pro,reelsmart,reel smart,revision,re:vision,motion blur,desfoque de movimento,borrão de movimento,optical flow,fluxo,smart motion blur">
 
     <params>

@@ -1,0 +1,50 @@
+// RSMB 8: uma das quatro varreduras de block match (oclImage_AdjustVectorsWithBlockMatch1..4): uma invocação por linha
+// (modos 0 e 1: esquerda para a direita e de volta) ou por coluna (2 e 3: de cima para baixo e de volta). Da borda para
+// dentro, cada pixel fica com o vetor do vizinho JÁ DECIDIDO quando o bloco 3x3 casa melhor com ele (SSD menor). O SSD
+// com o vetor do próprio pixel vem pronto de casar.comp (uM1; -1 = não casa); com o vizinho igual ao próprio vetor o
+// SSD seria o mesmo e o vizinho não ganha, então nem se conta. A primeira e a última de cada fila saem como entraram, e
+// as filas da borda (a primeira e a última) são copiadas inteiras aqui mesmo (OCL_AdjustVectors_CopyTopBottomScanlines /
+// CopyLeftRightColumns).
+layout(local_size_x = 32) in;
+uniform sampler2D uI1;
+uniform sampler2D uI0;
+uniform sampler2D uDisp;
+uniform sampler2D uM1;
+uniform int uModo;
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+void main() {
+    bool emLinha = uModo < 2;
+    int fila = int(gl_GlobalInvocationID.x);          // linha (ou coluna) 0..n-1
+    int nFilas = emLinha ? uTam.y : uTam.x;
+    int n = emLinha ? uTam.x : uTam.y;
+    if (fila >= nFilas) return;
+    if (fila == 0 || fila == nFilas - 1) {
+        for (int k = 0; k < n; k++) {
+            ivec2 p = emLinha ? ivec2(k, fila) : ivec2(fila, k);
+            imageStore(uSaida, p, texelFetch(uDisp, p, 0));
+        }
+        return;
+    }
+    bool aoContrario = uModo == 1 || uModo == 3;
+    int i0 = aoContrario ? n - 1 : 0;
+    int passo = aoContrario ? -1 : 1;
+    ivec2 p0 = emLinha ? ivec2(i0, fila) : ivec2(fila, i0);
+    vec2 anterior = texelFetch(uDisp, p0, 0).xy;
+    imageStore(uSaida, p0, vec4(anterior, 0.0, 0.0));
+    for (int k = 1; k < n - 1; k++) {
+        int i = i0 + passo * k;
+        ivec2 p = emLinha ? ivec2(i, fila) : ivec2(fila, i);
+        vec2 v = texelFetch(uDisp, p, 0).xy;
+        vec2 escolhido = v;
+        float m1 = texelFetch(uM1, p, 0).r;
+        if (m1 >= 0.0 && anterior != v) {
+            float m2;
+            if (casar(uI1, uI0, p, anterior, m2) && m2 < m1) escolhido = anterior;
+        }
+        imageStore(uSaida, p, vec4(escolhido, 0.0, 0.0));
+        anterior = escolhido;
+    }
+    ivec2 pf = emLinha ? ivec2(i0 + passo * (n - 1), fila) : ivec2(fila, i0 + passo * (n - 1));
+    imageStore(uSaida, pf, texelFetch(uDisp, pf, 0));
+}

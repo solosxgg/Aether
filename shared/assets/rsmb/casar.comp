@@ -1,0 +1,16 @@
+// RSMB 8a: a parte do block match que NÃO depende da varredura, em paralelo (antes, cada pixel a fazia dentro do laço
+// sequencial de blockmatch.comp): o SSD 3x3 do bloco com o vetor do próprio pixel (o primeiro termo entra duas vezes,
+// como no plugin). Grava o SSD, ou -1 quando o bloco cai fora (não casa). blockmatch.comp lê daqui.
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uI1;
+uniform sampler2D uI0;
+uniform sampler2D uDisp;
+layout(r32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    float m;
+    bool ok = casar(uI1, uI0, p, texelFetch(uDisp, p, 0).xy, m);
+    imageStore(uSaida, p, vec4(ok ? m : -1.0, 0.0, 0.0, 0.0));
+}

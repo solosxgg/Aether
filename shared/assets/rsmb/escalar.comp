@@ -1,0 +1,14 @@
+// RSMB 9: o vetor vezes um número: a fração do nível de partida (0x18008cb10) e a troca de sinal do fim (0x18008cec0).
+// Com uZerar, escreve zero sem ler nada (o vetor do nível de partida nasce zerado; a imagem pode ter lixo).
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uDisp;
+uniform float uFator;
+uniform bool uZerar;
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    vec2 v = uZerar ? vec2(0.0) : texelFetch(uDisp, p, 0).xy * uFator;
+    imageStore(uSaida, p, vec4(v, 0.0, 0.0));
+}

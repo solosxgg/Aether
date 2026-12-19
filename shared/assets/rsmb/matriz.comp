@@ -1,0 +1,11 @@
+// RSMB 4: a matriz do Lucas-Kanade (OCLImageCalcGradAndA): A = (gx^2, gx gy, gy^2) do nível do quadro atual.
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uI1;
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    vec2 g = gradienteDe(uI1, p, uTam);
+    imageStore(uSaida, p, vec4(g.x * g.x, g.x * g.y, g.y * g.y, 1.0));
+}

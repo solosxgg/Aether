@@ -1,0 +1,32 @@
+// RSMB 2: o binomial 1-4-6-4-1 de um eixo (subSampleFilterH/VCLImage): as amostras de fora do quadro saem e o resto é
+// renormalizado. Com DECREMENTO (o subSampleFilterVCLImageAndDecrement, só no vertical) grava também
+// uOriginal - borrado em uDiferenca: o nível da pirâmide LAPLACIANA.
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uEntrada;
+uniform bool uVertical;
+layout(r32f, binding = 0) writeonly uniform highp image2D uSaida;
+#ifdef DECREMENTO
+uniform sampler2D uOriginal;
+layout(r32f, binding = 1) writeonly uniform highp image2D uDiferenca;
+#endif
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    ivec2 eixo = uVertical ? ivec2(0, 1) : ivec2(1, 0);
+    int n = uVertical ? uTam.y : uTam.x;
+    int i = uVertical ? p.y : p.x;
+    float soma = 0.0;
+    float peso = 0.0;
+    for (int k = -2; k <= 2; k++) {
+        if (i + k < 0 || i + k >= n) continue;
+        float w = (k == 0) ? 0.375 : ((k == 1 || k == -1) ? 0.25 : 0.0625);
+        soma += w * texelFetch(uEntrada, p + eixo * k, 0).r;
+        peso += w;
+    }
+    float b = soma / peso;
+    imageStore(uSaida, p, vec4(b, 0.0, 0.0, 0.0));
+#ifdef DECREMENTO
+    imageStore(uDiferenca, p, vec4(texelFetch(uOriginal, p, 0).r - b, 0.0, 0.0, 0.0));
+#endif
+}

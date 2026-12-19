@@ -1,0 +1,24 @@
+// RSMB 3: reamostra (reSampleAndScaleCLImage/2): o pixel (x, y) da saída lê bilinear em (isx x, isy y) da entrada,
+// isx = largura de lá / de cá. Desce um nível da pirâmide (isx ~ 2: cai no centro do pixel 2x) e sobe o vetor de um
+// nível para o seguinte, multiplicado por uEscala (com VETOR: rgba32f; sem: r32f).
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uEntrada;
+uniform ivec2 uTamEntrada;
+uniform vec2 uEscala;
+#ifdef VETOR
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uSaida;
+#else
+layout(r32f, binding = 0) writeonly uniform highp image2D uSaida;
+#endif
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    vec2 is = vec2(uTamEntrada) / vec2(uTam);
+    vec4 v = bilinear(uEntrada, is * vec2(p), uTamEntrada);
+#ifdef VETOR
+    imageStore(uSaida, p, vec4(v.xy * uEscala, 0.0, 0.0));
+#else
+    imageStore(uSaida, p, vec4(v.r, 0.0, 0.0, 0.0));
+#endif
+}

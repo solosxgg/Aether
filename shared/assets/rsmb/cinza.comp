@@ -1,0 +1,19 @@
+// RSMB 1: o cinza que o plugin rastreia (OCLImageCopy1FloatFrom4Chans): (0,3 R + 0,59 G + 0,11 B) x 255 da cor
+// PRÉ-multiplicada (a que o After Effects entrega ao efeito; o buffer da camada aqui guarda cor reta).
+// Em coordenadas do After Effects (linha 0 = topo da camada): o retângulo da camada no buffer é uRet e uDePe diz se o
+// buffer guarda a linha 0 embaixo (a cena guardada de pé), como no borrao.frag.
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uCor;
+uniform ivec4 uRet;
+uniform bool uDePe;
+layout(r32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    ivec2 q = uDePe ? ivec2(p.x, uRet.w - 1 - p.y) : p;
+    vec4 c = texelFetch(uCor, uRet.xy + q, 0);
+    vec3 pm = c.rgb * c.a;
+    float g = (pm.r * 0.3 + pm.g * 0.59 + pm.b * 0.11) * 255.0;
+    imageStore(uSaida, p, vec4(g, 0.0, 0.0, 0.0));
+}

@@ -1,0 +1,12 @@
+// RSMB Pro, Track Enhance = Delinearize (OCLImageEnhanceGamma com 2,2): o cinza do nível 0 vira
+// pow(max(g, 0) / 255, 2,2) x 255 antes da pirâmide laplaciana.
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uEntrada;
+layout(r32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    float g = max(texelFetch(uEntrada, p, 0).r, 0.0);
+    imageStore(uSaida, p, vec4(pow(g / 255.0, 2.2) * 255.0, 0.0, 0.0, 0.0));
+}

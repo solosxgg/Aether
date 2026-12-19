@@ -348,6 +348,9 @@ constexpr size_t kMaxAssetTexCacheEntries = 64;
 #ifndef GL_TEXTURE_FETCH_BARRIER_BIT
 #define GL_TEXTURE_FETCH_BARRIER_BIT 0x00000008u
 #endif
+#ifndef GL_FRAMEBUFFER_BARRIER_BIT
+#define GL_FRAMEBUFFER_BARRIER_BIT 0x00000400u
+#endif
 
 using PfnGlDispatchCompute = void (GL_APIENTRY *)(GLuint numGroupsX, GLuint numGroupsY, GLuint numGroupsZ);
 using PfnGlBindImageTexture = void (GL_APIENTRY *)(GLuint unit, GLuint texture, GLint level, GLboolean layered, GLint layer, GLenum access, GLenum format);
@@ -463,6 +466,63 @@ struct NovaFxState {
     GLuint jpegDummyCromaTex = 0;
     bool hasJpegChave = false;
     nova_fx::jpegdamage::ChaveDosErros jpegLastChave{};
+
+    struct RsmbImgTex {
+        GLuint tex = 0;
+        GLenum fmt = 0;
+        int w = 0;
+        int h = 0;
+    };
+
+    struct RsmbState {
+        bool progsAttempted = false;
+        bool progsOk = false;
+        std::string comumGlsl;
+        GLuint pCinza = 0;
+        GLuint pBinomial = 0;
+        GLuint pBinomialDec = 0;
+        GLuint pReamostrar = 0;
+        GLuint pReamostrarVetor = 0;
+        GLuint pGama = 0;
+        GLuint pMatriz = 0;
+        GLuint pGauss = 0;
+        GLuint pCalcB = 0;
+        GLuint pNovaDisp = 0;
+        GLuint pBlockMatch = 0;
+        GLuint pCasar = 0;
+        GLuint pMetade = 0;
+        GLuint pEscalar = 0;
+        GLuint pBorrao = 0;
+
+        int allocCw = 0;
+        int allocCh = 0;
+        std::vector<nova_fx::rsmb::LevelSize> levels;
+        RsmbImgTex texG;
+        RsmbImgTex texH;
+        RsmbImgTex texI;
+        RsmbImgTex texJ;
+        RsmbImgTex texK;
+        RsmbImgTex texL;
+        RsmbImgTex texP;
+        RsmbImgTex texQ;
+        RsmbImgTex texR;
+        RsmbImgTex texS;
+        RsmbImgTex texT;
+        RsmbImgTex texU;
+        std::vector<RsmbImgTex> pyrCurr;
+        std::vector<RsmbImgTex> pyrPrev;
+
+        bool pyrValid = false;
+        std::string lastKey;
+        float lastTimeMs = -1e9f;
+        int lastBaseW = 0;
+        int lastBaseH = 0;
+        int lastX0 = 0;
+        int lastY0 = 0;
+        int lastCw = 0;
+        int lastCh = 0;
+        bool lastDelinearize = false;
+    } rsmb;
 };
 
 struct GlRunnerState {
@@ -737,6 +797,59 @@ void DestroyMbLooksState(MbLooksState& mb, bool purgePrograms) {
     mb.lut3D.clear();
 }
 
+void ReleaseRsmbBuffers(NovaFxState::RsmbState& r) {
+    auto delImg = [](NovaFxState::RsmbImgTex& t) {
+        if (t.tex != 0) {
+            glDeleteTextures(1, &t.tex);
+            t.tex = 0;
+        }
+        t.fmt = 0;
+        t.w = 0;
+        t.h = 0;
+    };
+    delImg(r.texG);
+    delImg(r.texH);
+    delImg(r.texI);
+    delImg(r.texJ);
+    delImg(r.texK);
+    delImg(r.texL);
+    delImg(r.texP);
+    delImg(r.texQ);
+    delImg(r.texR);
+    delImg(r.texS);
+    delImg(r.texT);
+    delImg(r.texU);
+    for (auto& t : r.pyrCurr) delImg(t);
+    for (auto& t : r.pyrPrev) delImg(t);
+    r.pyrCurr.clear();
+    r.pyrPrev.clear();
+    r.levels.clear();
+    r.allocCw = 0;
+    r.allocCh = 0;
+    r.pyrValid = false;
+    r.lastKey.clear();
+    r.lastTimeMs = -1e9f;
+}
+
+void DestroyRsmbState(NovaFxState::RsmbState& r, bool purgePrograms) {
+    ReleaseRsmbBuffers(r);
+    if (!purgePrograms) return;
+    GLuint* progs[] = {
+        &r.pCinza, &r.pBinomial, &r.pBinomialDec, &r.pReamostrar, &r.pReamostrarVetor,
+        &r.pGama, &r.pMatriz, &r.pGauss, &r.pCalcB, &r.pNovaDisp,
+        &r.pBlockMatch, &r.pCasar, &r.pMetade, &r.pEscalar, &r.pBorrao,
+    };
+    for (GLuint* p : progs) {
+        if (*p != 0) {
+            glDeleteProgram(*p);
+            *p = 0;
+        }
+    }
+    r.progsAttempted = false;
+    r.progsOk = false;
+    r.comumGlsl.clear();
+}
+
 void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
     std::lock_guard<std::mutex> lock(st.mutex);
     for (auto it = st.pool.begin(); it != st.pool.end();) {
@@ -823,6 +936,7 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
         delTex(nf.jpegDummyLumaTex);
         delTex(nf.jpegDummyCromaTex);
     }
+    DestroyRsmbState(nf.rsmb, purgePrograms);
     glReleaseShaderCompiler();
 }
 
@@ -911,6 +1025,7 @@ void DestroyStateResources(GlRunnerState& st) {
         nf.hasJpegChave = false;
         delTex(nf.jpegDummyLumaTex);
         delTex(nf.jpegDummyCromaTex);
+        DestroyRsmbState(nf.rsmb, true);
     }
     glReleaseShaderCompiler();
 }
@@ -7749,6 +7864,566 @@ TexBuffer* RunNovaJpegDamage(
     return outBuf;
 }
 
+const char* kRsmbVert = R"(#version 300 es
+out vec2 vTexCoord;
+void main() {
+    vec2 pos = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    vTexCoord = pos;
+    gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+
+GLuint CompileRsmbCompute(const std::string& comumGlsl, const std::string& filename, const char* prefixDefine) {
+    std::string body;
+    if (!ReadAssetText("rsmb/" + filename, body)) {
+        return 0;
+    }
+    std::string fullSrc = "#version 310 es\n";
+    if (prefixDefine && *prefixDefine) {
+        fullSrc += prefixDefine;
+    }
+    fullSrc += comumGlsl;
+    fullSrc += "\n";
+    fullSrc += body;
+
+    const std::string label = std::string("rsmb/") + filename;
+    GLuint cs = CompileShader(GL_COMPUTE_SHADER, fullSrc.c_str(), label.c_str());
+    if (cs == 0) return 0;
+    GLuint prog = glCreateProgram();
+    if (prog == 0) {
+        glDeleteShader(cs);
+        return 0;
+    }
+    glAttachShader(prog, cs);
+    glLinkProgram(prog);
+    glDetachShader(prog, cs);
+    glDeleteShader(cs);
+    GLint ok = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        GLint len = 0;
+        glGetProgramiv(prog, GL_INFO_LOG_LENGTH, &len);
+        std::string log(len > 0 ? static_cast<size_t>(len) : 1u, '\0');
+        if (len > 0) glGetProgramInfoLog(prog, len, nullptr, &log[0]);
+        const std::string shortLog = TrimAndTruncateLog(log, 180);
+        LOGE("RSMB compute link failed (%s): %s", label.c_str(), shortLog.c_str());
+        SetXmlFxError(std::string("Program link failed (") + label + "): " + shortLog);
+        glDeleteProgram(prog);
+        return 0;
+    }
+    return prog;
+}
+
+bool EnsureNovaRsmbReady(GlRunnerState& st) {
+    ProbeMbLooksCompute(st.mblooks);
+    if (!st.mblooks.computeSupported) return false;
+    NovaFxState::RsmbState& r = st.novafx.rsmb;
+    if (r.progsAttempted) return r.progsOk;
+    r.progsAttempted = true;
+    r.progsOk = false;
+
+    if (!ReadAssetText("rsmb/comum.glsl", r.comumGlsl) || r.comumGlsl.empty()) {
+        DestroyRsmbState(r, true);
+        r.progsAttempted = true;
+        return false;
+    }
+
+    struct CompSpec {
+        GLuint* dst;
+        const char* file;
+        const char* def;
+    };
+    const CompSpec specs[] = {
+        {&r.pCinza, "cinza.comp", ""},
+        {&r.pBinomial, "binomial.comp", ""},
+        {&r.pBinomialDec, "binomial.comp", "#define DECREMENTO\n"},
+        {&r.pReamostrar, "reamostrar.comp", ""},
+        {&r.pReamostrarVetor, "reamostrar.comp", "#define VETOR\n"},
+        {&r.pGama, "gama.comp", ""},
+        {&r.pMatriz, "matriz.comp", ""},
+        {&r.pGauss, "gauss.comp", ""},
+        {&r.pCalcB, "calcb.comp", ""},
+        {&r.pNovaDisp, "novadisp.comp", ""},
+        {&r.pBlockMatch, "blockmatch.comp", ""},
+        {&r.pCasar, "casar.comp", ""},
+        {&r.pMetade, "metade.comp", ""},
+        {&r.pEscalar, "escalar.comp", ""},
+    };
+    for (const CompSpec& s : specs) {
+        *s.dst = CompileRsmbCompute(r.comumGlsl, s.file, s.def);
+        if (*s.dst == 0) {
+            DestroyRsmbState(r, true);
+            r.progsAttempted = true;
+            return false;
+        }
+    }
+
+    std::string fragBody;
+    if (!ReadAssetText("rsmb/borrao.frag", fragBody) || fragBody.empty()) {
+        DestroyRsmbState(r, true);
+        r.progsAttempted = true;
+        return false;
+    }
+    const std::string fragSrc = std::string("#version 300 es\n") + fragBody;
+    r.pBorrao = LinkProgram(kRsmbVert, fragSrc.c_str(), "rsmb/borrao.frag");
+    if (r.pBorrao == 0) {
+        DestroyRsmbState(r, true);
+        r.progsAttempted = true;
+        return false;
+    }
+    r.progsOk = true;
+    return true;
+}
+
+bool AllocRsmbImgTex(NovaFxState::RsmbImgTex& slot, int w, int h, GLenum fmt) {
+    if (w <= 0 || h <= 0) return false;
+    glGenTextures(1, &slot.tex);
+    if (slot.tex == 0) return false;
+    glBindTexture(GL_TEXTURE_2D, slot.tex);
+    while (glGetError() != GL_NO_ERROR) {}
+    glTexStorage2D(GL_TEXTURE_2D, 1, fmt, w, h);
+    if (glGetError() != GL_NO_ERROR) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glDeleteTextures(1, &slot.tex);
+        slot.tex = 0;
+        return false;
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    slot.fmt = fmt;
+    slot.w = w;
+    slot.h = h;
+    return true;
+}
+
+bool EnsureRsmbBuffers(NovaFxState::RsmbState& r, int cw, int ch) {
+    if (r.allocCw == cw && r.allocCh == ch && !r.levels.empty() &&
+        r.texG.tex != 0 && r.pyrCurr.size() == r.levels.size() && r.pyrPrev.size() == r.levels.size()) {
+        return true;
+    }
+    ReleaseRsmbBuffers(r);
+    std::vector<nova_fx::rsmb::LevelSize> levels = nova_fx::rsmb::Tamanhos(cw, ch, 1);
+    if (levels.empty() || levels[0].w < 3 || levels[0].h < 3) {
+        return false;
+    }
+    const int d = levels[0].w;
+    const int e = levels[0].h;
+
+    if (!AllocRsmbImgTex(r.texG, cw, ch, GL_R32F) ||
+        !AllocRsmbImgTex(r.texH, cw, ch, GL_R32F) ||
+        !AllocRsmbImgTex(r.texI, d, e, GL_R32F) ||
+        !AllocRsmbImgTex(r.texJ, d, e, GL_R32F) ||
+        !AllocRsmbImgTex(r.texK, d, e, GL_R32F) ||
+        !AllocRsmbImgTex(r.texL, d, e, GL_R32F) ||
+        !AllocRsmbImgTex(r.texP, d, e, GL_R32F) ||
+        !AllocRsmbImgTex(r.texQ, d, e, GL_RGBA32F) ||
+        !AllocRsmbImgTex(r.texR, d, e, GL_RGBA32F) ||
+        !AllocRsmbImgTex(r.texS, d, e, GL_RGBA32F) ||
+        !AllocRsmbImgTex(r.texT, d, e, GL_RGBA32F) ||
+        !AllocRsmbImgTex(r.texU, d, e, GL_RGBA32F)) {
+        ReleaseRsmbBuffers(r);
+        return false;
+    }
+    r.pyrCurr.resize(levels.size());
+    r.pyrPrev.resize(levels.size());
+    for (size_t lv = 0; lv < levels.size(); ++lv) {
+        if (!AllocRsmbImgTex(r.pyrCurr[lv], levels[lv].w, levels[lv].h, GL_R32F) ||
+            !AllocRsmbImgTex(r.pyrPrev[lv], levels[lv].w, levels[lv].h, GL_R32F)) {
+            ReleaseRsmbBuffers(r);
+            return false;
+        }
+    }
+    r.levels = std::move(levels);
+    r.allocCw = cw;
+    r.allocCh = ch;
+    return true;
+}
+
+inline void DispatchRsmb2D(const MbLooksState& mb, int w, int h) {
+    const GLuint gx = static_cast<GLuint>(std::max(1, (w + 15) / 16));
+    const GLuint gy = static_cast<GLuint>(std::max(1, (h + 7) / 8));
+    mb.dispatchCompute(gx, gy, 1u);
+    mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
+}
+
+void RunRsmbBinomial(
+    const MbLooksState& mb,
+    const NovaFxState::RsmbState& r,
+    GLuint srcTex,
+    GLuint dstImgTex,
+    int w,
+    int h,
+    bool vertical) {
+    glUseProgram(r.pBinomial);
+    SetUniform2i(r.pBinomial, "uTam", w, h);
+    BindTexUnit2D(0, srcTex);
+    SetUniform1i(r.pBinomial, "uEntrada", 0);
+    SetUniform1i(r.pBinomial, "uVertical", vertical ? 1 : 0);
+    mb.bindImageTexture(0, dstImgTex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+    DispatchRsmb2D(mb, w, h);
+}
+
+void RunRsmbReamostrar(
+    const MbLooksState& mb,
+    GLuint prog,
+    GLuint srcTex,
+    int srcW,
+    int srcH,
+    GLuint dstImgTex,
+    GLenum dstFmt,
+    int dstW,
+    int dstH,
+    float scaleX,
+    float scaleY) {
+    glUseProgram(prog);
+    SetUniform2i(prog, "uTam", dstW, dstH);
+    BindTexUnit2D(0, srcTex);
+    SetUniform1i(prog, "uEntrada", 0);
+    SetUniform2i(prog, "uTamEntrada", srcW, srcH);
+    SetUniform2f(prog, "uEscala", scaleX, scaleY);
+    mb.bindImageTexture(0, dstImgTex, 0, GL_FALSE, 0, GL_WRITE_ONLY, dstFmt);
+    DispatchRsmb2D(mb, dstW, dstH);
+}
+
+void RunRsmbGauss(
+    const MbLooksState& mb,
+    const NovaFxState::RsmbState& r,
+    GLuint srcTex,
+    GLuint tmpTex,
+    GLuint dstTex,
+    int w,
+    int h,
+    int radius) {
+    const std::array<float, 8> pesos = nova_fx::rsmb::PesosGauss(radius);
+    glUseProgram(r.pGauss);
+    SetUniform2i(r.pGauss, "uTam", w, h);
+    SetUniform1i(r.pGauss, "uRaio", radius);
+    SetUniform1fv(r.pGauss, "uPesos", 8, pesos.data());
+
+    SetUniform1i(r.pGauss, "uVertical", 0);
+    BindTexUnit2D(0, srcTex);
+    SetUniform1i(r.pGauss, "uEntrada", 0);
+    mb.bindImageTexture(0, tmpTex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    DispatchRsmb2D(mb, w, h);
+
+    SetUniform1i(r.pGauss, "uVertical", 1);
+    BindTexUnit2D(0, tmpTex);
+    SetUniform1i(r.pGauss, "uEntrada", 0);
+    mb.bindImageTexture(0, dstTex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    DispatchRsmb2D(mb, w, h);
+}
+
+void BuildRsmbPyramid(
+    const MbLooksState& mb,
+    const NovaFxState::RsmbState& r,
+    GLuint corTex,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    bool delinearize,
+    std::vector<NovaFxState::RsmbImgTex>& outPyr) {
+    const int d = r.levels[0].w;
+    const int e = r.levels[0].h;
+
+    // 1. Grayscale conversion in AE coordinates (y = 0 at top)
+    glUseProgram(r.pCinza);
+    SetUniform2i(r.pCinza, "uTam", cw, ch);
+    BindTexUnit2D(0, corTex);
+    SetUniform1i(r.pCinza, "uCor", 0);
+    SetUniform4i(r.pCinza, "uRet", x0, y0, cw, ch);
+    SetUniform1i(r.pCinza, "uDePe", 1);
+    mb.bindImageTexture(0, r.texG.tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+    DispatchRsmb2D(mb, cw, ch);
+
+    // 2. Separable 1-4-6-4-1 binomial filter at full res + resample to level 0 (half res)
+    RunRsmbBinomial(mb, r, r.texG.tex, r.texH.tex, cw, ch, false);
+    RunRsmbBinomial(mb, r, r.texH.tex, r.texG.tex, cw, ch, true);
+    RunRsmbReamostrar(mb, r.pReamostrar, r.texG.tex, cw, ch, r.texI.tex, GL_R32F, d, e, 1.0f, 1.0f);
+
+    const NovaFxState::RsmbImgTex* cur = &r.texI;
+    if (delinearize) {
+        glUseProgram(r.pGama);
+        SetUniform2i(r.pGama, "uTam", d, e);
+        BindTexUnit2D(0, r.texI.tex);
+        SetUniform1i(r.pGama, "uEntrada", 0);
+        mb.bindImageTexture(0, r.texJ.tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+        DispatchRsmb2D(mb, d, e);
+        cur = &r.texJ;
+    }
+
+    // 3. Laplacian pyramid levels (binomial H -> binomial V + decrement -> resample down)
+    const size_t nLevels = r.levels.size();
+    for (size_t lv = 0; lv < nLevels; ++lv) {
+        const int lw = r.levels[lv].w;
+        const int lh = r.levels[lv].h;
+        RunRsmbBinomial(mb, r, cur->tex, r.texK.tex, lw, lh, false);
+
+        glUseProgram(r.pBinomialDec);
+        SetUniform2i(r.pBinomialDec, "uTam", lw, lh);
+        BindTexUnit2D(0, r.texK.tex);
+        SetUniform1i(r.pBinomialDec, "uEntrada", 0);
+        BindTexUnit2D(1, cur->tex);
+        SetUniform1i(r.pBinomialDec, "uOriginal", 1);
+        SetUniform1i(r.pBinomialDec, "uVertical", 1);
+        mb.bindImageTexture(0, r.texL.tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+        mb.bindImageTexture(1, outPyr[lv].tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+        DispatchRsmb2D(mb, lw, lh);
+        mb.bindImageTexture(1, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+
+        if (lv + 1 < nLevels) {
+            const int nw = r.levels[lv + 1].w;
+            const int nh = r.levels[lv + 1].h;
+            const NovaFxState::RsmbImgTex* nextCur = (cur == &r.texI) ? &r.texJ : &r.texI;
+            RunRsmbReamostrar(mb, r.pReamostrar, r.texL.tex, lw, lh, nextCur->tex, GL_R32F, nw, nh, 1.0f, 1.0f);
+            cur = nextCur;
+        }
+    }
+}
+
+const NovaFxState::RsmbImgTex* RunRsmbBlockMatch(
+    const MbLooksState& mb,
+    const NovaFxState::RsmbState& r,
+    const NovaFxState::RsmbImgTex* dispIn,
+    const NovaFxState::RsmbImgTex* dispScratch,
+    GLuint i1Tex,
+    GLuint i0Tex,
+    int lw,
+    int lh) {
+    if (lw < 3 || lh < 3) return dispIn;
+    const NovaFxState::RsmbImgTex* cur = dispIn;
+    const NovaFxState::RsmbImgTex* alt = dispScratch;
+    for (int modo = 0; modo < 4; ++modo) {
+        glUseProgram(r.pCasar);
+        SetUniform2i(r.pCasar, "uTam", lw, lh);
+        BindTexUnit2D(0, i1Tex);
+        SetUniform1i(r.pCasar, "uI1", 0);
+        BindTexUnit2D(1, i0Tex);
+        SetUniform1i(r.pCasar, "uI0", 1);
+        BindTexUnit2D(2, cur->tex);
+        SetUniform1i(r.pCasar, "uDisp", 2);
+        mb.bindImageTexture(0, r.texP.tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+        DispatchRsmb2D(mb, lw, lh);
+
+        glUseProgram(r.pBlockMatch);
+        SetUniform2i(r.pBlockMatch, "uTam", lw, lh);
+        BindTexUnit2D(0, i1Tex);
+        SetUniform1i(r.pBlockMatch, "uI1", 0);
+        BindTexUnit2D(1, i0Tex);
+        SetUniform1i(r.pBlockMatch, "uI0", 1);
+        BindTexUnit2D(2, cur->tex);
+        SetUniform1i(r.pBlockMatch, "uDisp", 2);
+        BindTexUnit2D(3, r.texP.tex);
+        SetUniform1i(r.pBlockMatch, "uM1", 3);
+        SetUniform1i(r.pBlockMatch, "uModo", modo);
+        mb.bindImageTexture(0, alt->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+        const int nFilas = (modo < 2) ? lh : lw;
+        const GLuint groups1D = static_cast<GLuint>(std::max(1, (nFilas + 31) / 32));
+        mb.dispatchCompute(groups1D, 1u, 1u);
+        mb.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
+
+        std::swap(cur, alt);
+    }
+    return cur;
+}
+
+const NovaFxState::RsmbImgTex* RunRsmbFlow(
+    const MbLooksState& mb,
+    const NovaFxState::RsmbState& r,
+    float sensitivity) {
+    const int nLevels = static_cast<int>(r.levels.size());
+    const nova_fx::rsmb::NivelInicial ini = nova_fx::rsmb::CalcNivelInicial(nLevels, sensitivity);
+    const int startLevel = ini.nivel;
+    const float startFrac = ini.fator;
+
+    int lw = r.levels[static_cast<size_t>(startLevel)].w;
+    int lh = r.levels[static_cast<size_t>(startLevel)].h;
+
+    // Zero initial displacement at startLevel
+    glUseProgram(r.pEscalar);
+    SetUniform2i(r.pEscalar, "uTam", lw, lh);
+    SetUniform1i(r.pEscalar, "uZerar", 1);
+    SetUniform1f(r.pEscalar, "uFator", 0.0f);
+    BindTexUnit2D(0, r.texU.tex);
+    SetUniform1i(r.pEscalar, "uDisp", 0);
+    mb.bindImageTexture(0, r.texT.tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    DispatchRsmb2D(mb, lw, lh);
+
+    const NovaFxState::RsmbImgTex* dCur = &r.texT;
+    const NovaFxState::RsmbImgTex* dAlt = &r.texU;
+    const NovaFxState::RsmbImgTex* flowOut = dCur;
+
+    for (int lv = startLevel; lv >= 0; --lv) {
+        const size_t lvIdx = static_cast<size_t>(lv);
+        const GLuint i1Tex = r.pyrCurr[lvIdx].tex;
+        const GLuint i0Tex = r.pyrPrev[lvIdx].tex;
+
+        // Structure tensor A = (gx^2, gx*gy, gy^2), Gaussian smoothed with radius 7
+        glUseProgram(r.pMatriz);
+        SetUniform2i(r.pMatriz, "uTam", lw, lh);
+        BindTexUnit2D(0, i1Tex);
+        SetUniform1i(r.pMatriz, "uI1", 0);
+        mb.bindImageTexture(0, r.texR.tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+        DispatchRsmb2D(mb, lw, lh);
+        RunRsmbGauss(mb, r, r.texR.tex, r.texS.tex, r.texQ.tex, lw, lh, 7);
+
+        // 3 Lucas-Kanade iterations
+        for (int iter = 0; iter < 3; ++iter) {
+            glUseProgram(r.pCalcB);
+            SetUniform2i(r.pCalcB, "uTam", lw, lh);
+            BindTexUnit2D(0, i1Tex);
+            SetUniform1i(r.pCalcB, "uI1", 0);
+            BindTexUnit2D(1, i0Tex);
+            SetUniform1i(r.pCalcB, "uI0", 1);
+            BindTexUnit2D(2, dCur->tex);
+            SetUniform1i(r.pCalcB, "uDisp", 2);
+            mb.bindImageTexture(0, r.texR.tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+            DispatchRsmb2D(mb, lw, lh);
+            RunRsmbGauss(mb, r, r.texR.tex, r.texS.tex, r.texR.tex, lw, lh, 7);
+
+            glUseProgram(r.pNovaDisp);
+            SetUniform2i(r.pNovaDisp, "uTam", lw, lh);
+            BindTexUnit2D(0, dCur->tex);
+            SetUniform1i(r.pNovaDisp, "uDisp", 0);
+            BindTexUnit2D(1, r.texQ.tex);
+            SetUniform1i(r.pNovaDisp, "uA", 1);
+            BindTexUnit2D(2, r.texR.tex);
+            SetUniform1i(r.pNovaDisp, "uB", 2);
+            mb.bindImageTexture(0, dAlt->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+            DispatchRsmb2D(mb, lw, lh);
+            RunRsmbGauss(mb, r, dAlt->tex, r.texS.tex, dAlt->tex, lw, lh, 5);
+
+            if (iter == 1 && lv == 0) {
+                const NovaFxState::RsmbImgTex* bmRes = RunRsmbBlockMatch(mb, r, dAlt, dCur, i1Tex, i0Tex, lw, lh);
+                dAlt = (bmRes == &r.texT) ? &r.texU : &r.texT;
+                dCur = bmRes;
+            } else {
+                std::swap(dCur, dAlt);
+            }
+        }
+
+        const NovaFxState::RsmbImgTex* levelFlow = dCur;
+        const NovaFxState::RsmbImgTex* levelScratch = dAlt;
+        if (lv != 0) {
+            levelFlow = RunRsmbBlockMatch(mb, r, dCur, dAlt, i1Tex, i0Tex, lw, lh);
+            levelScratch = (levelFlow == &r.texT) ? &r.texU : &r.texT;
+        }
+
+        if (lv == startLevel) {
+            glUseProgram(r.pEscalar);
+            SetUniform2i(r.pEscalar, "uTam", lw, lh);
+            SetUniform1i(r.pEscalar, "uZerar", 0);
+            SetUniform1f(r.pEscalar, "uFator", startFrac);
+            BindTexUnit2D(0, levelFlow->tex);
+            SetUniform1i(r.pEscalar, "uDisp", 0);
+            mb.bindImageTexture(0, levelScratch->tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+            DispatchRsmb2D(mb, lw, lh);
+            std::swap(levelFlow, levelScratch);
+        }
+
+        flowOut = levelFlow;
+        if (lv > 0) {
+            const int nw = r.levels[lvIdx - 1u].w;
+            const int nh = r.levels[lvIdx - 1u].h;
+            RunRsmbReamostrar(
+                mb, r.pReamostrarVetor, levelFlow->tex, lw, lh,
+                levelScratch->tex, GL_RGBA32F, nw, nh,
+                static_cast<float>(nw) / static_cast<float>(lw),
+                static_cast<float>(nh) / static_cast<float>(lh));
+            dCur = levelScratch;
+            dAlt = levelFlow;
+            lw = nw;
+            lh = nh;
+        }
+    }
+
+    return flowOut;
+}
+
+TexBuffer* RunNovaRsmb(
+    GlRunnerState& st,
+    const std::string& cacheKey,
+    TexBuffer* chainInBuf,
+    GLuint prevTex,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    const GlXmlFrameInfo& frame,
+    float blurAmount,
+    float motionSensitivity,
+    bool delinearize) {
+    NovaFxState::RsmbState& r = st.novafx.rsmb;
+    if (!EnsureRsmbBuffers(r, cw, ch)) {
+        DestroyRsmbState(r, true);
+        r.progsAttempted = true;
+        r.progsOk = false;
+        return nullptr;
+    }
+
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
+    if (!outBuf) return nullptr;
+
+    const MbLooksState& mb = st.mblooks;
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+
+    const float frameMs = frame.fps > 0.0f ? (1000.0f / frame.fps) : (1000.0f / 30.0f);
+    const float dtMs = frame.localTimeMs - r.lastTimeMs;
+    const bool canSwapPrev = r.pyrValid &&
+                             r.lastKey == cacheKey &&
+                             r.lastBaseW == baseW && r.lastBaseH == baseH &&
+                             r.lastX0 == x0 && r.lastY0 == y0 &&
+                             r.lastCw == cw && r.lastCh == ch &&
+                             r.lastDelinearize == delinearize &&
+                             dtMs > 0.0f && dtMs <= frameMs * 2.5f;
+
+    if (canSwapPrev) {
+        std::swap(r.pyrPrev, r.pyrCurr);
+    } else {
+        BuildRsmbPyramid(mb, r, prevTex, x0, y0, cw, ch, delinearize, r.pyrPrev);
+    }
+    BuildRsmbPyramid(mb, r, chainInBuf->tex, x0, y0, cw, ch, delinearize, r.pyrCurr);
+    chainInBuf->filter = GL_NEAREST;
+    chainInBuf->wrap = GL_CLAMP_TO_EDGE;
+
+    r.pyrValid = true;
+    r.lastKey = cacheKey;
+    r.lastTimeMs = frame.localTimeMs;
+    r.lastBaseW = baseW;
+    r.lastBaseH = baseH;
+    r.lastX0 = x0;
+    r.lastY0 = y0;
+    r.lastCw = cw;
+    r.lastCh = ch;
+    r.lastDelinearize = delinearize;
+
+    const NovaFxState::RsmbImgTex* flowTex = RunRsmbFlow(mb, r, motionSensitivity);
+    mb.bindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    mb.bindImageTexture(1, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+
+    glUseProgram(r.pBorrao);
+    BindTexUnit2D(0, chainInBuf->tex);
+    SetUniform1i(r.pBorrao, "uCor", 0);
+    BindTexUnit2D(1, flowTex->tex);
+    SetUniform1i(r.pBorrao, "uFluxo", 1);
+    SetUniform2i(r.pBorrao, "uTamFluxo", r.levels[0].w, r.levels[0].h);
+    SetUniform4i(r.pBorrao, "uRet", x0, y0, cw, ch);
+    SetUniform1i(r.pBorrao, "uDePe", 1);
+    SetUniform1f(r.pBorrao, "uQuantidade", -blurAmount);
+    SetUniform1i(r.pBorrao, "uMaxAmostras", 1024);
+    DrawFullscreen(outBuf->fbo, baseW, baseH, st.vao);
+    glUseProgram(0);
+    UnbindTexUnits(4);
+
+    return outBuf;
+}
+
 sk_sp<SkImage> RunGlXmlEffectChain(
     GrDirectContext* grContext,
     const std::vector<GlXmlChainItem>& items,
@@ -8033,6 +8708,87 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 continue;
             }
             ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+        }
+
+        if (def.stage == "rsmb") {
+            if (EnsureNovaRsmbReady(st)) {
+                const std::string cacheKey = std::to_string(frame.layerId) + "#" +
+                                             std::to_string(item.effectIndex) + "#" + def.id;
+                auto [it, inserted] = st.fxCache.emplace(cacheKey, LayerFxCacheEntry{});
+                LayerFxCacheEntry* cacheEntry = &it->second;
+                if (inserted) {
+                    cacheEntry->key = cacheKey;
+                    cacheEntry->effectId = def.id;
+                }
+                cacheEntry->lastUsedSeq = ++st.fxCacheSeq;
+
+                const float frameMs = frame.fps > 0.0f ? (1000.0f / frame.fps) : (1000.0f / 30.0f);
+                const float dtMs = frame.localTimeMs - cacheEntry->lastTimeMs;
+                const bool dimChanged = (cacheEntry->w != baseW || cacheEntry->h != baseH);
+                const bool isFresh = inserted || dimChanged || cacheEntry->lastTimeMs < -1e8f ||
+                                     dtMs <= 0.0f || dtMs > frameMs * 2.5f;
+                if (isFresh) {
+                    ClearEntryHistory(st, *cacheEntry);
+                    ClearEntryState(st, *cacheEntry, &def, dimChanged);
+                    cacheEntry->trackedBlobs.clear();
+                    cacheEntry->nextBlobId = 1;
+                    if (st.novafx.rsmb.lastKey == cacheKey) {
+                        st.novafx.rsmb.pyrValid = false;
+                    }
+                }
+
+                const bool isPro = (def.id == "nova.effect.rsmbpro");
+                const float blurAmount = std::clamp(evalParamAt("blurAmount", 0, 0.5f, frame.localTimeMs), -2.0f, 10.0f);
+                const float motionSensitivity = std::clamp(evalParamAt("motionSensitivity", 0, 70.0f, frame.localTimeMs), 0.0f, 100.0f);
+                const int displayMode = isPro ? static_cast<int>(std::lround(evalParamAt("display", 0, 0.0f, frame.localTimeMs))) : 0;
+                const bool delinearize = isPro && (static_cast<int>(std::lround(evalParamAt("trackEnhance", 0, 0.0f, frame.localTimeMs))) == 1);
+
+                const int cw = std::clamp(static_cast<int>(std::lround(camX * static_cast<float>(baseW))), 1, baseW);
+                const int ch = std::clamp(static_cast<int>(std::lround(camY * static_cast<float>(baseH))), 1, baseH);
+                const int x0 = std::clamp(static_cast<int>(std::lround(origX * static_cast<float>(baseW))), 0, std::max(0, baseW - cw));
+                const int y0 = std::clamp(static_cast<int>(std::lround(origY * static_cast<float>(baseH))), 0, std::max(0, baseH - ch));
+
+                const bool wantsBlur = (displayMode != 1) && (blurAmount > 1e-4f);
+                const bool hasPrev = !cacheEntry->historyRing.empty() && cacheEntry->historyRing[0].tex != 0 &&
+                                     cacheEntry->historyRing[0].w == baseW && cacheEntry->historyRing[0].h == baseH;
+                const bool validSize = (cw / 2 >= 3 && ch / 2 >= 3);
+
+                bool handled = false;
+                TexBuffer* rsmbOut = nullptr;
+                if (!wantsBlur || !hasPrev || !validSize) {
+                    if (st.novafx.rsmb.lastKey == cacheKey) {
+                        st.novafx.rsmb.pyrValid = false;
+                    }
+                    handled = true;
+                } else {
+                    rsmbOut = RunNovaRsmb(
+                        st, cacheKey, chainInBuf, cacheEntry->historyRing[0].tex,
+                        baseW, baseH, x0, y0, cw, ch, frame,
+                        blurAmount, motionSensitivity, delinearize);
+                    handled = (rsmbOut != nullptr);
+                }
+
+                if (handled) {
+                    cacheEntry->w = baseW;
+                    cacheEntry->h = baseH;
+                    cacheEntry->lastTimeMs = frame.localTimeMs;
+                    CachedTex pushed;
+                    if (CopyTexBufferToCachedTex(st, chainInBuf, pushed)) {
+                        cacheEntry->historyRing.push_front(pushed);
+                        while (cacheEntry->historyRing.size() > 1u) {
+                            DeleteCachedTex(st, cacheEntry->historyRing.back());
+                            cacheEntry->historyRing.pop_back();
+                        }
+                    }
+                    EvictFxCacheIfNeeded(st, cacheEntry->key);
+                    if (rsmbOut) {
+                        chainInBuf = rsmbOut;
+                    }
+                    anyApplied = true;
+                    ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+                    continue;
+                }
+            }
         }
 
         const bool perPassPrograms = def.hasPerPassShaders || def.textures.size() > maxUnitCount;

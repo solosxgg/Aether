@@ -27,7 +27,7 @@
     desc="After Effects&#x27; ReelSmart Motion Blur: finds each pixel&#x27;s motion between a frame and its neighbour and blurs along it, with the same Blur Amount and Motion Sensitivity."
     desc-en="After Effects' ReelSmart Motion Blur: finds each pixel's motion between a frame and its neighbour and blurs along it, with the same Blur Amount and Motion Sensitivity."
     category="blur"
-    stage="screen"
+    stage="rsmb"
     tags="rsmb,reelsmart,reel smart,revision,re:vision,motion blur,desfoque de movimento,borrão de movimento,optical flow,fluxo,smart motion blur">
 
     <params>

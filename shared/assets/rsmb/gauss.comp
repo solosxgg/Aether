@@ -1,0 +1,27 @@
+// RSMB 5: a gaussiana de um eixo do plugin (0x180026630: raio R = 7 ou 5, sigma = R/3, pesos 2^(-i^2/sigma^2) para
+// i = 0..R, normalizados pelos dois lados; o Kotlin manda os pesos prontos). Fora do quadro sai e o resto é
+// renormalizado. rgba32f.
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uEntrada;
+uniform bool uVertical;
+uniform int uRaio;            // 7 ou 5
+uniform float uPesos[8];      // i = 0..7
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    ivec2 eixo = uVertical ? ivec2(0, 1) : ivec2(1, 0);
+    int n = uVertical ? uTam.y : uTam.x;
+    int i = uVertical ? p.y : p.x;
+    vec4 soma = vec4(0.0);
+    float peso = 0.0;
+    for (int k = -7; k <= 7; k++) {
+        if (k < -uRaio || k > uRaio) continue;
+        if (i + k < 0 || i + k >= n) continue;
+        float w = uPesos[k < 0 ? -k : k];
+        soma += w * texelFetch(uEntrada, p + eixo * k, 0);
+        peso += w;
+    }
+    imageStore(uSaida, p, soma / peso);
+}

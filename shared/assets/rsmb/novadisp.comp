@@ -1,0 +1,23 @@
+// RSMB 7: o passo do Lucas-Kanade (OCLImageCalcNewDisp; 0x18009d040 na CPU): d += A^-1 B quando |b^2 - a c| > 40.
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uDisp;
+uniform sampler2D uA;
+uniform sampler2D uB;
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    vec4 A = texelFetch(uA, p, 0);
+    vec2 B = texelFetch(uB, p, 0).xy;
+    vec2 d = texelFetch(uDisp, p, 0).xy;
+    float a = A.x;
+    float b = A.y;
+    float c = A.z;
+    float t = b * b - a * c;
+    if (abs(t) > 40.0) {
+        d.x += (b * B.y - c * B.x) / t;
+        d.y += (b * B.x - a * B.y) / t;
+    }
+    imageStore(uSaida, p, vec4(d, 0.0, 0.0));
+}

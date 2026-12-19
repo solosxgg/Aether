@@ -1388,4 +1388,77 @@ inline void GerarErros(
 
 }  // namespace jpegdamage
 
+namespace rsmb {
+
+struct LevelSize {
+    int w = 0;
+    int h = 0;
+};
+
+struct NivelInicial {
+    int nivel = 0;
+    float fator = 0.0f;
+};
+
+// Mirrors RsmbDoEfeito.tamanhos(w, h, passo): builds pyramid level resolutions down to >= 3x3.
+inline std::vector<LevelSize> Tamanhos(int w, int h, int passo = 1) {
+    int cw = w;
+    int ch = h;
+    for (int i = 0; i < passo; ++i) {
+        cw /= 2;
+        ch /= 2;
+    }
+    std::vector<LevelSize> out;
+    out.push_back({std::max(1, cw), std::max(1, ch)});
+    cw /= 2;
+    ch /= 2;
+    while (cw >= 3 && ch >= 3) {
+        out.push_back({cw, ch});
+        cw /= 2;
+        ch /= 2;
+    }
+    return out;
+}
+
+// Mirrors RsmbDoEfeito.nivelInicial(numNiveis, sensibilidade): maps Motion Sensitivity [0..100] to start pyramid level & scale.
+inline NivelInicial CalcNivelInicial(int numNiveis, float sensibilidade) {
+    const float s = sensibilidade / 100.0f;
+    if (s <= 0.0f || numNiveis <= 0) {
+        return {0, 0.0f};
+    }
+    const double s2 = std::pow(static_cast<double>(s), 2.0);
+    const float v = static_cast<float>(std::log(s2) / std::log(2.0)) + static_cast<float>(numNiveis);
+    if (v < 0.0f) {
+        return {0, 0.0f};
+    }
+    if (v >= static_cast<float>(numNiveis)) {
+        return {numNiveis - 1, 1.0f};
+    }
+    const int lv = static_cast<int>(std::floor(static_cast<double>(v)));
+    return {lv, v - static_cast<float>(lv)};
+}
+
+// Mirrors RsmbDoEfeito.pesosGauss(raio): 1D normalized Gaussian weights 2^(-i^2 / (raio/3)^2) for i = 0..raio.
+inline std::array<float, 8> PesosGauss(int raio) {
+    std::array<float, 8> w{};
+    const float sigma = static_cast<float>(raio) / 3.0f;
+    const float sigma2 = sigma * sigma;
+    float halfSum = 0.0f;
+    const int r = ClampI(raio, 0, 7);
+    for (int i = 0; i <= r; ++i) {
+        const double val = std::pow(2.0, -static_cast<double>(i * i) / static_cast<double>(sigma2));
+        w[static_cast<size_t>(i)] = static_cast<float>(val);
+        halfSum += w[static_cast<size_t>(i)];
+    }
+    const float total = halfSum * 2.0f - w[0];
+    if (total > 0.0f) {
+        for (int i = 0; i <= r; ++i) {
+            w[static_cast<size_t>(i)] /= total;
+        }
+    }
+    return w;
+}
+
+}  // namespace rsmb
+
 }  // namespace nova_fx

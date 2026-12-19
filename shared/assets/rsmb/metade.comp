@@ -1,0 +1,45 @@
+// RSMB, só no rascunho (o Draft do play, 0.1029.0): o cinza (cinza.comp), o binomial 1-4-6-4-1 dos dois eixos
+// (binomial.comp, fora do quadro sai e o resto é renormalizado) e a metade (reamostrar.comp) num passe só, direto da cor
+// RGBA8 para a imagem de meia resolução. É a mesma conta (o pixel x da metade é o binomial em 2x), sem as três imagens
+// float32 do quadro inteiro — no celular, o que pesa é a memória. Parado e no export, a cadeia de sempre (o Best).
+// Em coordenadas do After Effects (linha 0 = topo da camada), como o cinza.comp.
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D uCor;
+uniform ivec4 uRet;
+uniform bool uDePe;
+uniform ivec2 uTamCheio;     // o quadro inteiro (o uTam é o da metade)
+layout(r32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+float cinzaEm(ivec2 p) {
+    ivec2 q = uDePe ? ivec2(p.x, uRet.w - 1 - p.y) : p;
+    vec4 c = texelFetch(uCor, uRet.xy + q, 0);
+    vec3 pm = c.rgb * c.a;
+    return (pm.r * 0.3 + pm.g * 0.59 + pm.b * 0.11) * 255.0;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    // o centro no quadro inteiro: a posição que o reamostrar lê (largura de lá / de cá vezes x), arredondada
+    vec2 escala = vec2(uTamCheio) / vec2(uTam);
+    ivec2 c = min(ivec2(floor(escala * vec2(p) + 0.5)), uTamCheio - 1);
+    float soma = 0.0;
+    float pesoY = 0.0;
+    for (int ky = -2; ky <= 2; ky++) {
+        int y = c.y + ky;
+        if (y < 0 || y >= uTamCheio.y) continue;
+        float wy = (ky == 0) ? 0.375 : ((ky == 1 || ky == -1) ? 0.25 : 0.0625);
+        float linha = 0.0;
+        float pesoX = 0.0;
+        for (int kx = -2; kx <= 2; kx++) {
+            int x = c.x + kx;
+            if (x < 0 || x >= uTamCheio.x) continue;
+            float wx = (kx == 0) ? 0.375 : ((kx == 1 || kx == -1) ? 0.25 : 0.0625);
+            linha += wx * cinzaEm(ivec2(x, y));
+            pesoX += wx;
+        }
+        soma += wy * (linha / pesoX);
+        pesoY += wy;
+    }
+    imageStore(uSaida, p, vec4(soma / pesoY, 0.0, 0.0, 0.0));
+}
