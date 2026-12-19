@@ -1461,4 +1461,1528 @@ inline std::array<float, 8> PesosGauss(int raio) {
 
 }  // namespace rsmb
 
+// ============================================================================
+// glowae (Glow AE, 2nd-order Deriche IR_GaussianBlur coefficients & pad)
+// Mirrors Lpf5 / Lof5
+// ============================================================================
+namespace glowae {
+
+struct DericheCoefs {
+    float a0 = 0.0f;
+    float a1 = 0.0f;
+    float a2 = 0.0f;
+    float a3 = 0.0f;
+    float b1 = 0.0f;
+    float b2 = 0.0f;
+};
+
+inline DericheCoefs CalcDericheCoefs(float sigma) {
+    DericheCoefs c{};
+    if (sigma <= 0.0f) return c;
+    const double d = static_cast<double>(sigma);
+    const double w = 0.8448 / d;
+    const double e1 = std::exp(-1.26 / d);
+    const double e2 = std::exp(-2.52 / d);
+    const double cw = std::cos(w);
+    const double sw = std::sin(w);
+    const float db = static_cast<float>(1.0 - 2.0 * cw * e1 + e2);
+    const double t1 = ((1.0 - cw * e1) / static_cast<double>(db)) * 0.9629;
+    const double t2 = ((sw * e1) / static_cast<double>(db)) * 1.942;
+    const float norm = static_cast<float>(2.0 * (t2 + t1) - 0.9629);
+    const float k = 1.0f / norm;
+    c.a0 = 0.9629f * k;
+    const float c1 = 1.942f * k;
+    c.a1 = static_cast<float>((sw * static_cast<double>(c1) - cw * static_cast<double>(c.a0)) * e1);
+    c.b2 = static_cast<float>(e2);
+    c.b1 = static_cast<float>(-2.0 * e1 * cw);
+    c.a2 = c.a1 - c.b1 * c.a0;
+    c.a3 = -c.b2 * c.a0;
+    return c;
+}
+
+inline int CalcPad(float radiusScaled) {
+    if (radiusScaled <= 0.0f) return 0;
+    return static_cast<int>(std::ceil(static_cast<double>(radiusScaled))) + 2;
+}
+
+}  // namespace glowae
+
+// ============================================================================
+// sultraglow (Sapphire S_UltraGlow plan & AfterGlow math)
+// Mirrors PasseDoSUltraGlow (Lq09 / Ldb9 / Lcb9)
+// ============================================================================
+namespace sultraglow {
+
+struct AfterGlowPass {
+    float wx[3]{};
+    float wy[3]{};
+    float mul[3]{};
+};
+
+struct Plan {
+    float limiar[3]{};
+    float primaryX[3]{};
+    float primaryY[3]{};
+    float mulMain[3]{};
+    bool hasBias = false;
+    bool negBias = false;
+    float biasScale = 1.0f;
+    float biasOffset = 0.0f;
+    float biasWidth = 0.0f;
+    std::vector<AfterGlowPass> afterGlows;
+};
+
+inline Plan CalcPlan(
+    int baseW,
+    double pixelScale,
+    double brightness,
+    const double colorRgb[3],
+    double threshold,
+    const double addRgb[3],
+    double glowWidth,
+    double glowFalloff,
+    double glowBias,
+    double widthX,
+    double widthY,
+    const double widthRgb[3],
+    double afterGlowWidth,
+    const double afterGlowRgb[3],
+    double afterGlowStretchX,
+    double afterGlowStretchY,
+    double horizStreaks,
+    double vertStreaks) {
+    Plan p{};
+    const double ps = (pixelScale > 0.0) ? pixelScale : 1.0;
+    const double wCanvas = static_cast<double>(baseW);
+    const double wOrig8 = (wCanvas / ps) * 0.125;
+    const double wBuf8 = wCanvas * 0.125;
+
+    const double mainW = glowWidth * ps;
+    const double falloffDiv = std::pow(10.0, glowFalloff);
+
+    const double biasNorm = glowBias / 120.0;
+    const double bScale = std::min(std::abs(biasNorm) * 200.0 + 1.0, 300.0);
+    const double bOff = -(bScale - 1.0) * 0.02;
+    p.hasBias = (biasNorm != 0.0);
+    p.negBias = (biasNorm <= 0.0);
+    p.biasScale = static_cast<float>(bScale);
+    p.biasOffset = static_cast<float>(p.negBias ? (1.0 - bOff) : bOff);
+    p.biasWidth = static_cast<float>(std::abs(biasNorm) * 0.125 * wCanvas);
+
+    for (int i = 0; i < 3; ++i) {
+        p.limiar[i] = static_cast<float>(std::floor(addRgb[i] * 255.0 + 0.5) / 255.0 + threshold);
+        p.primaryX[i] = static_cast<float>((mainW * widthX * widthRgb[i]) / falloffDiv);
+        p.primaryY[i] = static_cast<float>((mainW * widthY * widthRgb[i]) / falloffDiv);
+        p.mulMain[i] = static_cast<float>(colorRgb[i] * brightness);
+    }
+
+    const double agNorm = (wOrig8 > 0.0) ? (afterGlowWidth / wOrig8) : 0.0;
+    const double halfBright = brightness * 0.5;
+    struct RawAg {
+        double weight;
+        double kx;
+        double ky;
+        double scale;
+        double amp;
+    };
+    const RawAg items[4] = {
+        {agNorm, 1.0 + afterGlowStretchX, 1.0 + afterGlowStretchY, 0.69,
+         halfBright * (1.4 + afterGlowStretchX + afterGlowStretchY)},
+        {0.5 * agNorm * agNorm, 1.0 + 2.0 * afterGlowStretchX, 1.0 + 2.0 * afterGlowStretchY, 3.0,
+         halfBright * (2.4 + 2.0 * afterGlowStretchX + 2.0 * afterGlowStretchY)},
+        {vertStreaks, 0.089, 3.182, 0.44, halfBright * 0.714},
+        {horizStreaks, 3.058, 0.09, 0.44, halfBright * 0.714},
+    };
+    for (const RawAg& it : items) {
+        if (it.weight == 0.0) continue;
+        AfterGlowPass ag{};
+        const double baseLen = it.scale * it.weight * wBuf8;
+        const float wx = static_cast<float>(baseLen * it.kx);
+        const float wy = static_cast<float>(baseLen * it.ky);
+        const float mulScale = static_cast<float>(it.amp * it.weight);
+        for (int c = 0; c < 3; ++c) {
+            ag.wx[c] = wx;
+            ag.wy[c] = wy;
+            ag.mul[c] = mulScale * static_cast<float>(afterGlowRgb[c]);
+        }
+        p.afterGlows.push_back(ag);
+    }
+    return p;
+}
+
+}  // namespace sultraglow
+
+// ============================================================================
+// tracery (DRAGOY Tracery grid run-length union-find, connections & tiling)
+// Mirrors DeteccaoDoTracery & BlocosDoTracery
+// ============================================================================
+namespace tracery {
+
+inline int PassoDaQualidade(int q) {
+    switch (q) {
+        case 1: return 2;
+        case 2: return 4;
+        case 3: return 8;
+        case 4: return 16;
+        case 5: return 32;
+        default: return 64;
+    }
+}
+
+inline int PontosDaGrade(int dim, int meio) {
+    if (dim < 1 || meio < 1) return 0;
+    return (dim - 1) / meio + 1;
+}
+
+inline int ProximoBit(const uint8_t* bytes, int rowByteOff, int x, int w, bool wanted) {
+    while (x < w) {
+        uint8_t b = bytes[rowByteOff + (x >> 3)];
+        if (!wanted) b = static_cast<uint8_t>(~b);
+        const unsigned int shifted = static_cast<unsigned int>(b) >> (x & 7);
+        if (shifted != 0u) {
+            const int tz = __builtin_ctz(shifted);
+            return std::min(w, x + tz);
+        }
+        x = (x & ~7) + 8;
+    }
+    return w;
+}
+
+inline std::vector<float> CaixasDaGrade(
+    const uint8_t* rgbaBytes,
+    int gradeW,
+    int gradeH,
+    int cw,
+    int ch,
+    int meio) {
+    std::vector<float> boxes;
+    if (!rgbaBytes || gradeW < 1 || gradeH < 1 || meio < 2 || (meio & 1) != 0) {
+        return boxes;
+    }
+    const int passoPx = meio / 2;
+    const int cols32 = (gradeW + 31) / 32;
+    const int rowStride = cols32 * 4;
+
+    struct Trechos {
+        std::vector<int> linha;
+        std::vector<int> a;
+        std::vector<int> b;
+        std::vector<int> pai;
+        int raiz(int x) {
+            int r = x;
+            while (pai[static_cast<size_t>(r)] != r) r = pai[static_cast<size_t>(r)];
+            int cur = x;
+            while (cur != r) {
+                int p = pai[static_cast<size_t>(cur)];
+                pai[static_cast<size_t>(cur)] = r;
+                cur = p;
+            }
+            return r;
+        }
+        void unir(int u, int v) {
+            const int ru = raiz(u);
+            const int rv = raiz(v);
+            if (ru != rv) pai[static_cast<size_t>(rv)] = ru;
+        }
+    } tr;
+
+    int prevRowStart = 0;
+    int prevRowEnd = 0;
+    for (int y = 0; y < gradeH; ++y) {
+        const int curRowStart = static_cast<int>(tr.a.size());
+        const int byteOff = y * rowStride;
+        int x = ProximoBit(rgbaBytes, byteOff, 0, gradeW, true);
+        int pIdx = prevRowStart;
+        while (x < gradeW) {
+            const int endTrue = ProximoBit(rgbaBytes, byteOff, x + 1, gradeW, false);
+            const int runEnd = endTrue - 1;
+            const int id = static_cast<int>(tr.a.size());
+            tr.linha.push_back(y);
+            tr.a.push_back(x);
+            tr.b.push_back(runEnd);
+            tr.pai.push_back(id);
+            while (pIdx < prevRowEnd && tr.b[static_cast<size_t>(pIdx)] < x - 1) {
+                ++pIdx;
+            }
+            for (int k = pIdx; k < prevRowEnd && tr.a[static_cast<size_t>(k)] <= runEnd + 1; ++k) {
+                tr.unir(id, k);
+            }
+            x = ProximoBit(rgbaBytes, byteOff, endTrue + 1, gradeW, true);
+        }
+        prevRowStart = curRowStart;
+        prevRowEnd = static_cast<int>(tr.a.size());
+    }
+
+    const int n = static_cast<int>(tr.a.size());
+    if (n == 0) return boxes;
+    std::vector<int> minX(static_cast<size_t>(n), INT32_MAX);
+    std::vector<int> maxX(static_cast<size_t>(n), -1);
+    std::vector<int> minY(static_cast<size_t>(n), INT32_MAX);
+    std::vector<int> maxY(static_cast<size_t>(n), -1);
+    constexpr int64_t kInf = INT64_MAX;
+    std::vector<int64_t> firstKey(static_cast<size_t>(n), kInf);
+
+    for (int i = 0; i < n; ++i) {
+        const int r = tr.raiz(i);
+        const size_t ri = static_cast<size_t>(r);
+        const size_t ii = static_cast<size_t>(i);
+        const int y = tr.linha[ii];
+        const int ra = tr.a[ii];
+        const int rb = tr.b[ii];
+        minX[ri] = std::min(minX[ri], ra);
+        maxX[ri] = std::max(maxX[ri], rb);
+        minY[ri] = std::min(minY[ri], y);
+        maxY[ri] = std::max(maxY[ri], y);
+        if ((y & 1) == 0) {
+            const int aligned = ra + (ra & 1);
+            if (aligned <= rb) {
+                const int64_t key = static_cast<int64_t>(y) * static_cast<int64_t>(gradeW) +
+                                    static_cast<int64_t>(aligned);
+                if (key < firstKey[ri]) firstKey[ri] = key;
+            }
+        }
+    }
+
+    std::vector<uint64_t> packed;
+    packed.reserve(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        if (tr.raiz(i) == i && firstKey[static_cast<size_t>(i)] != kInf) {
+            packed.push_back(
+                (static_cast<uint64_t>(firstKey[static_cast<size_t>(i)]) << 32) |
+                static_cast<uint32_t>(i));
+        }
+    }
+    if (packed.size() > 1) {
+        std::sort(packed.begin(), packed.end());
+    }
+    const int count = std::min(static_cast<int>(packed.size()), 512);
+    boxes.resize(static_cast<size_t>(count) * 4u);
+    const float fcw = static_cast<float>(cw);
+    const float fch = static_cast<float>(ch);
+    constexpr float kFolga = 0.005f;
+    for (int i = 0; i < count; ++i) {
+        const size_t idx = static_cast<size_t>(packed[static_cast<size_t>(i)] & 0xffffffffull);
+        const size_t o = static_cast<size_t>(i) * 4u;
+        boxes[o + 0] = std::max(0.0f, (static_cast<float>(minX[idx] * passoPx) + 0.5f) / fcw - kFolga);
+        boxes[o + 1] = std::max(0.0f, (static_cast<float>(minY[idx] * passoPx) + 0.5f) / fch - kFolga);
+        boxes[o + 2] = std::min(1.0f, (static_cast<float>(maxX[idx] * passoPx) + 0.5f) / fcw + kFolga);
+        boxes[o + 3] = std::min(1.0f, (static_cast<float>(maxY[idx] * passoPx) + 0.5f) / fch + kFolga);
+    }
+    return boxes;
+}
+
+inline std::vector<int32_t> Ligacoes(int tipo, const std::vector<float>& caixas, float cw, float ch) {
+    std::vector<int32_t> out;
+    const int n = std::min(static_cast<int>(caixas.size() / 4u), 512);
+    if (n <= 1) return out;
+    if (tipo == 0) {
+        const int lim = std::min(n - 1, 511);
+        for (int i = 0; i < lim; ++i) {
+            out.push_back(i);
+            out.push_back(i + 1);
+        }
+        if (n >= 3) {
+            out.push_back(lim);
+            out.push_back(0);
+        }
+    } else if (tipo == 1) {
+        for (int i = 1; i < n; ++i) {
+            out.push_back(0);
+            out.push_back(i);
+        }
+    } else if (tipo == 2) {
+        for (int i = 0; i < n; ++i) {
+            for (int j = i + 1; j < n; ++j) {
+                out.push_back(i);
+                out.push_back(j);
+            }
+        }
+    } else if (tipo == 3) {
+        const int m = std::min(n, 64);
+        std::vector<float> cx(static_cast<size_t>(m));
+        std::vector<float> cy(static_cast<size_t>(m));
+        for (int i = 0; i < m; ++i) {
+            const size_t o = static_cast<size_t>(i) * 4u;
+            cx[static_cast<size_t>(i)] = (caixas[o + 0] + caixas[o + 2]) * 0.5f * cw;
+            cy[static_cast<size_t>(i)] = (caixas[o + 1] + caixas[o + 3]) * 0.5f * ch;
+        }
+        std::vector<uint8_t> vis(static_cast<size_t>(m), 0u);
+        vis[0] = 1u;
+        for (int step = 1; step < m; ++step) {
+            int bestU = -1;
+            int bestV = -1;
+            float bestD = 1e10f;
+            for (int u = 0; u < m; ++u) {
+                if (!vis[static_cast<size_t>(u)]) continue;
+                for (int v = 0; v < m; ++v) {
+                    if (vis[static_cast<size_t>(v)] || u == v) continue;
+                    const float dx = cx[static_cast<size_t>(u)] - cx[static_cast<size_t>(v)];
+                    const float dy = cy[static_cast<size_t>(u)] - cy[static_cast<size_t>(v)];
+                    const float d = std::sqrt(dx * dx + dy * dy);
+                    if (d < bestD) {
+                        bestD = d;
+                        bestU = u;
+                        bestV = v;
+                    }
+                }
+            }
+            if (bestV >= 0) {
+                vis[static_cast<size_t>(bestV)] = 1u;
+                out.push_back(bestU);
+                out.push_back(bestV);
+            }
+        }
+    }
+    return out;
+}
+
+struct TraceryMedidas {
+    bool caixas = false;
+    bool texto = false;
+    float escalaDoTexto = 7.0f;
+    float alturaDoTexto = -0.032f;
+    float espessuraDaBorda = 2.0f;
+    bool marcadores = false;
+    float tamanhoDoMarcador = 5.0f;
+    float tracoDoMarcador = 1.0f;
+    bool linhas = false;
+    float espessuraDaLinha = 1.0f;
+    float curvatura = 0.5f;
+    bool setas = false;
+    float tamanhoDaSeta = 15.0f;
+    float anguloDaSeta = 0.5f;
+    float posicaoDaSeta = 0.5f;
+};
+
+struct TraceryListas {
+    int nx = 1;
+    int ny = 1;
+    int lado = 32;
+    std::vector<uint32_t> cabecalho;
+    std::vector<uint32_t> indices;
+};
+
+inline TraceryListas CalcBlocos(
+    const std::vector<float>& caixas,
+    const std::vector<int32_t>& ligacoes,
+    int cw,
+    int ch,
+    const TraceryMedidas& m) {
+    constexpr int kLado = 32;
+    constexpr int kMaxIndices = 0x400000;
+    const int nBoxes = std::min(static_cast<int>(caixas.size() / 4u), 512);
+    const int nLigs = static_cast<int>(ligacoes.size() / 2u);
+    const int nx = std::max(1, (cw + kLado - 1) / kLado);
+    const int ny = std::max(1, (ch + kLado - 1) / kLado);
+    const int nBlocos = nx * ny;
+
+    auto umBloco = [&]() -> TraceryListas {
+        TraceryListas out;
+        out.nx = 1;
+        out.ny = 1;
+        out.lado = std::max(cw, ch);
+        out.cabecalho = {0u, static_cast<uint32_t>(nBoxes), static_cast<uint32_t>(nBoxes), static_cast<uint32_t>(nLigs)};
+        out.indices.reserve(static_cast<size_t>(nBoxes + nLigs));
+        for (int i = 0; i < nBoxes; ++i) out.indices.push_back(static_cast<uint32_t>(i));
+        for (int i = 0; i < nLigs; ++i) out.indices.push_back(static_cast<uint32_t>(i));
+        return out;
+    };
+
+    if (nBoxes == 0 && nLigs == 0) {
+        TraceryListas empty;
+        empty.nx = nx;
+        empty.ny = ny;
+        empty.lado = kLado;
+        empty.cabecalho.assign(static_cast<size_t>(nBlocos) * 4u, 0u);
+        return empty;
+    }
+
+    std::vector<std::vector<int>> blocoBoxes(static_cast<size_t>(nBlocos));
+    std::vector<std::vector<int>> blocoLigs(static_cast<size_t>(nBlocos));
+    std::vector<int> stamp(static_cast<size_t>(nBlocos), -1);
+
+    const double dcw = static_cast<double>(cw);
+    const double dch = static_cast<double>(ch);
+    double boxPadL = 0.0, boxPadT = 0.0, boxPadR = 0.0, boxPadB = 0.0;
+    if (m.caixas) {
+        const double b = std::abs(static_cast<double>(m.espessuraDaBorda)) + 0.5;
+        boxPadL = std::max(boxPadL, b);
+        boxPadT = std::max(boxPadT, b);
+        boxPadR = std::max(boxPadR, b);
+        boxPadB = std::max(boxPadB, b);
+    }
+    if (m.marcadores) {
+        const double mr = std::abs(static_cast<double>(m.tamanhoDoMarcador)) * 2.0 +
+                          std::abs(static_cast<double>(m.tracoDoMarcador)) + 0.5;
+        boxPadL = std::max(boxPadL, mr);
+        boxPadT = std::max(boxPadT, mr);
+        boxPadR = std::max(boxPadR, mr);
+        boxPadB = std::max(boxPadB, mr);
+    }
+    if (m.texto) {
+        const double ts = static_cast<double>(m.escalaDoTexto);
+        const double gw = 4.0 * 0.65 * ts;
+        const double gh = ts;
+        const double top = -static_cast<double>(m.alturaDoTexto) * dch;
+        boxPadR = std::max(boxPadR, gw + 4.0);
+        boxPadT = std::max(boxPadT, std::max(0.0, top) + gh + 4.0);
+        boxPadB = std::max(boxPadB, std::max(0.0, -top) + gh + 4.0);
+    }
+
+    int totalEntries = 0;
+    auto markRange = [&](int gx0, int gy0, int gx1, int gy1, int id, bool isLine, int stampTag) {
+        for (int by = gy0; by <= gy1; ++by) {
+            for (int bx = gx0; bx <= gx1; ++bx) {
+                const size_t bi = static_cast<size_t>(by * nx + bx);
+                if (stamp[bi] == stampTag) continue;
+                stamp[bi] = stampTag;
+                if (isLine) blocoLigs[bi].push_back(id);
+                else blocoBoxes[bi].push_back(id);
+                ++totalEntries;
+            }
+        }
+    };
+
+    for (int i = 0; i < nBoxes; ++i) {
+        const size_t o = static_cast<size_t>(i) * 4u;
+        const double x0 = static_cast<double>(caixas[o + 0]) * dcw - boxPadL;
+        const double y0 = static_cast<double>(caixas[o + 1]) * dch - boxPadT;
+        const double x1 = static_cast<double>(caixas[o + 2]) * dcw + boxPadR;
+        const double y1 = static_cast<double>(caixas[o + 3]) * dch + boxPadB;
+        const int gx0 = ClampI(static_cast<int>(std::floor((x0 - 2.0) / kLado)), 0, nx - 1);
+        const int gy0 = ClampI(static_cast<int>(std::floor((y0 - 2.0) / kLado)), 0, ny - 1);
+        const int gx1 = ClampI(static_cast<int>(std::floor((x1 + 2.0) / kLado)), 0, nx - 1);
+        const int gy1 = ClampI(static_cast<int>(std::floor((y1 + 2.0) / kLado)), 0, ny - 1);
+        markRange(gx0, gy0, gx1, gy1, i, false, i);
+        if (totalEntries > kMaxIndices) return umBloco();
+    }
+
+    if (m.linhas && nLigs > 0) {
+        const double padL = std::abs(static_cast<double>(m.espessuraDaLinha)) + 0.5;
+        const double arrowPad = m.setas ? (std::abs(static_cast<double>(m.tamanhoDaSeta)) + padL + 4.0) : 0.0;
+        for (int i = 0; i < nLigs; ++i) {
+            const int aIdx = ligacoes[static_cast<size_t>(i * 2)];
+            const int bIdx = ligacoes[static_cast<size_t>(i * 2 + 1)];
+            if (aIdx < 0 || aIdx >= nBoxes || bIdx < 0 || bIdx >= nBoxes) continue;
+            const size_t ao = static_cast<size_t>(aIdx) * 4u;
+            const size_t bo = static_cast<size_t>(bIdx) * 4u;
+            const double ax = (static_cast<double>(caixas[ao + 0]) + static_cast<double>(caixas[ao + 2])) * 0.5 * dcw;
+            const double ay = (static_cast<double>(caixas[ao + 1]) + static_cast<double>(caixas[ao + 3])) * 0.5 * dch;
+            const double bx = (static_cast<double>(caixas[bo + 0]) + static_cast<double>(caixas[bo + 2])) * 0.5 * dcw;
+            const double by = (static_cast<double>(caixas[bo + 1]) + static_cast<double>(caixas[bo + 3])) * 0.5 * dch;
+            const double dx = bx - ax;
+            const double dy = by - ay;
+            const double len = std::sqrt(dx * dx + dy * dy);
+            if (!(len >= 0.0)) continue;
+            double offX = 0.0, offY = 0.0;
+            if (len > 1e-6) {
+                const double scale = (m.curvatura == 0.0f) ? 0.5 : static_cast<double>(m.curvatura);
+                offX = (-dy / len) * (len * 0.5 * scale);
+                offY = (dx / len) * (len * 0.5 * scale);
+            }
+            const double cx = (ax + bx) * 0.5 + offX;
+            const double cy = (ay + by) * 0.5 + offY;
+            if (!std::isfinite(ax) || !std::isfinite(ay) || !std::isfinite(cx) ||
+                !std::isfinite(cy) || !std::isfinite(bx) || !std::isfinite(by)) {
+                continue;
+            }
+            const double l1 = std::hypot(cx - ax, cy - ay);
+            const double l2 = std::hypot(bx - cx, by - cy);
+            const int segs = ClampI(static_cast<int>(std::ceil((l1 + l2) / 32.0)), 1, 256);
+            const double d2x = ax - 2.0 * cx + bx;
+            const double d2y = ay - 2.0 * cy + by;
+            const double segErr = std::hypot(d2x, d2y) / (4.0 * static_cast<double>(segs * segs));
+            const double rSeg = padL + segErr;
+            const int tagBase = 512 + i;
+            double px = ax, py = ay;
+            for (int s = 1; s <= segs; ++s) {
+                const double t = static_cast<double>(s) / static_cast<double>(segs);
+                const double u = 1.0 - t;
+                const double qx = u * u * ax + 2.0 * u * t * cx + t * t * bx;
+                const double qy = u * u * ay + 2.0 * u * t * cy + t * t * by;
+                const double sx0 = std::min(px, qx) - rSeg;
+                const double sy0 = std::min(py, qy) - rSeg;
+                const double sx1 = std::max(px, qx) + rSeg;
+                const double sy1 = std::max(py, qy) + rSeg;
+                const int gx0 = ClampI(static_cast<int>(std::floor((sx0 - 2.0) / kLado)), 0, nx - 1);
+                const int gy0 = ClampI(static_cast<int>(std::floor((sy0 - 2.0) / kLado)), 0, ny - 1);
+                const int gx1 = ClampI(static_cast<int>(std::floor((sx1 + 2.0) / kLado)), 0, nx - 1);
+                const int gy1 = ClampI(static_cast<int>(std::floor((sy1 + 2.0) / kLado)), 0, ny - 1);
+                markRange(gx0, gy0, gx1, gy1, i, true, tagBase);
+                if (totalEntries > kMaxIndices) return umBloco();
+                px = qx;
+                py = qy;
+            }
+            if (m.setas) {
+                const double t = ClampD(static_cast<double>(m.posicaoDaSeta), 0.0, 1.0);
+                const double u = 1.0 - t;
+                const double qx = u * u * ax + 2.0 * u * t * cx + t * t * bx;
+                const double qy = u * u * ay + 2.0 * u * t * cy + t * t * by;
+                const int gx0 = ClampI(static_cast<int>(std::floor((qx - arrowPad) / kLado)), 0, nx - 1);
+                const int gy0 = ClampI(static_cast<int>(std::floor((qy - arrowPad) / kLado)), 0, ny - 1);
+                const int gx1 = ClampI(static_cast<int>(std::floor((qx + arrowPad) / kLado)), 0, nx - 1);
+                const int gy1 = ClampI(static_cast<int>(std::floor((qy + arrowPad) / kLado)), 0, ny - 1);
+                markRange(gx0, gy0, gx1, gy1, i, true, tagBase);
+                if (totalEntries > kMaxIndices) return umBloco();
+            }
+        }
+    }
+
+    TraceryListas out;
+    out.nx = nx;
+    out.ny = ny;
+    out.lado = kLado;
+    out.cabecalho.resize(static_cast<size_t>(nBlocos) * 4u);
+    out.indices.reserve(static_cast<size_t>(totalEntries));
+    for (int bi = 0; bi < nBlocos; ++bi) {
+        const size_t sbi = static_cast<size_t>(bi);
+        const size_t ho = sbi * 4u;
+        out.cabecalho[ho + 0] = static_cast<uint32_t>(out.indices.size());
+        out.cabecalho[ho + 1] = static_cast<uint32_t>(blocoBoxes[sbi].size());
+        for (int idx : blocoBoxes[sbi]) out.indices.push_back(static_cast<uint32_t>(idx));
+        out.cabecalho[ho + 2] = static_cast<uint32_t>(out.indices.size());
+        out.cabecalho[ho + 3] = static_cast<uint32_t>(blocoLigs[sbi].size());
+        for (int idx : blocoLigs[sbi]) out.indices.push_back(static_cast<uint32_t>(idx));
+    }
+    return out;
+}
+
+}  // namespace tracery
+
+// ============================================================================
+// curvetracer (Satori Curve Tracer CPU vision + Catmull-Rom + ribbon strips)
+// Mirrors OpenCvDoCurveTracer, CurvasDoCurveTracer, DesenhoDoCurveTracer
+// ============================================================================
+namespace curvetracer {
+
+struct Parametros {
+    double imageSmoothing = 6.0;
+    double lowLimit = 150.0;
+    double highLimit = 500.0;
+    double width = 2.5;
+    double minimumLength = 0.0;
+    double smoothing = 10.0;
+    double additionalSmoothing = 0.0;
+    double detail = 100.0;
+    int lineStyle = 1;
+    double lineStyleLength = 2.0;
+    double lineStylePhase = 0.0;
+    double lineEndingLength = 50.0;
+    double lineEndingWidth = 0.0;
+    int mainColor[3]{141, 144, 152};
+    double mainOpacity = 100.0;
+    double sourceColorMix = 0.0;
+    double lightingCoverage = 60.0;
+    double lightingWidthScale = 100.0;
+    double lightingAngle = 0.0;
+    int lightingColor[3]{205, 168, 30};
+    double lightingOpacity = 100.0;
+    double sketchingSteps = 0.0;
+    double sketchSmoothing = 1.0;
+    int sketchColor[3]{77, 77, 77};
+    double sketchOpacity = 100.0;
+    double sketchSourceColorMix = 0.0;
+    double skipFrames = 0.0;
+    double haloMain = 0.0;
+    double haloHighlightBias = 0.0;
+    double haloSize = 8.0;
+    bool compositeOnOriginal = false;
+    int blending = 1;
+};
+
+struct Entrada {
+    double imageSmoothing = 6.0;
+    double lowLimit = 150.0;
+    double highLimit = 500.0;
+    double minimumLength = 0.0;
+    double smoothing = 10.0;
+    double additionalSmoothing = 0.0;
+    double detail = 100.0;
+    double sketchingSteps = 0.0;
+    double sketchSmoothing = 1.0;
+};
+
+inline int Fixo(double d) {
+    return static_cast<int>(std::llround(d * 65536.0));
+}
+
+inline double Inteiro(double d) {
+    return static_cast<double>(Fixo(d) >> 16);
+}
+
+inline Entrada MakeEntrada(const Parametros& p) {
+    Entrada e;
+    e.imageSmoothing = Inteiro(p.imageSmoothing);
+    e.lowLimit = Inteiro(p.lowLimit);
+    e.highLimit = Inteiro(p.highLimit);
+    e.minimumLength = Inteiro(p.minimumLength);
+    e.smoothing = Inteiro(p.smoothing);
+    e.additionalSmoothing = Inteiro(p.additionalSmoothing);
+    e.detail = p.detail;
+    const int fx = Fixo(p.sketchingSteps) + 32768;
+    e.sketchingSteps = static_cast<double>(fx >> 16);
+    e.sketchSmoothing = Inteiro(p.sketchSmoothing);
+    return e;
+}
+
+inline std::vector<int> NucleoGaussiano(int k) {
+    if (k <= 1) return {256};
+    if (k == 3) return {64, 128, 64};
+    if (k == 5) return {16, 64, 96, 64, 16};
+    if (k == 7) return {8, 28, 56, 72, 56, 28, 8};
+    if (k == 9) return {4, 13, 30, 51, 60, 51, 30, 13, 4};
+    const double sigma = static_cast<double>(k) * 0.15 + 0.35;
+    const double scale = -0.125 / (sigma * sigma);
+    const int half = (k - 1) / 2;
+    std::vector<double> halfW(static_cast<size_t>(half));
+    double halfSum = 0.0;
+    int offset = -(k - 1);
+    for (int i = 0; i < half; ++i) {
+        const double val = std::exp(static_cast<double>(offset * offset) * scale);
+        halfW[static_cast<size_t>(i)] = val;
+        halfSum += val;
+        offset += 2;
+    }
+    const double invSum = 1.0 / (2.0 * halfSum + 1.0);
+    std::vector<int> out(static_cast<size_t>(k));
+    int acc = 0;
+    for (int i = 0; i < half; ++i) {
+        const int iw = static_cast<int>(std::rint(halfW[static_cast<size_t>(i)] * invSum * 256.0));
+        out[static_cast<size_t>(i)] = iw;
+        out[static_cast<size_t>((k - 1) - i)] = iw;
+        acc += iw;
+    }
+    out[static_cast<size_t>(half)] = 256 - (acc * 2);
+    return out;
+}
+
+inline void EixoResize(int srcLen, int dstLen, std::vector<int>& idx, std::vector<int>& alpha) {
+    idx.resize(static_cast<size_t>(dstLen));
+    alpha.resize(static_cast<size_t>(dstLen));
+    const double ratio = static_cast<double>(dstLen) / static_cast<double>(srcLen);
+    const float invRatio = static_cast<float>(1.0 / ratio);
+    for (int i = 0; i < dstLen; ++i) {
+        const double fx = static_cast<double>((static_cast<float>(i) + 0.5f) * invRatio - 0.5f);
+        int fl = static_cast<int>(std::floor(fx));
+        double frac = static_cast<double>(static_cast<float>(fx - static_cast<double>(fl)));
+        if (fl < 0) {
+            fl = 0;
+            frac = 0.0;
+        }
+        if (fl >= srcLen - 1) {
+            fl = srcLen - 1;
+            frac = 0.0;
+        }
+        idx[static_cast<size_t>(i)] = fl;
+        alpha[static_cast<size_t>(i)] = static_cast<int>(std::rint(frac * 1024.0)) * 4;
+    }
+}
+
+inline std::vector<uint8_t> Reduzir(const uint8_t* src, int srcW, int srcH, int dstW, int dstH) {
+    if (srcW == dstW * 2 && srcH == dstH * 2) {
+        std::vector<uint8_t> out(static_cast<size_t>(dstW) * static_cast<size_t>(dstH));
+        for (int y = 0; y < dstH; ++y) {
+            const int sy = (y * 2) * srcW;
+            for (int x = 0; x < dstW; ++x) {
+                const int i = sy + x * 2;
+                const int sum = static_cast<int>(src[i]) + static_cast<int>(src[i + 1]) +
+                                static_cast<int>(src[i + srcW]) + static_cast<int>(src[i + srcW + 1]);
+                out[static_cast<size_t>(y * dstW + x)] = static_cast<uint8_t>((sum + 2) >> 2);
+            }
+        }
+        return out;
+    }
+    std::vector<int> xIdx, xAlp, yIdx, yAlp;
+    EixoResize(srcW, dstW, xIdx, xAlp);
+    EixoResize(srcH, dstH, yIdx, yAlp);
+    std::vector<uint8_t> out(static_cast<size_t>(dstW) * static_cast<size_t>(dstH));
+    std::vector<int> row0(static_cast<size_t>(dstW));
+    std::vector<int> row1(static_cast<size_t>(dstW));
+    auto horiz = [&](int rowY, std::vector<int>& dstRow) {
+        const int base = ClampI(rowY, 0, srcH - 1) * srcW;
+        for (int x = 0; x < dstW; ++x) {
+            const int ix = xIdx[static_cast<size_t>(x)];
+            const int ax = xAlp[static_cast<size_t>(x)];
+            const int a0 = static_cast<int>(src[base + ix]);
+            const int a1 = static_cast<int>(src[base + std::min(ix + 1, srcW - 1)]);
+            dstRow[static_cast<size_t>(x)] = a0 * (2048 - ax) + a1 * ax;
+        }
+    };
+    for (int y = 0; y < dstH; ++y) {
+        const int iy = yIdx[static_cast<size_t>(y)];
+        horiz(iy, row0);
+        horiz(std::min(iy + 1, srcH - 1), row1);
+        const int ay = yAlp[static_cast<size_t>(y)];
+        const int ay0 = 2048 - ay;
+        for (int x = 0; x < dstW; ++x) {
+            const int v = (row0[static_cast<size_t>(x)] * ay0 + row1[static_cast<size_t>(x)] * ay + 0x200000) >> 22;
+            out[static_cast<size_t>(y * dstW + x)] = static_cast<uint8_t>(ClampI(v, 0, 255));
+        }
+    }
+    return out;
+}
+
+inline std::vector<uint8_t> SuavizarEReduzir(
+    const uint8_t* src, int srcW, int srcH, int k, int dstW, int dstH) {
+    if (k <= 1) return Reduzir(src, srcW, srcH, dstW, dstH);
+    const std::vector<int> kernel = NucleoGaussiano(k);
+    const int half = k / 2;
+    std::vector<int> activeCols;
+    std::vector<int> activeRows;
+    if (srcW == dstW * 2 && srcH == dstH * 2) {
+        activeCols.resize(static_cast<size_t>(srcW));
+        for (int i = 0; i < srcW; ++i) activeCols[static_cast<size_t>(i)] = i;
+        activeRows.resize(static_cast<size_t>(srcH));
+        for (int i = 0; i < srcH; ++i) activeRows[static_cast<size_t>(i)] = i;
+    } else {
+        std::vector<int> ix, ax, iy, ay;
+        EixoResize(srcW, dstW, ix, ax);
+        EixoResize(srcH, dstH, iy, ay);
+        std::vector<uint8_t> usedC(static_cast<size_t>(srcW), 0u);
+        for (int v : ix) {
+            usedC[static_cast<size_t>(v)] = 1u;
+            usedC[static_cast<size_t>(std::min(v + 1, srcW - 1))] = 1u;
+        }
+        for (int c = 0; c < srcW; ++c) {
+            if (usedC[static_cast<size_t>(c)]) activeCols.push_back(c);
+        }
+        std::vector<uint8_t> usedR(static_cast<size_t>(srcH), 0u);
+        for (int v : iy) {
+            usedR[static_cast<size_t>(v)] = 1u;
+            usedR[static_cast<size_t>(std::min(v + 1, srcH - 1))] = 1u;
+        }
+        for (int r = 0; r < srcH; ++r) {
+            if (usedR[static_cast<size_t>(r)]) activeRows.push_back(r);
+        }
+    }
+
+    std::vector<uint8_t> rowNeeded(static_cast<size_t>(srcH), 0u);
+    for (int ar : activeRows) {
+        for (int dy = -half; dy <= half; ++dy) {
+            rowNeeded[static_cast<size_t>(ClampI(ar + dy, 0, srcH - 1))] = 1u;
+        }
+    }
+    std::vector<int> hBuf(static_cast<size_t>(srcW) * static_cast<size_t>(srcH), 0);
+    std::vector<int> rowPad(static_cast<size_t>(srcW + half * 2));
+    for (int y = 0; y < srcH; ++y) {
+        if (!rowNeeded[static_cast<size_t>(y)]) continue;
+        const int base = y * srcW;
+        for (size_t i = 0; i < rowPad.size(); ++i) {
+            const int sx = ClampI(static_cast<int>(i) - half, 0, srcW - 1);
+            rowPad[i] = static_cast<int>(src[base + sx]);
+        }
+        for (int x : activeCols) {
+            int acc = 0;
+            for (int t = 0; t < k; ++t) {
+                acc += kernel[static_cast<size_t>(t)] * rowPad[static_cast<size_t>(x + t)];
+            }
+            hBuf[static_cast<size_t>(base + x)] = acc;
+        }
+    }
+    std::vector<uint8_t> blurred(static_cast<size_t>(srcW) * static_cast<size_t>(srcH), 0u);
+    for (int y : activeRows) {
+        const int base = y * srcW;
+        for (int x : activeCols) {
+            int acc = 0;
+            for (int t = 0; t < k; ++t) {
+                const int sy = ClampI(y + t - half, 0, srcH - 1);
+                acc += kernel[static_cast<size_t>(t)] * hBuf[static_cast<size_t>(sy * srcW + x)];
+            }
+            const int val = (acc + 32768) >> 16;
+            blurred[static_cast<size_t>(base + x)] = static_cast<uint8_t>(ClampI(val, 0, 255));
+        }
+    }
+    return Reduzir(blurred.data(), srcW, srcH, dstW, dstH);
+}
+
+inline std::vector<uint8_t> Canny(const uint8_t* img, int w, int h, double lowTh, double highTh) {
+    static constexpr int kW[5] = {1, 4, 6, 4, 1};
+    static constexpr int kD[5] = {-1, -2, 0, 2, 1};
+    double lo = lowTh, hi = highTh;
+    if (lo > hi) std::swap(lo, hi);
+    const int iLo = static_cast<int>(std::floor(lo));
+    const int iHi = static_cast<int>(std::floor(hi));
+
+    const size_t npx = static_cast<size_t>(w) * static_cast<size_t>(h);
+    std::vector<int> hx(npx), hy(npx), gx(npx), gy(npx);
+    auto px = [&](int x, int y) -> int {
+        const int cy = ClampI(y, 0, h - 1);
+        const int cx = ClampI(x, 0, w - 1);
+        return static_cast<int>(img[cy * w + cx]);
+    };
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            int sx = 0, sy = 0;
+            for (int i = 0; i < 5; ++i) {
+                const int v = px(x + i - 2, y);
+                sx += kD[i] * v;
+                sy += kW[i] * v;
+            }
+            hx[static_cast<size_t>(y * w + x)] = sx;
+            hy[static_cast<size_t>(y * w + x)] = sy;
+        }
+    }
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            int sx = 0, sy = 0;
+            for (int i = 0; i < 5; ++i) {
+                const int cy = ClampI(y + i - 2, 0, h - 1);
+                const size_t idx = static_cast<size_t>(cy * w + x);
+                sx += kW[i] * hx[idx];
+                sy += kD[i] * hy[idx];
+            }
+            const size_t outIdx = static_cast<size_t>(y * w + x);
+            gx[outIdx] = ClampI(sx, -32768, 32767);
+            gy[outIdx] = ClampI(sy, -32768, 32767);
+        }
+    }
+
+    const int mw = w + 2;
+    const int mh = h + 2;
+    std::vector<uint8_t> map(static_cast<size_t>(mw) * static_cast<size_t>(mh), 0u);
+    std::fill(map.begin(), map.begin() + mw, static_cast<uint8_t>(1u));
+    std::fill(map.begin() + (h + 1) * mw, map.end(), static_cast<uint8_t>(1u));
+    std::vector<int> buf0(static_cast<size_t>(mw), 0);
+    std::vector<int> buf1(static_cast<size_t>(mw), 0);
+    std::vector<int> buf2(static_cast<size_t>(mw), 0);
+    std::vector<int> stack;
+    stack.reserve(std::max<size_t>(1024u, npx / 10u));
+
+    auto push = [&](int idx) {
+        map[static_cast<size_t>(idx)] = 2u;
+        stack.push_back(idx);
+    };
+
+    int* rPrev = buf0.data();
+    int* rCurr = buf1.data();
+    int* rNext = buf2.data();
+    for (int y = 0; y <= h; ++y) {
+        int* fillRow = (y > 0) ? rNext : rCurr;
+        if (y < h) {
+            fillRow[0] = 0;
+            fillRow[w + 1] = 0;
+            for (int x = 0; x < w; ++x) {
+                const size_t p = static_cast<size_t>(y * w + x);
+                fillRow[x + 1] = std::abs(gx[p]) + std::abs(gy[p]);
+            }
+        } else {
+            std::fill(fillRow, fillRow + mw, 0);
+        }
+        if (y > 0) {
+            const int rowOff = y * mw;
+            map[static_cast<size_t>(rowOff)] = 1u;
+            map[static_cast<size_t>(rowOff + 1 + w)] = 1u;
+            const int srcBase = (y - 1) * w;
+            int prevFlag = 0;
+            for (int x = 0; x < w; ++x) {
+                const int m = rCurr[x + 1];
+                int setEdge = 0;
+                if (m > iLo) {
+                    const int dx = gx[static_cast<size_t>(srcBase + x)];
+                    const int dy = gy[static_cast<size_t>(srcBase + x)];
+                    const int adx = std::abs(dx);
+                    const int ady = std::abs(dy) << 15;
+                    const int tg22x = adx * 13573;
+                    if (ady < tg22x) {
+                        if (m > rCurr[x] && m >= rCurr[x + 2]) setEdge = 1;
+                    } else {
+                        const int tg67x = tg22x + ((adx + adx) << 15);
+                        if (ady > tg67x) {
+                            if (m > rPrev[x + 1] && m >= rNext[x + 1]) setEdge = 1;
+                        } else {
+                            const int s = ((dx ^ dy) < 0) ? -1 : 1;
+                            if (m > rPrev[(x + 1) - s] && m > rNext[(x + 1) + s]) setEdge = 1;
+                        }
+                    }
+                    if (setEdge) {
+                        const int dstIdx = rowOff + 1 + x;
+                        if (m > iHi && prevFlag == 0 && map[static_cast<size_t>(dstIdx - mw)] != 2u) {
+                            push(dstIdx);
+                            prevFlag = 1;
+                        } else {
+                            map[static_cast<size_t>(dstIdx)] = 0u;
+                        }
+                    }
+                }
+                if (!setEdge) {
+                    map[static_cast<size_t>(rowOff + 1 + x)] = 1u;
+                    prevFlag = 0;
+                }
+            }
+        }
+        std::swap(rPrev, rCurr);
+        std::swap(rCurr, rNext);
+    }
+
+    const int dirs[8] = {-1, 1, -mw - 1, -mw, -mw + 1, mw - 1, mw, mw + 1};
+    while (!stack.empty()) {
+        const int idx = stack.back();
+        stack.pop_back();
+        for (int d : dirs) {
+            const int ni = idx + d;
+            if (map[static_cast<size_t>(ni)] == 0u) {
+                push(ni);
+            }
+        }
+    }
+
+    std::vector<uint8_t> out(npx, 0u);
+    for (int y = 0; y < h; ++y) {
+        const int sr = (y + 1) * mw + 1;
+        for (int x = 0; x < w; ++x) {
+            const int val = static_cast<int>(map[static_cast<size_t>(sr + x)]) >> 1;
+            out[static_cast<size_t>(y * w + x)] = static_cast<uint8_t>(val ? 255 : 0);
+        }
+    }
+    return out;
+}
+
+inline std::vector<std::vector<int>> Contornos(const uint8_t* edges, int w, int h) {
+    std::vector<std::vector<int>> result;
+    if (!edges || w <= 0 || h <= 0) return result;
+
+    std::vector<int> xs, ys, link, nextEdge;
+    xs.reserve(1024); ys.reserve(1024); link.reserve(1024); nextEdge.reserve(1024);
+    auto novo = [&](int x, int y) -> int {
+        const int id = static_cast<int>(xs.size());
+        xs.push_back(x);
+        ys.push_back(y);
+        link.push_back(-1);
+        nextEdge.push_back(-1);
+        return id;
+    };
+    auto aceso = [&](int y, int x) -> bool {
+        return edges[y * w + x] != 0u;
+    };
+
+    std::vector<int> heads1, heads2;
+    const int c0 = novo(0, 0);
+    int prevRight = c0;
+    {
+        int x = 0;
+        while (x < w) {
+            while (x < w && !aceso(0, x)) ++x;
+            if (x == w) break;
+            const int left = novo(x, 0);
+            link[static_cast<size_t>(prevRight)] = left;
+            while (x < w && aceso(0, x)) ++x;
+            const int right = novo(x - 1, 0);
+            link[static_cast<size_t>(left)] = right;
+            nextEdge[static_cast<size_t>(left)] = right;
+            heads1.push_back(left);
+            prevRight = right;
+        }
+    }
+    int prevStart = link[static_cast<size_t>(c0)];
+    int prevNodes = static_cast<int>(xs.size()) - 1;
+    link[static_cast<size_t>(prevRight)] = -1;
+
+    for (int y = 1; y < h; ++y) {
+        const int beforeN = static_cast<int>(xs.size());
+        int tail = prevRight;
+        int x = 0;
+        while (x < w) {
+            while (x < w && !aceso(y, x)) ++x;
+            if (x == w) break;
+            const int left = novo(x, y);
+            link[static_cast<size_t>(tail)] = left;
+            while (x < w && aceso(y, x)) ++x;
+            const int right = novo(x - 1, y);
+            link[static_cast<size_t>(left)] = right;
+            tail = right;
+        }
+        const int curStart = link[static_cast<size_t>(prevRight)];
+        const int curNodes = static_cast<int>(xs.size()) - beforeN;
+        link[static_cast<size_t>(tail)] = -1;
+
+        int upLeft = prevStart;
+        int downLeft = curStart;
+        int lastHead = -1;
+        int iUp = 0;
+        int iDown = 0;
+        int state = 0;
+        const int upRuns = prevNodes >> 1;
+        const int downRuns = curNodes >> 1;
+
+        while (iUp < upRuns && iDown < downRuns) {
+            if (state == 0) {
+                if (xs[static_cast<size_t>(link[static_cast<size_t>(upLeft)])] <
+                    xs[static_cast<size_t>(link[static_cast<size_t>(downLeft)])]) {
+                    if (xs[static_cast<size_t>(link[static_cast<size_t>(upLeft)])] >=
+                        xs[static_cast<size_t>(downLeft)] - 1) {
+                        nextEdge[static_cast<size_t>(downLeft)] = upLeft;
+                        lastHead = link[static_cast<size_t>(upLeft)];
+                        state = 1;
+                    } else {
+                        nextEdge[static_cast<size_t>(link[static_cast<size_t>(upLeft)])] = upLeft;
+                    }
+                    ++iUp;
+                    upLeft = link[static_cast<size_t>(link[static_cast<size_t>(upLeft)])];
+                } else {
+                    if (xs[static_cast<size_t>(upLeft)] <=
+                        xs[static_cast<size_t>(link[static_cast<size_t>(downLeft)])] + 1) {
+                        nextEdge[static_cast<size_t>(downLeft)] = upLeft;
+                        lastHead = link[static_cast<size_t>(downLeft)];
+                        state = 2;
+                    } else {
+                        nextEdge[static_cast<size_t>(downLeft)] = link[static_cast<size_t>(downLeft)];
+                        heads1.push_back(downLeft);
+                    }
+                    ++iDown;
+                    downLeft = link[static_cast<size_t>(link[static_cast<size_t>(downLeft)])];
+                }
+            } else if (state == 1) {
+                if (xs[static_cast<size_t>(upLeft)] >
+                    xs[static_cast<size_t>(link[static_cast<size_t>(downLeft)])] + 1) {
+                    nextEdge[static_cast<size_t>(lastHead)] = link[static_cast<size_t>(downLeft)];
+                    lastHead = link[static_cast<size_t>(downLeft)];
+                    ++iDown;
+                    downLeft = link[static_cast<size_t>(link[static_cast<size_t>(downLeft)])];
+                } else {
+                    nextEdge[static_cast<size_t>(lastHead)] = upLeft;
+                    if (xs[static_cast<size_t>(link[static_cast<size_t>(upLeft)])] <
+                        xs[static_cast<size_t>(link[static_cast<size_t>(downLeft)])]) {
+                        lastHead = link[static_cast<size_t>(upLeft)];
+                        ++iUp;
+                        upLeft = link[static_cast<size_t>(link[static_cast<size_t>(upLeft)])];
+                    } else {
+                        lastHead = link[static_cast<size_t>(downLeft)];
+                        ++iDown;
+                        downLeft = link[static_cast<size_t>(link[static_cast<size_t>(downLeft)])];
+                        state = 2;
+                    }
+                }
+            } else {
+                if (xs[static_cast<size_t>(downLeft)] >
+                    xs[static_cast<size_t>(link[static_cast<size_t>(upLeft)])] + 1) {
+                    nextEdge[static_cast<size_t>(link[static_cast<size_t>(upLeft)])] = lastHead;
+                    ++iUp;
+                    upLeft = link[static_cast<size_t>(link[static_cast<size_t>(upLeft)])];
+                    state = 0;
+                } else {
+                    heads2.push_back(downLeft);
+                    nextEdge[static_cast<size_t>(downLeft)] = lastHead;
+                    if (xs[static_cast<size_t>(link[static_cast<size_t>(downLeft)])] <
+                        xs[static_cast<size_t>(link[static_cast<size_t>(upLeft)])]) {
+                        ++iDown;
+                        lastHead = link[static_cast<size_t>(downLeft)];
+                        downLeft = link[static_cast<size_t>(link[static_cast<size_t>(downLeft)])];
+                    } else {
+                        ++iUp;
+                        lastHead = link[static_cast<size_t>(upLeft)];
+                        upLeft = link[static_cast<size_t>(link[static_cast<size_t>(upLeft)])];
+                        state = 1;
+                    }
+                }
+            }
+        }
+        while (iDown < downRuns) {
+            if (state != 0) {
+                nextEdge[static_cast<size_t>(lastHead)] = link[static_cast<size_t>(downLeft)];
+                downLeft = link[static_cast<size_t>(link[static_cast<size_t>(downLeft)])];
+                ++iDown;
+                state = 0;
+            } else {
+                nextEdge[static_cast<size_t>(downLeft)] = link[static_cast<size_t>(downLeft)];
+                heads1.push_back(downLeft);
+                downLeft = link[static_cast<size_t>(link[static_cast<size_t>(downLeft)])];
+                ++iDown;
+            }
+        }
+        while (iUp < upRuns) {
+            if (state != 0) {
+                nextEdge[static_cast<size_t>(link[static_cast<size_t>(upLeft)])] = lastHead;
+                upLeft = link[static_cast<size_t>(link[static_cast<size_t>(upLeft)])];
+                ++iUp;
+                state = 0;
+            } else {
+                nextEdge[static_cast<size_t>(link[static_cast<size_t>(upLeft)])] = upLeft;
+                upLeft = link[static_cast<size_t>(link[static_cast<size_t>(upLeft)])];
+                ++iUp;
+            }
+        }
+        prevStart = curStart;
+        prevNodes = curNodes;
+        prevRight = tail;
+    }
+
+    int remRuns = prevNodes >> 1;
+    for (int i = 0; i < remRuns && prevStart >= 0; ++i) {
+        nextEdge[static_cast<size_t>(link[static_cast<size_t>(prevStart)])] = prevStart;
+        prevStart = link[static_cast<size_t>(link[static_cast<size_t>(prevStart)])];
+    }
+
+    for (const std::vector<int>* list : {&heads1, &heads2}) {
+        for (int startId : *list) {
+            if (nextEdge[static_cast<size_t>(startId)] < 0) continue;
+            std::vector<int> pts;
+            int cur = startId;
+            while (true) {
+                pts.push_back(xs[static_cast<size_t>(cur)]);
+                pts.push_back(ys[static_cast<size_t>(cur)]);
+                const int nxt = nextEdge[static_cast<size_t>(cur)];
+                nextEdge[static_cast<size_t>(cur)] = -1;
+                if (nxt == startId || nxt < 0) break;
+                cur = nxt;
+            }
+            result.push_back(std::move(pts));
+        }
+    }
+    return result;
+}
+
+inline void Avaliar(const std::vector<float>& pts, float t, float out[2]) {
+    const int n = static_cast<int>(pts.size() / 2u);
+    auto clampIdx = [&](int idx) -> int {
+        const uint16_t u = static_cast<uint16_t>(idx);
+        return (static_cast<int>(u) < n) ? static_cast<int>(u) : (n - 1);
+    };
+    int k0 = 0, km1 = 0, k1 = 0, k2 = 0;
+    float f = t;
+    const int lim = n - 2;
+    if (f < static_cast<float>(lim) && f > 2.0f) {
+        const int fl = static_cast<int>(static_cast<long>(f));
+        f -= static_cast<float>(fl);
+        k0 = fl;
+    } else {
+        f += static_cast<float>(n * 10000);
+        const int fl = static_cast<int>(static_cast<long>(f));
+        k0 = fl % n;
+        f -= static_cast<float>(fl);
+    }
+    const int16_t k0s = static_cast<int16_t>(k0);
+    if (k0s > 0 && k0s < lim) {
+        km1 = k0 - 1;
+        k1 = k0 + 1;
+        k2 = k0 + 2;
+    } else if (k0s == 0) {
+        km1 = (k0s - 1) % n;
+        if (km1 < 0) km1 = (n * 10000 - 1) % n;
+        k1 = 1;
+        k2 = 2;
+    } else {
+        km1 = k0 - 1;
+        k1 = (static_cast<int>(k0s) + 1) % n;
+        k2 = (static_cast<int>(k0s) + 2) % n;
+    }
+    k0 = clampIdx(k0);
+    k1 = clampIdx(k1);
+    km1 = clampIdx(km1);
+    k2 = clampIdx(k2);
+    const float f2 = f * f;
+    for (int c = 0; c < 2; ++c) {
+        const float p0 = pts[static_cast<size_t>(k0 * 2 + c)];
+        const float p1 = pts[static_cast<size_t>(k1 * 2 + c)];
+        const float t0 = 0.5f * (p1 - pts[static_cast<size_t>(km1 * 2 + c)]);
+        const float t1 = 0.5f * (pts[static_cast<size_t>(k2 * 2 + c)] - p0);
+        const float a = 2.0f * p0 - 2.0f * p1 + t0 + t1;
+        const float b = 3.0f * p1 - 3.0f * p0 - 2.0f * t0 - t1;
+        out[c] = (a * f + b) * f2 + t0 * f + p0;
+    }
+}
+
+inline std::vector<float> Reamostrar(const std::vector<float>& pts, int targetCount) {
+    const int n = static_cast<int>(pts.size() / 2u);
+    if (n <= 3) return pts;
+    const int samples = n * 3;
+    std::vector<float> arc(static_cast<size_t>(samples + 2), 0.0f);
+    float a[2]{}, b[2]{};
+    float totalLen = 0.0f;
+    for (int i = 0; i < samples; ++i) {
+        Avaliar(pts, static_cast<float>(i) / 3.0f, a);
+        Avaliar(pts, static_cast<float>(i + 1) / 3.0f, b);
+        const float dx = a[0] - b[0];
+        const float dy = a[1] - b[1];
+        totalLen += static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
+        arc[static_cast<size_t>(i + 1)] = totalLen;
+    }
+    arc[static_cast<size_t>(samples + 1)] = totalLen;
+    const int outN = std::max(targetCount, 0);
+    std::vector<float> out(static_cast<size_t>(outN) * 2u, 0.0f);
+    const float fOutN = static_cast<float>(targetCount);
+    int seg = 0;
+    for (int i = 0; i < targetCount; ++i) {
+        const float want = (static_cast<float>(i) / fOutN) * totalLen;
+        while (seg < samples && !(arc[static_cast<size_t>(seg)] <= want && want <= arc[static_cast<size_t>(seg + 1)])) {
+            ++seg;
+        }
+        const int cs = (seg > samples) ? samples : seg;
+        const float den = std::max(0.001f, arc[static_cast<size_t>(cs + 1)] - arc[static_cast<size_t>(cs)]);
+        const float t = (static_cast<float>(seg) + (want - arc[static_cast<size_t>(cs)]) / den) / 3.0f;
+        Avaliar(pts, t, a);
+        out[static_cast<size_t>(i * 2)] = a[0];
+        out[static_cast<size_t>(i * 2 + 1)] = a[1];
+    }
+    return out;
+}
+
+inline std::vector<float> SuavizarMais(const std::vector<float>& pts, int iters) {
+    const int n = static_cast<int>(pts.size() / 2u);
+    if (n == 0 || iters <= 0) return pts;
+    std::vector<float> cur = pts;
+    std::vector<float> nxt(pts.size());
+    constexpr float kInv17 = 0.05882353f;
+    for (int it = 0; it < iters; ++it) {
+        for (int i = 0; i < n; ++i) {
+            float sx = 0.0f, sy = 0.0f;
+            for (int k = -8; k <= 8; ++k) {
+                const int idx = ((i + k) % n + n) % n;
+                sx += cur[static_cast<size_t>(idx * 2)];
+                sy += cur[static_cast<size_t>(idx * 2 + 1)];
+            }
+            const float avgX = sx * kInv17;
+            const float avgY = sy * kInv17;
+            const float ang = static_cast<float>(i) * 3.1415927f / static_cast<float>(std::max(n - 1, 1));
+            float w = static_cast<float>(1.0 - std::abs(std::sin(static_cast<double>(ang))));
+            w = w * w; w = w * w; w = w * w;
+            w = ClampF(w, 0.0f, 1.0f);
+            nxt[static_cast<size_t>(i * 2)] = (cur[static_cast<size_t>(i * 2)] - avgX) * w + avgX;
+            nxt[static_cast<size_t>(i * 2 + 1)] = (cur[static_cast<size_t>(i * 2 + 1)] - avgY) * w + avgY;
+        }
+        cur.swap(nxt);
+    }
+    return cur;
+}
+
+struct Curva {
+    std::vector<float> pts;
+    int copia = 0;
+};
+
+struct GeometriaRes {
+    std::vector<Curva> curvas;
+    int esc = 1;
+};
+
+inline GeometriaRes CalcGeometria(
+    const uint8_t* gray, int cw, int ch, const Entrada& e, double scale) {
+    GeometriaRes res;
+    const int suave = static_cast<int>((e.imageSmoothing * 16.95 + 2.19) / 20.0 * scale);
+    const double escTmp = (102.54 - scale * 14.95) / 100.0 * 100.0;
+    const int esc = std::max(1, static_cast<int>(32.0f - static_cast<float>(ClampD(escTmp, 0.0, 100.0)) / 100.0f * 31.0f));
+    const int passo = std::max(1, static_cast<int>((1.0f - static_cast<float>(e.detail) / 100.0f) * 24.0f + 1.0f));
+    res.esc = esc;
+
+    const int sw = cw / esc;
+    const int sh = ch / esc;
+    if (sw < 1 || sh < 1) return res;
+
+    const float kernelF = static_cast<float>(suave) * 2.0f + 1.0f;
+    const int k = (kernelF > 2.0f) ? static_cast<int>(kernelF) : 1;
+    const std::vector<uint8_t> reduced = SuavizarEReduzir(gray, cw, ch, k, sw, sh);
+    const std::vector<uint8_t> edges = Canny(reduced.data(), sw, sh, e.lowLimit, e.highLimit);
+    const std::vector<std::vector<int>> conts = Contornos(edges.data(), sw, sh);
+
+    const int copias = std::max(0, static_cast<int>(e.sketchingSteps)) + 1;
+    const float fsw = static_cast<float>(sw);
+    const float fsh = static_cast<float>(sh);
+
+    for (const std::vector<int>& c : conts) {
+        const int totalPairs = static_cast<int>(c.size() / 2u);
+        const int kept = (totalPairs + passo - 1) / passo;
+        std::vector<float> norm(static_cast<size_t>(kept) * 2u);
+        int outI = 0;
+        for (int i = 0; i < totalPairs; ++i) {
+            if (i % passo == 0) {
+                norm[static_cast<size_t>(outI++)] = (static_cast<float>(c[static_cast<size_t>(i * 2)]) / fsw) * 2.0f - 1.0f;
+                norm[static_cast<size_t>(outI++)] = (static_cast<float>(c[static_cast<size_t>(i * 2 + 1)]) / fsh) * 2.0f - 1.0f;
+            }
+        }
+        const int nPts = static_cast<int>(norm.size() / 2u);
+        if (nPts <= 8) continue;
+
+        double len = 0.0;
+        float p0[2]{}, p1[2]{};
+        Avaliar(norm, 0.0f, p0);
+        for (int i = 0; i < nPts; ++i) {
+            Avaliar(norm, static_cast<float>(i), p1);
+            const float dx = p1[0] - p0[0];
+            const float dy = p1[1] - p0[1];
+            len += static_cast<double>(static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy))));
+            p0[0] = p1[0];
+            p0[1] = p1[1];
+        }
+        if (len <= e.minimumLength * 0.01) continue;
+
+        for (int cp = 0; cp < copias; ++cp) {
+            const float divSm = std::max(1.0f, static_cast<float>(e.smoothing + e.sketchSmoothing * static_cast<double>(cp)));
+            const int nSub = static_cast<int>(static_cast<float>(nPts) / divSm + 2.0f);
+            std::vector<float> sm = Reamostrar(norm, nSub);
+            sm = Reamostrar(sm, static_cast<int>(static_cast<float>(nPts) * 1.5f));
+            if (e.additionalSmoothing > 0.0) {
+                sm = SuavizarMais(sm, static_cast<int>(e.additionalSmoothing));
+            }
+            res.curvas.push_back({std::move(sm), cp});
+        }
+    }
+    return res;
+}
+
+struct Faixas {
+    std::vector<float> vertices;  // 7 floats per vertex: x, y, r, g, b, a, mix
+    std::vector<int> inicios;
+    std::vector<int> tamanhos;
+};
+
+inline Faixas BuildFaixas(
+    const std::vector<Curva>& curvas, const Parametros& p, int cw, int ch, int esc) {
+    Faixas f;
+    const float fcw = static_cast<float>(cw) / static_cast<float>(esc);
+    const float fch = static_cast<float>(ch) / static_cast<float>(esc);
+    const float wx = static_cast<float>((p.width * 0.25) / static_cast<double>(fcw));
+    const float wy = static_cast<float>((p.width * 0.25) / static_cast<double>(fch));
+    const float ew = static_cast<float>(p.lineEndingWidth / 100.0);
+    const float el = static_cast<float>(p.lineEndingLength / 100.0);
+
+    auto makeCor = [](const int rgb[3], double opPct, float out[4]) {
+        const float op = static_cast<float>(opPct / 100.0);
+        out[0] = static_cast<float>(static_cast<double>(rgb[0]) / 255.0) * op;
+        out[1] = static_cast<float>(static_cast<double>(rgb[1]) / 255.0) * op;
+        out[2] = static_cast<float>(static_cast<double>(rgb[2]) / 255.0) * op;
+        out[3] = op;
+    };
+    float mainRgb[4]{}, sketchRgb[4]{}, lightRgb[4]{};
+    makeCor(p.mainColor, p.mainOpacity, mainRgb);
+    makeCor(p.sketchColor, p.sketchOpacity, sketchRgb);
+    makeCor(p.lightingColor, p.lightingOpacity, lightRgb);
+    const float mainOp = static_cast<float>(p.mainOpacity / 100.0);
+    const float sketchOp = static_cast<float>(p.sketchOpacity / 100.0);
+    const float lightOp = static_cast<float>(p.lightingOpacity / 100.0);
+
+    const float lightW = static_cast<float>(p.lightingWidthScale) * 0.01f;
+    const float angRad = static_cast<float>(std::llround(p.lightingAngle * 65536.0)) / 23592960.0f * 6.2831855f;
+    float lx = static_cast<float>(std::sin(static_cast<double>(angRad)));
+    float ly = static_cast<float>(std::cos(static_cast<double>(angRad)));
+    const float lLen = static_cast<float>(std::sqrt(static_cast<double>(lx * lx + ly * ly)));
+    if (lLen > 1e-6f) { lx /= lLen; ly /= lLen; }
+    const float lightCov = (1.0f - static_cast<float>(p.lightingCoverage * 0.01)) * 0.5f + 0.5f;
+
+    const int dashLen = static_cast<int>(Inteiro(p.lineStyleLength));
+    std::vector<float> dashMask;
+    if (p.lineStyle == 2 && dashLen > 0) {
+        int phase = static_cast<int>(static_cast<float>(std::llround(p.lineStylePhase * 65536.0)) / 23592960.0f * 64.0f);
+        phase = (phase < 0) ? (63 - ((-phase) % 64)) : (phase % 64);
+        dashMask.assign(static_cast<size_t>(std::max(64, dashLen)), 0.0f);
+        for (int i = 0; i < dashLen; ++i) {
+            dashMask[static_cast<size_t>((i + phase) % dashLen)] = (i < (dashLen >> 1)) ? 0.0f : 1.0f;
+        }
+    }
+
+    const float mixMain = static_cast<float>(p.sourceColorMix / 100.0);
+    const float mixSketch = static_cast<float>(p.sketchSourceColorMix / 100.0);
+
+    auto calcNormal = [](float tx, float ty, float out[2]) {
+        // Mirrors DesenhoDoCurveTracer.normal(tx, ty) via 2x cross with +Z => (-ty, tx) normalized
+        const float nLen = static_cast<float>(std::sqrt(static_cast<double>(tx * tx + ty * ty)));
+        if (nLen <= 1e-12f) {
+            out[0] = 0.0f;
+            out[1] = 1.0f;
+            return;
+        }
+        const float inv = 1.0f / nLen;
+        out[0] = -ty * inv;
+        out[1] = tx * inv;
+    };
+
+    auto afinar = [](int idx, int nPts, float endW, float endL) -> float {
+        const double s = std::sin(static_cast<double>(idx) * 6.2831854820251465 / static_cast<double>(nPts));
+        float sf = static_cast<float>(s);
+        sf *= sf; sf *= sf; sf *= sf;
+        const float v = (1.0f - endW) * (1.0f - sf) + endW + endL;
+        return ClampF(v, 0.0f, 1.0f);
+    };
+
+    auto pushVert = [&](float vx, float vy, const float rgb[3], float va, float vmix) {
+        f.vertices.push_back(vx);
+        f.vertices.push_back(vy);
+        f.vertices.push_back(rgb[0]);
+        f.vertices.push_back(rgb[1]);
+        f.vertices.push_back(rgb[2]);
+        f.vertices.push_back(va);
+        f.vertices.push_back(vmix);
+    };
+
+    float nrm[2]{};
+    for (int ci = static_cast<int>(curvas.size()) - 1; ci >= 0; --ci) {
+        const Curva& cv = curvas[static_cast<size_t>(ci)];
+        const int n = static_cast<int>(cv.pts.size() / 2u);
+        if (n == 0) continue;
+
+        const bool isMain = (cv.copia == 0);
+        const float* colRgb = isMain ? mainRgb : sketchRgb;
+        const float baseOp = isMain ? mainOp : sketchOp;
+        const float colMix = isMain ? mixMain : mixSketch;
+
+        f.inicios.push_back(static_cast<int>(f.vertices.size() / 7u));
+        for (int i = 0; i < n; ++i) {
+            const int nxt = (i + 1) % n;
+            const float x0 = cv.pts[static_cast<size_t>(i * 2)];
+            const float y0 = cv.pts[static_cast<size_t>(i * 2 + 1)];
+            const float dx = cv.pts[static_cast<size_t>(nxt * 2)] - x0;
+            const float dy = cv.pts[static_cast<size_t>(nxt * 2 + 1)] - y0;
+            const float dLen = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
+            if (dLen > 1e-12f) {
+                calcNormal(dx / dLen, dy / dLen, nrm);
+            } else {
+                nrm[0] = 0.0f;
+                nrm[1] = 1.0f;
+            }
+            const float taper = afinar(i, n, ew, el);
+            const float thick = taper * (nrm[0] * nrm[0] * wx + nrm[1] * nrm[1] * wy);
+            const float alpha = dashMask.empty() ? baseOp : (dashMask[static_cast<size_t>(i % dashLen)] * baseOp);
+            const float ox = nrm[0] * thick;
+            const float oy = nrm[1] * thick;
+            pushVert(x0 - ox, y0 - oy, colRgb, alpha, colMix);
+            pushVert(x0 + ox, y0 + oy, colRgb, alpha, colMix);
+        }
+        f.tamanhos.push_back(n * 2);
+
+        const int halfN = (n > 10) ? (n >> 1) : 0;
+        if (halfN > 0 && isMain && lightOp != 0.0f) {
+            const size_t stripStartFloats = f.vertices.size();
+            f.inicios.push_back(static_cast<int>(stripStartFloats / 7u));
+            bool anyLit = false;
+            for (int i = 0; i < halfN; ++i) {
+                const int nxt = (i + 1) % n;
+                const float x0 = cv.pts[static_cast<size_t>(i * 2)];
+                const float y0 = cv.pts[static_cast<size_t>(i * 2 + 1)];
+                const float dx = (cv.pts[static_cast<size_t>(nxt * 2)] - x0) * 4.0f;
+                const float dy = cv.pts[static_cast<size_t>(nxt * 2 + 1)] - y0;
+                const float dLen = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
+                if (dLen > 1e-12f) {
+                    calcNormal(dx / dLen, dy / dLen, nrm);
+                } else {
+                    nrm[0] = 0.0f;
+                    nrm[1] = 1.0f;
+                }
+                const float dot = nrm[0] * lx + nrm[1] * ly;
+                const bool lit = (dot > lightCov);
+                if (lit) anyLit = true;
+                const float taper = afinar(i, halfN, ew, el);
+                const float thick = taper * (nrm[0] * nrm[0] * wx + nrm[1] * nrm[1] * wy) * lightW;
+                const float alpha = (lit ? 1.0f : 0.0f) * lightOp;
+                const float ox = nrm[0] * thick;
+                const float oy = nrm[1] * thick;
+                if (lit) {
+                    pushVert(x0 - ox, y0 - oy, lightRgb, alpha, 0.0f);
+                    pushVert(x0 + ox, y0 + oy, lightRgb, alpha, 0.0f);
+                } else {
+                    pushVert(x0 - ox, y0 - oy, colRgb, alpha, 0.0f);
+                    pushVert(x0 + ox, y0 + oy, colRgb, alpha, 0.0f);
+                }
+            }
+            if (anyLit) {
+                f.tamanhos.push_back(halfN * 2);
+            } else {
+                f.vertices.resize(stripStartFloats);
+                f.inicios.pop_back();
+            }
+        }
+    }
+    return f;
+}
+
+}  // namespace curvetracer
+
 }  // namespace nova_fx
+

@@ -1,0 +1,56 @@
+// Glow do AE (ADBE Glo2), passo 2: uma direção do desfoque — o `IR_GaussianBlur` do ImageRenderer.dll do AE 2023
+// (0x18008ea60, lido no Ghidra em 19/11; `render/GlowDoAeGpu`): Deriche de 2ª ordem em float32, σ = Radius / 2,5,
+// ida e volta sobre a linha com ZERO fora (a linha do AE é a camada crescida da folga, com zeros), e a soma das duas.
+// A ordem das contas é a da variante SSE em pacote (0x18008e730), a que o PC usa:
+//   ida:   y[n] = (a1·x[n−1] + a0·x[n]) − (b1·y[n−1] + b2·y[n−2])
+//   volta: z[m] = (a3·x[m+2] + a2·x[m+1]) − (b1·z[m+1] + b2·z[m+2]);  saída = z + y
+// A horizontal primeiro, depois a vertical (de cima para baixo como o AE: com o buffer de pé, a linha 0 do AE é a
+// última). Uma invocação por (linha ou coluna, canal); os quatro canais lado a lado na R32F (canal c do pixel x em
+// 4x + c). A ida grava em uDestino e a volta soma nele — por isso R32F de leitura e escrita.
+// Conferido no AE em `tools/glow/benchmark` (modelo.py e gpu.py). Montagem (o Kotlin põe antes): `#version 310 es`.
+
+layout(local_size_x = 32) in;
+
+layout(r32f, binding = 1) readonly uniform highp image2D uFonte;
+layout(r32f, binding = 0) uniform highp image2D uDestino;
+uniform ivec2 uOrigem;              // onde a região (camada + folga) começa no buffer, em pixels
+uniform ivec2 uTam;                 // o tamanho da região
+uniform bool uVertical;
+uniform bool uDePe;                 // o buffer está de pé: a linha 0 do AE (o topo) é a última da região
+uniform float uA0, uA1, uA2, uA3, uB1, uB2;
+
+ivec2 lugar(int fio, int canal, int i) {
+    ivec2 q;
+    if (uVertical) q = ivec2(fio, uDePe ? uTam.y - 1 - i : i);
+    else q = ivec2(i, fio);
+    q += uOrigem;
+    return ivec2(q.x * 4 + canal, q.y);
+}
+
+void main() {
+    int id = int(gl_GlobalInvocationID.x);
+    int fio = id / 4;
+    int canal = id - fio * 4;
+    int n = uVertical ? uTam.y : uTam.x;
+    if (fio >= (uVertical ? uTam.x : uTam.y)) return;
+    // a ida
+    float x1 = 0.0, y1 = 0.0, y2 = 0.0;
+    for (int i = 0; i < n; i++) {
+        ivec2 p = lugar(fio, canal, i);
+        float x = imageLoad(uFonte, p).r;
+        float s = uA1 * x1 + uA0 * x;
+        float y = s - (uB1 * y1 + uB2 * y2);
+        imageStore(uDestino, p, vec4(y));
+        x1 = x; y2 = y1; y1 = y;
+    }
+    // a volta
+    float xa = 0.0, xb = 0.0, z1 = 0.0, z2 = 0.0;   // xa = x[m+1], xb = x[m+2]
+    for (int m = n - 1; m >= 0; m--) {
+        ivec2 p = lugar(fio, canal, m);
+        float s = uA3 * xb + uA2 * xa;
+        float z = s - (uB1 * z1 + uB2 * z2);
+        float x = imageLoad(uFonte, p).r;
+        imageStore(uDestino, p, vec4(z + imageLoad(uDestino, p).r));
+        xb = xa; xa = x; z2 = z1; z1 = z;
+    }
+}

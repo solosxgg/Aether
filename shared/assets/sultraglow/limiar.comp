@@ -1,0 +1,55 @@
+// S_UltraGlow — o limiar de três canais do Sapphire (`render/PasseDoSUltraGlow`), lido da sapphire_ae.dll
+// (0x181240e60, a variante genérica): na mesma ordem e em float, como lá.
+//
+//   e    = Σ dos canais que passam do limiar DELES (x − t), na ordem r, g, b
+//   soma = Σ dos canais positivos
+//   e ≤ 0 ou soma ≤ 0 -> 0;   f = e · 1 / max(1/128, 1 − min(t));   soma > f -> x · f / soma, senão x fica
+//   (limiar todo zero: a entrada passa como está)
+//
+// Entra a FONTE (cor reta de 8 bits -> pré-multiplicada, com Glow From Alpha) para o ultra_glow, ou a LUZ (RGBA32F)
+// para cada After Glow, que limiariza a luz do estágio anterior com o mesmo Threshold.
+//
+// Montagem (o Kotlin põe antes): `#version 310 es`.
+
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
+layout(local_size_x = 16, local_size_y = 8) in;
+
+uniform sampler2D inputImg;         // a fonte (uDaFonte) ou a luz
+uniform ivec2 uTam;
+uniform bool uDaFonte;
+uniform float glowFromAlpha;
+uniform vec3 uLimiar;               // Threshold + Threshold Add Color (em 8 bits), por canal
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+vec3 limiar3(vec3 c, vec3 t) {
+    if (t.r == 0.0 && t.g == 0.0 && t.b == 0.0) return c;
+    float esc = 1.0 / max(1.0 / 128.0, 1.0 - min(t.r, min(t.g, t.b)));
+    float e = 0.0;
+    if (c.r > t.r) e = e + (c.r - t.r);
+    if (c.g > t.g) e = e + (c.g - t.g);
+    if (c.b > t.b) e = e + (c.b - t.b);
+    float s = 0.0;
+    if (c.r > 0.0) s = s + c.r;
+    if (c.g > 0.0) s = s + c.g;
+    if (c.b > 0.0) s = s + c.b;
+    if (e <= 0.0 || s <= 0.0) return vec3(0.0);
+    float f = e * esc;
+    return s > f ? c * (f / s) : c;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    vec4 t = texelFetch(inputImg, p, 0);
+    vec3 c;
+    if (uDaFonte) {
+        c = t.rgb * t.a;
+        c = c + (vec3(t.a) - c) * clamp(glowFromAlpha, 0.0, 1.0);
+    } else {
+        c = t.rgb;
+    }
+    imageStore(uSaida, p, vec4(limiar3(c, uLimiar), 0.0));
+}

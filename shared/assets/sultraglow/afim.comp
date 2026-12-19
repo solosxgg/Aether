@@ -1,0 +1,37 @@
+// S_UltraGlow — as contas de um pixel só entre os desfoques (`render/PasseDoSUltraGlow`):
+//
+//  uModo 0: x · uA + uB                    (o Glow Bias antes e depois da caixa; Brightness · Color da luz principal)
+//  uModo 1: screen_super(g · uA, L)        (o fim de cada After Glow: `uEntrada` = o desfoque, `uOutra` = a luz L)
+//
+// screen_super lido da sapphire_ae.dll (vtable 0x181edf6e8, conta 0x180e9bba0): max(a, b, a + b − a·b), canal a canal.
+//
+// Montagem (o Kotlin põe antes): `#version 310 es`.
+
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
+layout(local_size_x = 16, local_size_y = 8) in;
+
+uniform sampler2D uEntrada;
+uniform sampler2D uOutra;
+uniform ivec2 uTam;
+uniform int uModo;
+uniform vec3 uA;
+uniform vec3 uB;
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uSaida;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    vec3 x = texelFetch(uEntrada, p, 0).rgb;
+    vec3 y;
+    if (uModo == 0) {
+        y = x * uA + uB;
+    } else {
+        vec3 a = x * uA;
+        vec3 b = texelFetch(uOutra, p, 0).rgb;
+        y = max(max(a, b), a + b - a * b);
+    }
+    imageStore(uSaida, p, vec4(y, 0.0));
+}

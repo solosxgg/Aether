@@ -1,0 +1,46 @@
+// Glow do AE (ADBE Glo2), passo 1: o LIMIAR (`render/GlowDoAeGpu`; Glow.aex 0x1800036d0 / 0x180007790, lido no Ghidra
+// em 19/11 e conferido no AE — `tools/glow`).
+//
+// Color Channels: em cada canal da cor RETA (8 bits), rampa de lo = t − 16 (t < 16: 0) a hi = t + 16 (t > 239: 255) —
+// 0 até lo, 255 a partir de hi, linear no meio, em double no plugin —, depois vezes o alfa: o brilho sai
+// pré-multiplicado, na escala 0–255. Alpha Channel (ThresholdLookupAlphaKernel): cor 0, alfa = a rampa do alfa.
+//
+// Os quatro canais vão lado a lado numa imagem R32F de 4 × a largura (o GLES 3.1 só lê e escreve imagem de um canal):
+// o canal c do pixel (x, y) fica em (4x + c, y). Montagem (o Kotlin põe antes): `#version 310 es`.
+
+layout(local_size_x = 16, local_size_y = 8) in;
+
+uniform highp sampler2D uEntrada;   // a camada no buffer, pré-multiplicada (RGBA8)
+layout(r32f, binding = 0) writeonly uniform highp image2D uDestino;
+layout(r32f, binding = 2) writeonly uniform highp image2D uCopia;   // a outra imagem: fora da região o desfoque não
+                                                                    // passa, e as duas ficam com o limiar (zero fora da camada)
+uniform ivec2 uTam;                 // o tamanho do buffer
+uniform float uLo;
+uniform float uHi;
+uniform bool uBaseAlfa;
+
+float rampa(float v) {
+    if (v <= uLo) return 0.0;
+    if (v >= uHi) return 255.0;
+    return (v - uLo) / (uHi - uLo) * 255.0;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uTam.x || p.y >= uTam.y) return;
+    vec4 c = texelFetch(uEntrada, p, 0);
+    float a = floor(c.a * 255.0 + 0.5);
+    vec4 r = vec4(0.0);
+    if (uBaseAlfa) {
+        r = vec4(0.0, 0.0, 0.0, rampa(a));
+    } else if (a > 0.0) {
+        // a cor reta de 8 bits (o AE aplica a tabela na reta), depois de volta para pré-multiplicada pelo alfa
+        vec3 reta = min(floor(floor(c.rgb * 255.0 + 0.5) * 255.0 / a + 0.5), vec3(255.0));
+        r = vec4(rampa(reta.r) * a / 255.0, rampa(reta.g) * a / 255.0, rampa(reta.b) * a / 255.0, a);
+    }
+    ivec2 q = ivec2(p.x * 4, p.y);
+    for (int k = 0; k < 4; k++) {
+        imageStore(uDestino, q + ivec2(k, 0), vec4(r[k]));
+        imageStore(uCopia, q + ivec2(k, 0), vec4(r[k]));
+    }
+}
