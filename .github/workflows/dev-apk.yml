@@ -84,6 +84,8 @@ jobs:
             tools/build_skia.sh compat
           fi
       - name: Build compatDebug APK
+        env:
+          GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
         run: ./gradlew :app:assembleCompatDebug --no-daemon
       - name: Verify APK signing certificate
         run: |
