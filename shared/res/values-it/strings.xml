@@ -2831,7 +2831,6 @@
     <string name="light_point">Puntiforme</string>
     <string name="light_intensity">Intensità</string>
     <string name="light_falloff">Attenuazione</string>
-    <string name="three_d_layer">Livello 3D</string>
     <string name="tools_trim">Rifila</string>
     <string name="tools_trim_about">Taglia un video conservando la parte desiderata.</string>
     <string name="tools_extract">Estrai audio</string>

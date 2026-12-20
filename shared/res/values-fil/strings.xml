@@ -2795,7 +2795,6 @@
     <string name="light_point">Point</string>
     <string name="light_intensity">Intensity</string>
     <string name="light_falloff">Falloff</string>
-    <string name="three_d_layer">3D layer</string>
     <string name="tools_trim">I-trim</string>
     <string name="tools_trim_about">Pinuputol ang bidyo sa bahaging gusto mo.</string>
     <string name="tools_extract">I-extract ang audio</string>

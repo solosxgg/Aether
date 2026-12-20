@@ -2759,7 +2759,6 @@
     <string name="light_point">Titik</string>
     <string name="light_intensity">Keamatan</string>
     <string name="light_falloff">Susutan</string>
-    <string name="three_d_layer">Lapisan 3D</string>
     <string name="tools_trim">Potong</string>
     <string name="tools_trim_about">Memotong video kepada bahagian yang anda mahu.</string>
     <string name="tools_extract">Ekstrak Audio</string>

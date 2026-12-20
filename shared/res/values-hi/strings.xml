@@ -2795,7 +2795,6 @@
     <string name="light_point">पॉइंट</string>
     <string name="light_intensity">तीव्रता</string>
     <string name="light_falloff">फ़ॉलऑफ़</string>
-    <string name="three_d_layer">3D लेयर</string>
     <string name="tools_trim">ट्रिम</string>
     <string name="tools_trim_about">वीडियो का चुना हुआ हिस्सा काटता है।</string>
     <string name="tools_extract">ऑडियो निकालें</string>

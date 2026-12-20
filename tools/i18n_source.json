@@ -7482,7 +7482,6 @@
   "theme_select": "Select your theme",
   "theme_system": "System default",
   "this_asset_pointed_to_a_project": "This asset pointed to a project that has been deleted.\n\nRebuild a project from this asset, or detach it and edit it directly?",
-  "three_d_layer": "3D layer",
   "tier_needs_latest": "Needs Android 13 (Latest version)",
   "tier_needs_vulkan": "Needs a phone with Vulkan graphics",
   "tilt_x_rotation": "X ROTATION",

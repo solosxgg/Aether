@@ -2831,7 +2831,6 @@
     <string name="light_point">Pontual</string>
     <string name="light_intensity">Intensidade</string>
     <string name="light_falloff">Atenuação</string>
-    <string name="three_d_layer">Camada 3D</string>
     <string name="tools_trim">Aparar</string>
     <string name="tools_trim_about">Corta um vídeo na parte que você quer.</string>
     <string name="tools_extract">Extrair áudio</string>

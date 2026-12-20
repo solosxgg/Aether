@@ -2867,7 +2867,6 @@
     <string name="light_point">Punktowe</string>
     <string name="light_intensity">Intensywność</string>
     <string name="light_falloff">Zanik</string>
-    <string name="three_d_layer">Warstwa 3D</string>
     <string name="tools_trim">Przytnij</string>
     <string name="tools_trim_about">Przycina wideo do wybranego fragmentu.</string>
     <string name="tools_extract">Wyodrębnij dźwięk</string>

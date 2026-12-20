@@ -2795,7 +2795,6 @@
     <string name="light_point">পয়েন্ট</string>
     <string name="light_intensity">তীব্রতা</string>
     <string name="light_falloff">ফলঅফ</string>
-    <string name="three_d_layer">3D লেয়ার</string>
     <string name="tools_trim">ট্রিম</string>
     <string name="tools_trim_about">ভিডিওর পছন্দের অংশটুকু কেটে নেয়।</string>
     <string name="tools_extract">অডিও এক্সট্রাক্ট করুন</string>

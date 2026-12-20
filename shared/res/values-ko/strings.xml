@@ -2759,7 +2759,6 @@
     <string name="light_point">점 광원</string>
     <string name="light_intensity">강도</string>
     <string name="light_falloff">감쇠</string>
-    <string name="three_d_layer">3D 레이어</string>
     <string name="tools_trim">트림</string>
     <string name="tools_trim_about">동영상에서 원하는 부분을 잘라냅니다.</string>
     <string name="tools_extract">오디오 추출</string>

@@ -2867,7 +2867,6 @@
     <string name="light_point">Точечный</string>
     <string name="light_intensity">Интенсивность</string>
     <string name="light_falloff">Затухание</string>
-    <string name="three_d_layer">3D-слой</string>
     <string name="tools_trim">Обрезка</string>
     <string name="tools_trim_about">Вырезает из видео нужную часть.</string>
     <string name="tools_extract">Извлечь аудио</string>

@@ -2939,7 +2939,6 @@
     <string name="light_point">نقطي</string>
     <string name="light_intensity">الشدة</string>
     <string name="light_falloff">التلاشي</string>
-    <string name="three_d_layer">طبقة 3D</string>
     <string name="tools_trim">قص</string>
     <string name="tools_trim_about">يقص الفيديو إلى الجزء الذي تريده.</string>
     <string name="tools_extract">استخراج الصوت</string>

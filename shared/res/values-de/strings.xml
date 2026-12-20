@@ -2795,7 +2795,6 @@
     <string name="light_point">Punkt</string>
     <string name="light_intensity">Intensität</string>
     <string name="light_falloff">Abnahme</string>
-    <string name="three_d_layer">3D-Ebene</string>
     <string name="tools_trim">Trimmen</string>
     <string name="tools_trim_about">Schneidet ein Video auf den gewünschten Abschnitt zu.</string>
     <string name="tools_extract">Audio extrahieren</string>

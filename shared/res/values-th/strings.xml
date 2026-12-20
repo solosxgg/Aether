@@ -2759,7 +2759,6 @@
     <string name="light_point">แสงจุด</string>
     <string name="light_intensity">ความเข้ม</string>
     <string name="light_falloff">การลดหลั่น</string>
-    <string name="three_d_layer">เลเยอร์ 3D</string>
     <string name="tools_trim">ตัด</string>
     <string name="tools_trim_about">ตัดวิดีโอให้เหลือเฉพาะส่วนที่ต้องการ</string>
     <string name="tools_extract">แยกเสียง</string>

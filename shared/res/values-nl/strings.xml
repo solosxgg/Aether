@@ -2795,7 +2795,6 @@
     <string name="light_point">Puntlicht</string>
     <string name="light_intensity">Intensiteit</string>
     <string name="light_falloff">Afname</string>
-    <string name="three_d_layer">3D-laag</string>
     <string name="tools_trim">Bijsnijden</string>
     <string name="tools_trim_about">Snijdt een video bij tot het deel dat je wilt.</string>
     <string name="tools_extract">Audio extraheren</string>

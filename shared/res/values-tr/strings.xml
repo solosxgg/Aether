@@ -2795,7 +2795,6 @@
     <string name="light_point">Nokta</string>
     <string name="light_intensity">Yoğunluk</string>
     <string name="light_falloff">Azalma</string>
-    <string name="three_d_layer">3D katman</string>
     <string name="tools_trim">Kırp</string>
     <string name="tools_trim_about">Videoyu istediğiniz bölüme kırpar.</string>
     <string name="tools_extract">Sesi çıkar</string>

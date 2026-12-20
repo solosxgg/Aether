@@ -2831,7 +2831,6 @@
     <string name="light_point">Ponctuelle</string>
     <string name="light_intensity">Intensité</string>
     <string name="light_falloff">Atténuation</string>
-    <string name="three_d_layer">Calque 3D</string>
     <string name="tools_trim">Rogner</string>
     <string name="tools_trim_about">Coupe une vidéo pour n’en garder que la partie voulue.</string>
     <string name="tools_extract">Extraire l’audio</string>
