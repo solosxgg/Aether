@@ -110,15 +110,16 @@ private enum class StickerMode(
 }
 
 private enum class StickerCategory(val labelRes: Int, val query: String) {
-    Fire(R.string.stickers_cat_fire, "fire"),
-    Hearts(R.string.stickers_cat_hearts, "heart"),
-    Sparkles(R.string.stickers_cat_sparkles, "sparkle"),
-    Faces(R.string.stickers_cat_faces, "face"),
-    Hands(R.string.stickers_cat_hands, "hand"),
-    Animals(R.string.stickers_cat_animals, "animal"),
-    Food(R.string.stickers_cat_food, "food"),
-    Arrows(R.string.stickers_cat_arrows, "arrow"),
-    Symbols(R.string.stickers_cat_symbols, "symbol"),
+    Aesthetic(R.string.stickers_cat_aesthetic, "aesthetic"),
+    Coquette(R.string.stickers_cat_coquette, "coquette"),
+    Doodle(R.string.stickers_cat_doodle, "doodle"),
+    WashiTape(R.string.stickers_cat_washi_tape, "washi tape"),
+    TornPaper(R.string.stickers_cat_torn_paper, "torn paper"),
+    Flowers(R.string.stickers_cat_flowers, "flowers"),
+    Kawaii(R.string.stickers_cat_kawaii, "kawaii"),
+    Sparkles(R.string.stickers_cat_sparkles, "sparkles"),
+    Y2K(R.string.stickers_cat_y2k, "y2k"),
+    Camera(R.string.stickers_cat_camera, "camera"),
 }
 
 private sealed class StickerMenuTarget {
