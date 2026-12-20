@@ -2900,7 +2900,6 @@
     <string name="light_point">Point</string>
     <string name="light_intensity">Intensity</string>
     <string name="light_falloff">Falloff</string>
-    <string name="three_d_layer">3D layer</string>
     <string name="tools_trim">Trim</string>
     <string name="tools_trim_about">Cuts a video to the part you want.</string>
     <string name="tools_extract">Extract Audio</string>

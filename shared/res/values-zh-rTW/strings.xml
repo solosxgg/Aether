@@ -2759,7 +2759,6 @@
     <string name="light_point">點光源</string>
     <string name="light_intensity">強度</string>
     <string name="light_falloff">衰減</string>
-    <string name="three_d_layer">3D圖層</string>
     <string name="tools_trim">修剪</string>
     <string name="tools_trim_about">將影片剪至所需片段。</string>
     <string name="tools_extract">擷取音訊</string>
