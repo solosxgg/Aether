@@ -732,5 +732,87 @@ class NovaImporterTest {
         val extKfs = prop("extrude")!!.children.filter { it.name == "kf" }
         assertEquals(2, extKfs.size)
         assertEquals("4.000000", extKfs[1]["v"])
+
+        val goldEms = ByteArrayOutputStream()
+        goldEms.write("EMS4".toByteArray(Charsets.US_ASCII))
+        fun wFloat(tag: Int, v: Float) {
+            val b = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            b.putShort(tag.toShort()).putShort(4.toShort()).putFloat(v)
+            goldEms.write(b.array())
+        }
+        fun wInt(tag: Int, v: Int) {
+            val b = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            b.putShort(tag.toShort()).putShort(4.toShort()).putInt(v)
+            goldEms.write(b.array())
+        }
+        fun wRgba(tag: Int, r: Int, g: Int, bCh: Int, a: Int) {
+            val b = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            b.putShort(tag.toShort()).putShort(4.toShort())
+                .put(r.toByte()).put(g.toByte()).put(bCh.toByte()).put(a.toByte())
+            goldEms.write(b.array())
+        }
+        fun wStr(tag: Int, s: String) {
+            val bytes = s.toByteArray(Charsets.US_ASCII)
+            val b = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+            b.putShort(tag.toShort()).putShort(bytes.size.toShort())
+            goldEms.write(b.array())
+            goldEms.write(bytes)
+        }
+        wFloat(500, 0f)
+        wFloat(650, 1f)
+        wRgba(652, 0, 0, 0, 255)
+        wRgba(653, 212, 175, 55, 255)
+        wFloat(654, 0.2f)
+        wFloat(655, 1.0f)
+        wFloat(656, 1.0f)
+        wFloat(100, 0f)
+        wStr(101, "Extrusion Model")
+        wInt(200, 0)
+        val goldSceneB64 = Base64.getEncoder().encodeToString(goldEms.toByteArray())
+        val goldProjectJson = """
+        {
+          "name": "E3DGold",
+          "width": 1080,
+          "height": 1920,
+          "fpsNumerator": 60,
+          "fpsDenominator": 1,
+          "durationUs": 1000000,
+          "layers": [
+            {
+              "id": "t1",
+              "name": "Title",
+              "startUs": 0,
+              "endUs": 1000000,
+              "visible": true,
+              "locked": false,
+              "blendMode": 0,
+              "content": {
+                "kind": "text",
+                "text": "GOLD",
+                "fontSize": {"kind": "FLOAT", "staticValue": [96.0], "keys": []},
+                "color": {"kind": "COLOR", "staticValue": [1.0, 1.0, 1.0, 1.0], "keys": []}
+              },
+              "transform": {},
+              "effects": [
+                {
+                  "manifestId": "nova.effect.aeelement",
+                  "enabled": true,
+                  "values": {},
+                  "cenas": {
+                    "scene": "$goldSceneB64"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+        """.trimIndent()
+        val goldArchive = zip(listOf("nova-project" to ByteArray(0), "projeto.json" to goldProjectJson.toByteArray()))
+        val goldReport = importer.import { ByteArrayInputStream(goldArchive) }.single()
+        val goldScene = store.load(goldReport.id)!!.node
+        val goldFx = goldScene.children.first { it.name == "text" }.children.single { it.name == "effect" && it["id"] == "nova.effect.aeelement" }
+        fun gProp(name: String) = goldFx.children.firstOrNull { it.name == "property" && it["name"] == name }
+        assertEquals("#ff000000", gProp("diffuseColor")?.get("value"))
+        assertEquals("#ffd4af37", gProp("specularColor")?.get("value"))
     }
 }

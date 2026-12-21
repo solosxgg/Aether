@@ -850,45 +850,45 @@ void BuildProceduralEnvEquirectRGBA8(int w, int h, int preset, std::vector<uint8
             const float dirX = cosLat * std::sin(lon);
             const float dirZ = cosLat * std::cos(lon);
 
-            float skyTop[3]{0.28f, 0.32f, 0.40f};
-            float skyHor[3]{0.66f, 0.69f, 0.75f};
-            float gndHor[3]{0.14f, 0.15f, 0.18f};
-            float gndBot[3]{0.06f, 0.06f, 0.08f};
+            float skyTop[3]{0.08f, 0.10f, 0.14f};
+            float skyHor[3]{0.36f, 0.39f, 0.45f};
+            float gndHor[3]{0.05f, 0.06f, 0.08f};
+            float gndBot[3]{0.02f, 0.02f, 0.03f};
             float boxA[3]{1.00f, 0.98f, 0.95f};
-            float boxB[3]{0.82f, 0.90f, 1.00f};
+            float boxB[3]{0.80f, 0.89f, 1.00f};
             float rim[3]{0.95f, 0.97f, 1.00f};
 
             if (p == 1) { // Chrome Horizon
-                skyTop[0] = 0.14f; skyTop[1] = 0.18f; skyTop[2] = 0.26f;
-                skyHor[0] = 0.85f; skyHor[1] = 0.90f; skyHor[2] = 0.98f;
-                gndHor[0] = 0.04f; gndHor[1] = 0.05f; gndHor[2] = 0.07f;
-                gndBot[0] = 0.12f; gndBot[1] = 0.14f; gndBot[2] = 0.18f;
+                skyTop[0] = 0.06f; skyTop[1] = 0.09f; skyTop[2] = 0.16f;
+                skyHor[0] = 0.62f; skyHor[1] = 0.68f; skyHor[2] = 0.78f;
+                gndHor[0] = 0.03f; gndHor[1] = 0.04f; gndHor[2] = 0.06f;
+                gndBot[0] = 0.08f; gndBot[1] = 0.10f; gndBot[2] = 0.14f;
             } else if (p == 2) { // Cyber Neon
-                skyTop[0] = 0.05f; skyTop[1] = 0.08f; skyTop[2] = 0.22f;
-                skyHor[0] = 0.22f; skyHor[1] = 0.65f; skyHor[2] = 0.90f;
-                gndHor[0] = 0.16f; gndHor[1] = 0.04f; gndHor[2] = 0.14f;
-                gndBot[0] = 0.03f; gndBot[1] = 0.02f; gndBot[2] = 0.06f;
+                skyTop[0] = 0.04f; skyTop[1] = 0.06f; skyTop[2] = 0.16f;
+                skyHor[0] = 0.16f; skyHor[1] = 0.52f; skyHor[2] = 0.75f;
+                gndHor[0] = 0.12f; gndHor[1] = 0.03f; gndHor[2] = 0.10f;
+                gndBot[0] = 0.02f; gndBot[1] = 0.01f; gndBot[2] = 0.04f;
                 boxA[0] = 0.25f; boxA[1] = 0.92f; boxA[2] = 1.00f;
                 boxB[0] = 1.00f; boxB[1] = 0.22f; boxB[2] = 0.72f;
                 rim[0] = 0.65f; rim[1] = 0.35f; rim[2] = 1.00f;
             } else if (p == 3) { // Warm Sunset
-                skyTop[0] = 0.14f; skyTop[1] = 0.18f; skyTop[2] = 0.36f;
-                skyHor[0] = 0.88f; skyHor[1] = 0.48f; skyHor[2] = 0.22f;
-                gndHor[0] = 0.16f; gndHor[1] = 0.09f; gndHor[2] = 0.06f;
-                gndBot[0] = 0.05f; gndBot[1] = 0.03f; gndBot[2] = 0.03f;
+                skyTop[0] = 0.08f; skyTop[1] = 0.11f; skyTop[2] = 0.24f;
+                skyHor[0] = 0.76f; skyHor[1] = 0.38f; skyHor[2] = 0.16f;
+                gndHor[0] = 0.10f; gndHor[1] = 0.05f; gndHor[2] = 0.04f;
+                gndBot[0] = 0.03f; gndBot[1] = 0.02f; gndBot[2] = 0.02f;
                 boxA[0] = 1.00f; boxA[1] = 0.72f; boxA[2] = 0.38f;
                 boxB[0] = 0.55f; boxB[1] = 0.68f; boxB[2] = 0.95f;
                 rim[0] = 1.00f; rim[1] = 0.58f; rim[2] = 0.30f;
             } else if (p == 4) { // Clean Blue
-                skyTop[0] = 0.12f; skyTop[1] = 0.30f; skyTop[2] = 0.65f;
-                skyHor[0] = 0.55f; skyHor[1] = 0.75f; skyHor[2] = 0.96f;
-                gndHor[0] = 0.10f; gndHor[1] = 0.15f; gndHor[2] = 0.24f;
-                gndBot[0] = 0.04f; gndBot[1] = 0.07f; gndBot[2] = 0.12f;
+                skyTop[0] = 0.07f; skyTop[1] = 0.18f; skyTop[2] = 0.44f;
+                skyHor[0] = 0.42f; skyHor[1] = 0.62f; skyHor[2] = 0.85f;
+                gndHor[0] = 0.06f; gndHor[1] = 0.09f; gndHor[2] = 0.16f;
+                gndBot[0] = 0.02f; gndBot[1] = 0.04f; gndBot[2] = 0.08f;
                 boxA[0] = 0.82f; boxA[1] = 0.94f; boxA[2] = 1.00f;
                 boxB[0] = 0.48f; boxB[1] = 0.72f; boxB[2] = 1.00f;
             }
 
-            const float upMask = SmoothStepF(-0.04f, 0.04f, dirY);
+            const float upMask = SmoothStepF(-0.03f, 0.03f, dirY);
             const float skyT = std::pow(ClampF(dirY, 0.0f, 1.0f), 0.55f);
             const float gndT = std::pow(ClampF(-dirY, 0.0f, 1.0f), 0.60f);
 
@@ -902,27 +902,28 @@ void BuildProceduralEnvEquirectRGBA8(int w, int h, int preset, std::vector<uint8
             // Architectural skyline modulation near horizon for crisp reflection breakup
             const float skyline = 0.55f + 0.45f * std::sin(lon * 3.0f + 0.4f) * std::cos(lon * 5.0f - 0.7f);
             const float horizBand = std::exp(-std::fabs(dirY) * 14.0f);
-            const float skyMod = 1.0f + ((0.55f + 0.70f * skyline) - 1.0f) * horizBand * 0.75f;
+            const float skyMod = 1.0f + ((0.50f + 0.75f * skyline) - 1.0f) * horizBand * 0.75f;
             for (int c = 0; c < 3; ++c) rgb[c] *= skyMod;
 
-            // Studio softboxes: overhead, upper-front +Z gradient panel, left/right strip panels, and rear rim bar
-            const float topBox = SmoothStepF(0.52f, 0.74f, dirY) * SmoothStepF(0.55f, 0.10f, std::fabs(std::sin(lon * 0.5f)));
-            const float frontSoftbox = SmoothStepF(0.42f, 0.90f, dirZ) *
-                                       SmoothStepF(-0.22f, 0.18f, dirY) * SmoothStepF(0.76f, 0.24f, dirY);
-            const float sideA = SmoothStepF(0.50f, 0.86f, std::cos(lon - 0.85f)) *
-                                SmoothStepF(-0.30f, 0.08f, dirY) * SmoothStepF(0.75f, 0.25f, dirY);
-            const float sideB = SmoothStepF(0.50f, 0.86f, std::cos(lon + 2.15f)) *
-                                SmoothStepF(-0.22f, 0.12f, dirY) * SmoothStepF(0.80f, 0.30f, dirY);
-            const float backRim = SmoothStepF(0.62f, 0.90f, std::cos(lon - 3.0f)) *
-                                  SmoothStepF(-0.10f, 0.30f, dirY) * SmoothStepF(0.70f, 0.35f, dirY);
+            // Studio softboxes: overhead strip, angled upper-front +Z panel, left/right vertical strips, and rear rim bar
+            const float topBox = SmoothStepF(0.56f, 0.76f, dirY) * SmoothStepF(0.55f, 0.12f, std::fabs(std::sin(lon * 0.5f)));
+            const float frontUpperBox = SmoothStepF(0.55f, 0.85f, dirZ) *
+                                        SmoothStepF(0.06f, 0.18f, dirY) * SmoothStepF(0.62f, 0.46f, dirY) *
+                                        SmoothStepF(0.62f, 0.28f, std::fabs(dirX - 0.08f));
+            const float sideA = SmoothStepF(0.58f, 0.88f, std::cos(lon - 1.05f)) *
+                                SmoothStepF(-0.18f, 0.06f, dirY) * SmoothStepF(0.70f, 0.28f, dirY);
+            const float sideB = SmoothStepF(0.58f, 0.88f, std::cos(lon + 2.05f)) *
+                                SmoothStepF(-0.16f, 0.10f, dirY) * SmoothStepF(0.74f, 0.30f, dirY);
+            const float backRim = SmoothStepF(0.66f, 0.90f, std::cos(lon - 3.0f)) *
+                                  SmoothStepF(-0.08f, 0.26f, dirY) * SmoothStepF(0.68f, 0.35f, dirY);
 
-            // Key reflection hotspot in front-upper hemisphere so front faces & bevels gleam
-            const float keySpot = std::exp(-((dirX - 0.24f) * (dirX - 0.24f) + (dirY - 0.34f) * (dirY - 0.34f) + (dirZ - 0.82f) * (dirZ - 0.82f)) * 5.5f);
-            const float fillSpot = std::exp(-((dirX + 0.52f) * (dirX + 0.52f) + (dirY - 0.16f) * (dirY - 0.16f) + (dirZ - 0.68f) * (dirZ - 0.68f)) * 6.5f);
+            // Crisp key & fill specular accents in front-upper hemisphere
+            const float keySpot = std::exp(-((dirX - 0.28f) * (dirX - 0.28f) + (dirY - 0.38f) * (dirY - 0.38f) + (dirZ - 0.80f) * (dirZ - 0.80f)) * 12.0f);
+            const float fillSpot = std::exp(-((dirX + 0.54f) * (dirX + 0.54f) + (dirY - 0.18f) * (dirY - 0.18f) + (dirZ - 0.66f) * (dirZ - 0.66f)) * 14.0f);
 
-            const float wA = ClampF(topBox * 0.85f + frontSoftbox * 0.48f + sideA * 0.95f + keySpot * 0.90f, 0.0f, 1.0f);
-            const float wB = ClampF(frontSoftbox * 0.16f + sideB * 0.85f + fillSpot * 0.72f, 0.0f, 1.0f);
-            const float wR = ClampF(backRim * 0.80f, 0.0f, 1.0f);
+            const float wA = ClampF(topBox * 0.90f + frontUpperBox * 0.78f + sideA * 0.95f + keySpot * 0.95f, 0.0f, 1.0f);
+            const float wB = ClampF(sideB * 0.88f + fillSpot * 0.75f, 0.0f, 1.0f);
+            const float wR = ClampF(backRim * 0.82f, 0.0f, 1.0f);
 
             for (int c = 0; c < 3; ++c) {
                 rgb[c] = rgb[c] + boxA[c] * wA + boxB[c] * wB + rim[c] * wR;
@@ -3136,7 +3137,8 @@ bool RunElement3dEffect(
     // Transform parameters
     const float groupSize = std::max(0.0f, evalParam("groupSize", 0, 10.0f));
     const float worldScale = std::max(0.0f, evalParam("worldScale", 0, 1.0f));
-    const float totalScale = std::max(0.001f, worldScale * (groupSize * 0.1f));
+    const float restScale = base.isRasterSlab ? 1.0f : 1.92f;
+    const float totalScale = std::max(0.001f, worldScale * (groupSize * 0.1f) * restScale);
     const float worldPosX = evalParam("worldPosX", 0, 0.0f);
     const float worldPosY = evalParam("worldPosY", 0, 0.0f);
     const float worldPosZ = evalParam("worldPosZ", 0, 0.0f);
@@ -3536,8 +3538,8 @@ bool RunElement3dEffect(
     const float unitHalfW = std::max(std::fabs(minUnitCam.x), std::fabs(maxUnitCam.x));
     const float unitHalfH = std::max(std::fabs(minUnitCam.y), std::fabs(maxUnitCam.y));
     const float camDistBase = 1.0f / tanHalfY;
-    const float fitDistY = maxUnitCam.z + (unitHalfH * 1.04f) / tanHalfY;
-    const float fitDistX = maxUnitCam.z + (unitHalfW * 1.04f) / tanHalfX;
+    const float fitDistY = (maxUnitCam.z * restScale) + (unitHalfH * restScale * 1.04f) / tanHalfY;
+    const float fitDistX = (maxUnitCam.z * restScale) + (unitHalfW * restScale * 1.04f) / tanHalfX;
     const float camDist = std::max({camDistBase, fitDistY, fitDistX});
 
     const float frontZ = maxScaledCam.z + std::max(0.0f, worldOffset.z);
@@ -3572,7 +3574,7 @@ bool RunElement3dEffect(
     const float specular = (rawSpecular > 10.0f) ? (rawSpecular * 0.01f) : rawSpecular;
     const float shininess = (rawShininess > 10.0f) ? (rawShininess * 0.01f) : rawShininess;
     const float metallic = ClampF(evalParam("metallic", 0, 0.0f), 0.0f, 1.0f);
-    const float roughness = ClampF(evalParam("roughness", 0, 0.25f), 0.02f, 1.0f);
+    const float roughness = ClampF(evalParam("roughness", 0, 0.25f), 0.0f, 1.0f);
     const float reflectivity = ClampF(evalParam("reflectivity", 0, 0.5f), 0.0f, 2.0f);
     const float illumination = ClampF(evalParam("illumination", 0, 0.0f), 0.0f, 5.0f);
 
@@ -3747,12 +3749,19 @@ bool RunElement3dEffect(
 
     // Upload MaterialProperties UBO (calibrated for vivid metallic reflections & bevel highlights)
     const bool useBevelTint = (bevelCol[3] > 0.01f);
-    const float glossMix = ClampF(shininess * 0.5f, 0.0f, 1.0f);
-    const float effRoughness = ClampF(roughness * (1.35f - 0.95f * glossMix), 0.02f, 1.0f);
-    const float envMultScale = hasCustomEnv ? std::max(0.95f, reflectivity * 1.15f) : std::max(0.85f, reflectivity * 1.25f);
-    const float reflAmt = ClampF(
-        metallic * 0.92f * ClampF(reflectivity, 0.4f, 1.5f) + (1.0f - metallic) * 0.28f * reflectivity,
-        0.0f, 1.0f);
+    float effRoughness = roughness;
+    if (shininess >= 0.5f) {
+        const float t = ClampF((shininess - 0.5f) * 2.0f, 0.0f, 1.0f);
+        effRoughness = roughness * (1.0f - 0.65f * t);
+    } else {
+        const float t = ClampF((0.5f - shininess) * 2.0f, 0.0f, 1.0f);
+        effRoughness = roughness + (1.0f - roughness) * 0.5f * t;
+    }
+    effRoughness = ClampF(effRoughness, 0.01f, 1.0f);
+    const float envMultScale = ClampF(0.85f + reflectivity * 0.35f, 0.75f, 1.45f);
+    const float dielRefl = ClampF(0.28f * reflectivity, 0.0f, 1.0f);
+    const float metalRefl = ClampF(reflectivity * 1.8f, 0.0f, 1.0f);
+    const float reflAmt = ClampF(dielRefl * (1.0f - metallic) + metalRefl * metallic, 0.0f, 1.0f);
 
     UboMaterialProperties uMat{};
     if (useBevelTint) {
@@ -3760,11 +3769,13 @@ bool RunElement3dEffect(
     } else {
         uMat.diffuseColor[0] = diffCol[0]; uMat.diffuseColor[1] = diffCol[1]; uMat.diffuseColor[2] = diffCol[2]; uMat.diffuseColor[3] = 1.0f;
     }
+    const bool reflExplicitlyTinted = (std::min({reflCol[0], reflCol[1], reflCol[2]}) < 0.98f);
     std::memcpy(uMat.specularColor, reflCol, sizeof(reflCol));
     uMat.emissiveColor[0] = diffCol[0]; uMat.emissiveColor[1] = diffCol[1]; uMat.emissiveColor[2] = diffCol[2]; uMat.emissiveColor[3] = 1.0f;
     for (int ci = 0; ci < 3; ++ci) {
-        const float metalTint = diffCol[ci] * reflCol[ci];
-        uMat.reflectColor[ci] = reflCol[ci] * (1.0f - metallic) + metalTint * metallic;
+        uMat.reflectColor[ci] = reflExplicitlyTinted
+            ? reflCol[ci]
+            : (1.0f - metallic) + diffCol[ci] * metallic;
     }
     uMat.reflectColor[3] = 1.0f;
     uMat.refractColor[0] = 1.0f; uMat.refractColor[1] = 1.0f; uMat.refractColor[2] = 1.0f; uMat.refractColor[3] = 1.0f;
@@ -3992,7 +4003,7 @@ bool RunElement3dEffect(
     const Mat4 envRotMat = Mat4::RotY(envRotRad);
     std::memcpy(uRender.environmentMatrix, envRotMat.m, sizeof(envRotMat.m));
     std::memcpy(uRender.environmentTint, envTint, sizeof(envTint));
-    uRender.environmentExposure = hasCustomEnv ? envExposure : (envExposure * 1.75f);
+    uRender.environmentExposure = hasCustomEnv ? envExposure : (envExposure * 1.45f);
     uRender.environmentGamma = hasCustomEnv ? 1.8f : 1.35f;
     uRender.gamma = gamma;
     uRender.outputProperties.depthMin = 0.0f;
