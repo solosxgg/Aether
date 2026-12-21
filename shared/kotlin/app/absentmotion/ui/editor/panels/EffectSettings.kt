@@ -272,10 +272,9 @@ private val EffectParam.tall: Boolean get() = kind == "float" || kind == "angle"
 
 internal object EffectSections {
     private val open = globalState { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
-    private val DefaultOpenElement3d = setOf("Environment 360°", "Bevel", "Material", "Light")
 
     fun isOpen(effect: String, section: String?): Boolean =
-        section == null || (open["$effect/$section"] ?: (effect == "ae-element-3d" && section in DefaultOpenElement3d))
+        section == null || (open["$effect/$section"] ?: false)
 
     fun toggle(effect: String, section: String) { open["$effect/$section"] = !isOpen(effect, section) }
 }

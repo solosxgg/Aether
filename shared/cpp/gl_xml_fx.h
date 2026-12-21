@@ -137,19 +137,6 @@ struct GlXmlEffectDef {
     std::vector<std::string> lutIds;
 };
 
-struct Element3dVec2 {
-    float x = 0.0f;
-    float y = 0.0f;
-};
-
-struct Element3dContour {
-    std::vector<Element3dVec2> pts;
-};
-
-struct Element3dObjectOutline {
-    std::vector<Element3dContour> contours;
-};
-
 struct GlXmlFrameInfo {
     int64_t layerId = 0;
     int effectIndex = 0;
@@ -187,11 +174,6 @@ struct GlXmlFrameInfo {
     static constexpr int kMaxGlyphBoxes = 24;
     int glyphCount = 0;
     float glyphBoxes[kMaxGlyphBoxes * 4] = {};
-    bool hasVectorOutlines = false;
-    std::vector<Element3dObjectOutline> vectorOutlines;
-    uint64_t vectorOutlineHash = 0;
-    float vectorBoundsW = 0.0f;
-    float vectorBoundsH = 0.0f;
     bool allowStaticOutputCache = false;
     uint64_t staticSourceKey = 0;
 };
