@@ -10,8 +10,6 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
-import android.app.ActivityManager
-import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.os.Process
@@ -64,12 +62,10 @@ private object SwapchainExports {
 
     fun crashed(context: Context?): Boolean {
         context ?: return false
+        if (Build.VERSION.SDK_INT >= 30) return false
         val record = prefs(context).getString(OPEN, null)?.split(':', limit = 2) ?: return false
         val pid = record[0].toIntOrNull() ?: return false
-        if (record.getOrNull(1) != build || pid == Process.myPid()) return false
-        if (Build.VERSION.SDK_INT < 30) return true
-        val reason = runCatching { context.getSystemService(ActivityManager::class.java)?.getHistoricalProcessExitReasons(context.packageName, pid, 1)?.firstOrNull()?.reason }.getOrNull()
-        return reason == null || reason == ApplicationExitInfo.REASON_CRASH_NATIVE
+        return record.getOrNull(1) == build && pid != Process.myPid()
     }
 
     fun open(context: Context?, running: Boolean) {
@@ -377,13 +373,17 @@ internal fun <T> encoderOrder(candidates: List<T>, bad: (T) -> Boolean, hardware
     candidates.sortedWith(compareBy<T> { bad(it) }.thenByDescending { hardware(it) }.thenByDescending { exact(it) })
 
 private fun openVideoEncoder(
-    s: ExportSettings, width: Int, height: Int, hot: Boolean, note: (UiText) -> Unit, bitrate: Int? = null, pad540p: Boolean,
+    s: ExportSettings, width: Int, height: Int, hot: Boolean, note: (UiText) -> Unit, bitrate: Int? = null, pad540p: Boolean, hardwareOnly: Boolean = false,
 ): OpenedEncoder {
     val mime = s.codec.mime
-    val all = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { it.isEncoder && !it.alias && mime in it.supportedTypes }
+    val all = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {
+        it.isEncoder && !it.alias && mime in it.supportedTypes && (!hardwareOnly || it.hardware)
+    }
     val requested = width to height
-    val infos = encoderOrder(all.mapNotNull { info -> info.encodeSize(mime, width, height, pad540p)?.let { info to it } }
-        .ifEmpty { all.map { it to requested } }, { it.first.name in EncoderTrouble.bad }, { it.first.hardware }, { it.second == requested })
+    val sized = all.mapNotNull { info -> info.encodeSize(mime, width, height, pad540p)?.let { info to it } }
+    val candidates = (sized + all.filter { info -> info.hardware && sized.none { it.first == info } }.map { it to requested })
+        .ifEmpty { all.map { it to requested } }
+    val infos = encoderOrder(candidates, { "${it.first.name}:${it.second.first}x${it.second.second}" in EncoderTrouble.bad }, { it.first.hardware }, { it.second == requested })
     if (infos.isEmpty()) throw ExportError(txt(R.string.export_error_cannot_encode, s.codec.label, "${width}x$height"))
     var last: Throwable? = null
     for ((info, size) in infos) {
@@ -408,7 +408,7 @@ private fun openVideoEncoder(
                 Log.i("AMExport", "encoding with ${info.name}${if (profile) " (High)" else ""}${if (bestEffort) " at best effort" else ""} at $rate bps, mode ${picked ?: "default"}; rated for ${rated.toInt()} fps at ${w}x$h")
                 if (highFailed && !profile) HighRefused += key
                 if (!info.hardware && infos.any { it.first.hardware }) note(txt(R.string.export_note_software))
-                EncoderTrouble.last = info.name
+                EncoderTrouble.last = "${info.name}:${w}x$h"
                 return OpenedEncoder(codec, w, h)
             } catch (e: Exception) {
                 last = e
@@ -457,10 +457,16 @@ private suspend fun encode(
     engine: EngineThread, scene: Scene, s: ExportSettings, out: FileDescriptor, audio: AudioMix?, width: Int, height: Int, frames: Int,
     hotAtStart: Boolean, pauseMs: () -> Long, note: (UiText) -> Unit, looks: (FrameLooks) -> Unit, sample: IntArray?, checkStorage: () -> Unit, progress: (Float) -> Unit,
 ) {
-    val turn = turnsForEncoder(s, width, height)
+    var turn = false
+    val opened = if (turnsForEncoder(s, width, height)) {
+        runCatching { openVideoEncoder(s, width, height, hotAtStart, note, pad540p = true, hardwareOnly = true) }.getOrNull()
+            ?: openVideoEncoder(s, height, width, hotAtStart, note, pad540p = true).also { turn = true }
+    } else {
+        openVideoEncoder(s, width, height, hotAtStart, note, pad540p = true)
+    }
+    val (encoder, codedWidth, codedHeight) = opened
     val displayWidth = if (turn) height else width
     val displayHeight = if (turn) width else height
-    val (encoder, codedWidth, codedHeight) = openVideoEncoder(s, displayWidth, displayHeight, hotAtStart, note, pad540p = true)
     val crop = (displayWidth to displayHeight).takeIf { displayWidth != codedWidth || displayHeight != codedHeight }
     if (turn) Log.i("AMExport", "encoding ${width}x$height as ${height}x$width turned a quarter, shown upright by the file's rotation")
     val stop = AtomicBoolean()
@@ -527,8 +533,8 @@ private suspend fun encode(
                     draw(k, (BASE_US + i * 1_000_000L / s.fps) * 1000)
                     val frameNs = System.nanoTime() - drawing
                     spent[0] += frameNs
-                    if (sample == null && (k == 0 || k == frames / 2)) look(k)
                     progress((i + 1f) / count * drawnShare)
+                    if (sample == null && (k == 0 || k == frames / 2)) look(k)
                     if (i % 30 == 0) checkStorage()
                     exportThermalPauseMs(pauseMs(), frameNs).takeIf { it > 0 }?.let { delay(it) }
                 }
@@ -643,6 +649,7 @@ private suspend fun encode(
         mux.finish()
         if (picture != null) writeMov(picture, audio.takeIf { pcm }, s, (scene.totalTime + 1) * 1000L, out, checkStorage) { progress(MovDrawnShare + it * (1f - MovDrawnShare)) }
         else if (s.container == Container.Mov) markQuickTime(out)
+        SwapchainExports.open(engine.appContext, false)
     } finally {
         withContext(NonCancellable + Dispatchers.IO) {
             stop.set(true)

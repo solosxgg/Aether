@@ -60,6 +60,7 @@ internal suspend fun measureVideoDraw(engine: EngineThread, scene: Scene, settin
     try {
         return engine.exportSession(scene, settings.smoothing, settings.fps) {
             try {
+                check(renderInto(buffer, frameTimeMs(scene, settings.fps, 0))) { "Cannot sample the drawing time" }
                 val times = drawSamples(frames).map { index ->
                     val started = System.nanoTime()
                     check(renderInto(buffer, frameTimeMs(scene, settings.fps, index))) { "Cannot sample the drawing time" }

@@ -76,7 +76,9 @@ internal fun uprightLook(look: FloatArray, degrees: Int): FloatArray {
 internal fun rgbaLook(rgba: ByteArray, width: Int, height: Int): FloatArray {
     val sums = FloatArray(LookCells * LookCells)
     val counts = IntArray(LookCells * LookCells)
-    for (y in 0 until height) for (x in 0 until width) {
+    val stepX = maxOf(1, width / (LookCells * 8)).coerceAtMost(8)
+    val stepY = maxOf(1, height / (LookCells * 8)).coerceAtMost(8)
+    for (y in 0 until height step stepY) for (x in 0 until width step stepX) {
         val i = (y * width + x) * 4
         val a = (rgba[i + 3].toInt() and 255) / 255f
         val luma = (0.2126f * (rgba[i].toInt() and 255) + 0.7152f * (rgba[i + 1].toInt() and 255) + 0.0722f * (rgba[i + 2].toInt() and 255)) / 255f * a
