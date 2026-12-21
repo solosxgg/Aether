@@ -1,4 +1,5 @@
 #include "gl_xml_fx.h"
+#include "element3d.h"
 #include "interpolation.h"
 #include "mblooks_math.h"
 #include "nova_fx_math.h"
@@ -11376,7 +11377,7 @@ bool ComputeStaticChainCacheKey(
         const GlXmlEffectDef& def = *item.def;
         const LayerEffect& le = *item.layerEffect;
         if (def.needsBackdrop || def.needsHistory || def.needsState ||
-            def.usesTime || def.hasShutter || def.stage == "rsmb") {
+            def.usesTime || def.hasShutter || def.stage == "rsmb" || def.stage == "element3d") {
             return false;
         }
         if (!item.layerTextures.empty()) return false;
@@ -11843,6 +11844,27 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 anyApplied = true;
                 ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
                 continue;
+            }
+            ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+        }
+
+        if (def.stage == "element3d") {
+            if (TexBuffer* dst = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8)) {
+                uint32_t envLayerTex = 0;
+                if (auto itEnv = item.layerTextures.find("ambiente"); itEnv != item.layerTextures.end() && itEnv->second) {
+                    GrBackendTexture envBackendTex;
+                    GrGLTextureInfo envGlInfo;
+                    if (SkImages::GetBackendTextureFromImage(itEnv->second, &envBackendTex, false) &&
+                        GrBackendTextures::GetGLTextureInfo(envBackendTex, &envGlInfo)) {
+                        envLayerTex = static_cast<uint32_t>(envGlInfo.fID);
+                    }
+                }
+                if (RunElement3dEffect(grContext, def, layerEffect, frame, chainInBuf->tex, dst->fbo, baseW, baseH, envLayerTex)) {
+                    chainInBuf = dst;
+                    anyApplied = true;
+                    ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+                    continue;
+                }
             }
             ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
         }
@@ -13365,6 +13387,7 @@ sk_sp<SkImage> RunGlXmlEffect(
 }
 
 void TrimGlXmlCache(bool purgePrograms) {
+    TrimElement3dCache(purgePrograms);
     if (GlRunnerState* st = FindStateIfPresent()) {
         TrimStateResources(*st, purgePrograms);
     }
@@ -13378,6 +13401,7 @@ void InvalidateGlXmlStaticChainCache() {
 }
 
 void DestroyGlXmlContextResources() {
+    DestroyElement3dContextResources();
     EGLContext ctx = eglGetCurrentContext();
     std::unique_ptr<GlRunnerState> removed;
     {

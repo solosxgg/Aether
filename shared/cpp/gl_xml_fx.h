@@ -1,5 +1,6 @@
 #pragma once
 
+#include "element3d.h"
 #include "scene.h"
 #include "include/core/SkRefCnt.h"
 #include <cstdint>
@@ -174,6 +175,9 @@ struct GlXmlFrameInfo {
     static constexpr int kMaxGlyphBoxes = 24;
     int glyphCount = 0;
     float glyphBoxes[kMaxGlyphBoxes * 4] = {};
+    Element3dGeometryInput element3d;
+    int compLightCount = 0;
+    float compLightData[32] = {};
     bool allowStaticOutputCache = false;
     uint64_t staticSourceKey = 0;
 };

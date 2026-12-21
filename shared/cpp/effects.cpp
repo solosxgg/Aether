@@ -1,5 +1,6 @@
 #include "effects.h"
 #include "depth.h"
+#include "element3d.h"
 #include "gl_xml_fx.h"
 
 #include "particles.h"
@@ -3136,6 +3137,216 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                         }
                                     }
                                     --gLayerRefDepth;
+                                }
+                            }
+                            bool hasElement3dInChain = false;
+                            for (const GlXmlChainItem& item : xmlChain) {
+                                if (item.def && (item.def->stage == "element3d" || item.def->id == "nova.effect.aeelement")) {
+                                    hasElement3dInChain = true;
+                                    break;
+                                }
+                            }
+                            frameInfo.element3d = Element3dGeometryInput{};
+                            frameInfo.compLightCount = 0;
+                            if (hasElement3dInChain && workRect.width() > 1.0f && workRect.height() > 1.0f) {
+                                const LightSet lights = SceneLights(scene.layers, timeMs);
+                                frameInfo.compLightCount = std::min(lights.count, 4);
+                                const float lcx = workRect.centerX();
+                                const float lcy = workRect.centerY();
+                                const float lScale = 2.0f / std::max(1.0f, workRect.height());
+                                for (int li = 0; li < frameInfo.compLightCount; ++li) {
+                                    const Light& lt = lights.lights[li];
+                                    const float* p = &lt.position.x;
+                                    const float* d = &lt.direction.x;
+                                    if (lt.type == 2) {
+                                        frameInfo.compLightData[li * 8 + 0] = (p[0] - lcx) * lScale;
+                                        frameInfo.compLightData[li * 8 + 1] = (lcy - p[1]) * lScale;
+                                        frameInfo.compLightData[li * 8 + 2] = p[2] * lScale;
+                                    } else {
+                                        frameInfo.compLightData[li * 8 + 0] = d[0];
+                                        frameInfo.compLightData[li * 8 + 1] = -d[1];
+                                        frameInfo.compLightData[li * 8 + 2] = d[2];
+                                    }
+                                    frameInfo.compLightData[li * 8 + 3] = static_cast<float>(lt.type);
+                                    frameInfo.compLightData[li * 8 + 4] = lt.color.x;
+                                    frameInfo.compLightData[li * 8 + 5] = lt.color.y;
+                                    frameInfo.compLightData[li * 8 + 6] = lt.color.z;
+                                    frameInfo.compLightData[li * 8 + 7] = lt.intensity;
+                                }
+
+                                std::vector<SkPath> placedPaths;
+                                SkRect totalBounds = SkRect::MakeEmpty();
+                                float sumGlyphH = 0.0f;
+                                int validGlyphCount = 0;
+                                if (layer.text) {
+                                    TextGlyphSet gset = TextGlyphPaths(layer, frameInfo.localTimeMs, scene.fps);
+                                    placedPaths.reserve(gset.glyphs.size());
+                                    for (const TextGlyphOutline& go : gset.glyphs) {
+                                        SkPath tp = go.path.makeTransform(placed);
+                                        if (tp.isEmpty()) continue;
+                                        const SkRect gb = tp.getBounds();
+                                        if (!gb.isFinite() || gb.isEmpty()) continue;
+                                        totalBounds.join(gb);
+                                        sumGlyphH += gb.height();
+                                        ++validGlyphCount;
+                                        placedPaths.push_back(std::move(tp));
+                                    }
+                                } else if (!layer.video && layer.fillType != "media" &&
+                                           (layer.kind == "shape" || layer.outlineEdited || layer.keyedPoints)) {
+                                    SkPath sp = ShapePath(layer, frameInfo.localTimeMs);
+                                    if (!sp.isEmpty()) {
+                                        SkPath tp = sp.makeTransform(placed);
+                                        const SkRect gb = tp.getBounds();
+                                        if (gb.isFinite() && !gb.isEmpty()) {
+                                            totalBounds.join(gb);
+                                            sumGlyphH = gb.height();
+                                            validGlyphCount = 1;
+                                            placedPaths.push_back(std::move(tp));
+                                        }
+                                    }
+                                }
+
+                                if (!placedPaths.empty() && totalBounds.isFinite() &&
+                                    totalBounds.width() > 0.5f && totalBounds.height() > 0.5f) {
+                                    const float aspect = workRect.width() / workRect.height();
+                                    const float cx = totalBounds.centerX();
+                                    const float cy = totalBounds.centerY();
+                                    const float naturalScale = 2.0f / std::max(1.0f, workRect.height());
+                                    const float fitX = (aspect * 1.85f) / totalBounds.width();
+                                    const float fitY = 1.65f / totalBounds.height();
+                                    const float scale = std::min(naturalScale, std::min(fitX, fitY));
+                                    const float flatTol = std::clamp(std::min(totalBounds.height() * 0.006f, 1.2f), 0.2f, 2.5f);
+                                    const float flatTol2 = flatTol * flatTol;
+                                    constexpr size_t kMaxPtsPerContour = 1024;
+
+                                    auto flattenQuad = [&](auto& self, std::vector<Element3dVec2>& dst,
+                                                           SkPoint p0, SkPoint p1, SkPoint p2, int depth) -> void {
+                                        if (depth >= 5 || dst.size() >= kMaxPtsPerContour) {
+                                            dst.push_back({(p2.fX - cx) * scale, (cy - p2.fY) * scale});
+                                            return;
+                                        }
+                                        const float mx = 0.5f * (p0.fX + p2.fX);
+                                        const float my = 0.5f * (p0.fY + p2.fY);
+                                        const float dx = p1.fX - mx;
+                                        const float dy = p1.fY - my;
+                                        if (dx * dx + dy * dy <= flatTol2) {
+                                            dst.push_back({(p2.fX - cx) * scale, (cy - p2.fY) * scale});
+                                            return;
+                                        }
+                                        const SkPoint q0{(p0.fX + p1.fX) * 0.5f, (p0.fY + p1.fY) * 0.5f};
+                                        const SkPoint q1{(p1.fX + p2.fX) * 0.5f, (p1.fY + p2.fY) * 0.5f};
+                                        const SkPoint m{(q0.fX + q1.fX) * 0.5f, (q0.fY + q1.fY) * 0.5f};
+                                        self(self, dst, p0, q0, m, depth + 1);
+                                        self(self, dst, m, q1, p2, depth + 1);
+                                    };
+
+                                    auto flattenCubic = [&](auto& self, std::vector<Element3dVec2>& dst,
+                                                            SkPoint p0, SkPoint p1, SkPoint p2, SkPoint p3, int depth) -> void {
+                                        if (depth >= 5 || dst.size() >= kMaxPtsPerContour) {
+                                            dst.push_back({(p3.fX - cx) * scale, (cy - p3.fY) * scale});
+                                            return;
+                                        }
+                                        const float d1x = p1.fX - (p0.fX * (2.0f / 3.0f) + p3.fX * (1.0f / 3.0f));
+                                        const float d1y = p1.fY - (p0.fY * (2.0f / 3.0f) + p3.fY * (1.0f / 3.0f));
+                                        const float d2x = p2.fX - (p0.fX * (1.0f / 3.0f) + p3.fX * (2.0f / 3.0f));
+                                        const float d2y = p2.fY - (p0.fY * (1.0f / 3.0f) + p3.fY * (2.0f / 3.0f));
+                                        if (std::max(d1x * d1x + d1y * d1y, d2x * d2x + d2y * d2y) <= flatTol2) {
+                                            dst.push_back({(p3.fX - cx) * scale, (cy - p3.fY) * scale});
+                                            return;
+                                        }
+                                        const SkPoint p01{(p0.fX + p1.fX) * 0.5f, (p0.fY + p1.fY) * 0.5f};
+                                        const SkPoint p12{(p1.fX + p2.fX) * 0.5f, (p1.fY + p2.fY) * 0.5f};
+                                        const SkPoint p23{(p2.fX + p3.fX) * 0.5f, (p2.fY + p3.fY) * 0.5f};
+                                        const SkPoint p012{(p01.fX + p12.fX) * 0.5f, (p01.fY + p12.fY) * 0.5f};
+                                        const SkPoint p123{(p12.fX + p23.fX) * 0.5f, (p12.fY + p23.fY) * 0.5f};
+                                        const SkPoint mid{(p012.fX + p123.fX) * 0.5f, (p012.fY + p123.fY) * 0.5f};
+                                        self(self, dst, p0, p01, p012, mid, depth + 1);
+                                        self(self, dst, mid, p123, p23, p3, depth + 1);
+                                    };
+
+                                    uint64_t outlineHash = 14695981039346656037ull;
+                                    auto mixU64 = [&](uint64_t v) {
+                                        outlineHash ^= v;
+                                        outlineHash *= 1099511628211ull;
+                                    };
+                                    auto mixF = [&](float f) {
+                                        const float clean = (f == 0.0f) ? 0.0f : f;
+                                        uint32_t bits = 0;
+                                        std::memcpy(&bits, &clean, sizeof(bits));
+                                        mixU64(bits);
+                                    };
+
+                                    for (const SkPath& tp : placedPaths) {
+                                        const SkRect gb = tp.getBounds();
+                                        Element3dGlyphOutline glyphObj;
+                                        glyphObj.centroid = {(gb.centerX() - cx) * scale, (cy - gb.centerY()) * scale};
+                                        Element3dContour cur;
+                                        auto flushCur = [&]() {
+                                            if (cur.pts.size() >= 3) {
+                                                glyphObj.contours.push_back(std::move(cur));
+                                            }
+                                            cur.pts.clear();
+                                        };
+                                        SkPathIter it = tp.iter();
+                                        while (auto rec = it.next()) {
+                                            const auto& q = rec->fPoints;
+                                            switch (rec->fVerb) {
+                                                case SkPathVerb::kMove:
+                                                    flushCur();
+                                                    cur.pts.push_back({(q[0].fX - cx) * scale, (cy - q[0].fY) * scale});
+                                                    break;
+                                                case SkPathVerb::kLine:
+                                                    if (cur.pts.size() < kMaxPtsPerContour) {
+                                                        cur.pts.push_back({(q[1].fX - cx) * scale, (cy - q[1].fY) * scale});
+                                                    }
+                                                    break;
+                                                case SkPathVerb::kQuad:
+                                                    if (cur.pts.size() < kMaxPtsPerContour) {
+                                                        flattenQuad(flattenQuad, cur.pts, q[0], q[1], q[2], 0);
+                                                    }
+                                                    break;
+                                                case SkPathVerb::kConic: {
+                                                    SkPoint qs[5];
+                                                    const int nq = SkPath::ConvertConicToQuads(q[0], q[1], q[2], rec->fConicWeight, qs, 1);
+                                                    for (int qi = 0; qi < nq && cur.pts.size() < kMaxPtsPerContour; ++qi) {
+                                                        flattenQuad(flattenQuad, cur.pts, qs[2 * qi], qs[2 * qi + 1], qs[2 * qi + 2], 0);
+                                                    }
+                                                    break;
+                                                }
+                                                case SkPathVerb::kCubic:
+                                                    if (cur.pts.size() < kMaxPtsPerContour) {
+                                                        flattenCubic(flattenCubic, cur.pts, q[0], q[1], q[2], q[3], 0);
+                                                    }
+                                                    break;
+                                                case SkPathVerb::kClose:
+                                                    flushCur();
+                                                    break;
+                                            }
+                                        }
+                                        flushCur();
+                                        if (!glyphObj.contours.empty()) {
+                                            mixU64(static_cast<uint64_t>(glyphObj.contours.size()));
+                                            mixF(glyphObj.centroid.x);
+                                            mixF(glyphObj.centroid.y);
+                                            for (const auto& c : glyphObj.contours) {
+                                                mixU64(static_cast<uint64_t>(c.pts.size()));
+                                                for (const auto& pt : c.pts) {
+                                                    mixF(pt.x);
+                                                    mixF(pt.y);
+                                                }
+                                            }
+                                            frameInfo.element3d.glyphs.push_back(std::move(glyphObj));
+                                        }
+                                    }
+
+                                    if (!frameInfo.element3d.glyphs.empty()) {
+                                        frameInfo.element3d.hasOutlines = true;
+                                        frameInfo.element3d.outlineHash = outlineHash;
+                                        frameInfo.element3d.boundsW = totalBounds.width() * scale;
+                                        frameInfo.element3d.boundsH = totalBounds.height() * scale;
+                                        const float avgH = (validGlyphCount > 0) ? (sumGlyphH / static_cast<float>(validGlyphCount)) * scale : frameInfo.element3d.boundsH;
+                                        frameInfo.element3d.refGlyphH = std::max(0.12f, avgH);
+                                    }
                                 }
                             }
                             if (sk_sp<SkImage> outImg = RunGlXmlEffectChain(direct, xmlChain, currentImg, bImg, frameInfo)) {

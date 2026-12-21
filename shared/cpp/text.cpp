@@ -2981,6 +2981,39 @@ SkPath TextGlyphPath(const Layer& layer, float t, int fps) {
     });
     return b.detach();
 }
+TextGlyphSet TextGlyphPaths(const Layer& layer, float t, int fps) {
+    TextGlyphSet out;
+    if (!layer.text) return out;
+    auto& text = *layer.text;
+    layout(text);
+    auto pushGlyph = [&](SkPath p) {
+        if (p.isEmpty()) return;
+        const SkRect gb = p.getBounds();
+        if (!gb.isFinite() || gb.isEmpty()) return;
+        out.bounds.join(gb);
+        out.glyphs.push_back({std::move(p), {gb.centerX(), gb.centerY()}, gb});
+    };
+    if (TextAnimated(layer)) {
+        for (const Glyph& g : Animate(layer, t, fps)) {
+            if (!(g.alpha > 0.002f) || Colored(g.font, g.id)) continue;
+            SkMatrix m = SkMatrix::Translate(g.at.fX, g.at.fY);
+            m.postConcat(g.matrix);
+            if (g.part >= 0) {
+                pushGlyph(g.piece.makeTransform(m));
+            } else if (auto path = g.font.getPath(g.id)) {
+                pushGlyph(path->makeTransform(m));
+            }
+        }
+        return out;
+    }
+    EachGlyph(text, [&](const SkFont& font, SkGlyphID glyph, float x, float y) {
+        if (Colored(font, glyph)) return;
+        if (auto path = font.getPath(glyph)) {
+            pushGlyph(path->makeTransform(SkMatrix::Translate(x, y)));
+        }
+    });
+    return out;
+}
 SkPath TextHitPath(const Layer& layer, float t) {
     layout(*layer.text);
     if (!PathEffect(layer)) return TextPath(layer, t);
