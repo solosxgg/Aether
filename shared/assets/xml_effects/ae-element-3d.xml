@@ -13,21 +13,21 @@
     <params>
         <texture id="inputImg" src="content" />
 
-        <!-- Environment 360° -->
-        <texture id="ambiente" src="layer" group="Environment 360°" label="Environment Map (360°)" empty="transparent" wrap="repeat" />
-        <selector id="envPreset" group="Environment 360°" label="Environment Style" default="0"
-                  options="Studio Softbox|Chrome Horizon|Cyber Neon|Warm Sunset|Clean Blue" />
-        <color id="envTint" group="Environment 360°" label="Environment Tint" default="#FFFFFFFF" />
-        <slider id="envExposure" group="Environment 360°" label="Environment Exposure"
-                default="1.0" min="0.0" max="5.0" step="0.05" snap="1.0" />
-        <slider id="envRotation" group="Environment 360°" label="Environment Rotation" type="angle"
-                default="0.0" min="-360.0" max="360.0" step="1.0" snap="0.0" />
-
-        <!-- Extrusion & Bevel -->
+        <!-- Top-level -->
         <slider id="extrude" label="Depth"
                 default="1.0" min="0.0" max="100.0" step="0.1" snap="1.0" />
-        <slider id="expand" label="Expansion"
-                default="0.0" min="-20.0" max="40.0" step="0.25" snap="0.0" />
+
+        <!-- Environment 360° -->
+        <texture id="ambiente" src="layer" group="Environment 360°" label="Environment Map (360°)" empty="transparent" wrap="repeat" />
+        <selector id="envPreset" group="Environment 360°" label="Environment Preset" default="0"
+                  options="Studio Softbox|Chrome Horizon|Cyber Neon|Warm Sunset|Clean Blue" />
+        <slider id="envExposure" group="Environment 360°" label="Exposure"
+                default="1.0" min="0.0" max="5.0" step="0.05" snap="1.0" />
+        <slider id="envRotation" group="Environment 360°" label="Rotation" type="angle"
+                default="0.0" min="-360.0" max="360.0" step="1.0" snap="0.0" />
+        <color id="envTint" group="Environment 360°" label="Tint" default="#FFFFFFFF" />
+
+        <!-- Bevel -->
         <slider id="bevelSize" group="Bevel" label="Size"
                 default="0.5" min="0.0" max="100.0" step="0.05" snap="0.5" />
         <slider id="bevelDepth" group="Bevel" label="Bevel Depth"
@@ -36,10 +36,12 @@
                 default="1.0" min="-1.0" max="1.0" step="0.01" snap="1.0" />
         <slider id="bevelSegments" group="Bevel" label="Segments"
                 default="3.0" min="0.0" max="16.0" step="1.0" snap="3.0" />
-        <color id="bevelColor" group="Bevel" label="Bevel Trim Color" default="#00000000" />
+        <slider id="expand" group="Bevel" label="Expand"
+                default="0.0" min="-20.0" max="40.0" step="0.25" snap="0.0" />
+        <color id="bevelColor" group="Bevel" label="Bevel Color" default="#00000000" />
 
-        <!-- World Transform -->
-        <slider id="groupSize" group="Transform" label="Size"
+        <!-- Transform -->
+        <slider id="groupSize" group="Transform" label="Group Size"
                 default="10.0" min="0.0" max="1000.0" step="0.1" snap="10.0" />
         <slider id="worldScale" group="Transform" label="Scale"
                 default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
@@ -58,23 +60,23 @@
         <selector id="worldRotOrder" group="Transform" label="Rotation Order" default="0"
                   options="XYZ|XZY|YXZ|YZX|ZXY|ZYX" />
 
-        <!-- Material (PBR) -->
+        <!-- Material -->
         <color id="diffuseColor" group="Material" label="Color" default="#FFFFFFFF" />
-        <color id="specularColor" group="Material" label="Specular Color" default="#FFFFFFFF" />
-        <slider id="specular" group="Material" label="Specular"
-                default="1.0" min="0.0" max="10.0" step="0.05" snap="1.0" />
-        <slider id="shininess" group="Material" label="Glossiness"
-                default="0.5" min="0.0" max="10.0" step="0.05" snap="0.5" />
         <slider id="metallic" group="Material" label="Metallic"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
         <slider id="roughness" group="Material" label="Roughness"
                 default="0.25" min="0.0" max="1.0" step="0.01" snap="0.25" />
         <slider id="reflectivity" group="Material" label="Reflectivity"
                 default="0.5" min="0.0" max="2.0" step="0.01" snap="0.5,1.0" />
+        <color id="reflectColor" group="Material" label="Reflect Color" default="#FFFFFFFF" />
+        <slider id="specular" group="Material" label="Specular"
+                default="1.0" min="0.0" max="10.0" step="0.05" snap="1.0" />
+        <slider id="shininess" group="Material" label="Specular Shininess"
+                default="0.5" min="0.0" max="10.0" step="0.05" snap="0.5" />
         <slider id="illumination" group="Material" label="Illumination"
                 default="0.0" min="0.0" max="5.0" step="0.05" snap="0.0" />
 
-        <!-- Lighting & Output -->
+        <!-- Light -->
         <selector id="lighting" group="Light" label="Lighting" default="1"
                   options="None|Single Light|Clean Blue|Warm|Spot|Spot Blue|Sun|Sun Set|Basic|Dramatic|Cinema|Stylized|360|Product|Aqua|Underwater|Natural|Dark|Red|100 Ambient|SSS" />
         <slider id="lightBrightness" group="Light" label="Light Brightness"
@@ -85,8 +87,6 @@
         <slider id="ambientLevel" group="Light" label="Ambient Light"
                 default="1.0" min="0.0" max="4.0" step="0.05" snap="1.0" />
         <switch id="compLights" group="Light" label="Use Comp Lights" default="true" />
-        <slider id="gamma" group="Output" label="Gamma"
-                default="2.2" min="1.0" max="4.0" step="0.05" snap="2.2" />
 
         <!-- Multi-Object -->
         <switch id="moEnable" group="Multi-Object" label="Multi-Object" default="true" />
@@ -112,10 +112,10 @@
                 default="0.0" min="0.0" max="1000.0" step="1.0" snap="0.0" />
         <slider id="moNoise" group="Multi-Object" label="Position Noise"
                 default="0.0" min="-1000.0" max="1000.0" step="1.0" snap="0.0" />
-        <slider id="moNoiseScale" group="Multi-Object" label="Noise Scale"
-                default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
         <slider id="moNoiseEvolution" group="Multi-Object" label="Noise Evolution" type="angle"
                 default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="moNoiseScale" group="Multi-Object" label="Noise Scale"
+                default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
         <slider id="moSeed" group="Multi-Object" label="Random Seed"
                 default="5000.0" min="0.0" max="100000.0" step="1.0" snap="5000.0" />
 
@@ -150,6 +150,30 @@
                 default="100.0" min="0.0" max="1000.0" step="1.0" snap="100.0" />
         <slider id="noiseEvolution" group="Deform" label="Mesh Noise Evolution" type="angle"
                 default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+
+        <!-- Animation Engine -->
+        <switch id="aeEnable" group="Animation Engine" label="Enable" default="false" />
+        <selector id="aeStartGroup" group="Animation Engine" label="Start Group" default="0"
+                  options="Group 1|Group 2|Group 3|Group 4|Group 5" />
+        <selector id="aeFinishGroup" group="Animation Engine" label="Finish Group" default="1"
+                  options="Group 1|Group 2|Group 3|Group 4|Group 5" />
+        <slider id="aeAnimation" group="Animation Engine" label="Animation"
+                default="0.0" min="0.0" max="100.0" step="0.5" snap="0.0" />
+        <selector id="aeType" group="Animation Engine" label="Animation Type" default="0"
+                  options="Directional|Radial|Random" />
+        <slider id="aeSmoothness" group="Animation Engine" label="Smoothness"
+                default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
+        <slider id="aeRandomness" group="Animation Engine" label="Randomness"
+                default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="aeEase" group="Animation Engine" label="Ease"
+                default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
+        <switch id="aeDisconnect" group="Animation Engine" label="Disconnect" default="false" />
+        <slider id="aeSeed" group="Animation Engine" label="Random Seed"
+                default="5000.0" min="0.0" max="100000.0" step="1.0" snap="5000.0" />
+
+        <!-- Output -->
+        <slider id="gamma" group="Output" label="Gamma"
+                default="2.2" min="1.0" max="4.0" step="0.05" snap="2.2" />
     </params>
 
     <presets>
@@ -160,30 +184,61 @@
             <value param="bevelSegments" value="8" />
             <value param="lighting" value="1" />
         </preset>
-        <preset id="ruby-metal" name="Ruby Metal" name-en="Ruby Metal">
-            <value param="extrude" value="2.2" />
-            <value param="bevelSize" value="0.8" />
-            <value param="bevelSegments" value="6" />
-            <value param="diffuseColor" value="#FF8B0D1E" />
-            <value param="metallic" value="1.0" />
-            <value param="roughness" value="0.14" />
-            <value param="reflectivity" value="1.2" />
-            <value param="envPreset" value="1" />
+        <preset id="hard-edge" name="Hard Edge" name-en="Hard Edge">
+            <value param="extrude" value="2.5" />
+            <value param="bevelSize" value="0.2" />
+            <value param="bevelDepth" value="0.5" />
+            <value param="bevelSegments" value="1" />
+            <value param="roughness" value="0.35" />
+            <value param="lighting" value="8" />
         </preset>
         <preset id="gold-metal" name="Gold" name-en="Gold">
             <value param="extrude" value="2.0" />
             <value param="bevelSize" value="1.0" />
             <value param="bevelSegments" value="6" />
             <value param="diffuseColor" value="#FFFFC24D" />
+            <value param="reflectColor" value="#FFFFE29A" />
             <value param="metallic" value="1.0" />
             <value param="roughness" value="0.18" />
             <value param="reflectivity" value="1.1" />
             <value param="lighting" value="3" />
         </preset>
+        <preset id="chrome-metal" name="Chrome" name-en="Chrome">
+            <value param="extrude" value="2.0" />
+            <value param="bevelSize" value="0.9" />
+            <value param="bevelSegments" value="6" />
+            <value param="diffuseColor" value="#FFE8ECF2" />
+            <value param="reflectColor" value="#FFFFFFFF" />
+            <value param="metallic" value="1.0" />
+            <value param="roughness" value="0.08" />
+            <value param="reflectivity" value="1.4" />
+            <value param="envPreset" value="1" />
+            <value param="lighting" value="12" />
+        </preset>
+        <preset id="metallic-red" name="Metallic Red" name-en="Metallic Red">
+            <value param="extrude" value="2.2" />
+            <value param="bevelSize" value="0.8" />
+            <value param="bevelSegments" value="6" />
+            <value param="diffuseColor" value="#FF8B0D1E" />
+            <value param="reflectColor" value="#FFFF6B7A" />
+            <value param="metallic" value="1.0" />
+            <value param="roughness" value="0.14" />
+            <value param="reflectivity" value="1.2" />
+            <value param="envPreset" value="1" />
+        </preset>
         <preset id="cinema" name="Cinema Light" name-en="Cinema Light">
             <value param="lighting" value="10" />
             <value param="lightBrightness" value="120.0" />
             <value param="specular" value="1.6" />
+        </preset>
+        <preset id="dramatic" name="Dramatic" name-en="Dramatic">
+            <value param="extrude" value="2.5" />
+            <value param="bevelSize" value="1.0" />
+            <value param="metallic" value="0.6" />
+            <value param="roughness" value="0.22" />
+            <value param="reflectivity" value="0.9" />
+            <value param="lighting" value="9" />
+            <value param="lightBrightness" value="135.0" />
         </preset>
     </presets>
 

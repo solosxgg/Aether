@@ -122,12 +122,13 @@ struct Mat4 {
         Mat4 r;
         std::memset(r.m, 0, sizeof(r.m));
         const float f = 1.0f / std::tan(fovYDeg * 0.5f * kDegToRad);
-        const float invDepth = 1.0f / std::max(1e-5f, nearZ - farZ);
+        const float depth = std::max(1e-5f, farZ - nearZ);
         r.m[0] = f / std::max(1e-4f, aspect);
         r.m[5] = f;
-        r.m[10] = (farZ + nearZ) * invDepth;
+        r.m[10] = -(farZ + nearZ) / depth;
         r.m[11] = -1.0f;
-        r.m[14] = (2.0f * farZ * nearZ) * invDepth;
+        r.m[14] = -(2.0f * farZ * nearZ) / depth;
+        r.m[15] = 0.0f;
         return r;
     }
 

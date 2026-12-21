@@ -179,6 +179,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     val qualityMode = state.settings.previewQuality
     val moving = state.playing || scrubbing || gesture != IDLE
     var autoStep by remember { mutableIntStateOf(0) }
+    val heavyXml = remember(state.scene) { state.scene.node.hasEffect(setOf("nova.effect.aeelement")) }
     LaunchedEffect(qualityMode, moving, state.scene.fps) {
         if (qualityMode != PreviewQuality.Auto) {
             autoStep = 0
@@ -199,6 +200,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         autoStep = when {
             lastMs > budget * 2.2 -> 3
             lastMs > budget * 1.1 -> 2
+            heavyXml -> 3
             else -> 2
         }
         var slow = 0
