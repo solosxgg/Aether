@@ -12305,10 +12305,10 @@ TexBuffer* RunNovaElement3d(
     }
     glBufferSubData(GL_ARRAY_BUFFER, 0, srcBytes, e.mesh.verts.data());
 
-    // Deform parameters (deformar.vert via Transform Feedback)
+    // Deform parameters (deformar.vert via Transform Feedback; default OFF when absent)
     nova_fx::element3d::DeformParams dp;
-    dp.enabled = evalNow("deform", 0, 1.0f) >= 0.5f;
-    dp.twistEnabled = evalNow("twist", 0, 1.0f) >= 0.5f;
+    dp.enabled = evalNow("deform", 0, 0.0f) >= 0.5f;
+    dp.twistEnabled = evalNow("twist", 0, 0.0f) >= 0.5f;
     dp.twistXDeg = evalNow("twistX", 0, 0.0f);
     dp.twistYDeg = evalNow("twistY", 0, 0.0f);
     dp.twistZDeg = evalNow("twistZ", 0, 0.0f);
@@ -12448,10 +12448,14 @@ TexBuffer* RunNovaElement3d(
 
     const float aspect = static_cast<float>(baseW) / static_cast<float>(std::max(1, baseH));
     const float fovRad = 45.0f * nova_fx::element3d::kDegToRad;
-    const float camZ = 2.4f / std::tan(fovRad * 0.5f) * 0.5f;
+    const float tanHalfFov = std::tan(fovRad * 0.5f);
+    // Frame the full rotated + extruded 3D text with generous headroom so top/bottom/side edges never clip
+    const float fitHalfH = std::max(1.38f, (e.mesh.halfH + e.mesh.halfD) * 1.32f);
+    const float fitHalfW = std::max(1.38f * aspect, (e.mesh.halfW + e.mesh.halfD) * 1.18f) / std::max(0.1f, aspect);
+    const float camZ = std::max(fitHalfH, fitHalfW) / tanHalfFov;
     const nova_fx::element3d::Vec3 eyePos{0.0f, 0.0f, camZ};
     const nova_fx::element3d::Mat4 viewMat = nova_fx::element3d::Mat4LookAt(eyePos, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
-    const nova_fx::element3d::Mat4 projMat = nova_fx::element3d::Mat4Perspective(fovRad, aspect, 0.05f, 50.0f);
+    const nova_fx::element3d::Mat4 projMat = nova_fx::element3d::Mat4Perspective(fovRad, aspect, 0.1f, 100.0f);
 
     // Multi-Object & Animation Engine params
     nova_fx::element3d::MultiObjParams mo;
@@ -12489,10 +12493,14 @@ TexBuffer* RunNovaElement3d(
 
     float diffCol[4]{1.0f, 1.0f, 1.0f, 1.0f};
     float specCol[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    float bevelCol[4]{0.0f, 0.0f, 0.0f, 0.0f};
     readColor("diffuseColor", diffCol, 1.0f, 1.0f, 1.0f, 1.0f);
     readColor("specularColor", specCol, 1.0f, 1.0f, 1.0f, 1.0f);
-    const float specular = std::max(0.0f, evalNow("specular", 0, 1.0f));
-    const float shininess = std::max(0.0f, evalNow("shininess", 0, 0.5f));
+    readColor("bevelColor", bevelCol, 0.0f, 0.0f, 0.0f, 0.0f);
+    const float rawSpecular = std::max(0.0f, evalNow("specular", 0, 1.0f));
+    const float rawShininess = std::max(0.0f, evalNow("shininess", 0, 0.5f));
+    const float specular = (rawSpecular > 2.0f) ? (rawSpecular * 0.01f) : rawSpecular;
+    const float shininess = (rawShininess > 2.0f) ? (rawShininess * 0.01f) : rawShininess;
     const float metallic = nova_fx::element3d::ClampF(evalNow("metallic", 0, 0.0f), 0.0f, 1.0f);
     const float roughness = nova_fx::element3d::ClampF(evalNow("roughness", 0, 0.25f), 0.02f, 1.0f);
     const float reflectivity = std::max(0.0f, evalNow("reflectivity", 0, 0.5f));
@@ -12622,7 +12630,10 @@ TexBuffer* RunNovaElement3d(
 
     // Shadow matrices
     nova_fx::element3d::Mat4 shadowV{}, shadowP{}, shadowBiasMat{};
-    const float boundR = std::max(e.mesh.halfW, e.mesh.halfH) * std::max(0.5f, sTot);
+    const float boundR = std::sqrt(
+        e.mesh.halfW * e.mesh.halfW +
+        e.mesh.halfH * e.mesh.halfH +
+        e.mesh.halfD * e.mesh.halfD) * std::max(0.5f, sTot);
     nova_fx::element3d::ComputeShadowMatrices(keyDir, boundR, shadowV, shadowP, shadowBiasMat);
     std::memcpy(uLights.lights[0].shadowMatrix, shadowBiasMat.m, sizeof(shadowBiasMat.m));
     std::memcpy(uLights.lights[0].projectionMatrix, shadowP.m, sizeof(shadowP.m));
@@ -12651,14 +12662,20 @@ TexBuffer* RunNovaElement3d(
     const float specShininess = usePhysical
         ? nova_fx::element3d::ClampF(1.0f - roughness, 0.0f, 1.0f)
         : nova_fx::element3d::ClampF(shininess * 0.5f, 0.05f, 1.0f);
-    const float reflBase = nova_fx::element3d::ClampF(0.18f + 0.82f * metallic, 0.0f, 1.0f);
-    const float envMultScale = hasCustomEnv ? std::max(0.85f, reflectivity) : std::max(0.45f, reflectivity);
+    const float reflTarget = nova_fx::element3d::ClampF(
+        metallic + (1.0f - metallic) * 0.28f * reflectivity, 0.0f, 1.0f);
+    const float envMultScale = hasCustomEnv ? std::max(0.95f, reflectivity) : std::max(0.75f, reflectivity);
 
     nova_fx::element3d::UboMaterialProperties uMat{};
     std::memcpy(uMat.diffuseColor, diffCol, sizeof(diffCol));
     std::memcpy(uMat.specularColor, specCol, sizeof(specCol));
     uMat.emissiveColor[0] = diffCol[0]; uMat.emissiveColor[1] = diffCol[1]; uMat.emissiveColor[2] = diffCol[2]; uMat.emissiveColor[3] = 1.0f;
-    uMat.reflectColor[0] = 1.0f; uMat.reflectColor[1] = 1.0f; uMat.reflectColor[2] = 1.0f; uMat.reflectColor[3] = 1.0f;
+    // Tint reflections toward diffuseColor for metallic surfaces; keep dielectric F0 neutral/specularColor
+    for (int ci = 0; ci < 3; ++ci) {
+        const float metalTint = diffCol[ci] * specCol[ci];
+        uMat.reflectColor[ci] = specCol[ci] * (1.0f - metallic) + metalTint * metallic;
+    }
+    uMat.reflectColor[3] = 1.0f;
     uMat.refractColor[0] = 1.0f; uMat.refractColor[1] = 1.0f; uMat.refractColor[2] = 1.0f; uMat.refractColor[3] = 1.0f;
     uMat.diffuseAmount = 1.0f;
     uMat.ambientAmount = 1.0f;
@@ -12666,10 +12683,18 @@ TexBuffer* RunNovaElement3d(
     uMat.emissiveAmount = hasCustomEmis ? std::max(illumination, 1.0f) : illumination;
     uMat.specularShininess = specShininess;
     uMat.specularSize = roughness;
-    uMat.environmentMultiplier = hasIbl ? (envMultScale * envExposure) : 0.0f;
+    // Note: render.environmentExposure is already applied inside fisico.frag:get_ibl_texture_color()
+    uMat.environmentMultiplier = hasIbl ? envMultScale : 0.0f;
     uMat.opacity = 1.0f;
     uMat.twoSided = 1.0f;
-    uMat.reflectAmount = nova_fx::element3d::ClampF(reflBase * std::max(reflectivity, hasCustomEnv ? 0.65f : 0.0f), 0.0f, 1.0f);
+    uMat.reflectAmount = nova_fx::element3d::ClampF(
+        reflTarget * std::max(reflectivity, (metallic > 0.01f || hasCustomEnv) ? 0.85f : 0.35f), 0.0f, 1.0f);
+    if (bevelCol[3] > 0.01f) {
+        const float bw = bevelCol[3] * 0.35f;
+        for (int ci = 0; ci < 3; ++ci) {
+            uMat.specularColor[ci] = uMat.specularColor[ci] * (1.0f - bw) + bevelCol[ci] * bw;
+        }
+    }
     uMat.reflectSpecularInfluence = 1.0f;
     uMat.ambientOcclusionAmount = 0.65f;
     uMat.alphaThreshold = useDiffuseMap ? 0.05f : 0.01f;
@@ -12690,16 +12715,21 @@ TexBuffer* RunNovaElement3d(
     glBindBuffer(GL_UNIFORM_BUFFER, e.uboMaterial);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uMat), &uMat);
 
-    // Precompute per-object matrices
+    // Precompute per-object matrices (or use fast single-draw when Multi-Object & AnimEngine are inactive)
     const int nObjs = static_cast<int>(e.mesh.objects.size());
-    std::vector<nova_fx::element3d::Mat4> objMats(static_cast<size_t>(nObjs));
-    std::vector<float> objAlphas(static_cast<size_t>(nObjs), 1.0f);
-    for (int oi = 0; oi < nObjs; ++oi) {
-        float aScale = 1.0f;
-        const nova_fx::element3d::Mat4 localM =
-            nova_fx::element3d::ComputeSubObjectTransform(e.mesh.objects[static_cast<size_t>(oi)], nObjs, mo, ae, aScale);
-        objMats[static_cast<size_t>(oi)] = nova_fx::element3d::Mat4Mul(worldMat, localM);
-        objAlphas[static_cast<size_t>(oi)] = aScale;
+    const bool usePerObjDraw = (nObjs > 1) && nova_fx::element3d::IsSubObjectTransformActive(mo, ae);
+    std::vector<nova_fx::element3d::Mat4> objMats;
+    std::vector<float> objAlphas;
+    if (usePerObjDraw) {
+        objMats.resize(static_cast<size_t>(nObjs));
+        objAlphas.assign(static_cast<size_t>(nObjs), 1.0f);
+        for (int oi = 0; oi < nObjs; ++oi) {
+            float aScale = 1.0f;
+            const nova_fx::element3d::Mat4 localM =
+                nova_fx::element3d::ComputeSubObjectTransform(e.mesh.objects[static_cast<size_t>(oi)], nObjs, mo, ae, aScale);
+            objMats[static_cast<size_t>(oi)] = nova_fx::element3d::Mat4Mul(worldMat, localM);
+            objAlphas[static_cast<size_t>(oi)] = aScale;
+        }
     }
 
     auto uploadShaderState = [&](const nova_fx::element3d::Mat4& modelM,
@@ -12759,10 +12789,15 @@ TexBuffer* RunNovaElement3d(
         if (locSV >= 0) glUniformMatrix4fv(locSV, 1, GL_FALSE, shadowV.m);
         if (locSP >= 0) glUniformMatrix4fv(locSP, 1, GL_FALSE, shadowP.m);
         BindElement3dMeshAttribs(e.pSombra, e.shadowVao, activeVbo, activeStride);
-        for (int oi = 0; oi < nObjs; ++oi) {
-            if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
-            uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], false, false, false);
-            glDrawArrays(GL_TRIANGLES, e.mesh.objects[static_cast<size_t>(oi)].firstVertex, e.mesh.objects[static_cast<size_t>(oi)].vertexCount);
+        if (usePerObjDraw) {
+            for (int oi = 0; oi < nObjs; ++oi) {
+                if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
+                uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], false, false, false);
+                glDrawArrays(GL_TRIANGLES, e.mesh.objects[static_cast<size_t>(oi)].firstVertex, e.mesh.objects[static_cast<size_t>(oi)].vertexCount);
+            }
+        } else {
+            uploadShaderState(worldMat, 0, 1.0f, false, false, false);
+            glDrawArrays(GL_TRIANGLES, 0, vertCount);
         }
     }
 
@@ -12775,10 +12810,15 @@ TexBuffer* RunNovaElement3d(
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glUseProgram(e.pNormalPass);
         BindElement3dMeshAttribs(e.pNormalPass, e.normalVao, activeVbo, activeStride);
-        for (int oi = 0; oi < nObjs; ++oi) {
-            if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
-            uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], false, false, false);
-            glDrawArrays(GL_TRIANGLES, e.mesh.objects[static_cast<size_t>(oi)].firstVertex, e.mesh.objects[static_cast<size_t>(oi)].vertexCount);
+        if (usePerObjDraw) {
+            for (int oi = 0; oi < nObjs; ++oi) {
+                if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
+                uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], false, false, false);
+                glDrawArrays(GL_TRIANGLES, e.mesh.objects[static_cast<size_t>(oi)].firstVertex, e.mesh.objects[static_cast<size_t>(oi)].vertexCount);
+            }
+        } else {
+            uploadShaderState(worldMat, 0, 1.0f, false, false, false);
+            glDrawArrays(GL_TRIANGLES, 0, vertCount);
         }
 
         const nova_fx::element3d::Mat4 invProj = nova_fx::element3d::Mat4Inverse(projMat);
@@ -12826,19 +12866,34 @@ TexBuffer* RunNovaElement3d(
         DrawElement3dFullscreenQuad(e.pSsaoBlur, e.quadVao, e.quadVbo);
     }
 
-    // Upload RenderProperties UBO
+    // Upload RenderProperties UBO (explicitly initialize every mixer & output field)
     nova_fx::element3d::UboRenderProperties uRender{};
+    uRender.fog.color[0] = 0.0f; uRender.fog.color[1] = 0.0f; uRender.fog.color[2] = 0.0f; uRender.fog.color[3] = 0.0f;
+    uRender.fog.start = 10000.0f;
+    uRender.fog.invDistance = 0.0f;
+    uRender.fog.falloff = 1.0f;
     uRender.shadow.enabled = hasShadow ? 1 : 0;
+    uRender.shadow.rayTraced = 0;
     uRender.shadow.bias = 0.006f;
     uRender.shadow.penumbraDepth = 1.0f;
     uRender.shadow.softSamples = 2.0f;
     uRender.shadow.softRadius = std::max(0.015f, boundR * 0.025f);
+    uRender.shadow.gamma = 1.0f;
     uRender.shadow.smoothSample = 1;
     uRender.shadow.invMapSize[0] = 1.0f / static_cast<float>(nova_fx::element3d::kShadowMapSize);
     uRender.shadow.invMapSize[1] = 1.0f / static_cast<float>(nova_fx::element3d::kShadowMapSize);
+    uRender.shadow.softBlurDepthBias = 0.01f;
     uRender.ao.enabled = hasSsao ? 1 : 0;
     uRender.ao.colorMode = 1.0f;
     uRender.ao.color[0] = 0.0f; uRender.ao.color[1] = 0.0f; uRender.ao.color[2] = 0.0f; uRender.ao.color[3] = 1.0f;
+    uRender.mixer.ambient = 1.0f;
+    uRender.mixer.diffuse = 1.0f;
+    uRender.mixer.specular = 1.0f;
+    uRender.mixer.reflect = 1.0f;
+    uRender.mixer.refract = 1.0f;
+    uRender.mixer.emissive = 1.0f;
+    uRender.mixer.subSurface = 1.0f;
+    uRender.mixer.shadows = 1.0f;
     nova_fx::element3d::InitDefaultChannel(uRender.environmentChannel, 1.0f);
     const nova_fx::element3d::Mat4 envRotMat = nova_fx::element3d::Mat4RotateY(envRotRad);
     std::memcpy(uRender.environmentMatrix, envRotMat.m, sizeof(envRotMat.m));
@@ -12846,6 +12901,11 @@ TexBuffer* RunNovaElement3d(
     uRender.environmentExposure = envExposure;
     uRender.environmentGamma = 1.0f;
     uRender.gamma = gamma;
+    uRender.outputProperties.depthMin = 0.0f;
+    uRender.outputProperties.depthInvRange = 0.001f;
+    uRender.outputProperties.depthClamp = 1.0f;
+    uRender.outputProperties.specularCompression = 0.25f;
+    uRender.outputProperties.wireframeOnly = 0.0f;
     const nova_fx::element3d::Mat4 idMat = nova_fx::element3d::Mat4Identity();
     std::memcpy(uRender.outputProperties.dofViewMatrix, idMat.m, sizeof(idMat.m));
     std::memcpy(uRender.outputProperties.dofProjectionMatrix, idMat.m, sizeof(idMat.m));
@@ -12904,10 +12964,15 @@ TexBuffer* RunNovaElement3d(
     SetUniform1f(mainProg, "saidaHighlightCompression", 0.0f);
 
     BindElement3dMeshAttribs(mainProg, e.renderVao, activeVbo, activeStride);
-    for (int oi = 0; oi < nObjs; ++oi) {
-        if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
-        uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], hasIbl, hasSsao, hasShadow);
-        glDrawArrays(GL_TRIANGLES, e.mesh.objects[static_cast<size_t>(oi)].firstVertex, e.mesh.objects[static_cast<size_t>(oi)].vertexCount);
+    if (usePerObjDraw) {
+        for (int oi = 0; oi < nObjs; ++oi) {
+            if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
+            uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], hasIbl, hasSsao, hasShadow);
+            glDrawArrays(GL_TRIANGLES, e.mesh.objects[static_cast<size_t>(oi)].firstVertex, e.mesh.objects[static_cast<size_t>(oi)].vertexCount);
+        }
+    } else {
+        uploadShaderState(worldMat, 0, 1.0f, hasIbl, hasSsao, hasShadow);
+        glDrawArrays(GL_TRIANGLES, 0, vertCount);
     }
 
     UnbindTexUnits(8);

@@ -191,8 +191,8 @@
           (`render/PasseDoDeformDoElement`). Os campos vêm de `LeitorDosGrupos` (igual byte a byte à função do
           plugin em 41 casos).
         -->
-        <switch id="deform" group="Deformar" label="Deformar" default="true" />
-        <switch id="twist" group="Deformar" label="Torcer" default="true" />
+        <switch id="deform" group="Deformar" label="Deformar" default="false" />
+        <switch id="twist" group="Deformar" label="Torcer" default="false" />
         <slider id="twistX" group="Deformar" label="Torção X" type="angle"
                 default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
         <slider id="twistY" group="Deformar" label="Torção Y" type="angle"

@@ -1060,7 +1060,9 @@ inline void BuildExtrudedSlabObject(
     }
 
     // Beveled perimeter rings (front & back) connecting cap edge to extruded side wall
-    const int rings = std::max(1, ClampI(bevSegs, 0, 8));
+    const int rings = (safeBev > 1e-4f || std::fabs(safeBevD) > 1e-4f)
+        ? std::max(1, ClampI(bevSegs, 0, 8))
+        : 0;
     auto evalBevelProfile = [&](float t, float& outExpand, float& outZ) {
         const float expAmt = (bevCurve >= 0.0f)
             ? std::pow(t, 1.0f / (1.0f + bevCurve * 1.5f))
@@ -1068,8 +1070,28 @@ inline void BuildExtrudedSlabObject(
         outExpand = safeBev * expAmt;
         outZ = safeBevD * (1.0f - t);
     };
+    auto evalBevelNormalWeights = [&](float t, float& outHorizW, float& outVertW) {
+        const float dt = 0.02f;
+        const float ta = std::max(0.0f, t - dt);
+        const float tb = std::min(1.0f, t + dt);
+        float ea = 0.0f, za = 0.0f, eb = 0.0f, zb = 0.0f;
+        evalBevelProfile(ta, ea, za);
+        evalBevelProfile(tb, eb, zb);
+        const float dr = eb - ea;
+        const float dz = za - zb;
+        const float len = std::sqrt(dr * dr + dz * dz);
+        if (len > 1e-6f) {
+            outHorizW = dz / len;
+            outVertW = dr / len;
+        } else {
+            outHorizW = 0.7071f;
+            outVertW = 0.7071f;
+        }
+    };
 
-    auto pushPerimeterBand = [&](float insetA, float zA, float insetB, float zB, float zSign) {
+    auto pushPerimeterBand = [&](float insetA, float zA, float hwA, float vwA,
+                                 float insetB, float zB, float hwB, float vwB,
+                                 float zSign) {
         const float ax0 = x0 - insetA;
         const float ax1 = x1 + insetA;
         const float ay0 = y0 - insetA;
@@ -1079,50 +1101,54 @@ inline void BuildExtrudedSlabObject(
         const float by0 = y0 - insetB;
         const float by1 = y1 + insetB;
 
-        const float nz = (zA != zB) ? (zSign * 0.55f) : 0.0f;
+        const float nzA = zSign * vwA;
+        const float nzB = zSign * vwB;
         // Top
         PushQuad(verts,
-                 mkV(ax0, ay1, zA, u0, v1, {0.0f, 1.0f, nz}),
-                 mkV(bx0, by1, zB, u0, v1, {0.0f, 1.0f, nz}),
-                 mkV(bx1, by1, zB, u1, v1, {0.0f, 1.0f, nz}),
-                 mkV(ax1, ay1, zA, u1, v1, {0.0f, 1.0f, nz}));
+                 mkV(ax0, ay1, zA, u0, v1, {0.0f, hwA, nzA}),
+                 mkV(bx0, by1, zB, u0, v1, {0.0f, hwB, nzB}),
+                 mkV(bx1, by1, zB, u1, v1, {0.0f, hwB, nzB}),
+                 mkV(ax1, ay1, zA, u1, v1, {0.0f, hwA, nzA}));
         // Bottom
         PushQuad(verts,
-                 mkV(ax1, ay0, zA, u1, v0, {0.0f, -1.0f, nz}),
-                 mkV(bx1, by0, zB, u1, v0, {0.0f, -1.0f, nz}),
-                 mkV(bx0, by0, zB, u0, v0, {0.0f, -1.0f, nz}),
-                 mkV(ax0, ay0, zA, u0, v0, {0.0f, -1.0f, nz}));
+                 mkV(ax1, ay0, zA, u1, v0, {0.0f, -hwA, nzA}),
+                 mkV(bx1, by0, zB, u1, v0, {0.0f, -hwB, nzB}),
+                 mkV(bx0, by0, zB, u0, v0, {0.0f, -hwB, nzB}),
+                 mkV(ax0, ay0, zA, u0, v0, {0.0f, -hwA, nzA}));
         // Right
         PushQuad(verts,
-                 mkV(ax1, ay1, zA, u1, v1, {1.0f, 0.0f, nz}),
-                 mkV(bx1, by1, zB, u1, v1, {1.0f, 0.0f, nz}),
-                 mkV(bx1, by0, zB, u1, v0, {1.0f, 0.0f, nz}),
-                 mkV(ax1, ay0, zA, u1, v0, {1.0f, 0.0f, nz}));
+                 mkV(ax1, ay1, zA, u1, v1, {hwA, 0.0f, nzA}),
+                 mkV(bx1, by1, zB, u1, v1, {hwB, 0.0f, nzB}),
+                 mkV(bx1, by0, zB, u1, v0, {hwB, 0.0f, nzB}),
+                 mkV(ax1, ay0, zA, u1, v0, {hwA, 0.0f, nzA}));
         // Left
         PushQuad(verts,
-                 mkV(ax0, ay0, zA, u0, v0, {-1.0f, 0.0f, nz}),
-                 mkV(bx0, by0, zB, u0, v0, {-1.0f, 0.0f, nz}),
-                 mkV(bx0, by1, zB, u0, v1, {-1.0f, 0.0f, nz}),
-                 mkV(ax0, ay1, zA, u0, v1, {-1.0f, 0.0f, nz}));
+                 mkV(ax0, ay0, zA, u0, v0, {-hwA, 0.0f, nzA}),
+                 mkV(bx0, by0, zB, u0, v0, {-hwB, 0.0f, nzB}),
+                 mkV(bx0, by1, zB, u0, v1, {-hwB, 0.0f, nzB}),
+                 mkV(ax0, ay1, zA, u0, v1, {-hwA, 0.0f, nzA}));
     };
 
     float outerExpand = safeBev;
-    if (safeBev > 1e-4f || std::fabs(safeBevD) > 1e-4f) {
+    if (rings > 0) {
         for (int r = 0; r < rings; ++r) {
             const float t0 = static_cast<float>(r) / static_cast<float>(rings);
             const float t1 = static_cast<float>(r + 1) / static_cast<float>(rings);
             float e0 = 0.0f, z0Off = 0.0f, e1 = 0.0f, z1Off = 0.0f;
+            float hw0 = 0.7071f, vw0 = 0.7071f, hw1 = 0.7071f, vw1 = 0.7071f;
             evalBevelProfile(t0, e0, z0Off);
             evalBevelProfile(t1, e1, z1Off);
-            pushPerimeterBand(e0, zWallF + z0Off, e1, zWallF + z1Off, 1.0f);
-            pushPerimeterBand(e1, zWallB - z1Off, e0, zWallB - z0Off, -1.0f);
+            evalBevelNormalWeights(t0, hw0, vw0);
+            evalBevelNormalWeights(t1, hw1, vw1);
+            pushPerimeterBand(e0, zWallF + z0Off, hw0, vw0, e1, zWallF + z1Off, hw1, vw1, 1.0f);
+            pushPerimeterBand(e1, zWallB - z1Off, hw1, vw1, e0, zWallB - z0Off, hw0, vw0, -1.0f);
         }
     } else {
         outerExpand = 0.0f;
     }
 
     // Extruded outer side walls
-    pushPerimeterBand(outerExpand, zWallF, outerExpand, zWallB, 0.0f);
+    pushPerimeterBand(outerExpand, zWallF, 1.0f, 0.0f, outerExpand, zWallB, 1.0f, 0.0f, 0.0f);
 }
 
 inline void BuildExtrudedSlabMesh(const MeshParams& p, MeshData& out) {
@@ -1130,17 +1156,17 @@ inline void BuildExtrudedSlabMesh(const MeshParams& p, MeshData& out) {
     out.objects.clear();
 
     const float aspect = ClampF(p.aspect, 0.1f, 10.0f);
-    const float expandPad = ClampF(p.expand * 0.008f, -0.15f, 0.35f);
+    const float expandPad = ClampF(p.expand * 0.012f, -0.18f, 0.40f);
     const float halfH = std::max(0.25f, 0.9f + expandPad);
     const float halfW = std::max(0.25f, halfH * aspect);
-    const float halfD = ClampF(p.extrude * 0.04f, 0.004f, 0.8f);
-    const float bevSize = ClampF(p.bevelSize * 0.015f, 0.0f, 0.12f);
-    const float bevDepth = ClampF(p.bevelDepth * 0.018f, -halfD * 0.6f, 0.18f);
+    const float halfD = ClampF(p.extrude * 0.18f * halfH, 0.005f, 2.5f * halfH);
+    const float bevSize = ClampF(p.bevelSize * 0.075f * halfH, 0.0f, std::min(halfW, halfH) * 0.22f);
+    const float bevDepth = ClampF(p.bevelDepth * 0.045f * halfH, -halfD * 0.65f, 0.45f * halfH);
     const int nObj = p.multiObject ? ClampI(p.objectCount, 1, 12) : 1;
 
     out.halfW = halfW;
     out.halfH = halfH;
-    out.halfD = halfD;
+    out.halfD = halfD + std::max(0.0f, bevDepth);
 
     const int subSegX = std::max(2, p.segX / nObj);
     const int subSegY = std::max(2, p.segY);
@@ -1606,15 +1632,15 @@ inline void BuildExtrudedVectorMesh(
     const float halfH = std::max(0.05f, spanH * 0.5f);
     const float halfW = std::max(0.05f, spanW * 0.5f);
     const float refScale = std::max(spanH, spanW * 0.25f);
-    const float halfD = ClampF(p.extrude * 0.045f * refScale, 0.004f, 1.6f * refScale);
-    const float maxSafeBev = std::min(halfH * 0.14f, halfW * 0.06f);
-    const float bevSize = ClampF(p.bevelSize * 0.022f * refScale, 0.0f, maxSafeBev);
-    const float bevDepth = ClampF(p.bevelDepth * 0.018f * refScale, -halfD * 0.5f, 0.22f * refScale);
+    const float halfD = ClampF(p.extrude * 0.18f * refScale, 0.005f, 2.5f * refScale);
+    const float maxSafeBev = std::min(halfH * 0.24f, halfW * 0.12f);
+    const float bevSize = ClampF(p.bevelSize * 0.075f * refScale, 0.0f, maxSafeBev);
+    const float bevDepth = ClampF(p.bevelDepth * 0.045f * refScale, -halfD * 0.65f, 0.45f * refScale);
     const float zFront = halfD + std::max(0.0f, bevDepth);
     const float zBack = -halfD - std::max(0.0f, bevDepth);
     const float zWallF = halfD;
     const float zWallB = -halfD;
-    const float expandOff = ClampF(p.expand * 0.003f * refScale, -0.04f * refScale, 0.08f * refScale);
+    const float expandOff = ClampF(p.expand * 0.008f * refScale, -0.08f * refScale, 0.18f * refScale);
     const int rings = (bevSize > 1e-5f || std::fabs(bevDepth) > 1e-5f)
         ? std::max(1, ClampI(p.bevelSegments, 0, 10))
         : 0;
@@ -1838,6 +1864,24 @@ inline void BuildExtrudedVectorMesh(
                 outFrac = expAmt;
                 outZ = bevDepth * (1.0f - t);
             };
+            auto evalContourBevelNormal = [&](float t, float& outHorizW, float& outVertW) {
+                const float dt = 0.02f;
+                const float ta = std::max(0.0f, t - dt);
+                const float tb = std::min(1.0f, t + dt);
+                float fa = 0.0f, za = 0.0f, fb = 0.0f, zb = 0.0f;
+                evalContourBevel(ta, fa, za);
+                evalContourBevel(tb, fb, zb);
+                const float dr = (fb - fa) * cBevSize;
+                const float dz = za - zb;
+                const float len = std::sqrt(dr * dr + dz * dz);
+                if (len > 1e-6f) {
+                    outHorizW = dz / len;
+                    outVertW = dr / len;
+                } else {
+                    outHorizW = 0.7071f;
+                    outVertW = 0.7071f;
+                }
+            };
 
             for (size_t ei = 0u; ei < n; ++ei) {
                 const size_t ej = (ei + 1u) % n;
@@ -1855,19 +1899,21 @@ inline void BuildExtrudedVectorMesh(
                         const float t0 = static_cast<float>(r) / static_cast<float>(rings);
                         const float t1 = static_cast<float>(r + 1) / static_cast<float>(rings);
                         float f0 = 0.0f, zOff0 = 0.0f, f1 = 0.0f, zOff1 = 0.0f;
+                        float hw0 = 0.7071f, vw0 = 0.7071f, hw1 = 0.7071f, vw1 = 0.7071f;
                         evalContourBevel(t0, f0, zOff0);
                         evalContourBevel(t1, f1, zOff1);
+                        evalContourBevelNormal(t0, hw0, vw0);
+                        evalContourBevelNormal(t1, hw1, vw1);
 
-                        const float de = (f1 - f0) * std::max(cBevSize, bevDepth * 0.35f);
-                        const float dz = zOff0 - zOff1;
-                        // Keep crisp angled crease normal strictly separate from flat (0,0,±1) caps
-                        const float rawLen = std::sqrt(dz * dz + de * de);
-                        const float horizW = (rawLen > 1e-6f) ? ClampF(std::fabs(dz) / rawLen, 0.35f, 0.96f) : 0.7071f;
-                        const float vertW = std::sqrt(std::max(0.0f, 1.0f - horizW * horizW));
-                        const Vec3 nF0 = Vec3Normalize({nDir0.x * horizW, nDir0.y * horizW, vertW});
-                        const Vec3 nF1 = Vec3Normalize({nDir1.x * horizW, nDir1.y * horizW, vertW});
-                        const Vec3 nB0 = Vec3Normalize({nDir0.x * horizW, nDir0.y * horizW, -vertW});
-                        const Vec3 nB1 = Vec3Normalize({nDir1.x * horizW, nDir1.y * horizW, -vertW});
+                        // Smoothly interpolated profile normals across bevel rings, separate from flat caps
+                        const Vec3 nF0_a = Vec3Normalize({nDir0.x * hw0, nDir0.y * hw0, vw0});
+                        const Vec3 nF1_a = Vec3Normalize({nDir1.x * hw0, nDir1.y * hw0, vw0});
+                        const Vec3 nF0_b = Vec3Normalize({nDir0.x * hw1, nDir0.y * hw1, vw1});
+                        const Vec3 nF1_b = Vec3Normalize({nDir1.x * hw1, nDir1.y * hw1, vw1});
+                        const Vec3 nB0_a = Vec3Normalize({nDir0.x * hw0, nDir0.y * hw0, -vw0});
+                        const Vec3 nB1_a = Vec3Normalize({nDir1.x * hw0, nDir1.y * hw0, -vw0});
+                        const Vec3 nB0_b = Vec3Normalize({nDir0.x * hw1, nDir0.y * hw1, -vw1});
+                        const Vec3 nB1_b = Vec3Normalize({nDir1.x * hw1, nDir1.y * hw1, -vw1});
 
                         const float ax0 = p0.x + safeOff[ei].x * f0, ay0 = p0.y + safeOff[ei].y * f0;
                         const float ax1 = p1.x + safeOff[ej].x * f0, ay1 = p1.y + safeOff[ej].y * f0;
@@ -1876,17 +1922,17 @@ inline void BuildExtrudedVectorMesh(
 
                         // Front bevel band (CCW facing outward +Z)
                         PushQuad(out.verts,
-                                 makeVert(ax0, ay0, zWallF + zOff0, nF0),
-                                 makeVert(bx0, by0, zWallF + zOff1, nF0),
-                                 makeVert(bx1, by1, zWallF + zOff1, nF1),
-                                 makeVert(ax1, ay1, zWallF + zOff0, nF1));
+                                 makeVert(ax0, ay0, zWallF + zOff0, nF0_a),
+                                 makeVert(bx0, by0, zWallF + zOff1, nF0_b),
+                                 makeVert(bx1, by1, zWallF + zOff1, nF1_b),
+                                 makeVert(ax1, ay1, zWallF + zOff0, nF1_a));
 
                         // Back bevel band (CCW facing outward -Z)
                         PushQuad(out.verts,
-                                 makeVert(bx0, by0, zWallB - zOff1, nB0),
-                                 makeVert(ax0, ay0, zWallB - zOff0, nB0),
-                                 makeVert(ax1, ay1, zWallB - zOff0, nB1),
-                                 makeVert(bx1, by1, zWallB - zOff1, nB1));
+                                 makeVert(bx0, by0, zWallB - zOff1, nB0_b),
+                                 makeVert(ax0, ay0, zWallB - zOff0, nB0_a),
+                                 makeVert(ax1, ay1, zWallB - zOff0, nB1_a),
+                                 makeVert(bx1, by1, zWallB - zOff1, nB1_b));
                     }
                 }
 
@@ -1959,6 +2005,22 @@ inline float EvalAeEase(float t, int ease) {
     }
 }
 
+inline bool IsSubObjectTransformActive(const MultiObjParams& mo, const AnimEngineParams& ae) {
+    const bool moActive = mo.enabled && (
+        std::fabs(mo.size - 1.0f) > 1e-4f ||
+        std::fabs(mo.sizeRandom) > 1e-4f ||
+        std::fabs(mo.rotXDeg) > 1e-4f ||
+        std::fabs(mo.rotYDeg) > 1e-4f ||
+        std::fabs(mo.rotZDeg) > 1e-4f ||
+        std::fabs(mo.rotRandomDeg) > 1e-4f ||
+        std::fabs(mo.displace) > 1e-4f ||
+        std::fabs(mo.displaceRandom) > 1e-4f ||
+        std::fabs(mo.scatter) > 1e-4f ||
+        std::fabs(mo.noise) > 1e-4f);
+    const bool aeActive = ae.enabled && (std::fabs(ae.animationPct) > 1e-4f);
+    return moActive || aeActive;
+}
+
 inline Mat4 ComputeSubObjectTransform(
     const MeshSubObject& obj,
     int totalObjects,
@@ -1985,6 +2047,7 @@ inline Mat4 ComputeSubObjectTransform(
         std::fabs(mo.rotZDeg) > 1e-4f ||
         rRotActive ||
         std::fabs(mo.displace) > 1e-4f ||
+        std::fabs(mo.displaceRandom) > 1e-4f ||
         std::fabs(mo.scatter) > 1e-4f ||
         std::fabs(mo.noise) > 1e-4f);
     const bool aeActive = ae.enabled && (std::fabs(ae.animationPct) > 1e-4f);
@@ -2002,8 +2065,8 @@ inline Mat4 ComputeSubObjectTransform(
         ry = (mo.rotYDeg + rRot) * kDegToRad;
         rz = (mo.rotZDeg + rRot * 0.25f) * kDegToRad;
 
-        const float dispRand = 1.0f + (HashObj(i, 37) * 2.0f - 1.0f) * (mo.displaceRandom * 0.01f);
-        const float dispAmt = mo.displace * dispRand * 0.02f;
+        const float dispNoise = (HashObj(i, 37) * 2.0f - 1.0f) * (mo.displaceRandom * 0.01f);
+        const float dispAmt = (mo.displace * (1.0f + dispNoise) + dispNoise * 5.0f) * 0.02f;
         tx += obj.center.x * dispAmt;
         ty += obj.center.y * dispAmt;
 
@@ -2017,9 +2080,9 @@ inline Mat4 ComputeSubObjectTransform(
             const float ev = mo.noiseEvolutionDeg * kDegToRad;
             const float ns = std::max(0.05f, mo.noiseScale);
             const float na = mo.noise * 0.002f;
-            tx += std::sin(obj.center.x * ns * 2.1f + ev) * na;
-            ty += std::cos(obj.center.x * ns * 1.7f + ev * 1.1f) * na;
-            tz += std::sin(obj.center.x * ns * 1.3f - ev * 0.8f) * na;
+            tx += std::sin(obj.center.x * ns * 2.1f + obj.center.y * ns * 0.9f + ev) * na;
+            ty += std::cos(obj.center.x * ns * 1.7f - obj.center.y * ns * 1.1f + ev * 1.1f) * na;
+            tz += std::sin(obj.center.x * ns * 1.3f + obj.center.y * ns * 1.5f - ev * 0.8f) * na;
         }
     }
 
