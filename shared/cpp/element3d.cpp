@@ -591,12 +591,63 @@ std::vector<Vec2> ComputeOutwardMiterNormals(const std::vector<Vec2>& ring) {
             out[i] = n1;
         } else {
             const Vec2 bis = Norm2(sum);
-            const float denom = std::max(0.45f, Dot2(bis, n1));
-            const float scale = std::min(2.2f, 1.0f / denom);
+            const bool isReflex = Cross2(t0, t1) < 0.0f;
+            const float minDenom = isReflex ? 0.87f : 0.625f;
+            const float maxScale = isReflex ? 1.15f : 1.6f;
+            const float denom = std::max(minDenom, Dot2(bis, n1));
+            const float scale = std::min(maxScale, 1.0f / denom);
             out[i] = bis * scale;
         }
     }
     return out;
+}
+
+std::vector<Vec2> ComputeSafeBevelMiters(const std::vector<Vec2>& ring, float maxOffset, bool isHole) {
+    const size_t n = ring.size();
+    std::vector<Vec2> miters = ComputeOutwardMiterNormals(ring);
+    if (n < 3 || maxOffset <= 1e-8f) return miters;
+
+    float baseScale = 1.0f;
+    if (isHole) {
+        float minX = ring[0].x, maxX = ring[0].x;
+        float minY = ring[0].y, maxY = ring[0].y;
+        for (size_t i = 1; i < n; ++i) {
+            minX = std::min(minX, ring[i].x);
+            maxX = std::max(maxX, ring[i].x);
+            minY = std::min(minY, ring[i].y);
+            maxY = std::max(maxY, ring[i].y);
+        }
+        const float minExtent = std::min(maxX - minX, maxY - minY);
+        const float safeHoleMax = 0.32f * minExtent;
+        if (safeHoleMax < maxOffset) {
+            baseScale = std::max(0.0f, safeHoleMax / maxOffset);
+        }
+    }
+
+    std::vector<float> scale(n, baseScale);
+    for (int pass = 0; pass < 3; ++pass) {
+        for (size_t i = 0; i < n; ++i) {
+            const size_t iNext = (i + 1) % n;
+            const Vec2 d = ring[iNext] - ring[i];
+            const float len = std::sqrt(Len2Sq(d));
+            if (len < 1e-8f) {
+                scale[i] = 0.0f;
+                scale[iNext] = 0.0f;
+                continue;
+            }
+            const Vec2 t = d * (1.0f / len);
+            const float curShrink = Dot2(miters[i] * scale[i] - miters[iNext] * scale[iNext], t);
+            if (curShrink * maxOffset > 0.75f * len) {
+                const float f = (0.75f * len) / (curShrink * maxOffset);
+                scale[i] *= f;
+                scale[iNext] *= f;
+            }
+        }
+    }
+    for (size_t i = 0; i < n; ++i) {
+        miters[i] = miters[i] * scale[i];
+    }
+    return miters;
 }
 
 void AppendGlyphGeometry(
@@ -616,7 +667,7 @@ void AppendGlyphGeometry(
     // Apply expansion to contours before triangulation and extrusion
     if (std::fabs(expandAmt) > 1e-6f) {
         for (ClassifiedRing& r : rings) {
-            const std::vector<Vec2> miters = ComputeOutwardMiterNormals(r.pts);
+            const std::vector<Vec2> miters = ComputeSafeBevelMiters(r.pts, std::fabs(expandAmt), r.isHole);
             for (size_t i = 0; i < r.pts.size(); ++i) {
                 r.pts[i] = r.pts[i] + miters[i] * expandAmt;
             }
@@ -647,7 +698,10 @@ void AppendGlyphGeometry(
     };
 
     const bool hasBevel = (bevelSegs > 0 && bevelW > 1e-6f);
-    const float effBevelZ = hasBevel ? bevelZ : 0.0f;
+    float effBevelZ = hasBevel ? bevelZ : 0.0f;
+    if (hasBevel && std::fabs(effBevelZ) < 1e-4f) {
+        effBevelZ = (effBevelZ >= 0.0f) ? 1e-4f : -1e-4f;
+    }
     const float capZ = halfD + effBevelZ;
     const float wallZ = halfD;
 
@@ -735,17 +789,25 @@ void AppendGlyphGeometry(
 
     for (const ClassifiedRing& ring : rings) {
         const size_t n = ring.pts.size();
-        const std::vector<Vec2> miters = ComputeOutwardMiterNormals(ring.pts);
+        const std::vector<Vec2> miters = ComputeSafeBevelMiters(ring.pts, hasBevel ? bevelW : 0.0f, ring.isHole);
+
+        std::vector<Vec2> edgeNormals(n);
+        for (size_t i = 0; i < n; ++i) {
+            const Vec2 edgeT = Norm2(ring.pts[(i + 1) % n] - ring.pts[i]);
+            edgeNormals[i] = {edgeT.y, -edgeT.x};
+        }
 
         if (hasBevel) {
             for (size_t i = 0; i < n; ++i) {
+                const size_t iPrev = (i + n - 1) % n;
                 const size_t iNext = (i + 1) % n;
                 const Vec2 p0 = ring.pts[i];
                 const Vec2 p1 = ring.pts[iNext];
                 const Vec2 m0 = miters[i];
                 const Vec2 m1 = miters[iNext];
-                const Vec2 edgeT = Norm2(p1 - p0);
-                const Vec2 edgeN{edgeT.y, -edgeT.x};
+                const Vec2 edgeN = edgeNormals[i];
+                const Vec2 vn0 = (Dot2(edgeNormals[iPrev], edgeN) > 0.25f) ? Norm2(edgeNormals[iPrev] + edgeN) : edgeN;
+                const Vec2 vn1 = (Dot2(edgeN, edgeNormals[iNext]) > 0.25f) ? Norm2(edgeN + edgeNormals[iNext]) : edgeN;
 
                 // Front bevel strip (s = 0..bevelSegs)
                 for (int s = 0; s < bevelSegs; ++s) {
@@ -756,13 +818,15 @@ void AppendGlyphGeometry(
                     const Vec2 q01 = p0 + m0 * ps1.r;
                     const Vec2 q11 = p1 + m1 * ps1.r;
 
-                    const Vec3 n0 = Norm3({edgeN.x * ps0.nr, edgeN.y * ps0.nr, ps0.nz});
-                    const Vec3 n1 = Norm3({edgeN.x * ps1.nr, edgeN.y * ps1.nr, ps1.nz});
+                    const Vec3 n00 = Norm3({vn0.x * ps0.nr, vn0.y * ps0.nr, ps0.nz});
+                    const Vec3 n10 = Norm3({vn1.x * ps0.nr, vn1.y * ps0.nr, ps0.nz});
+                    const Vec3 n01 = Norm3({vn0.x * ps1.nr, vn0.y * ps1.nr, ps1.nz});
+                    const Vec3 n11 = Norm3({vn1.x * ps1.nr, vn1.y * ps1.nr, ps1.nz});
 
-                    const uint32_t v00 = pushVert({q00.x, q00.y, wallZ + ps0.dz}, n0, 1.0f);
-                    const uint32_t v10 = pushVert({q10.x, q10.y, wallZ + ps0.dz}, n0, 1.0f);
-                    const uint32_t v01 = pushVert({q01.x, q01.y, wallZ + ps1.dz}, n1, 1.0f);
-                    const uint32_t v11 = pushVert({q11.x, q11.y, wallZ + ps1.dz}, n1, 1.0f);
+                    const uint32_t v00 = pushVert({q00.x, q00.y, wallZ + ps0.dz}, n00, 1.0f);
+                    const uint32_t v10 = pushVert({q10.x, q10.y, wallZ + ps0.dz}, n10, 1.0f);
+                    const uint32_t v01 = pushVert({q01.x, q01.y, wallZ + ps1.dz}, n01, 1.0f);
+                    const uint32_t v11 = pushVert({q11.x, q11.y, wallZ + ps1.dz}, n11, 1.0f);
 
                     mesh.indices.push_back(v00); mesh.indices.push_back(v01); mesh.indices.push_back(v11);
                     mesh.indices.push_back(v00); mesh.indices.push_back(v11); mesh.indices.push_back(v10);
@@ -777,13 +841,15 @@ void AppendGlyphGeometry(
                     const Vec2 q01 = p0 + m0 * ps1.r;
                     const Vec2 q11 = p1 + m1 * ps1.r;
 
-                    const Vec3 n0 = Norm3({edgeN.x * ps0.nr, edgeN.y * ps0.nr, -ps0.nz});
-                    const Vec3 n1 = Norm3({edgeN.x * ps1.nr, edgeN.y * ps1.nr, -ps1.nz});
+                    const Vec3 n00 = Norm3({vn0.x * ps0.nr, vn0.y * ps0.nr, -ps0.nz});
+                    const Vec3 n10 = Norm3({vn1.x * ps0.nr, vn1.y * ps0.nr, -ps0.nz});
+                    const Vec3 n01 = Norm3({vn0.x * ps1.nr, vn0.y * ps1.nr, -ps1.nz});
+                    const Vec3 n11 = Norm3({vn1.x * ps1.nr, vn1.y * ps1.nr, -ps1.nz});
 
-                    const uint32_t v00 = pushVert({q00.x, q00.y, -(wallZ + ps0.dz)}, n0, 1.0f);
-                    const uint32_t v10 = pushVert({q10.x, q10.y, -(wallZ + ps0.dz)}, n0, 1.0f);
-                    const uint32_t v01 = pushVert({q01.x, q01.y, -(wallZ + ps1.dz)}, n1, 1.0f);
-                    const uint32_t v11 = pushVert({q11.x, q11.y, -(wallZ + ps1.dz)}, n1, 1.0f);
+                    const uint32_t v00 = pushVert({q00.x, q00.y, -(wallZ + ps0.dz)}, n00, 1.0f);
+                    const uint32_t v10 = pushVert({q10.x, q10.y, -(wallZ + ps0.dz)}, n10, 1.0f);
+                    const uint32_t v01 = pushVert({q01.x, q01.y, -(wallZ + ps1.dz)}, n01, 1.0f);
+                    const uint32_t v11 = pushVert({q11.x, q11.y, -(wallZ + ps1.dz)}, n11, 1.0f);
 
                     mesh.indices.push_back(v00); mesh.indices.push_back(v11); mesh.indices.push_back(v01);
                     mesh.indices.push_back(v00); mesh.indices.push_back(v10); mesh.indices.push_back(v11);
@@ -795,16 +861,21 @@ void AppendGlyphGeometry(
         const float shoulderR = hasBevel ? bevelW : 0.0f;
         if (wallZ > 1e-6f) {
             for (size_t i = 0; i < n; ++i) {
+                const size_t iPrev = (i + n - 1) % n;
                 const size_t iNext = (i + 1) % n;
                 const Vec2 p0 = ring.pts[i] + miters[i] * shoulderR;
                 const Vec2 p1 = ring.pts[iNext] + miters[iNext] * shoulderR;
                 const Vec2 edgeT = Norm2(p1 - p0);
-                const Vec3 sideN{edgeT.y, -edgeT.x, 0.0f};
+                const Vec2 edgeN{edgeT.y, -edgeT.x};
+                const Vec2 vn0 = (Dot2(edgeNormals[iPrev], edgeN) > 0.25f) ? Norm2(edgeNormals[iPrev] + edgeN) : edgeN;
+                const Vec2 vn1 = (Dot2(edgeN, edgeNormals[iNext]) > 0.25f) ? Norm2(edgeN + edgeNormals[iNext]) : edgeN;
+                const Vec3 sideN0{vn0.x, vn0.y, 0.0f};
+                const Vec3 sideN1{vn1.x, vn1.y, 0.0f};
 
-                const uint32_t vf0 = pushVert({p0.x, p0.y, wallZ}, sideN, 0.0f);
-                const uint32_t vf1 = pushVert({p1.x, p1.y, wallZ}, sideN, 0.0f);
-                const uint32_t vb0 = pushVert({p0.x, p0.y, -wallZ}, sideN, 0.0f);
-                const uint32_t vb1 = pushVert({p1.x, p1.y, -wallZ}, sideN, 0.0f);
+                const uint32_t vf0 = pushVert({p0.x, p0.y, wallZ}, sideN0, 0.0f);
+                const uint32_t vf1 = pushVert({p1.x, p1.y, wallZ}, sideN1, 0.0f);
+                const uint32_t vb0 = pushVert({p0.x, p0.y, -wallZ}, sideN0, 0.0f);
+                const uint32_t vb1 = pushVert({p1.x, p1.y, -wallZ}, sideN1, 0.0f);
 
                 mesh.indices.push_back(vf0); mesh.indices.push_back(vb0); mesh.indices.push_back(vb1);
                 mesh.indices.push_back(vf0); mesh.indices.push_back(vb1); mesh.indices.push_back(vf1);
@@ -1396,8 +1467,8 @@ void main() {
 
     float invGamma = 1.0 / max(uGamma, 0.1);
     vec3 srgb = pow(max(mapped, vec3(0.0)), vec3(invGamma));
-    float outAlpha = uDiffuseColor.a * (uUseSrcTex == 1 ? baseSample.a : 1.0);
-    fragColor = vec4(clamp(srgb, 0.0, 1.0), clamp(outAlpha, 0.0, 1.0));
+    float outAlpha = clamp(uDiffuseColor.a * (uUseSrcTex == 1 ? baseSample.a : 1.0), 0.0, 1.0);
+    fragColor = vec4(clamp(srgb, 0.0, 1.0) * outAlpha, outAlpha);
 }
 )";
 
