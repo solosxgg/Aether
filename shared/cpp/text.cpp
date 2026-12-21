@@ -2988,6 +2988,9 @@ TextGlyphSet TextGlyphPaths(const Layer& layer, float t, int fps) {
     layout(text);
     auto pushGlyph = [&](SkPath p) {
         if (p.isEmpty()) return;
+        if (auto simple = Simplify(p)) {
+            if (!simple->isEmpty()) p = std::move(*simple);
+        }
         const SkRect gb = p.getBounds();
         if (!gb.isFinite() || gb.isEmpty()) return;
         out.bounds.join(gb);
