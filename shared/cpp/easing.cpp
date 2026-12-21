@@ -31,18 +31,21 @@ double CubicBezier(double x1, double y1, double x2, double y2, double u) {
     bool found = false;
     for (int i = 0; i < 8; i++) {
         const double miss = BezierAt(x1, x2, s) - u;
-        if (std::fabs(miss) < 1e-5) { found = s >= 0 && s <= 1; break; }
+        if (std::fabs(miss) < 1e-9) { found = s >= 0.0 && s <= 1.0; break; }
         const double slope = BezierSlope(x1, x2, s);
         if (std::fabs(slope) < 1e-6) break;
-        s -= miss / slope;
+        const double next = s - miss / slope;
+        if (!(next >= 0.0 && next <= 1.0)) break;
+        s = next;
     }
     if (!found) {
-        double lo = 0, hi = 1;
+        double lo = 0.0, hi = 1.0;
         for (int i = 0; i < 60; i++) {
-            s = (lo + hi) / 2;
+            s = 0.5 * (lo + hi);
             if (BezierAt(x1, x2, s) < u) lo = s;
             else hi = s;
         }
+        s = 0.5 * (lo + hi);
     }
     return BezierAt(y1, y2, s);
 }
