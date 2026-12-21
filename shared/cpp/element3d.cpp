@@ -850,10 +850,10 @@ void BuildProceduralEnvEquirectRGBA8(int w, int h, int preset, std::vector<uint8
             const float dirX = cosLat * std::sin(lon);
             const float dirZ = cosLat * std::cos(lon);
 
-            float skyTop[3]{0.24f, 0.28f, 0.35f};
-            float skyHor[3]{0.55f, 0.58f, 0.64f};
-            float gndHor[3]{0.08f, 0.09f, 0.11f};
-            float gndBot[3]{0.04f, 0.04f, 0.06f};
+            float skyTop[3]{0.28f, 0.32f, 0.40f};
+            float skyHor[3]{0.66f, 0.69f, 0.75f};
+            float gndHor[3]{0.14f, 0.15f, 0.18f};
+            float gndBot[3]{0.06f, 0.06f, 0.08f};
             float boxA[3]{1.00f, 0.98f, 0.95f};
             float boxB[3]{0.82f, 0.90f, 1.00f};
             float rim[3]{0.95f, 0.97f, 1.00f};
@@ -905,21 +905,23 @@ void BuildProceduralEnvEquirectRGBA8(int w, int h, int preset, std::vector<uint8
             const float skyMod = 1.0f + ((0.55f + 0.70f * skyline) - 1.0f) * horizBand * 0.75f;
             for (int c = 0; c < 3; ++c) rgb[c] *= skyMod;
 
-            // Studio softboxes: overhead, left/right strip panels, and rear rim bar
-            const float topBox = SmoothStepF(0.55f, 0.74f, dirY) * SmoothStepF(0.55f, 0.10f, std::fabs(std::sin(lon * 0.5f)));
-            const float sideA = SmoothStepF(0.52f, 0.86f, std::cos(lon - 0.85f)) *
+            // Studio softboxes: overhead, upper-front +Z gradient panel, left/right strip panels, and rear rim bar
+            const float topBox = SmoothStepF(0.52f, 0.74f, dirY) * SmoothStepF(0.55f, 0.10f, std::fabs(std::sin(lon * 0.5f)));
+            const float frontSoftbox = SmoothStepF(0.42f, 0.90f, dirZ) *
+                                       SmoothStepF(-0.22f, 0.18f, dirY) * SmoothStepF(0.76f, 0.24f, dirY);
+            const float sideA = SmoothStepF(0.50f, 0.86f, std::cos(lon - 0.85f)) *
                                 SmoothStepF(-0.30f, 0.08f, dirY) * SmoothStepF(0.75f, 0.25f, dirY);
-            const float sideB = SmoothStepF(0.52f, 0.86f, std::cos(lon + 2.15f)) *
+            const float sideB = SmoothStepF(0.50f, 0.86f, std::cos(lon + 2.15f)) *
                                 SmoothStepF(-0.22f, 0.12f, dirY) * SmoothStepF(0.80f, 0.30f, dirY);
             const float backRim = SmoothStepF(0.62f, 0.90f, std::cos(lon - 3.0f)) *
                                   SmoothStepF(-0.10f, 0.30f, dirY) * SmoothStepF(0.70f, 0.35f, dirY);
 
             // Key reflection hotspot in front-upper hemisphere so front faces & bevels gleam
-            const float keySpot = std::exp(-((dirX - 0.35f) * (dirX - 0.35f) + (dirY - 0.42f) * (dirY - 0.42f) + (dirZ - 0.72f) * (dirZ - 0.72f)) * 9.0f);
-            const float fillSpot = std::exp(-((dirX + 0.62f) * (dirX + 0.62f) + (dirY - 0.18f) * (dirY - 0.18f) + (dirZ - 0.55f) * (dirZ - 0.55f)) * 10.0f);
+            const float keySpot = std::exp(-((dirX - 0.24f) * (dirX - 0.24f) + (dirY - 0.34f) * (dirY - 0.34f) + (dirZ - 0.82f) * (dirZ - 0.82f)) * 5.5f);
+            const float fillSpot = std::exp(-((dirX + 0.52f) * (dirX + 0.52f) + (dirY - 0.16f) * (dirY - 0.16f) + (dirZ - 0.68f) * (dirZ - 0.68f)) * 6.5f);
 
-            const float wA = ClampF(topBox * 0.85f + sideA * 0.95f + keySpot * 0.95f, 0.0f, 1.0f);
-            const float wB = ClampF(sideB * 0.85f + fillSpot * 0.75f, 0.0f, 1.0f);
+            const float wA = ClampF(topBox * 0.85f + frontSoftbox * 0.48f + sideA * 0.95f + keySpot * 0.90f, 0.0f, 1.0f);
+            const float wB = ClampF(frontSoftbox * 0.16f + sideB * 0.85f + fillSpot * 0.72f, 0.0f, 1.0f);
             const float wR = ClampF(backRim * 0.80f, 0.0f, 1.0f);
 
             for (int c = 0; c < 3; ++c) {
@@ -3534,8 +3536,8 @@ bool RunElement3dEffect(
     const float unitHalfW = std::max(std::fabs(minUnitCam.x), std::fabs(maxUnitCam.x));
     const float unitHalfH = std::max(std::fabs(minUnitCam.y), std::fabs(maxUnitCam.y));
     const float camDistBase = 1.0f / tanHalfY;
-    const float fitDistY = maxUnitCam.z + (unitHalfH * 1.12f) / tanHalfY;
-    const float fitDistX = maxUnitCam.z + (unitHalfW * 1.12f) / tanHalfX;
+    const float fitDistY = maxUnitCam.z + (unitHalfH * 1.04f) / tanHalfY;
+    const float fitDistX = maxUnitCam.z + (unitHalfW * 1.04f) / tanHalfX;
     const float camDist = std::max({camDistBase, fitDistY, fitDistX});
 
     const float frontZ = maxScaledCam.z + std::max(0.0f, worldOffset.z);
@@ -3589,9 +3591,9 @@ bool RunElement3dEffect(
 
     // Setup Lights UBO from shared/assets/element3d/luzes.bin + optional compLights
     UboLights uLights{};
-    uLights.ambientLights[0] = 0.20f * ambientLevel;
-    uLights.ambientLights[1] = 0.20f * ambientLevel;
-    uLights.ambientLights[2] = 0.22f * ambientLevel;
+    uLights.ambientLights[0] = 0.24f * ambientLevel;
+    uLights.ambientLights[1] = 0.24f * ambientLevel;
+    uLights.ambientLights[2] = 0.26f * ambientLevel;
     uLights.ambientLights[3] = 1.0f;
 
     const Mat4 lightRot = Mat4::RotY(lightAngleRad);

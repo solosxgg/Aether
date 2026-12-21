@@ -350,6 +350,9 @@ class NovaImporterTest {
         assertEquals("#ffffffff", wiz.child("fillColor")?.get("value"))
         val fxIds = wiz.children.filter { it.name == "effect" }.mapNotNull { it["id"] }
         assertTrue(supported.all { it in fxIds })
+        assertFalse("absent.textspacing" in fxIds)
+        assertEquals(null, wiz["_letterSpacing"])
+        assertEquals("1.150000", wiz["_lineSpacing"])
         assertFalse(report.sections.any { it.first == txt(R.string.library_report_cannot_run) })
     }
 

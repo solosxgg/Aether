@@ -443,16 +443,15 @@ internal object NovaImporter {
                                     children += convertNovaTextAnimationConfig(textAnimObj, (fontSize / 3f).coerceAtLeast(1f), durUs)
                                 }
                             }
-                            val needLineSpacing = abs(lineHeight - 1f) > 1e-4f
-                            val needLetterSpacing = ransomObj == null && abs(letterSpacing) > 1e-4f
-                            if ((needLetterSpacing || needLineSpacing) &&
+                            val needLetterSpacing = ransomObj == null && (abs(letterSpacing) > 1e-4f || hasKeys(letterSpacingObj))
+                            if (needLetterSpacing &&
                                 convertedEffects.none { it["id"] in setOf("absent.textspacing", "com.alightcreative.effects.textspacing") }
                             ) {
                                 children += XmlNode(
                                     "effect",
                                     linkedMapOf("id" to "absent.textspacing"),
                                     listOf(
-                                        XmlNode("property", linkedMapOf("name" to "letterspacing", "type" to "float", "value" to formatFloats(floatArrayOf(if (ransomObj == null) letterSpacing else 0f)))),
+                                        convertScalarProperty("letterspacing", "float", letterSpacingObj, durUs, 0f),
                                         XmlNode("property", linkedMapOf("name" to "linespacing", "type" to "float", "value" to formatFloats(floatArrayOf(lineHeight)))),
                                     ),
                                 )
