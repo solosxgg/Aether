@@ -12429,22 +12429,39 @@ TexBuffer* RunNovaElement3d(
     TexBuffer* rawOutBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
     if (!rawOutBuf) return nullptr;
 
-    // World transform + camera
+    // World transform + Particle Replicator + camera
     const float groupSize = std::max(0.01f, evalNow("groupSize", 0, 10.0f) * 0.1f);
     const float worldScale = std::max(0.01f, evalNow("worldScale", 0, 1.0f));
+    const float particleSize = std::max(0.01f, evalNow("particleSize", 0, 1.0f));
     const float posX = evalNow("worldPosX", 0, 0.0f) * 0.002f;
     const float posY = -evalNow("worldPosY", 0, 0.0f) * 0.002f;
     const float posZ = evalNow("worldPosZ", 0, 0.0f) * 0.002f;
     const float rotX = evalNow("worldRotX", 0, 0.0f) * nova_fx::element3d::kDegToRad;
     const float rotY = evalNow("worldRotY", 0, 0.0f) * nova_fx::element3d::kDegToRad;
     const float rotZ = evalNow("worldRotZ", 0, 0.0f) * nova_fx::element3d::kDegToRad;
+    const int worldRotOrder = nova_fx::element3d::ClampI(
+        static_cast<int>(std::lround(evalNow("worldRotOrder", 0, 0.0f))), 0, 5);
+    const float pPosX = evalNow("particlePosX", 0, 0.0f) * 0.002f;
+    const float pPosY = -evalNow("particlePosY", 0, 0.0f) * 0.002f;
+    const float pPosZ = evalNow("particlePosZ", 0, 0.0f) * 0.002f;
+    const float pRotX = evalNow("particleRotX", 0, 0.0f) * nova_fx::element3d::kDegToRad;
+    const float pRotY = evalNow("particleRotY", 0, 0.0f) * nova_fx::element3d::kDegToRad;
+    const float pRotZ = evalNow("particleRotZ", 0, 0.0f) * nova_fx::element3d::kDegToRad;
+    const int particleRotOrder = nova_fx::element3d::ClampI(
+        static_cast<int>(std::lround(evalNow("particleRotOrder", 0, 0.0f))), 0, 5);
     const float sTot = groupSize * worldScale;
 
-    const nova_fx::element3d::Mat4 worldMat = nova_fx::element3d::Mat4Mul(
+    const nova_fx::element3d::Mat4 particleMat = nova_fx::element3d::Mat4Mul(
+        nova_fx::element3d::Mat4Translate(pPosX, pPosY, pPosZ),
+        nova_fx::element3d::Mat4Mul(
+            nova_fx::element3d::Mat4Euler(pRotX, pRotY, pRotZ, particleRotOrder),
+            nova_fx::element3d::Mat4Scale(particleSize, particleSize, particleSize)));
+    const nova_fx::element3d::Mat4 worldLocalMat = nova_fx::element3d::Mat4Mul(
         nova_fx::element3d::Mat4Translate(posX, posY, posZ),
         nova_fx::element3d::Mat4Mul(
-            nova_fx::element3d::Mat4Euler(rotX, rotY, rotZ, 0),
+            nova_fx::element3d::Mat4Euler(rotX, rotY, rotZ, worldRotOrder),
             nova_fx::element3d::Mat4Scale(sTot, sTot, sTot)));
+    const nova_fx::element3d::Mat4 worldMat = nova_fx::element3d::Mat4Mul(worldLocalMat, particleMat);
 
     const float aspect = static_cast<float>(baseW) / static_cast<float>(std::max(1, baseH));
     const float fovRad = 45.0f * nova_fx::element3d::kDegToRad;
@@ -12633,7 +12650,7 @@ TexBuffer* RunNovaElement3d(
     const float boundR = std::sqrt(
         e.mesh.halfW * e.mesh.halfW +
         e.mesh.halfH * e.mesh.halfH +
-        e.mesh.halfD * e.mesh.halfD) * std::max(0.5f, sTot);
+        e.mesh.halfD * e.mesh.halfD) * std::max(0.5f, sTot * particleSize);
     nova_fx::element3d::ComputeShadowMatrices(keyDir, boundR, shadowV, shadowP, shadowBiasMat);
     std::memcpy(uLights.lights[0].shadowMatrix, shadowBiasMat.m, sizeof(shadowBiasMat.m));
     std::memcpy(uLights.lights[0].projectionMatrix, shadowP.m, sizeof(shadowP.m));

@@ -99,6 +99,24 @@
                 default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
         <slider id="worldRotZ" group="Transform" label="Rotation Z" type="angle"
                 default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <selector id="worldRotOrder" group="Transform" label="Rotation Order" default="0"
+                  options="XYZ|XZY|YXZ|YZX|ZXY|ZYX" />
+        <slider id="particleSize" group="Particle Replicator" label="Particle Size"
+                default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="particlePosX" group="Particle Replicator" label="Particle Position X"
+                default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="particlePosY" group="Particle Replicator" label="Particle Position Y"
+                default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="particlePosZ" group="Particle Replicator" label="Particle Position Z"
+                default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="particleRotX" group="Particle Replicator" label="Particle Rotation X" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="particleRotY" group="Particle Replicator" label="Particle Rotation Y" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="particleRotZ" group="Particle Replicator" label="Particle Rotation Z" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <selector id="particleRotOrder" group="Particle Replicator" label="Particle Rotation Order" default="0"
+                  options="XYZ|XZY|YXZ|YZX|ZXY|ZYX" />
 
         <!--
           ======================= O material =======================

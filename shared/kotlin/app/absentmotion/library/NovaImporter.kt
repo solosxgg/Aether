@@ -1280,7 +1280,7 @@ internal object NovaImporter {
             }
 
             if (mappedId == "nova.effect.aeelement") {
-                appendElement3dSceneProps(ef, layersByUuid, uuidToId, props)
+                appendElement3dSceneProps(ef, layersByUuid, uuidToId, props, durUs)
             }
 
             out += XmlNode("effect", attrs, props)
@@ -1307,18 +1307,49 @@ internal object NovaImporter {
         layersByUuid: Map<String, JSONObject>,
         uuidToId: Map<String, Long>,
         props: MutableList<XmlNode>,
+        durUs: Long,
     ) {
         fun hasValKeys(name: String): Boolean =
             ef.optJSONObject("values")?.optJSONObject(name)?.optJSONArray("keys")?.let { it.length() > 0 } == true
         fun setProp(name: String, type: String, value: String, overrideExisting: Boolean = false) {
             val idx = props.indexOfFirst { it["name"] == name }
             if (idx >= 0) {
-                if (!overrideExisting) return
+                if (!overrideExisting || props[idx].children.isNotEmpty()) return
                 props[idx] = XmlNode("property", linkedMapOf("name" to name, "type" to type, "value" to value))
             } else {
                 props += XmlNode("property", linkedMapOf("name" to name, "type" to type, "value" to value))
             }
         }
+        fun addSplitVecProps(srcKey: String, dstNames: List<String>) {
+            val paramObj = ef.optJSONObject("values")?.optJSONObject(srcKey) ?: return
+            val keysArr = paramObj.optJSONArray("keys")
+            val staticArr = paramObj.optJSONArray("staticValue") ?: paramObj.optJSONArray("value")
+            dstNames.forEachIndexed { idx, dstName ->
+                if (props.any { it["name"] == dstName }) return@forEachIndexed
+                if (keysArr != null && keysArr.length() > 0) {
+                    val nk = parseKeys(paramObj, durUs, 1) { arr ->
+                        floatArrayOf(arr.optDouble(idx, 0.0).toFloat())
+                    }
+                    val st = floatArrayOf(staticArr?.optDouble(idx, 0.0)?.toFloat() ?: 0f)
+                    val node = buildAnimNode("property", nk, st)
+                    props += node.copy(attrs = LinkedHashMap(node.attrs).apply {
+                        val old = remove("value")
+                        put("name", dstName)
+                        put("type", "float")
+                        if (old != null) put("value", old)
+                    })
+                } else if (staticArr != null && idx < staticArr.length()) {
+                    val v = staticArr.optDouble(idx, 0.0).toFloat()
+                    if (v.isFinite()) {
+                        setProp(dstName, "float", formatFloats(floatArrayOf(v)))
+                    }
+                }
+            }
+        }
+        addSplitVecProps("worldPos", listOf("worldPosX", "worldPosY", "worldPosZ"))
+        addSplitVecProps("worldRot", listOf("worldRotX", "worldRotY", "worldRotZ"))
+        addSplitVecProps("particlePos", listOf("particlePosX", "particlePosY", "particlePosZ"))
+        addSplitVecProps("particleRot", listOf("particleRotX", "particleRotY", "particleRotZ"))
 
         fun floatVal(name: String): Float? =
             props.firstOrNull { it["name"] == name }?.get("value")?.toFloatOrNull()
@@ -1485,10 +1516,10 @@ internal object NovaImporter {
                             185 -> setProp("groupSize", "float", formatFloats(floatArrayOf(v0)))
                             1702 -> {
                                 val v1 = parts.getOrNull(3)?.toFloatOrNull()?.takeIf { it.isFinite() }
-                                if (abs(v0) > 1e-4f) setProp("worldPosX", "float", formatFloats(floatArrayOf(v0)))
-                                if (v1 != null && abs(v1) > 1e-4f) setProp("worldPosY", "float", formatFloats(floatArrayOf(v1)))
+                                setProp("worldPosX", "float", formatFloats(floatArrayOf(v0)))
+                                if (v1 != null) setProp("worldPosY", "float", formatFloats(floatArrayOf(v1)))
                             }
-                            1703 -> if (abs(v0) > 1e-4f) setProp("worldPosZ", "float", formatFloats(floatArrayOf(v0)))
+                            1703 -> setProp("worldPosZ", "float", formatFloats(floatArrayOf(v0)))
                             1706 -> setProp("worldRotX", "float", formatFloats(floatArrayOf(v0)))
                             1707 -> setProp("worldRotY", "float", formatFloats(floatArrayOf(v0)))
                             1708 -> setProp("worldRotZ", "float", formatFloats(floatArrayOf(v0)))

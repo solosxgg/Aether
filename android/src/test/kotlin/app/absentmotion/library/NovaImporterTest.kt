@@ -567,6 +567,124 @@ class NovaImporterTest {
         assertEquals(listOf("-189.000000", "38.000000"), propKeys("moRotRandom"))
     }
 
+    @Test fun preservesElement3dKeyframesEasingAndReplicatorTransforms() {
+        val buf = ByteArrayOutputStream()
+        fun writeTagBytes(tag: Int, bytes: ByteArray) {
+            val hdr = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            hdr.putShort(tag.toShort())
+            hdr.putShort(bytes.size.toShort())
+            buf.write(hdr.array())
+            buf.write(bytes)
+        }
+        fun writeTagFloat(tag: Int, v: Float) {
+            writeTagBytes(tag, java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putFloat(v).array())
+        }
+        fun writeTagInt(tag: Int, v: Int) {
+            writeTagBytes(tag, java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(v).array())
+        }
+        buf.write(byteArrayOf('E'.code.toByte(), 'M'.code.toByte(), 'S'.code.toByte(), 4))
+        writeTagBytes(100, byteArrayOf(0))
+        writeTagBytes(101, "Extrusion Model.extrusion\u0000".toByteArray(Charsets.US_ASCII))
+        writeTagInt(160, 0)
+        writeTagFloat(161, 4.5f)
+        writeTagFloat(164, 0.75f)
+        val sceneB64 = java.util.Base64.getEncoder().encodeToString(buf.toByteArray())
+        val paramsB64 = java.util.Base64.getEncoder().encodeToString(
+            "1702 px 0.0 -12.0\n1703 s 0.0\n".toByteArray(Charsets.UTF_8),
+        )
+        val projectJson = """
+        {
+          "name": "E3dAnimTest",
+          "width": 1080,
+          "height": 1920,
+          "fpsNumerator": 30,
+          "fpsDenominator": 1,
+          "durationUs": 1000000,
+          "background": [0.0, 0.0, 0.0, 1.0],
+          "layers": [
+            {
+              "id": "txt1",
+              "name": "AnimText",
+              "startUs": 0,
+              "endUs": 1000000,
+              "visible": true,
+              "locked": false,
+              "blendMode": 0,
+              "content": {"kind": "text", "text": "Text", "fontSize": {"kind": "FLOAT", "staticValue": [96.0], "keys": []}, "color": {"kind": "COLOR", "staticValue": [1.0, 1.0, 1.0, 1.0], "keys": []}},
+              "transform": {},
+              "effects": [
+                {
+                  "manifestId": "nova.effect.aeelement",
+                  "enabled": true,
+                  "values": {
+                    "extrude": {
+                      "kind": "FLOAT",
+                      "staticValue": [1.0],
+                      "keys": [
+                        {"timeUs": 0, "value": [1.0], "easing": {"kind": "bezier", "x1": 0.42, "y1": 0.0, "x2": 0.58, "y2": 1.0}},
+                        {"timeUs": 1000000, "value": [3.0]}
+                      ]
+                    },
+                    "worldRotY": {
+                      "kind": "FLOAT",
+                      "staticValue": [0.0],
+                      "keys": [
+                        {"timeUs": 0, "value": [0.0], "easing": {"kind": "bezier", "x1": 0.2, "y1": 0.0, "x2": 0.2, "y2": 1.0}},
+                        {"timeUs": 1000000, "value": [180.0]}
+                      ]
+                    },
+                    "worldRotOrder": {"kind": "INT", "staticValue": [2.0], "keys": []},
+                    "particlePos": {
+                      "kind": "VEC3",
+                      "staticValue": [0.0, 0.0, 0.0],
+                      "keys": [
+                        {"timeUs": 0, "value": [0.0, 10.0, -5.0]},
+                        {"timeUs": 1000000, "value": [40.0, -10.0, 15.0]}
+                      ]
+                    },
+                    "particleRotY": {
+                      "kind": "FLOAT",
+                      "staticValue": [0.0],
+                      "keys": [
+                        {"timeUs": 0, "value": [0.0]},
+                        {"timeUs": 1000000, "value": [90.0]}
+                      ]
+                    },
+                    "particleSize": {"kind": "FLOAT", "staticValue": [1.5], "keys": []}
+                  },
+                  "cenas": {"scene": "$sceneB64", "parametros": "$paramsB64"}
+                }
+              ]
+            }
+          ]
+        }
+        """.trimIndent()
+        val archive = zip(listOf("nova-project" to ByteArray(0), "projeto.json" to projectJson.toByteArray()))
+        val store = ProjectStore(tmp.newFolder())
+        val supported = setOf("nova.effect.aeelement")
+        val importer = Importer(store, exists = { true }, canRun = { it in supported }, hasFont = { true })
+        val report = importer.import { ByteArrayInputStream(archive) }.single()
+        val scene = store.load(report.id)!!.node
+        val txtNode = scene.children.first { it["label"] == "AnimText" }
+        val e3d = txtNode.children.first { it.name == "effect" && it["id"] == "nova.effect.aeelement" }
+        fun prop(name: String): String? = e3d.children.firstOrNull { it["name"] == name }?.get("value")
+        fun propKeys(name: String): List<String> = e3d.children.firstOrNull { it["name"] == name }?.children?.mapNotNull { it["v"] }.orEmpty()
+        fun propEases(name: String): List<String?> = e3d.children.firstOrNull { it["name"] == name }?.children?.map { it["e"] }.orEmpty()
+        assertEquals(listOf("1.000000", "3.000000"), propKeys("extrude"))
+        assertEquals("0.750000", prop("bevelSize"))
+        assertEquals("0.000000", prop("worldPosX"))
+        assertEquals("-12.000000", prop("worldPosY"))
+        assertEquals("0.000000", prop("worldPosZ"))
+        assertEquals(listOf("0.000000", "180.000000"), propKeys("worldRotY"))
+        assertEquals(listOf(null, "cubicBezier 0.200000 0.000000 0.200000 1.000000"), propEases("worldRotY"))
+        assertEquals("2", prop("worldRotOrder"))
+        assertEquals(listOf("0.000000", "40.000000"), propKeys("particlePosX"))
+        assertEquals(listOf("10.000000", "-10.000000"), propKeys("particlePosY"))
+        assertEquals(listOf("-5.000000", "15.000000"), propKeys("particlePosZ"))
+        assertEquals(listOf("0.000000", "90.000000"), propKeys("particleRotY"))
+        assertEquals("1.500000", prop("particleSize"))
+    }
+
     @Test fun importsRansomNoteTextEffectBeforeDownstreamEffects() {
         val projectJson = """
         {
