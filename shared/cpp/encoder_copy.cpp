@@ -178,7 +178,7 @@ bool copy(Copier* c, AHardwareBuffer* buffer, int64_t presentNs) {
     c->presentationTime(c->display, c->surface, presentNs);
     bool ok = eglSwapBuffers(c->display, c->surface) == EGL_TRUE;
     if (!ok) LOGE("encoder copy: eglSwapBuffers failed (0x%x)", eglGetError());
-    glFinish();
+    glFlush();
     c->release();
     return ok;
 }

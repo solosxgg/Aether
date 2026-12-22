@@ -111,9 +111,11 @@ class ExportTimeTest {
         assertEquals(records, recordsFromJson(JSONArray(recordsToJson(records).toString())))
     }
 
-    @Test fun underAMinuteLeftHasNoClock() {
-        assertEquals(null, leftClock(0))
-        assertEquals(null, leftClock(59))
+    @Test fun underAMinuteLeftShowsSubMinuteCountdown() {
+        assertEquals("0:00", leftClock(0))
+        assertEquals("0:03", leftClock(3))
+        assertEquals("0:42", leftClock(42))
+        assertEquals("0:59", leftClock(59))
         assertEquals("1:00", leftClock(60))
         assertEquals("12:05", leftClock(725))
     }

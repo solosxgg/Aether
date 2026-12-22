@@ -23,27 +23,33 @@ internal class EncoderCopy(surface: Surface, turn: Boolean, padRight: Int, padBo
 }
 
 internal class EncoderFeed(input: Surface, width: Int, height: Int, turn: Boolean = false, padRight: Int = 0, padBottom: Int = 0) : AutoCloseable {
-    private val buffers = Array(2) { HardwareBuffer.create(width, height, HardwareBuffer.RGBA_8888, 1,
-        HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE) }
+    private val buffers = allocateBuffers(width, height)
+    private val depth = buffers.size
     private val copy = try { EncoderCopy(input, turn, padRight, padBottom) } catch (t: Throwable) { buffers.forEach { it.close() }; throw t }
     private val copier = Executors.newSingleThreadExecutor { Thread(it, "am-export-copy").apply { isDaemon = true } }
-    private val copies = arrayOfNulls<Future<Boolean>>(2)
+    private val copies = arrayOfNulls<Future<Boolean>>(depth)
     private var sent = 0
     var waitedNs = 0L
         private set
     var timedOut = false
         private set
 
-    val next: HardwareBuffer get() = buffers[sent % 2]
+    val next: HardwareBuffer get() = buffers[sent % depth]
 
-    suspend fun ready(): Boolean = done(sent % 2)
+    suspend fun ready(): Boolean = done(sent % depth)
 
     fun send(presentNs: Long) {
         val buffer = next
-        copies[sent++ % 2] = copier.submit<Boolean> { copy.copy(buffer, presentNs) }
+        copies[sent++ % depth] = copier.submit<Boolean> { copy.copy(buffer, presentNs) }
     }
 
-    suspend fun flush(): Boolean = done(sent % 2) and done((sent + 1) % 2)
+    suspend fun flush(): Boolean {
+        var ok = true
+        for (i in 0 until depth) {
+            if (!done((sent + i) % depth)) ok = false
+        }
+        return ok
+    }
 
     private suspend fun done(slot: Int): Boolean {
         val copying = copies[slot] ?: return true
@@ -77,5 +83,22 @@ internal class EncoderFeed(input: Surface, width: Int, height: Int, turn: Boolea
     private companion object {
         const val COPY_TIMEOUT_MS = 15_000L
         const val CLOSE_TIMEOUT_MS = 1_500L
+
+        fun allocateBuffers(width: Int, height: Int): Array<HardwareBuffer> {
+            val usage = HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
+            val list = ArrayList<HardwareBuffer>(3)
+            try {
+                repeat(3) { list.add(HardwareBuffer.create(width, height, HardwareBuffer.RGBA_8888, 1, usage)) }
+                return list.toTypedArray()
+            } catch (t: Throwable) {
+                if (list.size >= 2) return list.toTypedArray()
+                list.forEach { it.close() }
+                if (list.isEmpty()) throw t
+                return Array(2) {
+                    if (it < list.size) list[it]
+                    else HardwareBuffer.create(width, height, HardwareBuffer.RGBA_8888, 1, usage)
+                }
+            }
+        }
     }
 }

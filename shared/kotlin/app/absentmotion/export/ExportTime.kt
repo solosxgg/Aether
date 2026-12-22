@@ -112,13 +112,14 @@ class ExportSizes(context: Context) {
     }
 }
 
-private const val WarmUpNs = 1_000_000_000L
-private const val WindowNs = 5_000_000_000L
-private const val TrustNs = 6_000_000_000L
+private const val WarmUpNs = 650_000_000L
+private const val WindowNs = 4_000_000_000L
+private const val TrustNs = 2_200_000_000L
 private const val HoldNs = 1_000_000_000L
-private const val RecentWeight = 0.5
+private const val MaxGapNs = 5_000_000_000L
+private const val RecentWeight = 0.70
 private const val DownSeconds = 1.0
-private const val UpSeconds = 3.0
+private const val UpSeconds = 4.0
 private const val StallNs = 3_000_000_000L
 private const val MostSeconds = 6000.0
 
@@ -130,7 +131,6 @@ internal class ExportClock(private val plannedMs: Long?, private val startNs: Lo
     private var firstNs = 0L
     private var lastNs = 0L
     private var busyNs = 0L
-    private var asideNs = 0L
     private var origin: Sample? = null
     private val recent = ArrayDeque<Sample>()
     private var leftAtLast = Double.NaN
@@ -141,7 +141,6 @@ internal class ExportClock(private val plannedMs: Long?, private val startNs: Lo
         if (done < lastDone) restart()
         if (done <= lastDone) return
         lastDone = done
-        val usualNs = usualGapNs()
         var gapNs = nowNs - lastNs
         lastNs = nowNs
         if (reports++ == 0) firstNs = nowNs
@@ -149,11 +148,7 @@ internal class ExportClock(private val plannedMs: Long?, private val startNs: Lo
             if (nowNs - firstNs >= WarmUpNs) origin = Sample(0L, done).also(recent::addLast)
             return
         }
-        if (skipsStalls) {
-            val restoredNs = if (gapNs > 2 * usualNs) asideNs else 0L
-            asideNs = (gapNs - maxOf(HoldNs, 8 * usualNs)).coerceAtLeast(0L)
-            gapNs += restoredNs - asideNs
-        }
+        if (skipsStalls) gapNs = gapNs.coerceAtMost(MaxGapNs)
         busyNs += gapNs
         recent.addLast(Sample(busyNs, done))
         val windowNs = maxOf(WindowNs, busyNs / 3)
@@ -183,7 +178,7 @@ internal class ExportClock(private val plannedMs: Long?, private val startNs: Lo
     }
 
     private fun restart() {
-        lastDone = 0f; reports = 0; busyNs = 0L; asideNs = 0L; origin = null; recent.clear(); leftAtLast = Double.NaN
+        lastDone = 0f; reports = 0; busyNs = 0L; origin = null; recent.clear(); leftAtLast = Double.NaN
     }
 
     private fun usualGapNs(): Long = if (reports > 1) (lastNs - firstNs) / (reports - 1) else 0L
@@ -191,8 +186,8 @@ internal class ExportClock(private val plannedMs: Long?, private val startNs: Lo
     private fun planLeft(nowNs: Long): Double? = plannedMs?.takeIf { it > 0 }?.let { (it / 1000.0 - (nowNs - startNs) / 1e9).coerceAtLeast(0.0) }
 }
 
-fun leftClock(seconds: Int): String? =
-    if (seconds < 60) null else "%d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60)
+fun leftClock(seconds: Int): String =
+    "%d:%02d".format(java.util.Locale.ROOT, seconds.coerceAtLeast(0) / 60, seconds.coerceAtLeast(0) % 60)
 
 fun timeLabel(ms: Long): UiText = when {
     ms < 10_000 -> txt(R.string.export_time_few_seconds)

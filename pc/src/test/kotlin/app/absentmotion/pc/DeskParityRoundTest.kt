@@ -466,12 +466,12 @@ class DeskParityRoundTest {
                 runOnIdle { editor.exportOpen = true }
                 settle(900)
                 startAiExport()
-                waitUntil(timeoutMillis = 30_000) { onAllNodesWithText("37%").fetchSemanticsNodes().isNotEmpty() && leftLabel("37%") == text(R.string.export_less_than_minute) }
+                waitUntil(timeoutMillis = 30_000) { onAllNodesWithText("37%").fetchSemanticsNodes().isNotEmpty() && (timeLeft("37%") ?: -1) in 1 until 60 }
                 onNodeWithText(text(R.string.export_running_ai_smooth)).assertExists()
                 onAllNodesWithText(text(R.string.export_running_video)).assertCountEquals(0)
                 assertEquals(R.string.export_running_ai_smooth, DeskExports.title)
                 assertEquals(0.375f, DeskExports.fraction)
-                assertEquals(text(R.string.export_less_than_minute), leftLabel("37%"))
+                assertTrue((timeLeft("37%") ?: -1) in 1 until 60)
                 val row = onNodeWithText("37%").getBoundsInRoot().top
                 shot("ai-smooth-downloading")
                 Thread.sleep(4_000)

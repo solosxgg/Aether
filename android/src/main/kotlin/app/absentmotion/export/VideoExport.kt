@@ -112,7 +112,7 @@ private suspend fun drawClear(
         val rgba = still(frameTimeMs(scene, s.fps, k), width, height) ?: throw ExportError(txt(R.string.export_error_draw_frame, k.toString()))
         take(k, rgba)
         progress((i + 1f) / count)
-        if (i % 30 == 0) checkStorage()
+        if (i % 120 == 0) checkStorage()
         exportThermalPauseMs(pauseMs(), System.nanoTime() - drawing).takeIf { it > 0 }?.let { delay(it) }
     }
 }
@@ -259,14 +259,10 @@ private suspend fun exportClearVp9(
         }
     }
     fun queue(codec: MediaCodec, planes: ByteArray?, ptsUs: Long, k: Int) {
-        while (true) {
+        while (!stop.get()) {
             failure.get()?.let { throw it }
-            val index = codec.dequeueInputBuffer(10_000)
-            if (index < 0) {
-                while (take(colour, true, 0) || take(matte, false, 0)) continue
-                flushPairs()
-                continue
-            }
+            val index = codec.dequeueInputBuffer(2_500)
+            if (index < 0) continue
             if (planes == null) {
                 codec.queueInputBuffer(index, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 return
@@ -278,6 +274,19 @@ private suspend fun exportClearVp9(
         }
     }
     try {
+        val clearOut = thread(name = "am-export-clear-out") {
+            try {
+                while (!stop.get() && !(colourDone && matteDone)) {
+                    take(colour, true, 2_500)
+                    take(matte, false, 2_500)
+                    flushPairs()
+                }
+                flushPairs()
+                if (track >= 0) mux.end(track)
+            } catch (t: Throwable) {
+                fail(t)
+            }
+        }.also { workers += it }
         if (audio != null) {
             val sound = s.audio
             val coder = createAudioEncoder(sound).also { audioEncoder = it }
@@ -294,24 +303,19 @@ private suspend fun exportClearVp9(
             val ptsUs = k * 1_000_000L / s.fps
             queue(colour, colourPlanes, ptsUs, k)
             queue(matte, mattePlanes, ptsUs, k)
-            while (take(colour, true, 0) || take(matte, false, 0)) continue
-            flushPairs()
         }
         val endUs = frames * 1_000_000L / s.fps
         queue(colour, null, endUs, frames)
         queue(matte, null, endUs, frames)
         val deadline = System.nanoTime() + FRAME_WAIT_MS * 1_000_000L
-        while (!(colourDone && matteDone)) {
-            failure.get()?.let { throw it }
-            if (System.nanoTime() > deadline) throw ExportError(txt(R.string.export_error_stalled, (FRAME_WAIT_MS / 1000).toString()), ExportStalled())
-            take(colour, true, 10_000)
-            take(matte, false, 10_000)
-            flushPairs()
-        }
-        flushPairs()
-        if (track >= 0) mux.end(track)
         val joinJob = currentCoroutineContext().job
         runInterruptible(Dispatchers.IO) {
+            while (clearOut.isAlive) {
+                joinJob.ensureActive()
+                failure.get()?.let { throw it }
+                if (System.nanoTime() > deadline) throw ExportError(txt(R.string.export_error_stalled, (FRAME_WAIT_MS / 1000).toString()), ExportStalled())
+                clearOut.join(250)
+            }
             while (workers.any { it.isAlive }) {
                 joinJob.ensureActive()
                 failure.get()?.let { throw it }
@@ -402,9 +406,10 @@ private fun openVideoEncoder(
             continue
         }
         var highFailed = false
-        for (bestEffort in listOf(true, false)) for (profile in if (high) listOf(true, false) else listOf(false)) for (picked in listOf(mode, null).distinct()) {
+        val efforts = if (hot) listOf(true, false) else listOf(false, true)
+        for (bestEffort in efforts) for (profile in if (high) listOf(true, false) else listOf(false)) for (picked in listOf(mode, null).distinct()) {
             try {
-                codec.configure(encoderFormat(info, s, w, h, profile, bestEffort, hot, rate, picked), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                configureWithFallback(codec, info, s, w, h, profile, bestEffort, hot, rate, picked)
                 Log.i("AMExport", "encoding with ${info.name}${if (profile) " (High)" else ""}${if (bestEffort) " at best effort" else ""} at $rate bps, mode ${picked ?: "default"}; rated for ${rated.toInt()} fps at ${w}x$h")
                 if (highFailed && !profile) HighRefused += key
                 if (!info.hardware && infos.any { it.first.hardware }) note(txt(R.string.export_note_software))
@@ -431,8 +436,32 @@ internal fun bitrateMode(exact: Boolean, supported: (Int) -> Boolean): Int? = wh
     else -> null
 }
 
-private fun encoderFormat(info: MediaCodecInfo, s: ExportSettings, width: Int, height: Int,
-                          profile: Boolean, bestEffort: Boolean, hot: Boolean, bitrate: Int, mode: Int?) = MediaFormat.createVideoFormat(s.codec.mime, width, height).apply {
+private fun configureWithFallback(
+    codec: MediaCodec, info: MediaCodecInfo, s: ExportSettings, width: Int, height: Int,
+    profile: Boolean, bestEffort: Boolean, hot: Boolean, bitrate: Int, mode: Int?,
+) {
+    val attempts = listOf(true to true, false to true, false to false)
+    var lastError: Exception? = null
+    for ((useRate, usePriority) in attempts) {
+        try {
+            codec.configure(encoderFormat(info, s, width, height, profile, bestEffort, hot, bitrate, mode, useRate, usePriority), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            return
+        } catch (e: IllegalArgumentException) {
+            lastError = e
+            runCatching { codec.reset() }
+        } catch (e: MediaCodec.CodecException) {
+            lastError = e
+            runCatching { codec.reset() }
+        }
+    }
+    throw lastError!!
+}
+
+private fun encoderFormat(
+    info: MediaCodecInfo, s: ExportSettings, width: Int, height: Int,
+    profile: Boolean, bestEffort: Boolean, hot: Boolean, bitrate: Int, mode: Int?,
+    useOperatingRate: Boolean = true, usePriority: Boolean = true,
+) = MediaFormat.createVideoFormat(s.codec.mime, width, height).apply {
     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
     setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
     if (mode != null) setInteger(MediaFormat.KEY_BITRATE_MODE, mode)
@@ -442,8 +471,11 @@ private fun encoderFormat(info: MediaCodecInfo, s: ExportSettings, width: Int, h
     setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
     setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
     if (profile) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
-    if (bestEffort) setInteger(MediaFormat.KEY_PRIORITY, 1)
-    if (hot) setInteger(MediaFormat.KEY_OPERATING_RATE, s.fps)
+    if (usePriority) setInteger(MediaFormat.KEY_PRIORITY, if (bestEffort) 1 else 0)
+    if (useOperatingRate) {
+        if (hot) setInteger(MediaFormat.KEY_OPERATING_RATE, s.fps)
+        else if (!bestEffort) setInteger(MediaFormat.KEY_OPERATING_RATE, maxOf(s.fps * 4, 240))
+    }
 }
 
 private fun hardwareEncodes(mime: String, width: Int, height: Int): Boolean = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any {
@@ -535,7 +567,7 @@ private suspend fun encode(
                     spent[0] += frameNs
                     progress((i + 1f) / count * drawnShare)
                     if (sample == null && (k == 0 || k == frames / 2)) look(k)
-                    if (i % 30 == 0) checkStorage()
+                    if (i % 120 == 0) checkStorage()
                     exportThermalPauseMs(pauseMs(), frameNs).takeIf { it > 0 }?.let { delay(it) }
                 }
                 flush()
@@ -559,13 +591,19 @@ private suspend fun encode(
             }
             Log.i("AMExport", "rendering ${sample?.size ?: frames} frames at ${width}x$height through ${if (buffers) "encoder buffers" else "the swapchain"}")
             if (buffers && !turn && crop == null && Build.VERSION.SDK_INT >= 33) {
-                val writer = settingUp { ImageWriter.Builder(input).setMaxImages(3).setHardwareBufferFormat(HardwareBuffer.RGBA_8888)
-                    .setUsage(HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE).build() }
+                val writer = settingUp {
+                    val buildWriter = { maxImages: Int ->
+                        ImageWriter.Builder(input).setMaxImages(maxImages).setHardwareBufferFormat(HardwareBuffer.RGBA_8888)
+                            .setUsage(HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE).build()
+                    }
+                    try { buildWriter(4) } catch (_: Exception) { buildWriter(3) }
+                }
                 val dequeuer = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "am-export-dequeue").apply { isDaemon = true } }
+                val dequeueTask = java.util.concurrent.Callable<android.media.Image> { writer.dequeueInputImage() }
                 var pending: java.util.concurrent.Future<android.media.Image>? = null
                 try {
                     eachFrame { k, presentNs ->
-                        val future = dequeuer.submit<android.media.Image> { writer.dequeueInputImage() }
+                        val future = dequeuer.submit(dequeueTask)
                         pending = future
                         val image = try {
                             if (future.isDone) future.get()
@@ -727,7 +765,7 @@ internal fun drain(codec: MediaCodec, mux: Mux, stop: AtomicBoolean, ptsShift: L
     val info = MediaCodec.BufferInfo()
     var track = -1
     while (!stop.get()) {
-        val index = codec.dequeueOutputBuffer(info, 10_000)
+        val index = codec.dequeueOutputBuffer(info, 2_500)
         when {
             index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                 val format = codec.outputFormat

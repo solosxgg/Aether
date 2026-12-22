@@ -1620,7 +1620,7 @@ private fun BoxScope.RunningPanel(p: Phase.Running, heat: ThermalLevel, note: Ui
 }
 
 @Composable
-private fun leftText(left: Int?): String = left?.let { app.absentmotion.export.leftClock(it) ?: stringResource(R.string.export_less_than_minute) } ?: ""
+private fun leftText(left: Int?): String = left?.let(app.absentmotion.export::leftClock) ?: ""
 
 @Composable
 private fun RunningTitle(p: Phase.Running, color: Color, size: TextUnit, weight: FontWeight? = null) = Box(contentAlignment = Alignment.Center) {
