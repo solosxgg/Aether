@@ -714,6 +714,7 @@ struct NovaFxState {
         GLuint flatNormalTex = 0;
         GLuint zeroAoTex = 0;
         GLuint shadowFallbackTex = 0;
+        GLuint blackCubeTex = 0;
 
         GLuint shadowFbo = 0;
         GLuint shadowTexArray = 0;
@@ -737,6 +738,8 @@ struct NovaFxState {
 
         GLuint mainFbo = 0;
         GLuint mainDepthRbo = 0;
+        GLuint mainLastColorTex = 0;
+        bool mainLastCheckedOk = false;
         int mainW = 0;
         int mainH = 0;
 
@@ -755,9 +758,26 @@ struct NovaFxState {
         bool iblReady = false;
         bool iblForceRgba8 = false;
 
-        nova_fx::element3d::MeshData mesh;
+        struct VaoAttribCache {
+            GLuint prog = 0;
+            GLuint vbo = 0;
+            GLsizei stride = 0;
+        };
+        VaoAttribCache renderVaoCache;
+        VaoAttribCache shadowVaoCache;
+        VaoAttribCache normalVaoCache;
+
+        struct MeshCacheEntry {
+            std::string key;
+            nova_fx::element3d::MeshData mesh;
+            GLuint vbo = 0;
+            GLsizeiptr vboCap = 0;
+            uint64_t lastSeq = 0;
+        };
+        static constexpr size_t kMaxMeshCacheEntries = 8u;
+        std::vector<MeshCacheEntry> meshCache;
+        uint64_t meshCacheSeq = 0;
         std::vector<nova_fx::element3d::Vertex> cpuDeformVerts;
-        std::string meshKey;
     } element3d;
 
     struct SSharpenState {
@@ -1409,6 +1429,8 @@ void DestroyElement3dState(NovaFxState::Element3dState& e, bool purgePrograms) {
 
     delFbo(e.mainFbo);
     delRbo(e.mainDepthRbo);
+    e.mainLastColorTex = 0;
+    e.mainLastCheckedOk = false;
     e.mainW = 0;
     e.mainH = 0;
 
@@ -1433,6 +1455,7 @@ void DestroyElement3dState(NovaFxState::Element3dState& e, bool purgePrograms) {
     delTex(e.flatNormalTex);
     delTex(e.zeroAoTex);
     delTex(e.shadowFallbackTex);
+    delTex(e.blackCubeTex);
 
     delVao(e.quadVao);
     delBuf(e.quadVbo);
@@ -1443,6 +1466,9 @@ void DestroyElement3dState(NovaFxState::Element3dState& e, bool purgePrograms) {
     delVao(e.renderVao);
     delVao(e.shadowVao);
     delVao(e.normalVao);
+    e.renderVaoCache = {};
+    e.shadowVaoCache = {};
+    e.normalVaoCache = {};
     e.srcVboCap = 0;
     e.deformVboCap = 0;
 
@@ -1475,10 +1501,12 @@ void DestroyElement3dState(NovaFxState::Element3dState& e, bool purgePrograms) {
     e.lightPresets.clear();
     e.paramDefaults.clear();
     e.emsDefaults = nova_fx::element3d::EmsDefaults{};
-    e.mesh.verts.clear();
-    e.mesh.objects.clear();
+    for (auto& mc : e.meshCache) {
+        delBuf(mc.vbo);
+    }
+    e.meshCache.clear();
+    e.meshCacheSeq = 0;
     e.cpuDeformVerts.clear();
-    e.meshKey.clear();
 }
 
 void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
@@ -11825,6 +11853,22 @@ void main() {
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+
+    const uint8_t blackPx[4] = {0u, 0u, 0u, 255u};
+    glGenTextures(1, &e.blackCubeTex);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, e.blackCubeTex);
+    for (int f = 0; f < 6; ++f) {
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f),
+                     0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, blackPx);
+    }
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
 
     e.progsOk = true;
@@ -11878,12 +11922,23 @@ bool EnsureElement3dIbl(
 
     if (!e.iblFbo) glGenFramebuffers(1, &e.iblFbo);
 
+    // Explicitly reset GL state before any IBL offscreen rendering
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_BLEND);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_FALSE);
+
     if (!e.iblSamplesTex) {
         std::vector<float> sampData;
         nova_fx::element3d::BuildIblSamplesTable(kSamples, kMips, sampData);
         glGenTextures(1, &e.iblSamplesTex);
         glBindTexture(GL_TEXTURE_2D, e.iblSamplesTex);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, kSamples, kMips, 0, GL_RGBA, GL_FLOAT, sampData.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -11910,9 +11965,6 @@ bool EnsureElement3dIbl(
         }
         const bool isBgra = (customEnvFormat == kGlBgraExt || customEnvFormat == kGlBgra8Ext);
         if (isBgra && e.pEnvCopySwizzle != 0u) {
-            glDisable(GL_DEPTH_TEST);
-            glDisable(GL_CULL_FACE);
-            glDisable(GL_BLEND);
             glBindFramebuffer(GL_FRAMEBUFFER, e.iblFbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e.iblEnvTex, 0);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
@@ -11920,7 +11972,8 @@ bool EnsureElement3dIbl(
             }
             glViewport(0, 0, customEnvW, customEnvH);
             glUseProgram(e.pEnvCopySwizzle);
-            BindTexUnit2D(0, customEnvTex);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, customEnvTex);
             SetUniform1i(e.pEnvCopySwizzle, "uTex", 0);
             SetUniform1i(e.pEnvCopySwizzle, "uSwapRB", 1);
             DrawElement3dFullscreenQuad(e.pEnvCopySwizzle, e.quadVao, e.quadVbo);
@@ -11951,6 +12004,8 @@ bool EnsureElement3dIbl(
         if (!e.iblEnvTex) glGenTextures(1, &e.iblEnvTex);
         glBindTexture(GL_TEXTURE_2D, e.iblEnvTex);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kEnvW, kEnvH, 0, GL_RGBA, GL_UNSIGNED_BYTE, envRgba8.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -11960,16 +12015,21 @@ bool EnsureElement3dIbl(
         e.iblEnvIsCustom = false;
     }
 
-    auto allocCubeTargets = [&](bool useRgba8) {
-        const GLint internalFmt = useRgba8 ? GL_RGBA8 : GL_RGBA16F;
-        const GLenum pixType = useRgba8 ? GL_UNSIGNED_BYTE : GL_HALF_FLOAT;
+    // Always use core GLES 3.00 GL_RGBA8 for cubemap IBL targets so glGenerateMipmap and
+    // mip-chain FBO attachments work reliably across every Android GPU driver without incomplete mips.
+    auto allocCubeTargets = [&](bool /*useRgba8*/) {
         if (!e.iblRawCubeTex) glGenTextures(1, &e.iblRawCubeTex);
         glBindTexture(GL_TEXTURE_CUBE_MAP, e.iblRawCubeTex);
-        for (int f = 0; f < 6; ++f) {
-            glTexImage2D(
-                GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f),
-                0, internalFmt, kCube, kCube, 0, GL_RGBA, pixType, nullptr);
+        for (int mip = 0; mip < kMips; ++mip) {
+            const int dim = std::max(1, kCube >> mip);
+            for (int f = 0; f < 6; ++f) {
+                glTexImage2D(
+                    GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f),
+                    mip, GL_RGBA8, dim, dim, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            }
         }
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, kMips - 1);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -11983,34 +12043,33 @@ bool EnsureElement3dIbl(
             for (int f = 0; f < 6; ++f) {
                 glTexImage2D(
                     GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f),
-                    mip, internalFmt, dim, dim, 0, GL_RGBA, pixType, nullptr);
+                    mip, GL_RGBA8, dim, dim, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
             }
         }
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, kMips - 1);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BASE_LEVEL, 0);
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, kMips - 1);
     };
 
     if (!e.iblRawCubeTex || !e.iblCubeTex) {
-        allocCubeTargets(e.iblForceRgba8);
+        e.iblForceRgba8 = true;
+        allocCubeTargets(true);
     }
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, e.iblFbo);
     const auto& bases = nova_fx::element3d::GetCubeFaceBases();
 
     auto renderCubePasses = [&]() -> bool {
         const GLuint rawCube = e.iblRawCubeTex;
-        // Pass 1: Equirectangular -> rawCube mip 0
+        // Pass 1: Equirectangular -> rawCube mip 0 (preserve GL_LINEAR + GL_REPEAT on iblEnvTex)
         glUseProgram(e.pIblCubo);
         glViewport(0, 0, kCube, kCube);
-        BindTexUnit2D(0, e.iblEnvTex);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, e.iblEnvTex);
         SetUniform1i(e.pIblCubo, "textureSampler", 0);
         for (int f = 0; f < 6; ++f) {
             glFramebufferTexture2D(
@@ -12033,7 +12092,8 @@ bool EnsureElement3dIbl(
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_CUBE_MAP, rawCube);
         SetUniform1i(e.pIblFiltro, "textureSampler", 0);
-        BindTexUnit2D(1, e.iblSamplesTex);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, e.iblSamplesTex);
         SetUniform1i(e.pIblFiltro, "samplesSampler", 1);
         const GLint locNumSamples = glGetUniformLocation(e.pIblFiltro, "numSamples");
         const GLint locLayer = glGetUniformLocation(e.pIblFiltro, "roughnessLayer");
@@ -12161,7 +12221,8 @@ bool EnsureElement3dNormalAndSsaoFbos(NovaFxState::Element3dState& e, int w, int
 
 bool EnsureElement3dMainFbo(NovaFxState::Element3dState& e, int w, int h, GLuint colorTex) {
     if (!e.mainFbo) glGenFramebuffers(1, &e.mainFbo);
-    if (e.mainW != w || e.mainH != h || !e.mainDepthRbo) {
+    const bool sizeChanged = (e.mainW != w || e.mainH != h || !e.mainDepthRbo);
+    if (sizeChanged) {
         if (e.mainDepthRbo) glDeleteRenderbuffers(1, &e.mainDepthRbo);
         glGenRenderbuffers(1, &e.mainDepthRbo);
         glBindRenderbuffer(GL_RENDERBUFFER, e.mainDepthRbo);
@@ -12169,15 +12230,29 @@ bool EnsureElement3dMainFbo(NovaFxState::Element3dState& e, int w, int h, GLuint
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
         e.mainW = w;
         e.mainH = h;
+        e.mainLastColorTex = 0;
+        e.mainLastCheckedOk = false;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, e.mainFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorTex, 0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, e.mainDepthRbo);
-    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (colorTex != e.mainLastColorTex || !e.mainLastCheckedOk) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorTex, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, e.mainDepthRbo);
+        e.mainLastColorTex = colorTex;
+        e.mainLastCheckedOk = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    }
+    return e.mainLastCheckedOk;
 }
 
-void BindElement3dMeshAttribs(GLuint prog, GLuint vao, GLuint vbo, GLsizei stride) {
+void BindElement3dMeshAttribs(
+    GLuint prog,
+    GLuint vao,
+    GLuint vbo,
+    GLsizei stride,
+    NovaFxState::Element3dState::VaoAttribCache* cache = nullptr) {
     glBindVertexArray(vao);
+    if (cache && cache->prog == prog && cache->vbo == vbo && cache->stride == stride) {
+        return;
+    }
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
     auto bindAttr = [prog, stride](const char* name, GLint size, size_t offsetBytes) {
         const GLint loc = glGetAttribLocation(prog, name);
@@ -12193,6 +12268,11 @@ void BindElement3dMeshAttribs(GLuint prog, GLuint vao, GLuint vbo, GLsizei strid
     bindAttr("inTexCoord", 2, 3u * sizeof(float));
     bindAttr("inNormal", 3, 5u * sizeof(float));
     bindAttr("inTangent", 4, 8u * sizeof(float));
+    if (cache) {
+        cache->prog = prog;
+        cache->vbo = vbo;
+        cache->stride = stride;
+    }
 }
 
 template <typename EvalFn>
@@ -12288,7 +12368,26 @@ TexBuffer* RunNovaElement3d(
            std::to_string(static_cast<int>(std::lround(mp.bevelCurve * 50.0f))) + "|" +
            std::to_string(mp.bevelSegments) + "|" +
            (mp.multiObject ? "M" : "S"));
-    if (key != e.meshKey || e.mesh.verts.empty()) {
+    NovaFxState::Element3dState::MeshCacheEntry* meshEntry = nullptr;
+    for (auto& mc : e.meshCache) {
+        if (mc.key == key && !mc.mesh.verts.empty() && mc.vbo != 0) {
+            meshEntry = &mc;
+            break;
+        }
+    }
+    if (!meshEntry) {
+        if (e.meshCache.size() >= NovaFxState::Element3dState::kMaxMeshCacheEntries) {
+            auto victim = std::min_element(
+                e.meshCache.begin(), e.meshCache.end(),
+                [](const auto& a, const auto& b) { return a.lastSeq < b.lastSeq; });
+            if (victim != e.meshCache.end()) {
+                if (victim->vbo) glDeleteBuffers(1, &victim->vbo);
+                e.meshCache.erase(victim);
+            }
+        }
+        e.meshCache.emplace_back();
+        meshEntry = &e.meshCache.back();
+        meshEntry->key = key;
         if (useVectorMesh) {
             std::vector<nova_fx::element3d::ObjectOutline2D> vecObjs;
             vecObjs.reserve(frame.vectorOutlines.size());
@@ -12305,27 +12404,27 @@ TexBuffer* RunNovaElement3d(
                 }
                 vecObjs.push_back(std::move(dstObj));
             }
-            nova_fx::element3d::BuildExtrudedVectorMesh(vecObjs, mp, e.mesh);
-            if (e.mesh.verts.empty()) {
-                nova_fx::element3d::BuildExtrudedSlabMesh(mp, e.mesh);
+            nova_fx::element3d::BuildExtrudedVectorMesh(vecObjs, mp, meshEntry->mesh);
+            if (meshEntry->mesh.verts.empty()) {
+                nova_fx::element3d::BuildExtrudedSlabMesh(mp, meshEntry->mesh);
             }
         } else {
-            nova_fx::element3d::BuildExtrudedSlabMesh(mp, e.mesh);
+            nova_fx::element3d::BuildExtrudedSlabMesh(mp, meshEntry->mesh);
         }
-        e.meshKey = key;
+        if (!meshEntry->mesh.verts.empty()) {
+            const GLsizeiptr vBytes = static_cast<GLsizeiptr>(
+                meshEntry->mesh.verts.size() * sizeof(nova_fx::element3d::Vertex));
+            glGenBuffers(1, &meshEntry->vbo);
+            glBindBuffer(GL_ARRAY_BUFFER, meshEntry->vbo);
+            glBufferData(GL_ARRAY_BUFFER, vBytes, meshEntry->mesh.verts.data(), GL_STATIC_DRAW);
+            meshEntry->vboCap = vBytes;
+        }
     }
+    meshEntry->lastSeq = ++e.meshCacheSeq;
 
-    const int vertCount = static_cast<int>(e.mesh.verts.size());
-    if (vertCount <= 0) return nullptr;
-
-    // Upload source mesh to srcVbo
-    const GLsizeiptr srcBytes = static_cast<GLsizeiptr>(e.mesh.verts.size() * sizeof(nova_fx::element3d::Vertex));
-    glBindBuffer(GL_ARRAY_BUFFER, e.srcVbo);
-    if (srcBytes > e.srcVboCap) {
-        e.srcVboCap = std::max(srcBytes, e.srcVboCap * 2);
-        glBufferData(GL_ARRAY_BUFFER, e.srcVboCap, nullptr, GL_DYNAMIC_DRAW);
-    }
-    glBufferSubData(GL_ARRAY_BUFFER, 0, srcBytes, e.mesh.verts.data());
+    const nova_fx::element3d::MeshData& activeMesh = meshEntry->mesh;
+    const int vertCount = static_cast<int>(activeMesh.verts.size());
+    if (vertCount <= 0 || !meshEntry->vbo) return nullptr;
 
     // Deform parameters (deformar.vert via Transform Feedback; default OFF when absent)
     nova_fx::element3d::DeformParams dp;
@@ -12349,7 +12448,7 @@ TexBuffer* RunNovaElement3d(
     dp.noiseScale = evalNow("noiseScale", 0, 100.0f);
     dp.noiseEvolutionDeg = evalNow("noiseEvolution", 0, 0.0f);
 
-    GLuint activeVbo = e.srcVbo;
+    GLuint activeVbo = meshEntry->vbo;
     GLsizei activeStride = static_cast<GLsizei>(sizeof(nova_fx::element3d::Vertex));
 
     if (nova_fx::element3d::DeformHasEffect(dp)) {
@@ -12407,7 +12506,7 @@ TexBuffer* RunNovaElement3d(
             SetUniform1f(e.pDeform, "noiseSeed", 0.0f);
             setM4(e.pDeform, "deformOrientation", id);
             setM4(e.pDeform, "deformOrientationInv", id);
-            SetUniform3f(e.pDeform, "deformScale", std::max(0.01f, e.mesh.halfW), std::max(0.01f, e.mesh.halfH), std::max(0.01f, e.mesh.halfD));
+            SetUniform3f(e.pDeform, "deformScale", std::max(0.01f, activeMesh.halfW), std::max(0.01f, activeMesh.halfH), std::max(0.01f, activeMesh.halfD));
             SetUniform1i(e.pDeform, "displaceEnabled", 0);
             SetUniform1i(e.pDeform, "twistEnabled", dp.twistEnabled ? 1 : 0);
             SetUniform1i(e.pDeform, "bendEnabled", dp.bendEnabled ? 1 : 0);
@@ -12416,7 +12515,7 @@ TexBuffer* RunNovaElement3d(
             SetUniform3f(e.pDeform, "modelFlip", 1.0f, 1.0f, 1.0f);
 
             glBindVertexArray(e.srcVao);
-            glBindBuffer(GL_ARRAY_BUFFER, e.srcVbo);
+            glBindBuffer(GL_ARRAY_BUFFER, activeVbo);
             auto bindDefAttr = [&](const char* name, GLint sz, size_t off) {
                 const GLint loc = glGetAttribLocation(e.pDeform, name);
                 if (loc >= 0) {
@@ -12441,9 +12540,15 @@ TexBuffer* RunNovaElement3d(
             activeVbo = e.deformVbo;
             activeStride = kTfStride;
         } else {
-            nova_fx::element3d::DeformMeshCpu(e.mesh.verts, dp, e.mesh.halfW, e.mesh.halfH, e.cpuDeformVerts);
+            nova_fx::element3d::DeformMeshCpu(activeMesh.verts, dp, activeMesh.halfW, activeMesh.halfH, e.cpuDeformVerts);
+            const GLsizeiptr srcBytes = static_cast<GLsizeiptr>(e.cpuDeformVerts.size() * sizeof(nova_fx::element3d::Vertex));
             glBindBuffer(GL_ARRAY_BUFFER, e.srcVbo);
+            if (srcBytes > e.srcVboCap) {
+                e.srcVboCap = std::max(srcBytes, e.srcVboCap * 2);
+                glBufferData(GL_ARRAY_BUFFER, e.srcVboCap, nullptr, GL_DYNAMIC_DRAW);
+            }
             glBufferSubData(GL_ARRAY_BUFFER, 0, srcBytes, e.cpuDeformVerts.data());
+            activeVbo = e.srcVbo;
         }
     }
 
@@ -12451,24 +12556,24 @@ TexBuffer* RunNovaElement3d(
     TexBuffer* rawOutBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
     if (!rawOutBuf) return nullptr;
 
-    // World transform + Particle Replicator + camera
+    // World transform + Particle Replicator + camera (AE/Nova +Z into-screen -> GL -Z; +rotY/Z -> -rotY/Z)
     const float groupSize = std::max(0.01f, evalNow("groupSize", 0, 10.0f) * 0.1f);
     const float worldScale = std::max(0.01f, evalNow("worldScale", 0, 1.0f));
     const float particleSize = std::max(0.01f, evalNow("particleSize", 0, 1.0f));
     const float posX = evalNow("worldPosX", 0, 0.0f) * 0.002f;
     const float posY = -evalNow("worldPosY", 0, 0.0f) * 0.002f;
-    const float posZ = evalNow("worldPosZ", 0, 0.0f) * 0.002f;
+    const float posZ = -evalNow("worldPosZ", 0, 0.0f) * 0.002f;
     const float rotX = evalNow("worldRotX", 0, 0.0f) * nova_fx::element3d::kDegToRad;
-    const float rotY = evalNow("worldRotY", 0, 0.0f) * nova_fx::element3d::kDegToRad;
-    const float rotZ = evalNow("worldRotZ", 0, 0.0f) * nova_fx::element3d::kDegToRad;
+    const float rotY = -evalNow("worldRotY", 0, 0.0f) * nova_fx::element3d::kDegToRad;
+    const float rotZ = -evalNow("worldRotZ", 0, 0.0f) * nova_fx::element3d::kDegToRad;
     const int worldRotOrder = nova_fx::element3d::ClampI(
         static_cast<int>(std::lround(evalNow("worldRotOrder", 0, 0.0f))), 0, 5);
     const float pPosX = evalNow("particlePosX", 0, 0.0f) * 0.002f;
     const float pPosY = -evalNow("particlePosY", 0, 0.0f) * 0.002f;
-    const float pPosZ = evalNow("particlePosZ", 0, 0.0f) * 0.002f;
+    const float pPosZ = -evalNow("particlePosZ", 0, 0.0f) * 0.002f;
     const float pRotX = evalNow("particleRotX", 0, 0.0f) * nova_fx::element3d::kDegToRad;
-    const float pRotY = evalNow("particleRotY", 0, 0.0f) * nova_fx::element3d::kDegToRad;
-    const float pRotZ = evalNow("particleRotZ", 0, 0.0f) * nova_fx::element3d::kDegToRad;
+    const float pRotY = -evalNow("particleRotY", 0, 0.0f) * nova_fx::element3d::kDegToRad;
+    const float pRotZ = -evalNow("particleRotZ", 0, 0.0f) * nova_fx::element3d::kDegToRad;
     const int particleRotOrder = nova_fx::element3d::ClampI(
         static_cast<int>(std::lround(evalNow("particleRotOrder", 0, 0.0f))), 0, 5);
     const float sTot = groupSize * worldScale;
@@ -12489,8 +12594,8 @@ TexBuffer* RunNovaElement3d(
     const float fovRad = 45.0f * nova_fx::element3d::kDegToRad;
     const float tanHalfFov = std::tan(fovRad * 0.5f);
     // Frame the full rotated + extruded 3D text with generous headroom so top/bottom/side edges never clip
-    const float fitHalfH = std::max(1.38f, (e.mesh.halfH + e.mesh.halfD) * 1.32f);
-    const float fitHalfW = std::max(1.38f * aspect, (e.mesh.halfW + e.mesh.halfD) * 1.18f) / std::max(0.1f, aspect);
+    const float fitHalfH = std::max(1.38f, (activeMesh.halfH + activeMesh.halfD) * 1.32f);
+    const float fitHalfW = std::max(1.38f * aspect, (activeMesh.halfW + activeMesh.halfD) * 1.18f) / std::max(0.1f, aspect);
     const float camZ = std::max(fitHalfH, fitHalfW) / tanHalfFov;
     const nova_fx::element3d::Vec3 eyePos{0.0f, 0.0f, camZ};
     const nova_fx::element3d::Mat4 viewMat = nova_fx::element3d::Mat4LookAt(eyePos, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
@@ -12608,8 +12713,9 @@ TexBuffer* RunNovaElement3d(
             if (outLightIdx >= 8) break;
             nova_fx::element3d::UboLight& ul = uLights.lights[outLightIdx];
             const nova_fx::element3d::Vec3 rPos = nova_fx::element3d::Mat4TransformPoint(lightRot, {le.pos[0], -le.pos[1], le.pos[2]});
+            const float dirZ = (le.type == 1 && le.pos[2] < 0.0f && le.dir[2] > 0.0f) ? -le.dir[2] : le.dir[2];
             const nova_fx::element3d::Vec3 rDirTravel = nova_fx::element3d::Vec3Normalize(
-                nova_fx::element3d::Mat4TransformDir(lightRot, {le.dir[0], -le.dir[1], le.dir[2]}),
+                nova_fx::element3d::Mat4TransformDir(lightRot, {le.dir[0], le.dir[1], dirZ}),
                 {0.48f, -0.72f, -0.50f});
             // fisico.frag / standard.frag expect direction pointing TOWARD directional lights
             const nova_fx::element3d::Vec3 toLightDir = nova_fx::element3d::Vec3Scale(rDirTravel, -1.0f);
@@ -12672,19 +12778,24 @@ TexBuffer* RunNovaElement3d(
     // Shadow matrices
     nova_fx::element3d::Mat4 shadowV{}, shadowP{}, shadowBiasMat{};
     const float boundR = std::sqrt(
-        e.mesh.halfW * e.mesh.halfW +
-        e.mesh.halfH * e.mesh.halfH +
-        e.mesh.halfD * e.mesh.halfD) * std::max(0.5f, sTot * particleSize);
+        activeMesh.halfW * activeMesh.halfW +
+        activeMesh.halfH * activeMesh.halfH +
+        activeMesh.halfD * activeMesh.halfD) * std::max(0.5f, sTot * particleSize);
     nova_fx::element3d::ComputeShadowMatrices(keyDir, boundR, shadowV, shadowP, shadowBiasMat);
     std::memcpy(uLights.lights[0].shadowMatrix, shadowBiasMat.m, sizeof(shadowBiasMat.m));
     std::memcpy(uLights.lights[0].projectionMatrix, shadowP.m, sizeof(shadowP.m));
+
+    const int ssaoW = std::max(1, baseW / 2);
+    const int ssaoH = std::max(1, baseH / 2);
+    const bool hasSsao = EnsureElement3dNormalAndSsaoFbos(e, ssaoW, ssaoH);
 
     // Upload Transform, Model, Material, Render, Lights UBOs
     nova_fx::element3d::UboTransformMatrices uXform{};
     std::memcpy(uXform.viewMatrix, viewMat.m, sizeof(viewMat.m));
     std::memcpy(uXform.projectionMatrix, projMat.m, sizeof(projMat.m));
     uXform.eyePosition[0] = eyePos.x; uXform.eyePosition[1] = eyePos.y; uXform.eyePosition[2] = eyePos.z;
-    uXform.viewportScale[0] = 1.0f; uXform.viewportScale[1] = 1.0f;
+    uXform.viewportScale[0] = static_cast<float>(ssaoW) / static_cast<float>(baseW);
+    uXform.viewportScale[1] = static_cast<float>(ssaoH) / static_cast<float>(baseH);
     uXform.viewportOffset[0] = 0.0f; uXform.viewportOffset[1] = 0.0f;
     glBindBuffer(GL_UNIFORM_BUFFER, e.uboTransform);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uXform), &uXform);
@@ -12766,12 +12877,12 @@ TexBuffer* RunNovaElement3d(
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uMat), &uMat);
 
     // Precompute per-object matrices (or use fast single-draw when Multi-Object & AnimEngine are inactive)
-    const int nObjs = static_cast<int>(e.mesh.objects.size());
+    const int nObjs = static_cast<int>(activeMesh.objects.size());
     const bool usePerObjDraw = (nObjs >= 1) && nova_fx::element3d::IsSubObjectTransformActive(mo, ae);
     nova_fx::element3d::Vec3 groupCenter{0.0f, 0.0f, 0.0f};
     if (usePerObjDraw) {
         for (int oi = 0; oi < nObjs; ++oi) {
-            groupCenter = nova_fx::element3d::Vec3Add(groupCenter, e.mesh.objects[static_cast<size_t>(oi)].center);
+            groupCenter = nova_fx::element3d::Vec3Add(groupCenter, activeMesh.objects[static_cast<size_t>(oi)].center);
         }
         groupCenter = nova_fx::element3d::Vec3Scale(groupCenter, 1.0f / static_cast<float>(nObjs));
     }
@@ -12783,7 +12894,7 @@ TexBuffer* RunNovaElement3d(
         for (int oi = 0; oi < nObjs; ++oi) {
             float aScale = 1.0f;
             const nova_fx::element3d::Mat4 localM =
-                nova_fx::element3d::ComputeSubObjectTransform(e.mesh.objects[static_cast<size_t>(oi)], nObjs, mo, ae, aScale, groupCenter);
+                nova_fx::element3d::ComputeSubObjectTransform(activeMesh.objects[static_cast<size_t>(oi)], nObjs, mo, ae, aScale, groupCenter);
             objMats[static_cast<size_t>(oi)] = nova_fx::element3d::Mat4Mul(worldMat, localM);
             objAlphas[static_cast<size_t>(oi)] = aScale;
         }
@@ -12845,12 +12956,12 @@ TexBuffer* RunNovaElement3d(
         const GLint locSP = glGetUniformLocation(e.pSombra, "shadowP");
         if (locSV >= 0) glUniformMatrix4fv(locSV, 1, GL_FALSE, shadowV.m);
         if (locSP >= 0) glUniformMatrix4fv(locSP, 1, GL_FALSE, shadowP.m);
-        BindElement3dMeshAttribs(e.pSombra, e.shadowVao, activeVbo, activeStride);
+        BindElement3dMeshAttribs(e.pSombra, e.shadowVao, activeVbo, activeStride, &e.shadowVaoCache);
         if (usePerObjDraw) {
             for (int oi = 0; oi < nObjs; ++oi) {
                 if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
                 uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], false, false, false);
-                glDrawArrays(GL_TRIANGLES, e.mesh.objects[static_cast<size_t>(oi)].firstVertex, e.mesh.objects[static_cast<size_t>(oi)].vertexCount);
+                glDrawArrays(GL_TRIANGLES, activeMesh.objects[static_cast<size_t>(oi)].firstVertex, activeMesh.objects[static_cast<size_t>(oi)].vertexCount);
             }
         } else {
             uploadShaderState(worldMat, 0, 1.0f, false, false, false);
@@ -12858,20 +12969,19 @@ TexBuffer* RunNovaElement3d(
         }
     }
 
-    // 2) Normal + inverse-depth G-buffer & 3) SSAO + bilateral H/V blur
-    const bool hasSsao = EnsureElement3dNormalAndSsaoFbos(e, baseW, baseH);
+    // 2) Half-res Normal + inverse-depth G-buffer & 3) Half-res SSAO + bilateral H/V blur
     if (hasSsao) {
         glBindFramebuffer(GL_FRAMEBUFFER, e.normalFbo);
-        glViewport(0, 0, baseW, baseH);
+        glViewport(0, 0, ssaoW, ssaoH);
         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glUseProgram(e.pNormalPass);
-        BindElement3dMeshAttribs(e.pNormalPass, e.normalVao, activeVbo, activeStride);
+        BindElement3dMeshAttribs(e.pNormalPass, e.normalVao, activeVbo, activeStride, &e.normalVaoCache);
         if (usePerObjDraw) {
             for (int oi = 0; oi < nObjs; ++oi) {
                 if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
                 uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], false, false, false);
-                glDrawArrays(GL_TRIANGLES, e.mesh.objects[static_cast<size_t>(oi)].firstVertex, e.mesh.objects[static_cast<size_t>(oi)].vertexCount);
+                glDrawArrays(GL_TRIANGLES, activeMesh.objects[static_cast<size_t>(oi)].firstVertex, activeMesh.objects[static_cast<size_t>(oi)].vertexCount);
             }
         } else {
             uploadShaderState(worldMat, 0, 1.0f, false, false, false);
@@ -12883,11 +12993,11 @@ TexBuffer* RunNovaElement3d(
         glDisable(GL_DEPTH_TEST);
 
         glBindFramebuffer(GL_FRAMEBUFFER, e.ssaoFbo);
-        glViewport(0, 0, baseW, baseH);
+        glViewport(0, 0, ssaoW, ssaoH);
         glUseProgram(e.pSsao);
         BindTexUnit2D(0, e.normalTex);
         SetUniform1i(e.pSsao, "normalTexture", 0);
-        SetUniform2f(e.pSsao, "screenSize", static_cast<float>(baseW), static_cast<float>(baseH));
+        SetUniform2f(e.pSsao, "screenSize", static_cast<float>(ssaoW), static_cast<float>(ssaoH));
         SetUniform1i(e.pSsao, "aoSamples", 4);
         SetUniform1f(e.pSsao, "aoIntensity", 1.0f);
         SetUniform1f(e.pSsao, "aoRadius", 25.0f);
@@ -12908,8 +13018,8 @@ TexBuffer* RunNovaElement3d(
         SetUniform1i(e.pSsaoBlur, "blurTexture", 0);
         BindTexUnit2D(1, e.normalTex);
         SetUniform1i(e.pSsaoBlur, "normalTexture", 1);
-        SetUniform2f(e.pSsaoBlur, "blurDirection", 1.0f / static_cast<float>(baseW), 0.0f);
-        SetUniform2f(e.pSsaoBlur, "texelSize", 1.0f / static_cast<float>(baseW), 1.0f / static_cast<float>(baseH));
+        SetUniform2f(e.pSsaoBlur, "blurDirection", 1.0f / static_cast<float>(ssaoW), 0.0f);
+        SetUniform2f(e.pSsaoBlur, "texelSize", 1.0f / static_cast<float>(ssaoW), 1.0f / static_cast<float>(ssaoH));
         SetUniform1i(e.pSsaoBlur, "samples", 3);
         SetUniform1f(e.pSsaoBlur, "depthThreshold", 0.25f);
         SetUniform1f(e.pSsaoBlur, "normalThreshold", 0.25f);
@@ -12919,7 +13029,7 @@ TexBuffer* RunNovaElement3d(
         // Bilateral blur V
         glBindFramebuffer(GL_FRAMEBUFFER, e.ssaoBlurVFbo);
         BindTexUnit2D(0, e.ssaoBlurHTex);
-        SetUniform2f(e.pSsaoBlur, "blurDirection", 0.0f, 1.0f / static_cast<float>(baseH));
+        SetUniform2f(e.pSsaoBlur, "blurDirection", 0.0f, 1.0f / static_cast<float>(ssaoH));
         DrawElement3dFullscreenQuad(e.pSsaoBlur, e.quadVao, e.quadVbo);
     }
 
@@ -12999,10 +13109,12 @@ TexBuffer* RunNovaElement3d(
     SetUniform1i(mainProg, "reflectSampler", 6);
     BindTexUnit2D(7, hasCustomEmis ? customEmisTex : e.whiteTex);
     SetUniform1i(mainProg, "emissiveSampler", 7);
-    SetUniform1i(mainProg, "occlusionSampler", 1);
-    BindTexUnit2D(8, hasCustomEnv ? customEnvTex : e.blackTex);
+    glActiveTexture(GL_TEXTURE8);
+    glBindTexture(GL_TEXTURE_2D, hasCustomEnv ? customEnvTex : (e.iblEnvTex ? e.iblEnvTex : e.blackTex));
     SetUniform1i(mainProg, "environmentSampler", 8);
     SetUniform1i(mainProg, "dynamicReflectSampler", 8);
+    BindTexUnit2D(9, e.whiteTex);
+    SetUniform1i(mainProg, "occlusionSampler", 9);
 
     glActiveTexture(GL_TEXTURE4);
     glBindTexture(GL_TEXTURE_2D_ARRAY, hasShadow ? e.shadowTexArray : e.shadowFallbackTex);
@@ -13010,7 +13122,7 @@ TexBuffer* RunNovaElement3d(
     SetUniform1i(mainProg, "shadowRaySampler", 4);
 
     glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, hasIbl ? e.iblCubeTex : 0);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, (hasIbl && e.iblCubeTex) ? e.iblCubeTex : e.blackCubeTex);
     SetUniform1i(mainProg, "iblSampler", 5);
     SetUniform1i(mainProg, "dynamicReflectCubeSampler", 5);
     SetUniform1i(mainProg, "shadowCubemapSampler", 5);
@@ -13020,19 +13132,19 @@ TexBuffer* RunNovaElement3d(
     SetUniform1f(mainProg, "saidaGamma", 2.2f / std::max(0.1f, gamma));
     SetUniform1f(mainProg, "saidaHighlightCompression", 0.0f);
 
-    BindElement3dMeshAttribs(mainProg, e.renderVao, activeVbo, activeStride);
+    BindElement3dMeshAttribs(mainProg, e.renderVao, activeVbo, activeStride, &e.renderVaoCache);
     if (usePerObjDraw) {
         for (int oi = 0; oi < nObjs; ++oi) {
             if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
             uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], hasIbl, hasSsao, hasShadow);
-            glDrawArrays(GL_TRIANGLES, e.mesh.objects[static_cast<size_t>(oi)].firstVertex, e.mesh.objects[static_cast<size_t>(oi)].vertexCount);
+            glDrawArrays(GL_TRIANGLES, activeMesh.objects[static_cast<size_t>(oi)].firstVertex, activeMesh.objects[static_cast<size_t>(oi)].vertexCount);
         }
     } else {
         uploadShaderState(worldMat, 0, 1.0f, hasIbl, hasSsao, hasShadow);
         glDrawArrays(GL_TRIANGLES, 0, vertCount);
     }
 
-    UnbindTexUnits(8);
+    UnbindTexUnits(9);
     return rawOutBuf;
 }
 
@@ -13353,7 +13465,12 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         restoreRawGlState();
         return nullptr;
     }
-    unpremulInto(srcGlInfo.fID, chainInBuf);
+    const bool skipInitialUnpremul = !items.empty() && items.front().def &&
+        (items.front().def->id == "nova.effect.aeelement" || items.front().def->stage == "element3d") &&
+        frame.hasVectorOutlines && !frame.vectorOutlines.empty();
+    if (!skipInitialUnpremul) {
+        unpremulInto(srcGlInfo.fID, chainInBuf);
+    }
 
     TexBuffer* chainBackdropBuf = nullptr;
     const float pixelScale = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0f) ? frame.pixelScale : 1.0f;

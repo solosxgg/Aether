@@ -80,7 +80,7 @@ void main() {
 				sqrt(gridSample.x) * cos(PI2 * gridSample.y),
 				sqrt(gridSample.x) * sin(PI2 * gridSample.y));
 			float dLen = length(discSample);
-			discSample = (dLen > 1e-5) ? (pow(dLen, aoFalloffExponent) * (discSample / dLen) * rad) : vec2(0.0);
+			discSample = (dLen > 1e-5) ? (pow(max(dLen, 1e-6), aoFalloffExponent) * (discSample / dLen) * rad) : vec2(0.0);
 			vec3 aoPosition, aoNormal;
 			float aoDepth = fetchSurface(texCoords + discSample, aoPosition, aoNormal);
 			ao += ambientOcclusion(origPos, aoPosition, origNormal, aoNormal, texCoords + discSample, aoDepth);
@@ -91,5 +91,5 @@ void main() {
 	if (samples > 0.0) ao /= samples;
 	// Output visibility (1.0 = unoccluded, 0.0 = occluded) matching ssao_blur.frag & fisico.frag
 	float vis = 1.0 - clamp(ao, 0.0, 1.0);
-	fragData = vec4(pow(max(vis, 0.0), max(aoGamma, 0.1)));
+	fragData = vec4((vis <= 0.0) ? 0.0 : pow(max(vis, 1e-6), max(aoGamma, 0.1)));
 }

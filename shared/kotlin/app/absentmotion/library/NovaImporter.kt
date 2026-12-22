@@ -1671,15 +1671,15 @@ internal object NovaImporter {
             attrs["value"] = formatValue(paramObj.optJSONArray("staticValue") ?: paramObj.optJSONArray("value"))
             return XmlNode("property", attrs)
         }
-        val converted = ArrayList<Keyframe>(rawKeys.length())
-        val eases = ArrayList<String?>(rawKeys.length())
-        for (i in 0 until rawKeys.length()) {
-            val k = rawKeys.optJSONObject(i) ?: continue
+        val ordered = (0 until rawKeys.length()).mapNotNull { rawKeys.optJSONObject(it) }
+            .sortedBy { it.optLong("timeUs", 0L) }
+        val converted = ArrayList<Keyframe>(ordered.size)
+        var prevEase: String? = null
+        for (k in ordered) {
             val t = (k.optLong("timeUs", 0L).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
             val v = formatValue(k.optJSONArray("value"))
-            val inEase = if (i > 0) eases.lastOrNull() else null
-            eases += easingString(k.optJSONObject("easing"))
-            converted += Keyframe(t, v, inEase)
+            converted += Keyframe(t, v, prevEase)
+            prevEase = easingString(k.optJSONObject("easing"))
         }
         return XmlNode("property", attrs).withKeyframes(converted)
     }
@@ -1719,15 +1719,15 @@ internal object NovaImporter {
             val hex = novaColorHex(paramObj?.optJSONArray("staticValue") ?: paramObj?.optJSONArray("value")) ?: fallbackHex
             return XmlNode(tag, linkedMapOf("value" to hex))
         }
-        val converted = ArrayList<Keyframe>(rawKeys.length())
-        val eases = ArrayList<String?>(rawKeys.length())
-        for (i in 0 until rawKeys.length()) {
-            val k = rawKeys.optJSONObject(i) ?: continue
+        val ordered = (0 until rawKeys.length()).mapNotNull { rawKeys.optJSONObject(it) }
+            .sortedBy { it.optLong("timeUs", 0L) }
+        val converted = ArrayList<Keyframe>(ordered.size)
+        var prevEase: String? = null
+        for (k in ordered) {
             val t = (k.optLong("timeUs", 0L).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
             val v = novaColorHex(k.optJSONArray("value")) ?: fallbackHex
-            val inEase = if (i > 0) eases.lastOrNull() else null
-            eases += easingString(k.optJSONObject("easing"))
-            converted += Keyframe(t, v, inEase)
+            converted += Keyframe(t, v, prevEase)
+            prevEase = easingString(k.optJSONObject("easing"))
         }
         return XmlNode(tag).withKeyframes(converted)
     }

@@ -37,6 +37,8 @@ struct Copier {
     ANativeWindow* window = nullptr;
     GLuint program = 0;
     GLuint texture = 0;
+    GLint locFrame = -1;
+    GLint locTurn = -1;
     int width = 0;
     int height = 0;
     int padRight = 0;
@@ -142,6 +144,8 @@ bool setUp(Copier* c) {
     GLint linked = 0;
     glGetProgramiv(c->program, GL_LINK_STATUS, &linked);
     if (!linked) return false;
+    c->locFrame = glGetUniformLocation(c->program, "frame");
+    c->locTurn = glGetUniformLocation(c->program, "turn");
     glGenTextures(1, &c->texture);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, c->texture);
     glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -170,15 +174,14 @@ bool copy(Copier* c, AHardwareBuffer* buffer, int64_t presentNs) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, c->texture);
     c->targetTexture(GL_TEXTURE_EXTERNAL_OES, (GLeglImageOES)image);
-    glUniform1i(glGetUniformLocation(c->program, "frame"), 0);
-    glUniform1f(glGetUniformLocation(c->program, "turn"), c->turn ? 1.0f : 0.0f);
+    if (c->locFrame >= 0) glUniform1i(c->locFrame, 0);
+    if (c->locTurn >= 0) glUniform1f(c->locTurn, c->turn ? 1.0f : 0.0f);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     glEnableVertexAttribArray(0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     c->presentationTime(c->display, c->surface, presentNs);
     bool ok = eglSwapBuffers(c->display, c->surface) == EGL_TRUE;
     if (!ok) LOGE("encoder copy: eglSwapBuffers failed (0x%x)", eglGetError());
-    glFlush();
     c->release();
     return ok;
 }

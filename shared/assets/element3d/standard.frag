@@ -235,6 +235,16 @@ in float base_worldScale;
 const float PI = 3.14159265;
 const float PI2 = 6.28318531;
 
+float safe_pow(float b, float e)
+{
+	return (b <= 0.0) ? 0.0 : pow(max(b, 1e-6), e);
+}
+
+vec3 safe_pow3(vec3 b, vec3 e)
+{
+	return mix(vec3(0.0), pow(max(b, vec3(1e-6)), e), greaterThan(b, vec3(0.0)));
+}
+
 
 
 float fresnel(float incident, float fresnel, float bias)
@@ -246,7 +256,7 @@ float fresnel(float incident, float fresnel, float bias)
 		float inc = (fresnel > 0.0) ? 1.0 - incident : incident;
 		
 		float absFresnel = abs(fresnel);
-		resFresnel = pow(inc, bias) * absFresnel + (1.0 - absFresnel);
+		resFresnel = safe_pow(inc, bias) * absFresnel + (1.0 - absFresnel);
 	}
 	
 	return resFresnel;
@@ -270,7 +280,7 @@ vec4 contrast_saturation(vec4 color, float gamma, float contrast, float saturati
 	color.rgb = (color.rgb - vec3(levelInput.x)) / vec3(max(0.01, levelInput.y - levelInput.x));
 	color.rgb = max(vec3(0.0), vec3(levelOutput.x) + color.rgb * (levelOutput.y - levelOutput.x));
 
-	color.rgb = pow(color.rgb, vec3(gamma));
+	color.rgb = safe_pow3(color.rgb, vec3(gamma));
 
 	return color;
 }
@@ -552,7 +562,7 @@ float get_fog_opacity()
 	if (render.fog.falloff < 2.5) // linear/exp
 	{
 		float fogOpacity = clamp((viewLength - render.fog.start) * render.fog.invDistance, 0.0, 1.0);
-		return pow(fogOpacity * render.fog.color.a, render.fog.falloff);
+		return safe_pow(fogOpacity * render.fog.color.a, render.fog.falloff);
 	}
 
 	float fogOpacity = (1.0 - clamp(abs((render.fog.start - viewLength) * render.fog.invDistance), 0.0, 1.0)) * render.fog.color.a;
@@ -676,7 +686,7 @@ void get_shadow_sss(int shadowId, vec3 lightVector, mat4 shadowMatrix, mat4 proj
 		else
 			shadow = shadowValue.z;
 
-		shadow = (darkness > 1.0) ? pow(shadow, darkness) : mix(1.0, shadow, darkness);
+		shadow = (darkness > 1.0) ? safe_pow(shadow, darkness) : mix(1.0, shadow, darkness);
 
 		shadow = mix(1.0, shadow, render.mixer.shadows);
 	}
@@ -779,10 +789,10 @@ void get_shadow_sss(int shadowId, vec3 lightVector, mat4 shadowMatrix, mat4 proj
 		shadow = (shadow - 1.0) / div;
 		
 		// adjust darkness factor accordingly
-		shadow = (darkness > 1.0) ? pow(shadow, darkness) : mix(1.0, shadow, darkness);
+		shadow = (darkness > 1.0) ? safe_pow(shadow, darkness) : mix(1.0, shadow, darkness);
 
 		// apply gamma
-		shadow = pow(shadow, render.shadow.gamma);
+		shadow = safe_pow(shadow, render.shadow.gamma);
 
 		shadow = mix(1.0, shadow, render.mixer.shadows);
 	}
@@ -819,7 +829,7 @@ void get_shadow_sss(int shadowId, vec3 lightVector, mat4 shadowMatrix, mat4 proj
 
 		// build the average SSS factor
 		subSurface = subSurface / w;
-		subSurface = pow(clamp(subSurface - material.subSurface.absorption * render.subSurface.absorptionMultiplier, 0.0, 1.0), material.subSurface.absorptionExponent * render.subSurface.falloffMultiplier); // todo: avoid banding here 
+		subSurface = safe_pow(clamp(subSurface - material.subSurface.absorption * render.subSurface.absorptionMultiplier, 0.0, 1.0), material.subSurface.absorptionExponent * render.subSurface.falloffMultiplier); // todo: avoid banding here 
 		subSurface *= render.mixer.subSurface;
 	}
 }
@@ -852,8 +862,8 @@ void calculate_lights(vec3 normal, vec3 eyeDirection, float roughness, float spe
 		float lightExponent = 1.0;
 		if (render.subSurface.enabled && material.subSurface.enabled)
 			lightExponent = material.subSurface.penetrationExponent;
-		float diffuseCoeff = pow(ndotl, lightExponent) * shadowValue * luminosity;
-		float sssDiffuseCoeff = pow(max(0.0, min(1.0, dot(lightDirection, normal) - render.subSurface.lightBlending)), lightExponent) * shadowValue * luminosity;
+		float diffuseCoeff = safe_pow(ndotl, lightExponent) * shadowValue * luminosity;
+		float sssDiffuseCoeff = safe_pow(max(0.0, min(1.0, dot(lightDirection, normal) - render.subSurface.lightBlending)), lightExponent) * shadowValue * luminosity;
 
 		if (lights[i].type == 3) // spot light
 		{
@@ -870,7 +880,7 @@ void calculate_lights(vec3 normal, vec3 eyeDirection, float roughness, float spe
 					feather = clamp(feather / lights[i].feather, 0.0, 1.0);
 				}
 				
-				spotSideFalloff = clamp(pow(smoothstep(0.0, 1.0, feather), 2.0), 0.0, 1.0);
+				spotSideFalloff = clamp(safe_pow(smoothstep(0.0, 1.0, feather), 2.0), 0.0, 1.0);
 			}
 
 			diffuseCoeff *= spotSideFalloff;
@@ -926,7 +936,7 @@ void calculate_lights(vec3 normal, vec3 eyeDirection, float roughness, float spe
 		{
 			vec3 reflectDir = normalize(reflect(-lightDirection, normal));
 			float specularDot = max(0.0, dot(reflectDir, eyeDirection));
-			float specularAmount = pow(clamp(specularDot * specularSize, 0.0, 1.0), specularShininess * 640.0);
+			float specularAmount = safe_pow(clamp(specularDot * specularSize, 0.0, 1.0), specularShininess * 640.0);
 		
 			specularLight += specularAmount * lights[i].diffuse * luminosity * min(1.0, ndotl * 10.0) * shadowValue;
 		}
@@ -1054,9 +1064,9 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 
 	float eyeDotNormal = max(0.0, 1.0 - abs(dot(normal, eyeDirection)));
 
-	float specLightRoughness = mix(pow(eyeDotNormal, 8.0), 1.0, originalRoughness); // increased roughness on edges
+	float specLightRoughness = mix(safe_pow(eyeDotNormal, 8.0), 1.0, originalRoughness); // increased roughness on edges
 	
-	float roughness = mix(pow(eyeDotNormal, 64.0), 1.0, originalRoughness);			 // 
+	float roughness = mix(safe_pow(eyeDotNormal, 64.0), 1.0, originalRoughness);			 // 
 	roughness = (renderState.dynamicReflection == 1) ? originalRoughness : roughness; // disable edge roughness when mirror is enabled
 
 	const float diffuseRoughnessFresnel = 0.6;
@@ -1065,7 +1075,7 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	const float minimumDiffuseReflection = 0.01;
 	vec4 metallicAmount = metallicTexture * material.reflectColor * (1.0 - minimumDiffuseReflection) + vec4(minimumDiffuseReflection);
 
-	metallicAmount = mix(pow(eyeDotNormal, 5.0) * roughnessFresnel, vec4(1.0), metallicAmount); // schlick fresnel
+	metallicAmount = mix(vec4(safe_pow(eyeDotNormal, 5.0)) * roughnessFresnel, vec4(1.0), metallicAmount); // schlick fresnel
 
 	// direct lighting
 	vec4 diffuseLight, specularLight;
@@ -1219,7 +1229,7 @@ vec4 saida_071(vec4 color)
 	}
 
 	if (saidaGammaCorrect)
-		color.rgb = pow(color.rgb, vec3(saidaGamma));
+		color.rgb = safe_pow3(color.rgb, vec3(saidaGamma));
 
 	return color;
 }

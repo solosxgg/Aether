@@ -353,21 +353,23 @@ private:
             const int w = std::max(1, static_cast<int>(std::lround(sw * fit)));
             const int h = std::max(1, static_cast<int>(std::lround(sh * fit)));
             const auto isStaticAnim = [](const Anim& a) { return a.keys.empty() && a.links.empty(); };
-            bool staticSolid = !target->video && target->effects.empty() && !target->text &&
-                target->parent == 0 && target->kind == "shape" && target->fillType == "color" &&
+            bool staticLayer = !target->video && target->effects.empty() && !target->text &&
+                target->parent == 0 && target->kind == "shape" &&
+                (target->fillType == "color" || target->fillType == "gradient" ||
+                 (target->fillType == "media" && !fAnimatedPictures.contains(target->mediaUri))) &&
                 isStaticAnim(target->location) && isStaticAnim(target->pivot) &&
                 isStaticAnim(target->scale) && isStaticAnim(target->rotation) &&
                 isStaticAnim(target->skew) && isStaticAnim(target->opacity) &&
                 isStaticAnim(target->fillColor) && isStaticAnim(target->tilt);
-            if (staticSolid) {
+            if (staticLayer) {
                 for (const Property& prop : target->props) {
                     if (!isStaticAnim(prop.anim)) {
-                        staticSolid = false;
+                        staticLayer = false;
                         break;
                     }
                 }
             }
-            const int64_t qTime = staticSolid ? -1 : static_cast<int64_t>(std::llround(time * 10.0));
+            const int64_t qTime = staticLayer ? -1 : static_cast<int64_t>(std::llround(time * 10.0));
             for (const auto& entry : fLayerRefCache) {
                 if (entry.layerId == layerId && entry.qTime == qTime && entry.w == w && entry.h == h && entry.image) {
                     return entry.image;

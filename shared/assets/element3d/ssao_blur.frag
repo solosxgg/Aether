@@ -39,14 +39,18 @@ void main() {
 		vec4 sampleNormal = getNormal(texCoords + blurDirection * float(i));
 		float delta = abs(currentNormal.a - sampleNormal.a);
 		float dp = abs(dot(currentNormal.xyz, sampleNormal.xyz));
-		weight *= 1.0 - pow(clamp(delta / safeDepthThresh, 0.0, 1.0), 2.0);
-		weight *= pow(clamp(dp / safeNormalThresh, 0.0, 1.0), 2.0);
+		float dTerm = clamp(delta / safeDepthThresh, 0.0, 1.0);
+		float nTerm = clamp(dp / safeNormalThresh, 0.0, 1.0);
+		weight *= 1.0 - dTerm * dTerm;
+		weight *= nTerm * nTerm;
 		totalWeight += weight;
 		blur += texture(blurTexture, texCoords + blurDirection * float(i)).r * weight;
 	}
 
-	if (totalWeight > 0.0)
-		fragData = vec4(clamp(pow(blur / totalWeight, 1.0 + darken), 0.0, 1.0));
+	if (totalWeight > 0.0) {
+		float bAvg = clamp(blur / totalWeight, 0.0, 1.0);
+		fragData = vec4((bAvg <= 0.0) ? 0.0 : pow(max(bAvg, 1e-6), 1.0 + darken));
+	}
 	else
 		fragData = vec4(1.0);
 }

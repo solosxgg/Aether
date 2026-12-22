@@ -38,6 +38,7 @@
 #include <cctype>
 #include <climits>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <cstdlib>
 #ifndef _WIN32
@@ -3151,6 +3152,77 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                             frameInfo.vectorBoundsW = 0.0f;
                             frameInfo.vectorBoundsH = 0.0f;
                             if (hasElement3dInChain && workRect.width() > 1.0f && workRect.height() > 1.0f) {
+                                struct VectorOutlineCacheEntry {
+                                    uint64_t key = 0;
+                                    uint64_t outlineHash = 0;
+                                    float boundsW = 0.0f;
+                                    float boundsH = 0.0f;
+                                    std::vector<Element3dObjectOutline> outlines;
+                                    uint64_t seq = 0;
+                                };
+                                thread_local std::vector<VectorOutlineCacheEntry> sOutlineCache;
+                                thread_local uint64_t sOutlineCacheSeq = 0;
+
+                                bool dynamicOutline = layer.keyedPoints || layer.outlineEdited || (layer.textAnim != nullptr);
+                                if (!dynamicOutline && layer.text) {
+                                    for (const Property& prop : layer.props) {
+                                        if (!prop.anim.keys.empty() || !prop.anim.links.empty()) {
+                                            dynamicOutline = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!dynamicOutline) {
+                                        for (const LayerEffect& le : layer.effects) {
+                                            if (le.hidden) continue;
+                                            if (le.id == "absent.textspacing" ||
+                                                le.id == "com.alightcreative.effects.textspacing" ||
+                                                le.id == "absent.ransomnote" ||
+                                                le.id == "absent.drawingprogress" ||
+                                                le.id == "absent.textexplosion") {
+                                                dynamicOutline = true;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                } else if (!layer.text) {
+                                    dynamicOutline = true;
+                                }
+
+                                uint64_t cacheKey = 0;
+                                if (!dynamicOutline) {
+                                    cacheKey = 14695981039346656037ull;
+                                    auto mixV = [&](const void* ptr, size_t len) {
+                                        const auto* b = static_cast<const uint8_t*>(ptr);
+                                        for (size_t i = 0; i < len; ++i) {
+                                            cacheKey ^= static_cast<uint64_t>(b[i]);
+                                            cacheKey *= 1099511628211ull;
+                                        }
+                                    };
+                                    const std::uintptr_t textPtr = reinterpret_cast<std::uintptr_t>(layer.text.get());
+                                    mixV(&layer.id, sizeof(layer.id));
+                                    mixV(&textPtr, sizeof(textPtr));
+                                    mixV(&scene.fps, sizeof(scene.fps));
+                                    const float ww = workRect.width();
+                                    const float wh = workRect.height();
+                                    mixV(&ww, sizeof(ww));
+                                    mixV(&wh, sizeof(wh));
+                                    float pm[9];
+                                    placed.get9(pm);
+                                    mixV(pm, sizeof(pm));
+                                    for (auto& ce : sOutlineCache) {
+                                        if (ce.key == cacheKey) {
+                                            ce.seq = ++sOutlineCacheSeq;
+                                            frameInfo.hasVectorOutlines = !ce.outlines.empty();
+                                            frameInfo.vectorOutlines = ce.outlines;
+                                            frameInfo.vectorOutlineHash = ce.outlineHash;
+                                            frameInfo.vectorBoundsW = ce.boundsW;
+                                            frameInfo.vectorBoundsH = ce.boundsH;
+                                            break;
+                                        }
+                                    }
+                                }
+
+                                if (!frameInfo.hasVectorOutlines) {
                                 std::vector<SkPath> rawPaths;
                                 if (layer.text) {
                                     rawPaths = TextGlyphPaths(layer, frameInfo.localTimeMs, scene.fps);
@@ -3308,8 +3380,25 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                             frameInfo.vectorOutlineHash = outlineHash;
                                             frameInfo.vectorBoundsW = totalBounds.width() * scale;
                                             frameInfo.vectorBoundsH = totalBounds.height() * scale;
+                                            if (!dynamicOutline && cacheKey != 0) {
+                                                if (sOutlineCache.size() >= 8u) {
+                                                    auto vic = std::min_element(
+                                                        sOutlineCache.begin(), sOutlineCache.end(),
+                                                        [](const auto& a, const auto& b) { return a.seq < b.seq; });
+                                                    if (vic != sOutlineCache.end()) sOutlineCache.erase(vic);
+                                                }
+                                                sOutlineCache.push_back({
+                                                    cacheKey,
+                                                    frameInfo.vectorOutlineHash,
+                                                    frameInfo.vectorBoundsW,
+                                                    frameInfo.vectorBoundsH,
+                                                    frameInfo.vectorOutlines,
+                                                    ++sOutlineCacheSeq,
+                                                });
+                                            }
                                         }
                                     }
+                                }
                                 }
                             }
                             if (sk_sp<SkImage> outImg = RunGlXmlEffectChain(direct, xmlChain, currentImg, bImg, frameInfo)) {

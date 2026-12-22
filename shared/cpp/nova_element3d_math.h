@@ -335,6 +335,7 @@ struct alignas(16) UboShaderState {
     float clipPlane[4]{0.0f, 0.0f, 0.0f, 0.0f};
 };
 static_assert(sizeof(UboShaderState) == 752, "ShaderState std140 mismatch");
+static_assert(offsetof(UboShaderState, renderState) == 0, "ShaderState.renderState");
 static_assert(offsetof(UboShaderState, frameBufferSize) == 48, "ShaderState.frameBufferSize");
 static_assert(offsetof(UboShaderState, objectId) == 56, "ShaderState.objectId");
 static_assert(offsetof(UboShaderState, modelUvOffset) == 64, "ShaderState.modelUvOffset");
@@ -342,6 +343,8 @@ static_assert(offsetof(UboShaderState, modelColor) == 80, "ShaderState.modelColo
 static_assert(offsetof(UboShaderState, modelMatrix) == 96, "ShaderState.modelMatrix");
 static_assert(offsetof(UboShaderState, baseModelMatrix) == 160, "ShaderState.baseModelMatrix");
 static_assert(offsetof(UboShaderState, normalMatrix) == 224, "ShaderState.normalMatrix");
+static_assert(offsetof(UboShaderState, dynamicPlaneMatrix) == 288, "ShaderState.dynamicPlaneMatrix");
+static_assert(offsetof(UboShaderState, cubeViewMatrix) == 352, "ShaderState.cubeViewMatrix");
 static_assert(offsetof(UboShaderState, clipPlane) == 736, "ShaderState.clipPlane");
 
 struct alignas(16) UboTransformMatrices {
@@ -482,7 +485,19 @@ struct alignas(16) UboMaterialProperties {
     UboChannel reflectChannel{};
 };
 static_assert(sizeof(UboMaterialProperties) == 784, "MaterialProperties std140 mismatch");
+static_assert(offsetof(UboMaterialProperties, diffuseAmount) == 80, "MaterialProperties.diffuseAmount");
+static_assert(offsetof(UboMaterialProperties, specularShininess) == 96, "MaterialProperties.specularShininess");
+static_assert(offsetof(UboMaterialProperties, reflectAmount) == 132, "MaterialProperties.reflectAmount");
+static_assert(offsetof(UboMaterialProperties, receiveShadow) == 204, "MaterialProperties.receiveShadow");
+static_assert(offsetof(UboMaterialProperties, subSurface) == 224, "MaterialProperties.subSurface");
+static_assert(offsetof(UboMaterialProperties, normal) == 272, "MaterialProperties.normal");
+static_assert(offsetof(UboMaterialProperties, wireframe) == 288, "MaterialProperties.wireframe");
 static_assert(offsetof(UboMaterialProperties, diffuseChannel) == 336, "MaterialProperties.diffuseChannel");
+static_assert(offsetof(UboMaterialProperties, specularChannel) == 400, "MaterialProperties.specularChannel");
+static_assert(offsetof(UboMaterialProperties, occlusionChannel) == 464, "MaterialProperties.occlusionChannel");
+static_assert(offsetof(UboMaterialProperties, emissiveChannel) == 528, "MaterialProperties.emissiveChannel");
+static_assert(offsetof(UboMaterialProperties, normalChannel) == 592, "MaterialProperties.normalChannel");
+static_assert(offsetof(UboMaterialProperties, environmentChannel) == 656, "MaterialProperties.environmentChannel");
 static_assert(offsetof(UboMaterialProperties, reflectChannel) == 720, "MaterialProperties.reflectChannel");
 
 struct alignas(16) UboFog {
@@ -592,9 +607,16 @@ struct alignas(16) UboRenderProperties {
     float tailPad[3]{0.0f, 0.0f, 0.0f};
 };
 static_assert(sizeof(UboRenderProperties) == 592, "RenderProperties std140 mismatch");
+static_assert(offsetof(UboRenderProperties, shadow) == 32, "RenderProperties.shadow");
+static_assert(offsetof(UboRenderProperties, subSurface) == 96, "RenderProperties.subSurface");
+static_assert(offsetof(UboRenderProperties, ao) == 144, "RenderProperties.ao");
+static_assert(offsetof(UboRenderProperties, matteShadow) == 192, "RenderProperties.matteShadow");
+static_assert(offsetof(UboRenderProperties, mixer) == 224, "RenderProperties.mixer");
+static_assert(offsetof(UboRenderProperties, outputProperties) == 256, "RenderProperties.outputProperties");
 static_assert(offsetof(UboRenderProperties, environmentChannel) == 416, "RenderProperties.environmentChannel");
 static_assert(offsetof(UboRenderProperties, environmentMatrix) == 480, "RenderProperties.environmentMatrix");
 static_assert(offsetof(UboRenderProperties, environmentTint) == 544, "RenderProperties.environmentTint");
+static_assert(offsetof(UboRenderProperties, environmentExposure) == 560, "RenderProperties.environmentExposure");
 static_assert(offsetof(UboRenderProperties, lineWidthMultiplicator) == 576, "RenderProperties.lineWidthMultiplicator");
 
 struct alignas(16) UboLight {
@@ -879,14 +901,14 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
             const float dirZ = cosLat * std::cos(lon);
 
             // Preset 0: strictly neutral (R=G=B) high-contrast studio softbox & skyline HDRI
-            float skyTop[3]{0.02f, 0.02f, 0.02f};
-            float skyHor[3]{0.34f, 0.34f, 0.34f};
-            float gndHor[3]{0.03f, 0.03f, 0.03f};
-            float gndBot[3]{0.01f, 0.01f, 0.01f};
+            float skyTop[3]{0.04f, 0.04f, 0.04f};
+            float skyHor[3]{0.42f, 0.42f, 0.42f};
+            float gndHor[3]{0.05f, 0.05f, 0.05f};
+            float gndBot[3]{0.02f, 0.02f, 0.02f};
             float boxA[3]{1.00f, 1.00f, 1.00f};
             float boxB[3]{0.86f, 0.86f, 0.86f};
             float rim[3]{0.95f, 0.95f, 0.95f};
-            float horizGlow = 0.28f;
+            float horizGlow = 0.34f;
 
             if (p == 1) { // Chrome Horizon (neutral bright horizon band + dark studio contrast)
                 skyTop[0] = 0.02f; skyTop[1] = 0.02f; skyTop[2] = 0.03f;
@@ -928,17 +950,17 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
             const float skyMod = 1.0f + ((0.45f + 0.80f * skyline) - 1.0f) * horizBand * 0.80f;
 
             const float topBox = SmoothStepF(0.56f, 0.76f, dirY) * SmoothStepF(0.55f, 0.12f, std::fabs(std::sin(lon * 0.5f)));
-            const float frontUpperBox = SmoothStepF(0.52f, 0.84f, dirZ) *
-                                        SmoothStepF(0.05f, 0.18f, dirY) * SmoothStepF(0.64f, 0.44f, dirY) *
-                                        SmoothStepF(0.64f, 0.26f, std::fabs(dirX - 0.06f));
+            const float frontUpperBox = SmoothStepF(0.42f, 0.80f, dirZ) *
+                                        SmoothStepF(-0.08f, 0.14f, dirY) * SmoothStepF(0.68f, 0.42f, dirY) *
+                                        SmoothStepF(0.72f, 0.24f, std::fabs(dirX - 0.05f));
             const float sideA = SmoothStepF(0.58f, 0.88f, std::cos(lon - 1.05f)) *
                                 SmoothStepF(-0.18f, 0.06f, dirY) * SmoothStepF(0.70f, 0.28f, dirY);
             const float sideB = SmoothStepF(0.58f, 0.88f, std::cos(lon + 2.05f)) *
                                 SmoothStepF(-0.16f, 0.10f, dirY) * SmoothStepF(0.74f, 0.30f, dirY);
             const float backRim = SmoothStepF(0.66f, 0.90f, std::cos(lon - 3.0f)) *
                                   SmoothStepF(-0.08f, 0.26f, dirY) * SmoothStepF(0.68f, 0.35f, dirY);
-            const float keySpot = std::exp(-((dirX - 0.26f) * (dirX - 0.26f) + (dirY - 0.36f) * (dirY - 0.36f) + (dirZ - 0.82f) * (dirZ - 0.82f)) * 11.0f);
-            const float fillSpot = std::exp(-((dirX + 0.52f) * (dirX + 0.52f) + (dirY - 0.18f) * (dirY - 0.18f) + (dirZ - 0.68f) * (dirZ - 0.68f)) * 13.0f);
+            const float keySpot = std::exp(-((dirX - 0.18f) * (dirX - 0.18f) + (dirY - 0.22f) * (dirY - 0.22f) + (dirZ - 0.92f) * (dirZ - 0.92f)) * 9.0f);
+            const float fillSpot = std::exp(-((dirX + 0.46f) * (dirX + 0.46f) + (dirY - 0.14f) * (dirY - 0.14f) + (dirZ - 0.78f) * (dirZ - 0.78f)) * 11.0f);
 
             const float wA = ClampF(topBox * 0.90f + frontUpperBox * 0.82f + sideA * 0.95f + keySpot * 0.95f, 0.0f, 1.0f);
             const float wB = ClampF(sideB * 0.88f + fillSpot * 0.78f, 0.0f, 1.0f);
@@ -1145,30 +1167,30 @@ inline void BuildExtrudedSlabObject(
 
         const float nzA = zSign * vwA;
         const float nzB = zSign * vwB;
-        // Top
+        // Top (outward CCW)
         PushQuad(verts,
-                 mkV(ax0, ay1, zA, u0, v1, {0.0f, hwA, nzA}),
-                 mkV(bx0, by1, zB, u0, v1, {0.0f, hwB, nzB}),
+                 mkV(ax1, ay1, zA, u1, v1, {0.0f, hwA, nzA}),
                  mkV(bx1, by1, zB, u1, v1, {0.0f, hwB, nzB}),
-                 mkV(ax1, ay1, zA, u1, v1, {0.0f, hwA, nzA}));
-        // Bottom
+                 mkV(bx0, by1, zB, u0, v1, {0.0f, hwB, nzB}),
+                 mkV(ax0, ay1, zA, u0, v1, {0.0f, hwA, nzA}));
+        // Bottom (outward CCW)
         PushQuad(verts,
-                 mkV(ax1, ay0, zA, u1, v0, {0.0f, -hwA, nzA}),
-                 mkV(bx1, by0, zB, u1, v0, {0.0f, -hwB, nzB}),
+                 mkV(ax0, ay0, zA, u0, v0, {0.0f, -hwA, nzA}),
                  mkV(bx0, by0, zB, u0, v0, {0.0f, -hwB, nzB}),
-                 mkV(ax0, ay0, zA, u0, v0, {0.0f, -hwA, nzA}));
-        // Right
+                 mkV(bx1, by0, zB, u1, v0, {0.0f, -hwB, nzB}),
+                 mkV(ax1, ay0, zA, u1, v0, {0.0f, -hwA, nzA}));
+        // Right (outward CCW)
         PushQuad(verts,
-                 mkV(ax1, ay1, zA, u1, v1, {hwA, 0.0f, nzA}),
-                 mkV(bx1, by1, zB, u1, v1, {hwB, 0.0f, nzB}),
+                 mkV(ax1, ay0, zA, u1, v0, {hwA, 0.0f, nzA}),
                  mkV(bx1, by0, zB, u1, v0, {hwB, 0.0f, nzB}),
-                 mkV(ax1, ay0, zA, u1, v0, {hwA, 0.0f, nzA}));
-        // Left
+                 mkV(bx1, by1, zB, u1, v1, {hwB, 0.0f, nzB}),
+                 mkV(ax1, ay1, zA, u1, v1, {hwA, 0.0f, nzA}));
+        // Left (outward CCW)
         PushQuad(verts,
-                 mkV(ax0, ay0, zA, u0, v0, {-hwA, 0.0f, nzA}),
-                 mkV(bx0, by0, zB, u0, v0, {-hwB, 0.0f, nzB}),
+                 mkV(ax0, ay1, zA, u0, v1, {-hwA, 0.0f, nzA}),
                  mkV(bx0, by1, zB, u0, v1, {-hwB, 0.0f, nzB}),
-                 mkV(ax0, ay1, zA, u0, v1, {-hwA, 0.0f, nzA}));
+                 mkV(bx0, by0, zB, u0, v0, {-hwB, 0.0f, nzB}),
+                 mkV(ax0, ay0, zA, u0, v0, {-hwA, 0.0f, nzA}));
     };
 
     float outerExpand = safeBev;
@@ -2149,8 +2171,8 @@ inline Mat4 ComputeSubObjectTransform(
         const float rRotY = rRotActive ? ((HashObj(i, rotSeed, 1) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
         const float rRotZ = rRotActive ? ((HashObj(i, rotSeed, 2) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
         rx = (mo.rotXDeg + rRotX) * kDegToRad;
-        ry = (mo.rotYDeg + rRotY) * kDegToRad;
-        rz = (mo.rotZDeg + rRotZ) * kDegToRad;
+        ry = -(mo.rotYDeg + rRotY) * kDegToRad;
+        rz = -(mo.rotZDeg + rRotZ) * kDegToRad;
 
         const float dispRand = (std::fabs(mo.displaceRandom) > 1e-4f)
             ? (HashObj(i, 37) * 2.0f - 1.0f) * (mo.displaceRandom * 0.01f)
@@ -2188,7 +2210,7 @@ inline Mat4 ComputeSubObjectTransform(
             const float dy = obj.center.y - groupCenter.y;
             const float dz = obj.center.z - groupCenter.z;
             if (ae.type == 1) {
-                order = ClampF((dx + dy * 0.25f) * 0.5f + 0.5f, 0.0f, 1.0f);
+                order = ClampF((dx - dy * 0.25f) * 0.5f + 0.5f, 0.0f, 1.0f);
             } else if (ae.type == 2) {
                 order = ClampF(std::sqrt(dx * dx + dy * dy + dz * dz) * 1.25f, 0.0f, 1.0f);
             } else if (ae.type == 3) {
