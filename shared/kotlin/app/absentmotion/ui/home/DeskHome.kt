@@ -596,12 +596,16 @@ private fun DeskTemplates(version: Int, query: String, onTemplate: (String) -> U
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = GridPad), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             DeskTab(stringResource(R.string.template_my_templates), sub == 0) { sub = 0; selected = null }
             DeskTab(stringResource(R.string.template_my_presets), sub == 1) { sub = 1; selected = null }
+            DeskTab(stringResource(R.string.clip_library_title), sub == 2) { sub = 2; selected = null }
             Spacer(Modifier.weight(1f))
             if (sub == 1 && savedPresets.isNotEmpty()) DeskButton(stringResource(R.string.delete_all), {
                 confirm = R.string.template_delete_all_presets to { scope.launch { withContext(Dispatchers.IO) { presets.deleteAll() }; rev++ } }
             })
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (sub == 2) {
+                app.absentmotion.ui.editor.ClipLibraryBrowser(state = null, embedded = true, externalQuery = query)
+            } else {
             val list = if (sub == 0) shownTemplates.size else shownPresets.size
             val total = if (sub == 0) savedTemplates.size else savedPresets.size
             if (total == 0) Column(Modifier.fillMaxSize().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -643,6 +647,7 @@ private fun DeskTemplates(version: Int, query: String, onTemplate: (String) -> U
                         }
                     }
                 }
+            }
             }
         }
     }

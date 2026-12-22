@@ -216,6 +216,8 @@ internal fun LayerMenu(state: EditorState, position: PopupPositionProvider = Rig
     val saveElement = rememberSaveToMyElements(state)
     MenuPopup(position, onDismiss) {
         if (state.selectedLayer?.link == null && !MultiSelect.active) MenuRow(stringResource(R.string.menu_save_to_my_assets)) { saveElement(onDismiss) }
+        val clipLayer = state.selectedLayer
+        if (clipLayer != null && clipLayer.kind !in setOf("camera", "light", "audio") && !MultiSelect.active) MenuRow(stringResource(R.string.clip_library_save)) { state.playing = false; state.saveClipLayerId = clipLayer.id; onDismiss() }
         if (state.selectedLayer?.kind != "audio") {
             MenuRow(stringResource(R.string.menu_flip_horizontally)) {
                 state.flip(horizontal = true)

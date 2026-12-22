@@ -82,6 +82,7 @@ private val Sections = listOf(
     Section(R.string.desk_draw, R.string.desk_draw, ChromeIcons.Freehand),
     Section(R.string.add_tab_tools, R.string.add_tab_tools, app.absentmotion.ui.home.HomeIcons.ToolsTab),
     Section(R.string.add_tab_stickers, R.string.add_tab_stickers, ChromeIcons.StickerTab),
+    Section(R.string.clip_library_title, R.string.clip_library_rail, ChromeIcons.ClipLibrary),
 )
 
 internal val DeskRailHeight = (Sections.size * 54 + 8).dp
@@ -144,6 +145,9 @@ internal fun DeskLibrary(state: EditorState, library: AddLibrary, tab: Int, modi
                 }
                 8 -> DeskGrid(Modifier.fillMaxSize()) {
                     item { DeskIconTile(state, stringResource(R.string.add_tab_stickers), ChromeIcons.StickerTab, direct = false) { state.stickersOpen = true } }
+                }
+                9 -> DeskGrid(Modifier.fillMaxSize()) {
+                    item { DeskIconTile(state, stringResource(R.string.clip_library_title), ChromeIcons.ClipLibrary, direct = false) { state.clipLibraryOpen = true } }
                 }
                 else -> Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DeskToolRow(ChromeIcons.Freehand, stringResource(R.string.add_quick_freehand_brush), stringResource(R.string.desk_draw_freehand_hint)) { state.startFreehand() }

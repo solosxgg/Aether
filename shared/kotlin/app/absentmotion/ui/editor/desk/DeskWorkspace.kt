@@ -140,7 +140,7 @@ private fun DeskWorkspaceBody(state: EditorState, onExit: () -> Unit, library: A
     val tour = Tutorial.running && state.projectId == state.settings.tutorialProject
     val tourUsesLibrary = tour && state.settings.tutorialStep in listOf("picture", "text", "sound")
     val modal = settings || state.exportOpen || state.effectBrowserOpen || state.quickEffectsOpen || state.historyOpen || state.cameraOpen || state.tutorialAnimation != null ||
-        state.presetsOpen || state.toolOpen != 0 || state.userTool != null || state.pointsAsk != null || state.easingHint || state.ungroupAsk ||
+        state.presetsOpen || state.clipLibraryOpen || state.saveClipLayerId != null || state.toolOpen != 0 || state.userTool != null || state.pointsAsk != null || state.easingHint || state.ungroupAsk ||
         (state.drawing != null && state.drawing !is PointMode) || state.fullColor != null || state.keypad != null || EmbedRequest.templateId != null
     LaunchedEffect(modal) { if (!modal) focusRequester.requestFocus() }
     val togglePanel: (Boolean) -> Unit = remember {
@@ -173,6 +173,8 @@ private fun DeskWorkspaceBody(state: EditorState, onExit: () -> Unit, library: A
                 DeskLibraryRail(libraryTab, libraryShown, Modifier.width(RailWidth.dp).fillMaxHeight()) { index ->
                     if (index == 8) {
                         state.stickersOpen = true
+                    } else if (index == 9) {
+                        state.clipLibraryOpen = true
                     } else {
                         val next = !(libraryShown && libraryTab == index)
                         libraryTab = index

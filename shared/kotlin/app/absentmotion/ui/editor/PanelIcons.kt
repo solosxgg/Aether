@@ -93,6 +93,7 @@ internal object PanelIcons {
         "M3.5 9.5L20.5 9.5M3.5 14.5L20.5 14.5M9.5 3.5L9.5 20.5M14.5 3.5L14.5 20.5")
     val Bone = icon("Bone", width = 1.6f, stroke = "M7.5 5.5A2.2 2.2 0 1 0 4.5 8.5L5.5 9.4L14.6 18.5L15.5 19.5A2.2 2.2 0 1 0 18.5 16.5A2.2 2.2 0 1 0 15.5 13.5L6.4 4.4Z")
     val Cube3d = icon("Cube3d", width = 1.7f, stroke = "M12 2.5L20 7L20 17L12 21.5L4 17L4 7ZM12 12L20 7M12 12L4 7M12 12L12 21.5")
+    val SaveClip = icon("SaveClip", width = 1.7f, stroke = "M19 21L12 16L5 21L5 5A2 2 0 0 1 7 3L17 3A2 2 0 0 1 19 5Z")
 }
 
 private const val STAR = "M11.525 2.295A0.53 0.53 0 0 1 12.475 2.295L14.785 6.974A2.123 2.123 0 0 0 16.38 8.134L21.546 8.89A0.53 0.53 0 0 1 21.84 9.794L18.104 13.432" +

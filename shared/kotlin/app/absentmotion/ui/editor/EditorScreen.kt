@@ -113,6 +113,8 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
             if (state.cameraOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { EditorCamera(state, scope) }
             if (state.captionsOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { CaptionsSheet(state) { state.captionsOpen = false } }
             if (state.stickersOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { StickersSheet(state) { state.stickersOpen = false } }
+            if (state.clipLibraryOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { ClipLibrarySheet(state) { state.clipLibraryOpen = false } }
+            state.saveClipLayerId?.let { layerId -> app.absentmotion.ui.editor.panels.NativeOverlayLayer { SaveClipToLibraryDialog(state, layerId) { state.saveClipLayerId = null } } }
             if (state.recordOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { RecordSheet(state, { state.recordOpen = false }) }
             if (deskLayout) SourcePickBar(state, Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 560.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
         }

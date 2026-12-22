@@ -298,6 +298,8 @@ class EditorState(
     var cameraOpen by mutableStateOf(false)
     var captionsOpen by mutableStateOf(false)
     var stickersOpen by mutableStateOf(false)
+    var clipLibraryOpen by mutableStateOf(false)
+    var saveClipLayerId by mutableStateOf<Long?>(null)
     internal var recordOpen by mutableStateOf(false)
     var bodyShown = false
     var sourcePick by mutableStateOf<SourcePick?>(null)

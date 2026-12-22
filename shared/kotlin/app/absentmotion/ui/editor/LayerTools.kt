@@ -289,6 +289,7 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
                 else if (storage.ready { shoot() }) shoot()
             } else null,
             if (still?.paintable == true) Tile(DrawOnLayer) { state.paintOnLayer() } else null,
+            if (still != null && still.kind !in setOf("camera", "light", "audio")) Tile(SaveClipTool) { state.playing = false; state.saveClipLayerId = still.id } else null,
             if (still != null && still.keyframedRefs().isNotEmpty()) Tile(LoopTool) { state.loopOpen = true } else null,
         )
         val extraTools = rememberToolButtons(state, still).map { button -> Tile(Tool(0, button.icon, 19.4f, button.label), enabled = !button.busy, onClick = button.press) }
@@ -446,6 +447,7 @@ private val TexturesTool = Tool(R.string.model_textures, PanelIcons.Textures, 19
 private val PoseTool = Tool(R.string.model_pose, PanelIcons.Bone, 19.4f)
 private val TextAnimatorTool = Tool(R.string.text_animator_title, TextIcons.AnimateText, 19.4f)
 private val LyricsFinderTool = Tool(R.string.lyrics_finder_title, TextIcons.Lyrics, 18.1f)
+private val SaveClipTool = Tool(R.string.clip_library_save_tile, PanelIcons.SaveClip, 19.4f)
 
 @Composable
 private fun SmallTool(icon: ImageVector, description: String, modifier: Modifier, shape: RoundedCornerShape, enabled: Boolean = true, iconSize: Dp = 24.dp, onClick: () -> Unit = {}) {

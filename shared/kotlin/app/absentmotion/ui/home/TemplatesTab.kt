@@ -103,6 +103,7 @@ fun TemplatesTab(version: Int, onTemplate: (String) -> Unit, onProject: (Scene) 
         Row(Modifier.padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 12.dp)) {
             SubChip(stringResource(R.string.template_my_templates), sub == 0, wide) { sub = 0; menu = null }
             SubChip(stringResource(R.string.template_my_presets), sub == 1, wide) { sub = 1; menu = null }
+            SubChip(stringResource(R.string.clip_library_title), sub == 2, wide) { sub = 2; menu = null }
         }
         Spacer(Modifier.height(13.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -125,7 +126,7 @@ fun TemplatesTab(version: Int, onTemplate: (String) -> Unit, onProject: (Scene) 
                 else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 28.dp)) {
                     items(shownTemplates, key = { it.id }) { templateCard(it, Modifier.animateItem(fadeInSpec = Motion.fast(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())) }
                 }
-            } else {
+            } else if (sub == 1) {
                 if (savedPresets.isEmpty()) EmptyText(stringResource(R.string.template_no_presets))
                 else if (shownPresets.isEmpty()) NoMatches(query, R.string.search_no_presets, Modifier.fillMaxWidth().padding(top = 120.dp), Am.Navy, 17.sp)
                 Column(Modifier.fillMaxSize()) {
@@ -158,6 +159,8 @@ fun TemplatesTab(version: Int, onTemplate: (String) -> Unit, onProject: (Scene) 
                         items(shownPresets, key = { it.id }) { presetCard(it, Modifier.animateItem(fadeInSpec = Motion.fast(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())) }
                     }
                 }
+            } else {
+                app.absentmotion.ui.editor.ClipLibraryBrowser(state = null, embedded = true, externalQuery = query)
             }
         }
     }
