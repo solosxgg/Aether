@@ -156,4 +156,40 @@ class Layer3dMathTest {
         assertEquals(0f, rotated.rotY, 1e-4f)
         assertTrue(formatGizmoHud(Gizmo3dAxis.Z, Gizmo3dMode.Rotate, rotated).startsWith("Rot Z:"))
     }
+
+    @Test
+    fun toggling3dOffPreservesSpatialTracksAndRoundTripsExplicitFalse() {
+        val tilted = baseScene(threeD = true).layer(1)!!
+            .withRotX(22f)
+            .withRotY(-18f)
+            .withPosZ(-90f)
+        assertTrue(tilted.is3d)
+
+        val flattened = tilted.with3d(false)
+        assertFalse(flattened.is3d)
+        assertEquals("false", flattened.node["threeD"])
+        assertEquals(22f, flattened.rotX, 1e-3f)
+        assertEquals(-18f, flattened.rotY, 1e-3f)
+        assertEquals(-90f, flattened.posZ, 1e-3f)
+
+        val reloaded = Scene.parse(baseScene(threeD = true).update(1) { flattened }.toXml()).layer(1)!!
+        assertFalse(reloaded.is3d)
+        assertEquals("false", reloaded.node["threeD"])
+        assertEquals(22f, reloaded.rotX, 1e-3f)
+        assertEquals(-18f, reloaded.rotY, 1e-3f)
+        assertEquals(-90f, reloaded.posZ, 1e-3f)
+
+        val restored = reloaded.with3d(true)
+        assertTrue(restored.is3d)
+        assertEquals("true", restored.node["threeD"])
+        assertEquals(22f, restored.rotX, 1e-3f)
+
+        val legacyNode = XmlNode(
+            "shape",
+            mapOf("id" to "2", "startTime" to "0", "endTime" to "2000", "s" to ".rect"),
+            listOf(XmlNode("transform", children = listOf(XmlNode("tilt", mapOf("value" to "15,0"))))),
+        )
+        val legacyLayer = sceneOf(legacyNode, width = 1080, height = 1920).layer(2)!!
+        assertTrue(legacyLayer.is3d)
+    }
 }

@@ -309,10 +309,34 @@ data class Layer(val node: XmlNode, val t: Float = 0f, val snap: ClosedFloatingP
     val hidden: Boolean get() = node["hidden"] == "true"
     val locked: Boolean get() = node["lock"] == "all"
     val timingLocked: Boolean get() = node["lock"] == "all" || node["lock"] == "timing"
-    val is3d: Boolean get() = node["threeD"] == "true"
+    private fun hasNonZeroComponent(name: String, fromIndex: Int): Boolean {
+        val el = node.child("transform")?.child(name) ?: return false
+        fun nonzero(raw: String?): Boolean {
+            if (raw.isNullOrBlank()) return false
+            val parts = raw.split(',')
+            for (i in fromIndex until parts.size) {
+                val v = parts[i].trim().toFloatOrNull() ?: 0f
+                if (v != 0f) return true
+            }
+            return false
+        }
+        if (nonzero(el["value"])) return true
+        return el.children.any { it.name == "kf" && nonzero(it["v"]) }
+    }
+
+    private fun hasSpatialTracks(): Boolean =
+        hasNonZeroComponent("tilt", 0) || hasNonZeroComponent("location", 2)
+
+    val is3d: Boolean get() = when (node["threeD"]) {
+        "true" -> true
+        "false" -> false
+        else -> hasSpatialTracks()
+    }
     val canBe3d: Boolean get() = kind !in setOf("audio", "camera", "light")
     val mixesPieces: Boolean get() = node["mixPieces"] != "false"
-    fun with3d(on: Boolean) = copy(node = node.with("threeD", if (on) "true" else null))
+    fun with3d(on: Boolean) = copy(
+        node = node.with("threeD", if (on) "true" else if (hasSpatialTracks()) "false" else null),
+    )
     fun withMixPieces(on: Boolean) = copy(node = node.with("mixPieces", if (on) null else "false"))
     val fillType: String get() = node["fillType"] ?: "none"
     val fillColor: Int get() = parseColor(element(PropRef.FillColor)?.valueAt(t)) ?: 0xFFFFFFFF.toInt()

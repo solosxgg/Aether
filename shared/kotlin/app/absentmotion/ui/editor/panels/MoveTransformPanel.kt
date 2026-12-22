@@ -146,7 +146,7 @@ internal fun MoveTransformPanel(
         when (tab) {
             0 -> PositionTab(state, layer, onFlip, moveTurn, movePad, onMovePad)
             1 -> when {
-                turn == null -> RotationTab(state, layer)
+                !layer.is3d || turn == null -> RotationTab(state, layer)
                 deskLayout || state.settings.rotateFree -> TurnTab(state, layer, turn)
                 else -> AxesTab(state, layer, turn)
             }
@@ -156,7 +156,7 @@ internal fun MoveTransformPanel(
             else -> PivotTab(state, layer, onFlip)
         }
         if (layer.canBe3d && (tab == 0 || tab == 1 || tab == 3)) {
-            val compactTop = tab == 1 && turn != null && !deskLayout && !state.settings.rotateFree
+            val compactTop = tab == 1 && layer.is3d && turn != null && !deskLayout && !state.settings.rotateFree
             ThreeDTogglePill(
                 is3d = layer.is3d,
                 compact = compactTop,

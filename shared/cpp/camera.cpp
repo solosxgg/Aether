@@ -110,7 +110,17 @@ bool Deep(const Layer& l, double timeMs) {
     });
 }
 
+Placement LayerPlacement(const std::vector<Layer>& layers, const Layer& l, double timeMs) {
+    Placement p = EffectivePlacement(layers, l, timeMs);
+    if (!l.force3d && l.kind != "camera" && l.kind != "model") {
+        p.z = 0;
+        p.tilt = SkM44();
+    }
+    return p;
+}
+
 bool Spatial(const Layer& l, const Placement& p, double timeMs) {
+    if (!l.force3d && l.kind != "camera" && l.kind != "model") return Deep(l, timeMs);
     if (l.force3d || p.z != 0 || Solid(l, p) || HasComponent(l.location, 2) || HasComponent(l.tilt, 0) || HasComponent(l.tilt, 1)) return true;
     return Deep(l, timeMs);
 }
@@ -173,7 +183,7 @@ void AddCameraEffects(const Layer& camera, double timeMs, float depth, SkPoint b
 SkMatrix PlaneMatrix(const std::vector<Layer>& layers, const Layer& layer, int width, int height, double timeMs, bool depthOrder) {
     const Layer* camera = gCameraView ? ActiveCamera(layers, timeMs) : nullptr;
     const View v = camera ? LayerView(layers, *camera, width, height, timeMs, depthOrder) : DefaultView(width, height);
-    const Placement p = EffectivePlacement(layers, layer, timeMs);
+    const Placement p = LayerPlacement(layers, layer, timeMs);
     if (v.tilt != SkM44()) {
         Placement plane{};
         plane.z = p.z;
@@ -203,7 +213,7 @@ LightSet SceneLights(const std::vector<Layer>& layers, double timeMs) {
     for (const Layer& layer : layers) {
         if (layer.kind != "light" || !layer.activeAt(timeMs)) continue;
         if (result.count == (int)result.lights.size()) break;
-        const Placement p = EffectivePlacement(layers, layer, timeMs);
+        const Placement p = LayerPlacement(layers, layer, timeMs);
         const float t = layer.localTime(timeMs);
         const SkM44 turn = SkM44::Rotate({0, 0, 1}, p.rotation * 3.14159265f / 180) * p.tilt;
         const SkV4 d = turn.map(0, 0, -1, 0);
@@ -273,7 +283,7 @@ bool CameraFrame(const std::vector<Layer>& layers, const Layer& camera, int widt
 bool SeenPlacement(const Layer& l, double timeMs, Placement* out, bool flat) {
     const Sight& s = l.sight;
     if (!s.layers) return false;
-    Placement p = EffectivePlacement(*s.layers, *s.layer, timeMs);
+    Placement p = LayerPlacement(*s.layers, *s.layer, timeMs);
     if (l.kind != "camera") {
         const View v = s.camera ? LayerView(*s.layers, *s.camera, s.width, s.height, timeMs, s.depthOrder) : DefaultView(s.width, s.height);
         if (l.projected && !flat) {
@@ -296,7 +306,7 @@ void SeenPieces(const Layer& l, double timeMs, SkPoint center, const SkM44& orie
     const Sight& s = l.sight;
     if (!s.layers || !s.layer || !s.camera || l.projected || l.kind == "camera") return;
     const View v = LayerView(*s.layers, *s.camera, s.width, s.height, timeMs, s.depthOrder);
-    const Placement p = EffectivePlacement(*s.layers, *s.layer, timeMs);
+    const Placement p = LayerPlacement(*s.layers, *s.layer, timeMs);
     const SkM44 turn = v.tilt * SkM44::Rotate({0, 0, 1}, -v.rotation * 3.14159265f / 180);
     const SkV4 anchor = turn.map(p.location.fX - v.eye.fX, p.location.fY - v.eye.fY, p.z - v.eyeZ, 0);
     const float k = v.focal / (v.orthographic ? std::max(-v.eyeZ, kNearest) : std::max(anchor.z, kNearest));
@@ -314,7 +324,7 @@ bool SeenFlat(const Layer& l, double timeMs, depth::Flat* out) {
     const Sight& s = l.sight;
     if (!s.layers || !s.layer) return false;
     const View v = s.camera ? LayerView(*s.layers, *s.camera, s.width, s.height, timeMs, s.depthOrder) : DefaultView(s.width, s.height);
-    const Seen seen = Look(v, EffectivePlacement(*s.layers, *s.layer, timeMs));
+    const Seen seen = Look(v, LayerPlacement(*s.layers, *s.layer, timeMs));
     out->focal = v.focal;
     out->orthographic = v.orthographic;
     out->at = seen.location;
@@ -435,7 +445,7 @@ float DepthPerPixel(const Layer& l, double timeMs) {
     const Sight& s = l.sight;
     if (!s.layers || !s.layer) return 0;
     const View v = s.camera ? LayerView(*s.layers, *s.camera, s.width, s.height, timeMs, s.depthOrder) : DefaultView(s.width, s.height);
-    const float depth = Look(v, EffectivePlacement(*s.layers, *s.layer, timeMs)).depth;
+    const float depth = Look(v, LayerPlacement(*s.layers, *s.layer, timeMs)).depth;
     return (v.orthographic ? std::max(-v.eyeZ, kNearest) : std::max(depth, kNearest)) / v.focal;
 }
 
@@ -445,7 +455,7 @@ bool SeeLayers(const std::vector<Layer>& layers, int width, int height, bool top
     if (!camera) {
         bool flat = true;
         for (const Layer& l : layers) {
-            const Placement p = EffectivePlacement(layers, l, timeMs);
+            const Placement p = LayerPlacement(layers, l, timeMs);
             flat = p.z == 0 && !Solid(l, p) && !(pieces && Spatial(l, p, timeMs));
             if (!flat) break;
         }
@@ -463,7 +473,7 @@ bool SeeLayers(const std::vector<Layer>& layers, int width, int height, bool top
     spatial.clear();
     copies.reserve(layers.size());
     for (const Layer& l : layers) {
-        const Placement p = EffectivePlacement(layers, l, timeMs);
+        const Placement p = LayerPlacement(layers, l, timeMs);
         Layer copy = l;
         copy.parent = 0;
         copy.placed = true;
@@ -484,7 +494,7 @@ bool SeeLayers(const std::vector<Layer>& layers, int width, int height, bool top
             if (camera) {
                 SkPoint was = s.location;
                 if (smears) {
-                    const Seen earlier = Look(before, EffectivePlacement(layers, l, beforeMs));
+                    const Seen earlier = Look(before, LayerPlacement(layers, l, beforeMs));
                     if (earlier.visible) was = earlier.location;
                 }
                 AddCameraEffects(*camera, timeMs, d, was, s.location, &copy);
@@ -570,7 +580,7 @@ bool SeeLayers(const std::vector<Layer>& layers, int width, int height, bool top
 Layer Sighted(const std::vector<Layer>& layers, const Layer& l, int width, int height, double timeMs, bool depthOrder) {
     Layer copy = l;
     const Layer* camera = gCameraView ? ActiveCamera(layers, timeMs) : nullptr;
-    const Placement p = EffectivePlacement(layers, l, timeMs);
+    const Placement p = LayerPlacement(layers, l, timeMs);
     const View now = camera ? LayerView(layers, *camera, width, height, timeMs, depthOrder) : DefaultView(width, height);
     copy.parent = 0;
     copy.placed = true;
