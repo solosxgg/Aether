@@ -2981,38 +2981,31 @@ SkPath TextGlyphPath(const Layer& layer, float t, int fps) {
     });
     return b.detach();
 }
-TextGlyphSet TextGlyphPaths(const Layer& layer, float t, int fps) {
-    TextGlyphSet out;
+std::vector<SkPath> TextGlyphPaths(const Layer& layer, float t, int fps) {
+    std::vector<SkPath> out;
     if (!layer.text) return out;
     auto& text = *layer.text;
     layout(text);
-    auto pushGlyph = [&](SkPath p) {
-        if (p.isEmpty()) return;
-        if (auto simple = Simplify(p)) {
-            if (!simple->isEmpty()) p = std::move(*simple);
-        }
-        const SkRect gb = p.getBounds();
-        if (!gb.isFinite() || gb.isEmpty()) return;
-        out.bounds.join(gb);
-        out.glyphs.push_back({std::move(p), {gb.centerX(), gb.centerY()}, gb});
-    };
     if (TextAnimated(layer)) {
         for (const Glyph& g : Animate(layer, t, fps)) {
             if (!(g.alpha > 0.002f) || Colored(g.font, g.id)) continue;
             SkMatrix m = SkMatrix::Translate(g.at.fX, g.at.fY);
             m.postConcat(g.matrix);
+            SkPath p;
             if (g.part >= 0) {
-                pushGlyph(g.piece.makeTransform(m));
+                p = g.piece.makeTransform(m);
             } else if (auto path = g.font.getPath(g.id)) {
-                pushGlyph(path->makeTransform(m));
+                p = path->makeTransform(m);
             }
+            if (!p.isEmpty()) out.push_back(std::move(p));
         }
         return out;
     }
     EachGlyph(text, [&](const SkFont& font, SkGlyphID glyph, float x, float y) {
         if (Colored(font, glyph)) return;
         if (auto path = font.getPath(glyph)) {
-            pushGlyph(path->makeTransform(SkMatrix::Translate(x, y)));
+            SkPath p = path->makeTransform(SkMatrix::Translate(x, y));
+            if (!p.isEmpty()) out.push_back(std::move(p));
         }
     });
     return out;

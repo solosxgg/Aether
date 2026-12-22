@@ -200,7 +200,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         autoStep = when {
             lastMs > budget * 2.2 -> 3
             lastMs > budget * 1.1 -> 2
-            heavyXml -> 1
+            heavyXml -> 3
             else -> 2
         }
         var slow = 0

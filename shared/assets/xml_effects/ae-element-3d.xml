@@ -1,33 +1,73 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   ELEMENT 3D — o plugin da Video Copilot, lido de dentro do .aex
+  ============================================================================
+
+  Pedido do snow (24/10/2026): "comece a fazer o element 3d 100% igual". O plano por fases está em
+  `docs/PLANO-ELEMENT-3D.md` e as ferramentas em `tools/element3d`.
+
+  DE ONDE VEIO: tudo lido do `Element.aex` 2.2.2192 e conferido contra as funções dele emuladas.
+  - a geometria é a extrusão do plugin (`model/element3d/ExtrusaoDoElement`, com o caminho achatado, o
+    Spike Filter, as tampas pelo libtess do GLU, a parede e o bevel), igual bit a bit em 30 casos;
+  - as letras saem do arquivo da fonte (`FonteOpenType`) no mesmo formato que o AE entrega ao Element;
+  - o shader é o DO PLUGIN: os pedaços de GLSL que o `.aex` guarda em texto, montados como o
+    `RenderManager::CompileShader` monta e traduzidos para GLSL ES 3.00 (`assets/element3d`, gerados);
+  - os seis blocos uniformes vêm das funções do plugin portadas linha a linha: material, render, luzes,
+    matrizes (conferidos byte a byte) e os dois do objeto.
+
+  O QUE AINDA NÃO ESTÁ (ver `docs/PENDENCIAS-DOS-EFEITOS-AE.md`, seção "Element 3D"): não há IBL
+  (ambiente), sombra, AO nem os passes de tela (glow, DOF, FXAA), e a conversão de unidades do Element
+  (World Position, Particle Size) não está medida: o texto desenha no espaço da camada. Multi-Object e
+  Deform (0.788.0) desenham com as contas do plugin; o ponto de partida do sorteio e a escala do deform
+  são nossos (ver PENDENCIAS).
+
+  COMO RODA: `stage="element3d"`, como a Extrusão 3D — não é um shader sobre imagem, é uma malha com
+  câmera e luz, então quem o executa é o compositor (`SceneRenderer.element3D`, `render/ElementNaCamada`,
+  `render/PasseDoElement`). O `<shader>` abaixo é só uma cópia fiel da entrada, para o caso de algum
+  caminho que não conhece a bandeira executá-lo.
+-->
 <effect
     id="nova.effect.aeelement"
     name="Element 3D"
     name-en="Element 3D"
-    desc="Real 3D extruded and beveled text and shapes with PBR metallic shading, studio IBL, Multi-Object, and Deform."
-    desc-en="Real 3D extruded and beveled text and shapes with PBR metallic shading, studio IBL, Multi-Object, and Deform."
+    desc="O texto em 3D de verdade do Element: extrusão com bisel, material e luz, com a câmera da composição."
+    desc-en="Real 3D text from Element: extrusion with bevel, material and lighting, seen by the composition camera."
     category="stylize"
     stage="element3d"
     layer="text"
-    tags="element 3d,element,video copilot,3d text,extrusion,bevel,pbr,metallic,multi-object,deform,after effects">
+    tags="element 3d,element,video copilot,texto 3d,extrusão,bisel,bevel,3d,volume,metal,after effects">
 
     <params>
         <texture id="inputImg" src="content" />
+        <texture id="sdfBuf" src="buffer" />
 
-        <!-- Top-level -->
+        <!--
+          O ambiente (o "Environment" das Render Settings do Element): uma camada com a imagem equiretangular
+          (360°) vira o cubemap pré-filtrado do plugin (`IblDoElementNaGpu`, os shaders `052` e `047` dele) — é o
+          reflexo e a luz indireta do material Physical. Sem camada, o ambiente fica apagado, como no Element com o
+          mapa faltando. Os mapas da Video Copilot não vão no app: quem tem os arquivos importa a imagem como camada.
+        -->
+        <texture id="ambiente" src="layer" group="Environment 360°" label="Environment Map (360°)" empty="transparent" wrap="repeat" />
+        <selector id="envPreset" group="Environment 360°" label="Environment Style" default="0"
+                  options="Studio Softbox|Chrome Horizon|Cyber Neon|Warm Sunset|Clean Blue" />
+        <color id="envTint" group="Environment 360°" label="Environment Tint" default="#FFFFFFFF" />
+        <slider id="envExposure" group="Environment 360°" label="Environment Exposure"
+                default="1.0" min="0.0" max="5.0" step="0.05" snap="1.0" />
+        <slider id="envRotation" group="Environment 360°" label="Environment Rotation" type="angle"
+                default="0.0" min="-360.0" max="360.0" step="1.0" snap="0.0" />
+
+        <!--
+          ======================= A extrusão =======================
+
+          Os campos do "Extrusion Model" da cena. Os padrões são os do construtor do modelo no plugin
+          (`tools/element3d/cena_padrao.py`): Extrude 1, Bevel Size 0,5, Bevel Depth 1, Curve 1,
+          Segments 3.
+        -->
         <slider id="extrude" label="Depth"
                 default="1.0" min="0.0" max="100.0" step="0.1" snap="1.0" />
-
-        <!-- Environment 360° -->
-        <texture id="ambiente" src="layer" group="Environment 360°" label="Environment Map (360°)" empty="transparent" wrap="repeat" />
-        <selector id="envPreset" group="Environment 360°" label="Environment Preset" default="0"
-                  options="Studio Softbox|Chrome Horizon|Cyber Neon|Warm Sunset|Clean Blue" />
-        <slider id="envExposure" group="Environment 360°" label="Exposure"
-                default="1.0" min="0.0" max="5.0" step="0.05" snap="1.0" />
-        <slider id="envRotation" group="Environment 360°" label="Rotation" type="angle"
-                default="0.0" min="-360.0" max="360.0" step="1.0" snap="0.0" />
-        <color id="envTint" group="Environment 360°" label="Tint" default="#FFFFFFFF" />
-
-        <!-- Bevel -->
+        <slider id="expand" label="Expansion"
+                default="0.0" min="-20.0" max="40.0" step="0.25" snap="0.0" />
         <slider id="bevelSize" group="Bevel" label="Size"
                 default="0.5" min="0.0" max="100.0" step="0.05" snap="0.5" />
         <slider id="bevelDepth" group="Bevel" label="Bevel Depth"
@@ -35,13 +75,15 @@
         <slider id="bevelCurve" group="Bevel" label="Curve"
                 default="1.0" min="-1.0" max="1.0" step="0.01" snap="1.0" />
         <slider id="bevelSegments" group="Bevel" label="Segments"
-                default="3.0" min="0.0" max="16.0" step="1.0" snap="3.0" />
-        <slider id="expand" group="Bevel" label="Expand"
-                default="0.0" min="-20.0" max="40.0" step="0.25" snap="0.0" />
-        <color id="bevelColor" group="Bevel" label="Bevel Color" default="#00000000" />
+                default="3.0" min="0.0" max="32.0" step="1.0" snap="3.0" />
+        <color id="bevelColor" group="Bevel" label="Bevel Trim Color" default="#00000000" />
 
-        <!-- Transform -->
-        <slider id="groupSize" group="Transform" label="Group Size"
+        <!--
+          ======================= A transformação =======================
+
+          O Particle Size do Group 1 (185) e o World Transform (1706 a 1709): o tamanho e o giro do objeto inteiro.
+        -->
+        <slider id="groupSize" group="Transform" label="Size"
                 default="10.0" min="0.0" max="1000.0" step="0.1" snap="10.0" />
         <slider id="worldScale" group="Transform" label="Scale"
                 default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
@@ -59,24 +101,52 @@
                 default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
         <selector id="worldRotOrder" group="Transform" label="Rotation Order" default="0"
                   options="XYZ|XZY|YXZ|YZX|ZXY|ZYX" />
+        <slider id="particleSize" group="Particle Replicator" label="Particle Size"
+                default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="particlePosX" group="Particle Replicator" label="Particle Position X"
+                default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="particlePosY" group="Particle Replicator" label="Particle Position Y"
+                default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="particlePosZ" group="Particle Replicator" label="Particle Position Z"
+                default="0.0" min="-2000.0" max="2000.0" step="1.0" snap="0.0" />
+        <slider id="particleRotX" group="Particle Replicator" label="Particle Rotation X" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="particleRotY" group="Particle Replicator" label="Particle Rotation Y" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="particleRotZ" group="Particle Replicator" label="Particle Rotation Z" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <selector id="particleRotOrder" group="Particle Replicator" label="Particle Rotation Order" default="0"
+                  options="XYZ|XZY|YXZ|YZX|ZXY|ZYX" />
 
-        <!-- Material -->
+        <!--
+          ======================= O material =======================
+
+          A cor entra na etiqueta 510 da cena (o `diffuseColor` do Standard Shader); a conversão em bloco
+          do shader é a do plugin (`BlocoDoMaterial`, igual à função dele em 322 casos).
+        -->
         <color id="diffuseColor" group="Material" label="Color" default="#FFFFFFFF" />
+        <color id="specularColor" group="Material" label="Specular Color" default="#FFFFFFFF" />
+        <!-- na unidade da cena (o importador copia o valor do preset cru): o "3D Text 1" usa 1 e 0,5 -->
+        <slider id="specular" group="Material" label="Specular"
+                default="1.0" min="0.0" max="10.0" step="0.05" snap="1.0" />
+        <slider id="shininess" group="Material" label="Glossiness"
+                default="0.5" min="0.0" max="10.0" step="0.05" snap="0.5" />
         <slider id="metallic" group="Material" label="Metallic"
                 default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
         <slider id="roughness" group="Material" label="Roughness"
                 default="0.25" min="0.0" max="1.0" step="0.01" snap="0.25" />
         <slider id="reflectivity" group="Material" label="Reflectivity"
                 default="0.5" min="0.0" max="2.0" step="0.01" snap="0.5,1.0" />
-        <color id="reflectColor" group="Material" label="Reflect Color" default="#FFFFFFFF" />
-        <slider id="specular" group="Material" label="Specular"
-                default="1.0" min="0.0" max="10.0" step="0.05" snap="1.0" />
-        <slider id="shininess" group="Material" label="Specular Shininess"
-                default="0.5" min="0.0" max="10.0" step="0.05" snap="0.5" />
         <slider id="illumination" group="Material" label="Illumination"
                 default="0.0" min="0.0" max="5.0" step="0.05" snap="0.0" />
 
-        <!-- Light -->
+        <!--
+          ======================= A luz =======================
+
+          Os conjuntos de luz do "Add Lighting" são os 21 que o plugin monta em `0x1800a9dc0`, extraídos
+          para `assets/element3d/luzes.bin`; os nomes são os dele. "Nenhuma" com as luzes da composição
+          desligadas deixa o Element com a luz padrão dele.
+        -->
         <selector id="lighting" group="Light" label="Lighting" default="1"
                   options="None|Single Light|Clean Blue|Warm|Spot|Spot Blue|Sun|Sun Set|Basic|Dramatic|Cinema|Stylized|360|Product|Aqua|Underwater|Natural|Dark|Red|100 Ambient|SSS" />
         <slider id="lightBrightness" group="Light" label="Light Brightness"
@@ -88,167 +158,818 @@
                 default="1.0" min="0.0" max="4.0" step="0.05" snap="1.0" />
         <switch id="compLights" group="Light" label="Use Comp Lights" default="true" />
 
-        <!-- Multi-Object -->
-        <switch id="moEnable" group="Multi-Object" label="Multi-Object" default="true" />
-        <slider id="moSize" group="Multi-Object" label="Particle Size"
-                default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
-        <slider id="moSizeRandom" group="Multi-Object" label="Size Random"
-                default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
-        <slider id="moRotX" group="Multi-Object" label="Rotation X" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <slider id="moRotY" group="Multi-Object" label="Rotation Y" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <slider id="moRotZ" group="Multi-Object" label="Rotation Z" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <selector id="moRotOrder" group="Multi-Object" label="Rotation Order" default="0"
-                  options="XYZ|XZY|YXZ|YZX|ZXY|ZYX" />
-        <slider id="moRotRandom" group="Multi-Object" label="Rotation Random" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <slider id="moDisplace" group="Multi-Object" label="Displace"
-                default="0.0" min="-100.0" max="100.0" step="0.01" snap="0.0" />
-        <slider id="moDisplaceRandom" group="Multi-Object" label="Displace Random"
-                default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
-        <slider id="moScatter" group="Multi-Object" label="Scatter"
-                default="0.0" min="0.0" max="1000.0" step="1.0" snap="0.0" />
-        <slider id="moNoise" group="Multi-Object" label="Position Noise"
-                default="0.0" min="-1000.0" max="1000.0" step="1.0" snap="0.0" />
-        <slider id="moNoiseEvolution" group="Multi-Object" label="Noise Evolution" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <slider id="moNoiseScale" group="Multi-Object" label="Noise Scale"
-                default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
-        <slider id="moSeed" group="Multi-Object" label="Random Seed"
-                default="5000.0" min="0.0" max="100000.0" step="1.0" snap="5000.0" />
+        <!--
+          ======================= A saída =======================
 
-        <!-- Deform -->
-        <switch id="deform" group="Deform" label="Enable Deform" default="false" />
-        <switch id="twist" group="Deform" label="Twist" default="false" />
-        <slider id="twistX" group="Deform" label="Twist X" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <slider id="twistY" group="Deform" label="Twist Y" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <slider id="twistZ" group="Deform" label="Twist Z" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <switch id="bend" group="Deform" label="Bend" default="false" />
-        <selector id="bendAxis" group="Deform" label="Bend Axis" default="0" options="X|Y|Z" />
-        <slider id="bendAngle" group="Deform" label="Bend Angle" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <slider id="bendDirection" group="Deform" label="Bend Direction" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-        <switch id="bendCenter" group="Deform" label="Bend From Center" default="false" />
-        <switch id="taper" group="Deform" label="Taper" default="false" />
-        <slider id="taperAmount" group="Deform" label="Taper Amount"
-                default="0.0" min="-1.0" max="10.0" step="0.01" snap="0.0" />
-        <slider id="taperCurve" group="Deform" label="Taper Curve"
-                default="0.0" min="-4.0" max="4.0" step="0.01" snap="0.0" />
-        <switch id="taperSymmetrical" group="Deform" label="Symmetrical Taper" default="false" />
-        <switch id="noise" group="Deform" label="Noise" default="false" />
-        <selector id="noiseMethod" group="Deform" label="Noise Type" default="0"
-                  options="Noise|Distortion|3D Distortion" />
-        <slider id="noiseIntensity" group="Deform" label="Noise Intensity"
-                default="0.0" min="-1000.0" max="1000.0" step="1.0" snap="0.0" />
-        <slider id="noiseScale" group="Deform" label="Mesh Noise Scale"
-                default="100.0" min="0.0" max="1000.0" step="1.0" snap="100.0" />
-        <slider id="noiseEvolution" group="Deform" label="Mesh Noise Evolution" type="angle"
-                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
-
-        <!-- Animation Engine -->
-        <switch id="aeEnable" group="Animation Engine" label="Enable" default="false" />
-        <selector id="aeStartGroup" group="Animation Engine" label="Start Group" default="0"
-                  options="Group 1|Group 2|Group 3|Group 4|Group 5" />
-        <selector id="aeFinishGroup" group="Animation Engine" label="Finish Group" default="1"
-                  options="Group 1|Group 2|Group 3|Group 4|Group 5" />
-        <slider id="aeAnimation" group="Animation Engine" label="Animation"
-                default="0.0" min="0.0" max="100.0" step="0.5" snap="0.0" />
-        <selector id="aeType" group="Animation Engine" label="Animation Type" default="0"
-                  options="Directional|Radial|Random" />
-        <slider id="aeSmoothness" group="Animation Engine" label="Smoothness"
-                default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
-        <slider id="aeRandomness" group="Animation Engine" label="Randomness"
-                default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
-        <slider id="aeEase" group="Animation Engine" label="Ease"
-                default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
-        <switch id="aeDisconnect" group="Animation Engine" label="Disconnect" default="false" />
-        <slider id="aeSeed" group="Animation Engine" label="Random Seed"
-                default="5000.0" min="0.0" max="100000.0" step="1.0" snap="5000.0" />
-
-        <!-- Output -->
-        <slider id="gamma" group="Output" label="Gamma"
+          O Gamma de Output › Sampling &amp; Aliasing: é o argumento com que o plugin monta o bloco do
+          material, então mexer nele muda a cor como no AE.
+        -->
+        <slider id="gamma" group="Saída" label="Gama"
                 default="2.2" min="1.0" max="4.0" step="0.05" snap="2.2" />
+
+        <!--
+          ======================= Multi-Object (Group 1 › Particle Look) =======================
+
+          Cada letra é um objeto (com "Separate Objects" na cena): tamanho, rotação, deslocamento, espalhamento e
+          ruído por objeto. A conta é a do plugin (`MultiObjetoDoElement`, `0x18005f0c0`, igual bit a bit em 300
+          casos); os sorteios são o `rand()` dele. Ids do Element entre parênteses no `SceneRenderer`.
+        -->
+        <switch id="moEnable" group="Multi-Object" label="Multi-Object" default="true" />
+        <slider id="moSize" group="Multi-Object" label="Tamanho do objeto"
+                default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+        <slider id="moSizeRandom" group="Multi-Object" label="Tamanho aleatório"
+                default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="moRotX" group="Multi-Object" label="Rotação X" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="moRotY" group="Multi-Object" label="Rotação Y" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="moRotZ" group="Multi-Object" label="Rotação Z" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <selector id="moRotOrder" group="Multi-Object" label="Ordem da rotação" default="0"
+                  options="XYZ|XZY|YXZ|YZX|ZXY|ZYX" />
+        <slider id="moRotRandom" group="Multi-Object" label="Rotação aleatória" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="moDisplace" group="Multi-Object" label="Afastar do centro"
+                default="0.0" min="-100.0" max="100.0" step="0.01" snap="0.0" />
+        <slider id="moDisplaceRandom" group="Multi-Object" label="Afastamento aleatório"
+                default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <slider id="moScatter" group="Multi-Object" label="Espalhar"
+                default="0.0" min="0.0" max="1000.0" step="1.0" snap="0.0" />
+        <slider id="moNoise" group="Multi-Object" label="Ruído na posição"
+                default="0.0" min="-1000.0" max="1000.0" step="1.0" snap="0.0" />
+        <slider id="moNoiseEvolution" group="Multi-Object" label="Evolução do ruído" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="moNoiseScale" group="Multi-Object" label="Escala do ruído"
+                default="1.0" min="0.0" max="100.0" step="0.01" snap="1.0" />
+
+        <!--
+          ======================= Deform (Group 1 › Particle Look) =======================
+
+          O shader `064` do próprio plugin (twist, bend, taper e noise), rodado por transform feedback como no AE
+          (`render/PasseDoDeformDoElement`). Os campos vêm de `LeitorDosGrupos` (igual byte a byte à função do
+          plugin em 41 casos).
+        -->
+        <switch id="deform" group="Deformar" label="Deformar" default="false" />
+        <switch id="twist" group="Deformar" label="Torcer" default="false" />
+        <slider id="twistX" group="Deformar" label="Torção X" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="twistY" group="Deformar" label="Torção Y" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="twistZ" group="Deformar" label="Torção Z" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <switch id="bend" group="Deformar" label="Curvar" default="false" />
+        <selector id="bendAxis" group="Deformar" label="Eixo da curva" default="0" options="X|Y|Z" />
+        <slider id="bendAngle" group="Deformar" label="Ângulo da curva" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <slider id="bendDirection" group="Deformar" label="Direção da curva" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+        <switch id="bendCenter" group="Deformar" label="Curvar pelo centro" default="false" />
+        <switch id="taper" group="Deformar" label="Afunilar" default="false" />
+        <slider id="taperAmount" group="Deformar" label="Afunilamento"
+                default="0.0" min="-1.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="taperCurve" group="Deformar" label="Curva do afunilamento"
+                default="0.0" min="-4.0" max="4.0" step="0.01" snap="0.0" />
+        <switch id="taperSymmetrical" group="Deformar" label="Afunilar simétrico" default="false" />
+        <switch id="noise" group="Deformar" label="Ruído" default="false" />
+        <selector id="noiseMethod" group="Deformar" label="Tipo de ruído" default="0"
+                  options="Noise|Distortion|3D Distortion" />
+        <slider id="noiseIntensity" group="Deformar" label="Intensidade do ruído"
+                default="0.0" min="-1000.0" max="1000.0" step="1.0" snap="0.0" />
+        <slider id="noiseScale" group="Deformar" label="Escala do ruído da malha"
+                default="100.0" min="0.0" max="1000.0" step="1.0" snap="100.0" />
+        <slider id="noiseEvolution" group="Deformar" label="Evolução do ruído da malha" type="angle"
+                default="0.0" min="-3600.0" max="3600.0" step="1.0" snap="0.0" />
+
+        <!--
+          ======================= Animation Engine =======================
+
+          O texto vai do Start Group até as partículas do Finish Group conforme a "Animação" (0 a 100%), cada letra
+          no seu tempo: a ordem pelo tipo (direção, distância a um ponto, sorteio, ordem das formas), o Smoothness
+          (quanto os tempos se sobrepõem), o Randomness e o Ease. Sem modelo no grupo final (os presets de texto),
+          o texto encolhe até sumir. As contas são as do plugin (`AnimacaoDoElement`, `0x18005ba30` e
+          `0x180056ed0`, iguais bit a bit). Time Delay, direção e ponto do Radial vêm do preset (bloco
+          "parametros").
+        -->
+        <switch id="aeEnable" group="Animation Engine" label="Animar entre grupos" default="false" />
+        <selector id="aeStartGroup" group="Animation Engine" label="Grupo inicial" default="0" options="1|2|3|4|5" />
+        <selector id="aeFinishGroup" group="Animation Engine" label="Grupo final" default="1" options="1|2|3|4|5" />
+        <slider id="aeAnimation" group="Animation Engine" label="Animação"
+                default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0" />
+        <selector id="aeType" group="Animation Engine" label="Ordem das letras" default="1"
+                  options="Uniform|Directional|Radial|Random|Shape Order" />
+        <slider id="aeSmoothness" group="Animation Engine" label="Suavidade entre letras"
+                default="50.0" min="0.0" max="100.0" step="1.0" snap="50.0" />
+        <slider id="aeRandomness" group="Animation Engine" label="Aleatoriedade"
+                default="0.0" min="0.0" max="100.0" step="1.0" snap="0.0" />
+        <selector id="aeEase" group="Animation Engine" label="Suavização" default="1"
+                  options="Off|Ease|Ease-In|Ease-Out" />
+        <switch id="aeDisconnect" group="Animation Engine" label="Cada letra no seu tempo" default="true" />
+        <slider id="aeSeed" group="Animation Engine" label="Semente"
+                default="5000.0" min="0.0" max="100000.0" step="1.0" snap="5000.0" />
     </params>
 
+    <!--
+      ======================= Predefinições =======================
+
+      Looks do que o efeito JÁ faz: geometria (extrusão e bisel), material (cor, especular) e o conjunto de luz
+      do "Add Lighting". Sem IBL não há reflexo de ambiente, então nada aqui tenta parecer metal polido — isso
+      entra quando o IBL entrar (ver `docs/PENDENCIAS-DOS-EFEITOS-AE.md`).
+    -->
     <presets>
-        <preset id="deep-bevel" name="Deep Bevel" name-en="Deep Bevel">
+        <preset id="bisel-fundo" name="🔶 Bisel fundo" name-en="🔶 Deep Bevel">
             <value param="extrude" value="3.0" />
             <value param="bevelSize" value="2.0" />
             <value param="bevelDepth" value="2.0" />
             <value param="bevelSegments" value="8" />
             <value param="lighting" value="1" />
         </preset>
-        <preset id="hard-edge" name="Hard Edge" name-en="Hard Edge">
-            <value param="extrude" value="2.5" />
-            <value param="bevelSize" value="0.2" />
-            <value param="bevelDepth" value="0.5" />
-            <value param="bevelSegments" value="1" />
-            <value param="roughness" value="0.35" />
-            <value param="lighting" value="8" />
+        <preset id="aresta-viva" name="📐 Aresta viva" name-en="📐 Hard Edge">
+            <value param="extrude" value="2.0" />
+            <value param="bevelSize" value="0.1" />
+            <value param="bevelCurve" value="0.0" />
+            <value param="bevelSegments" value="0" />
         </preset>
-        <preset id="gold-metal" name="Gold" name-en="Gold">
+        <preset id="dourado" name="🏆 Dourado" name-en="🏆 Gold">
             <value param="extrude" value="2.0" />
             <value param="bevelSize" value="1.0" />
             <value param="bevelSegments" value="6" />
-            <value param="diffuseColor" value="#FFFFC24D" />
-            <value param="reflectColor" value="#FFFFE29A" />
-            <value param="metallic" value="1.0" />
-            <value param="roughness" value="0.18" />
-            <value param="reflectivity" value="1.1" />
+            <value param="diffuseColor" value="#FFC24D" />
+            <value param="specular" value="70.0" />
+            <value param="shininess" value="45.0" />
             <value param="lighting" value="3" />
         </preset>
-        <preset id="chrome-metal" name="Chrome" name-en="Chrome">
-            <value param="extrude" value="2.0" />
-            <value param="bevelSize" value="0.9" />
-            <value param="bevelSegments" value="6" />
-            <value param="diffuseColor" value="#FFE8ECF2" />
-            <value param="reflectColor" value="#FFFFFFFF" />
-            <value param="metallic" value="1.0" />
-            <value param="roughness" value="0.08" />
-            <value param="reflectivity" value="1.4" />
-            <value param="envPreset" value="1" />
-            <value param="lighting" value="12" />
-        </preset>
-        <preset id="metallic-red" name="Metallic Red" name-en="Metallic Red">
-            <value param="extrude" value="2.2" />
-            <value param="bevelSize" value="0.8" />
-            <value param="bevelSegments" value="6" />
-            <value param="diffuseColor" value="#FF8B0D1E" />
-            <value param="reflectColor" value="#FFFF6B7A" />
-            <value param="metallic" value="1.0" />
-            <value param="roughness" value="0.14" />
-            <value param="reflectivity" value="1.2" />
-            <value param="envPreset" value="1" />
-        </preset>
-        <preset id="cinema" name="Cinema Light" name-en="Cinema Light">
+        <preset id="cinema" name="🎬 Luz de cinema" name-en="🎬 Cinema Light">
             <value param="lighting" value="10" />
             <value param="lightBrightness" value="120.0" />
-            <value param="specular" value="1.6" />
+            <value param="specular" value="40.0" />
         </preset>
-        <preset id="dramatic" name="Dramatic" name-en="Dramatic">
-            <value param="extrude" value="2.5" />
-            <value param="bevelSize" value="1.0" />
-            <value param="metallic" value="0.6" />
-            <value param="roughness" value="0.22" />
-            <value param="reflectivity" value="0.9" />
+        <preset id="dramatico" name="🌒 Dramático" name-en="🌒 Dramatic">
             <value param="lighting" value="9" />
-            <value param="lightBrightness" value="135.0" />
+            <value param="specular" value="80.0" />
+            <value param="shininess" value="30.0" />
         </preset>
     </presets>
 
     <passes>
+        <pass target="sdfBuf" />
         <pass />
     </passes>
 
     <shader><![CDATA[
+const float PI = 3.14159265359;
+
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, -s, 0.0, s, c); }
+mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c); }
+mat3 rotZ(float a) { float c = cos(a), s = sin(a); return mat3(c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0); }
+
+mat3 eulerMat(vec3 rad, int order) {
+    mat3 rx = rotX(rad.x);
+    mat3 ry = rotY(rad.y);
+    mat3 rz = rotZ(rad.z);
+    if (order == 1) return ry * rz * rx;
+    if (order == 2) return rz * rx * ry;
+    if (order == 3) return rx * rz * ry;
+    if (order == 4) return ry * rx * rz;
+    if (order == 5) return rx * ry * rz;
+    return rz * ry * rx;
+}
+
+void lightRig(int id, out vec3 dir1, out vec3 col1, out vec3 dir2, out vec3 col2, out vec3 amb) {
+    dir1 = normalize(vec3(-0.55, 0.65, 0.85));
+    col1 = vec3(1.0, 0.98, 0.95);
+    dir2 = normalize(vec3(0.75, -0.35, 0.45));
+    col2 = vec3(0.28, 0.34, 0.44);
+    amb = vec3(0.22, 0.23, 0.26);
+    if (id == 0) { col1 *= 0.85; col2 *= 0.5; amb = vec3(0.28); }
+    else if (id == 2) { col1 = vec3(0.88, 0.94, 1.15); col2 = vec3(0.24, 0.46, 0.98); amb = vec3(0.14, 0.22, 0.36); }
+    else if (id == 3) { col1 = vec3(1.15, 0.90, 0.62); col2 = vec3(0.55, 0.32, 0.16); amb = vec3(0.28, 0.20, 0.14); }
+    else if (id == 4) { dir1 = normalize(vec3(0.0, 0.45, 1.0)); col1 = vec3(1.2, 1.18, 1.12); col2 = vec3(0.15); amb = vec3(0.10); }
+    else if (id == 5) { dir1 = normalize(vec3(0.1, 0.5, 1.0)); col1 = vec3(0.70, 0.92, 1.25); col2 = vec3(0.12, 0.22, 0.40); amb = vec3(0.10, 0.14, 0.24); }
+    else if (id == 6) { dir1 = normalize(vec3(-0.4, 0.85, 0.65)); col1 = vec3(1.25, 1.15, 0.95); col2 = vec3(0.30, 0.40, 0.55); amb = vec3(0.26, 0.28, 0.32); }
+    else if (id == 7) { dir1 = normalize(vec3(-0.7, 0.25, 0.55)); col1 = vec3(1.25, 0.62, 0.30); col2 = vec3(0.32, 0.26, 0.48); amb = vec3(0.22, 0.14, 0.18); }
+    else if (id == 8) { col1 = vec3(0.95); col2 = vec3(0.40); amb = vec3(0.30); }
+    else if (id == 9) { dir1 = normalize(vec3(-0.8, 0.55, 0.45)); col1 = vec3(1.30, 1.22, 1.12); col2 = vec3(0.12, 0.16, 0.24); amb = vec3(0.08, 0.09, 0.12); }
+    else if (id == 10) { dir1 = normalize(vec3(-0.65, 0.50, 0.70)); col1 = vec3(1.15, 1.02, 0.88); col2 = vec3(0.24, 0.44, 0.72); amb = vec3(0.14, 0.16, 0.22); }
+    else if (id == 11) { dir1 = normalize(vec3(-0.6, 0.7, 0.6)); col1 = vec3(1.15, 0.85, 1.05); col2 = vec3(0.25, 0.75, 0.90); amb = vec3(0.18, 0.16, 0.24); }
+    else if (id == 12) { dir1 = normalize(vec3(-0.5, 0.6, 0.8)); col1 = vec3(1.0); dir2 = normalize(vec3(0.6, -0.5, 0.6)); col2 = vec3(0.75); amb = vec3(0.35); }
+    else if (id == 13) { dir1 = normalize(vec3(0.0, 0.8, 0.8)); col1 = vec3(1.10); col2 = vec3(0.55, 0.60, 0.68); amb = vec3(0.32); }
+    else if (id == 14) { col1 = vec3(0.45, 1.05, 1.15); col2 = vec3(0.20, 0.65, 0.85); amb = vec3(0.12, 0.24, 0.30); }
+    else if (id == 15) { dir1 = normalize(vec3(0.0, 0.95, 0.45)); col1 = vec3(0.38, 0.90, 1.10); col2 = vec3(0.08, 0.30, 0.45); amb = vec3(0.10, 0.22, 0.30); }
+    else if (id == 16) { col1 = vec3(1.05, 1.02, 0.96); col2 = vec3(0.38, 0.44, 0.50); amb = vec3(0.32, 0.34, 0.36); }
+    else if (id == 17) { dir1 = normalize(vec3(-0.7, 0.5, 0.5)); col1 = vec3(0.85, 0.88, 0.95); col2 = vec3(0.08); amb = vec3(0.05); }
+    else if (id == 18) { col1 = vec3(1.25, 0.22, 0.18); col2 = vec3(0.50, 0.10, 0.16); amb = vec3(0.18, 0.05, 0.06); }
+    else if (id == 19) { col1 = vec3(0.0); col2 = vec3(0.0); amb = vec3(1.0); }
+    else if (id == 20) { col1 = vec3(1.10, 0.86, 0.78); col2 = vec3(0.65, 0.32, 0.28); amb = vec3(0.28, 0.18, 0.18); }
+}
+
+vec3 studioDome(vec3 rr, int styleId) {
+    float sky = clamp(rr.y * 0.5 + 0.5, 0.0, 1.0);
+    float az = atan(rr.z, abs(rr.x) > 1e-4 || abs(rr.z) > 1e-4 ? rr.x : 1.0);
+    float stripA = pow(max(0.0, cos(az * 2.0 + 0.5)), 6.0) * smoothstep(0.22, 0.55, sky) * (1.0 - smoothstep(0.65, 0.92, sky));
+    float stripB = pow(max(0.0, sin(az * 3.0 - 0.9)), 8.0) * smoothstep(0.35, 0.62, sky);
+    float horizon = exp(-abs(rr.y) * 9.0);
+    float darkGap = smoothstep(0.32, 0.49, sky) * (1.0 - smoothstep(0.49, 0.54, sky));
+
+    if (styleId == 1) {
+        // Chrome Horizon: crisp dark floor + bright studio horizon band
+        vec3 base = mix(vec3(0.03, 0.04, 0.06), vec3(0.75, 0.85, 0.98), pow(max(sky, 1e-5), 2.2));
+        return base + vec3(0.95, 0.98, 1.05) * (horizon * 0.85 + stripA * 0.65) - vec3(0.18) * darkGap;
+    } else if (styleId == 2) {
+        // Cyber Neon: magenta / cyan studio strips
+        vec3 base = mix(vec3(0.04, 0.02, 0.08), vec3(0.12, 0.48, 0.85), pow(max(sky, 1e-5), 1.6));
+        return base + vec3(0.20, 0.95, 1.15) * stripA * 0.95 + vec3(1.05, 0.22, 0.78) * stripB * 0.85 + vec3(0.25, 0.65, 1.0) * horizon * 0.45;
+    } else if (styleId == 3) {
+        // Warm Sunset
+        vec3 base = mix(vec3(0.08, 0.04, 0.03), vec3(0.95, 0.68, 0.36), pow(max(sky, 1e-5), 1.5));
+        return base + vec3(1.15, 0.78, 0.42) * (horizon * 0.7 + stripA * 0.6);
+    } else if (styleId == 4) {
+        // Clean Blue studio
+        vec3 base = mix(vec3(0.02, 0.05, 0.12), vec3(0.48, 0.76, 1.08), pow(max(sky, 1e-5), 1.7));
+        return base + vec3(0.85, 0.96, 1.15) * (stripA * 0.85 + horizon * 0.65) + vec3(0.15, 0.55, 1.0) * stripB * 0.55;
+    }
+    // 0: Studio Softbox (balanced high-contrast softboxes + horizon)
+    vec3 base = mix(vec3(0.04, 0.06, 0.10), vec3(0.68, 0.80, 0.96), pow(max(sky, 1e-5), 1.8));
+    return base + vec3(0.95, 0.98, 1.04) * (stripA * 0.82 + stripB * 0.45 + horizon * 0.52) - vec3(0.12) * darkGap;
+}
+
+vec3 sampleEnvRaw(vec3 rr, vec3 studio) {
+    vec2 rxz = (abs(rr.x) + abs(rr.z) > 1e-5) ? vec2(rr.z, rr.x) : vec2(0.0, 1.0);
+    vec2 envUv = vec2(fract(atan(rxz.x, rxz.y) / (2.0 * PI) + 0.5), clamp(acos(clamp(rr.y, -1.0, 1.0)) / PI, 0.002, 0.998));
+    vec4 env = texture(ambiente, envUv);
+    if (acMapaDeOutraCamada == 1 || env.a > 0.01) {
+        vec3 c = clamp(env.rgb, 0.0, 1.0);
+        return pow(max(c, vec3(1e-5)), vec3(1.18)) * 1.20;
+    }
+    return studio;
+}
+
+vec3 sampleEnv(vec3 r, float blur) {
+    vec3 nDir = normalize(r + vec3(0.0, 0.0, 1e-5));
+    vec3 rr = rotY(radians(envRotation)) * rotX(radians(14.0)) * nDir;
+    vec3 studio = studioDome(rr, envPreset);
+    vec3 tint = max(envTint.rgb, vec3(0.0));
+    float expScale = max(envExposure, 0.0);
+    if (blur > 0.05 && acMapaDeOutraCamada == 1) {
+        vec3 rx = normalize(cross(abs(rr.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), rr));
+        vec3 ry = cross(rr, rx);
+        float spread = blur * 0.28;
+        vec3 acc = sampleEnvRaw(rr, studio) * 0.40
+                 + sampleEnvRaw(normalize(rr + rx * spread), studio) * 0.15
+                 + sampleEnvRaw(normalize(rr - rx * spread), studio) * 0.15
+                 + sampleEnvRaw(normalize(rr + ry * spread), studio) * 0.15
+                 + sampleEnvRaw(normalize(rr - ry * spread), studio) * 0.15;
+        return acc * tint * expScale;
+    }
+    return sampleEnvRaw(rr, studio) * tint * expScale;
+}
+
+vec3 shadeSurface(vec3 baseCol, vec3 normal, vec3 viewDir, float specAmt, float shinPow, float envAmt) {
+    vec3 d1, c1, d2, c2, amb;
+    lightRig(lighting, d1, c1, d2, c2, amb);
+    mat3 lRot = rotY(radians(lightAngle));
+    d1 = normalize(lRot * d1);
+    d2 = normalize(lRot * d2);
+    float bright = clamp(lightBrightness / 100.0, 0.0, 4.0);
+    vec3 lTint = max(lightColor.rgb, vec3(0.0));
+    c1 *= lTint;
+    c2 *= lTint;
+    amb *= max(ambientLevel, 0.0);
+    vec3 n = normalize(normal + vec3(0.0, 0.0, 1e-5));
+
+    float rough = clamp(roughness, 0.02, 1.0);
+    float effPow = max(mix(240.0, 8.0, rough) * clamp(shinPow / 48.0, 0.35, 2.5), 2.0);
+    float met = clamp(metallic, 0.0, 1.0);
+    float reflGain = clamp(reflectivity, 0.0, 2.0);
+    vec3 specTint = max(specularColor.rgb, vec3(0.0));
+
+    float ndl1 = max(dot(n, d1), 0.0);
+    float ndl2 = max(dot(n, d2), 0.0);
+    vec3 h1 = normalize(d1 + viewDir);
+    vec3 h2 = normalize(d2 + viewDir);
+    float sp1 = pow(max(dot(n, h1), 1e-6), effPow) * specAmt;
+    float sp2 = pow(max(dot(n, h2), 1e-6), effPow) * specAmt * 0.55;
+    float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
+    float fresnelScalar = pow(max(1.0 - ndv, 1e-5), 4.0);
+
+    // Keep metallic F0 faithful to royal-blue/base albedo with silver-steel sheen rather than squaring specTint into neon cyan
+    float specLuma = dot(specTint, vec3(0.2126, 0.7152, 0.0722));
+    vec3 balancedSpec = mix(specTint, vec3(specLuma * 0.85 + 0.15), 0.40 + 0.40 * met);
+    vec3 baseMetalTint = mix(baseCol, balancedSpec * max(baseCol, vec3(0.35)), 0.15);
+    vec3 silverSteel = vec3(0.86, 0.90, 0.98);
+    vec3 metalF0 = mix(baseMetalTint, silverSteel * (0.52 + 0.48 * baseCol), 0.35);
+    vec3 F0 = mix(vec3(0.04) * balancedSpec, metalF0, met);
+    vec3 fresnel = F0 + (vec3(1.0) - F0) * fresnelScalar;
+
+    vec3 refl = reflect(-viewDir, n);
+    vec3 envSample = sampleEnv(refl, rough);
+    float envLuma = dot(envSample, vec3(0.2126, 0.7152, 0.0722));
+    float envMax = max(envSample.r, max(envSample.g, envSample.b));
+    vec3 envSilver = mix(envSample, vec3(envLuma * 0.85 + envMax * 0.15), 0.22 * met);
+    vec3 envCol = envSilver * fresnel * envAmt * reflGain * mix(0.75, 1.45, met);
+
+    vec3 directSpecCol = mix(balancedSpec, vec3(0.96, 0.98, 1.0), 0.50 + 0.40 * met);
+    vec3 specContrib = (c1 * sp1 + c2 * sp2) * directSpecCol * bright * mix(0.75, 1.35, met);
+
+    vec3 compRim = compLights
+        ? (c1 * 0.18 + vec3(0.14, 0.20, 0.30)) * pow(max(1.0 - ndv, 1e-5), 3.2) * (1.0 - met * 0.82)
+        : vec3(0.0);
+
+    float diffWeight = 1.0 - met;
+    vec3 lit = baseCol * diffWeight * (amb + (c1 * ndl1 + c2 * ndl2) * bright)
+             + specContrib
+             + envCol * max(bright, 0.45)
+             + compRim * bright
+             + baseCol * max(illumination, 0.0);
+    lit = max(lit, vec3(0.0));
+
+    float luma = dot(lit, vec3(0.2126, 0.7152, 0.0722));
+    float maxC = max(lit.r, max(lit.g, lit.b));
+    float hdr = max(luma, maxC * 0.72);
+    float comp = 1.0 / (1.0 + hdr * 0.32);
+    vec3 mapped = lit * comp;
+    float tSilver = smoothstep(0.48, 1.05, hdr * comp) * met * 0.62;
+    vec3 sCol = vec3(min(max(luma * comp * 1.12, hdr * comp * 0.92), 1.0)) * vec3(0.94, 0.96, 1.0);
+    return mix(mapped, sCol, tSilver);
+}
+
+vec2 applyDeform(vec2 p) {
+    if (!deform) return p;
+    vec2 q = p;
+    if (twist) {
+        float ang = radians(twistZ) * q.y + radians(twistX) * q.x + radians(twistY) * (q.x - q.y);
+        float c = cos(ang), s = sin(ang);
+        q = vec2(q.x * c - q.y * s, q.x * s + q.y * c);
+    }
+    if (bend && abs(bendAngle) > 0.01) {
+        float b = radians(bendAngle) * 0.25;
+        float dirRad = radians(bendDirection);
+        float cd = cos(dirRad), sd = sin(dirRad);
+        vec2 qb = vec2(q.x * cd - q.y * sd, q.x * sd + q.y * cd);
+        float pivotOff = bendCenter ? 0.0 : 0.25;
+        if (bendAxis == 0) qb.y += sin((qb.x + pivotOff) * 3.14159) * b * 0.25;
+        else if (bendAxis == 1) qb.x += sin((qb.y + pivotOff) * 3.14159) * b * 0.25;
+        else qb += vec2(sin((qb.y + pivotOff) * 2.0), cos((qb.x + pivotOff) * 2.0)) * b * 0.15;
+        q = vec2(qb.x * cd + qb.y * sd, -qb.x * sd + qb.y * cd);
+    }
+    if (taper && abs(taperAmount) > 0.001) {
+        float t = taperSymmetrical ? abs(q.y) : (q.y + 0.5);
+        float f = max(0.25, 1.0 + taperAmount * pow(max(clamp(t, 0.0, 2.0), 1e-6), max(0.25, 1.0 + taperCurve * 0.25)));
+        q.x /= f;
+    }
+    if (noise && abs(noiseIntensity) > 0.001) {
+        float ns = max(noiseScale, 1.0) * 0.08;
+        float ev = radians(noiseEvolution);
+        vec2 np = q * ns;
+        if (noiseMethod == 1) np += vec2(sin(q.y * 6.0 + ev), cos(q.x * 6.0 - ev)) * 0.35;
+        else if (noiseMethod == 2) np += vec2(valueNoise(q * ns * 0.5 + ev * 0.1), valueNoise(q * ns * 0.5 - ev * 0.1));
+        float nx = valueNoise(np + vec2(ev * 0.2, 0.0)) - 0.5;
+        float ny = valueNoise(np + vec2(0.0, ev * 0.2) + 17.3) - 0.5;
+        q += vec2(nx, ny) * clamp(noiseIntensity / 100.0, -0.5, 0.5) * 0.15;
+    }
+    return q;
+}
+
+float easeProgress(float t, int mode) {
+    t = clamp(t, 0.0, 1.0);
+    if (mode == 1) return t * t * (3.0 - 2.0 * t);
+    if (mode == 2) return t * t;
+    if (mode == 3) return 1.0 - (1.0 - t) * (1.0 - t);
+    return t;
+}
+
+vec4 shadeBevelFront(vec2 uv, vec2 reliefXY, mat3 R, vec3 viewDir, float bevelAmt,
+                     float specAmt, float shinPow, float envAmt, out float outSdfR) {
+    vec4 texC = texture(inputImg, uv);
+    vec4 sdfC = texture(sdfBuf, uv);
+    outSdfR = sdfC.r;
+    float frontA = max(texC.a, sdfC.r);
+    if (frontA <= 0.01) return vec4(0.0);
+
+    float edge = clamp(sdfC.g, 0.0, 1.0);
+    float segs = max(bevelSegments, 1.0);
+    float qEdge = segs < 8.0 ? floor(edge * segs + 0.5) / segs : edge;
+    float curved = bevelCurve >= 0.0
+        ? mix(qEdge, sqrt(max(qEdge, 0.0)), bevelCurve)
+        : mix(qEdge, qEdge * qEdge, -bevelCurve);
+    float rimSlope = clamp((1.0 - curved) * bevelAmt * clamp(max(bevelSize, 0.22), 0.0, 3.0), -2.5, 2.5);
+    vec2 n2 = (sdfC.ba * 2.0 - 1.0);
+    vec3 localN = normalize(vec3(n2 * (rimSlope * 1.85) + reliefXY, 1.0));
+    vec3 worldN = normalize(R * localN);
+
+    vec3 texBase = texC.a > 0.01 ? texC.rgb : vec3(1.0);
+    vec3 albedo = texBase * diffuseColor.rgb;
+    if (bevelColor.a > 0.01 && edge < 0.42) {
+        float rimW = (1.0 - smoothstep(0.06, 0.42, edge)) * bevelColor.a;
+        albedo = mix(albedo, bevelColor.rgb, rimW);
+    }
+    vec3 shaded = shadeSurface(albedo, worldN, viewDir, specAmt, shinPow, envAmt);
+    return vec4(shaded, frontA);
+}
+
+vec3 shadeSideSlice(vec2 uv, vec2 fallbackN2, float frac, mat3 R, vec3 viewDir,
+                    float specAmt, float shinPow, float envAmt, out float outSdfR) {
+    vec2 suv = clamp(uv, vec2(0.0), vec2(1.0));
+    vec4 sdfHit = texture(sdfBuf, suv);
+    vec4 texHit = texture(inputImg, suv);
+    outSdfR = sdfHit.r;
+
+    vec2 n2 = sdfHit.ba * 2.0 - 1.0;
+    float nLen = length(n2);
+    if (nLen <= 0.05) {
+        n2 = fallbackN2;
+        nLen = length(n2);
+    }
+    vec3 sideLocalN = nLen > 0.05 ? normalize(vec3(n2 / nLen, 0.22)) : vec3(0.0, 0.0, 1.0);
+    vec3 sideWorldN = normalize(R * sideLocalN);
+
+    vec3 sideBase = texHit.a > 0.01 ? texHit.rgb : vec3(1.0);
+    vec3 sideAlbedo = sideBase * diffuseColor.rgb;
+    if (bevelColor.a > 0.01) {
+        sideAlbedo = mix(sideAlbedo, bevelColor.rgb, bevelColor.a * 0.85);
+    }
+    float depthAO = mix(0.92, 0.24, frac);
+    return shadeSurface(sideAlbedo * depthAO, sideWorldN, viewDir, specAmt * 0.85, shinPow * 0.75, envAmt * 0.75);
+}
+
 void main() {
-    fragColor = texture(inputImg, acScreenNorm);
+    float pxScale = min(acResolution.x, acResolution.y) / 1080.0;
+    vec2 px = acTexelSize;
+
+    if (acPass == 0) {
+        float a0 = texture(inputImg, acScreenNorm).a;
+        float expPx = expand * pxScale;
+        float bevelPx = clamp(max(bevelSize, 0.14) * 20.0 * pxScale, 3.0, 44.0);
+        float minEdge = 1.0;
+        vec2 grad = vec2(0.0);
+        float maxNeighborA = a0;
+        float minNeighborA = a0;
+
+        for (int dir = 0; dir < 8; dir++) {
+            float ang = float(dir) * (2.0 * PI / 8.0);
+            vec2 d = vec2(cos(ang), sin(ang));
+            for (int r = 1; r <= 4; r++) {
+                float frac = float(r) / 4.0;
+                vec2 off = d * (frac * bevelPx) * px;
+                float a = texture(inputImg, clamp(acScreenNorm + off, vec2(0.0), vec2(1.0))).a;
+                grad += d * (a - a0) / max(frac, 0.20);
+                if (a < 0.45 && a0 >= 0.45) {
+                    minEdge = min(minEdge, frac);
+                }
+                if (abs(expPx) > 0.25 && frac * bevelPx <= abs(expPx) + bevelPx * 0.3) {
+                    maxNeighborA = max(maxNeighborA, a);
+                    minNeighborA = min(minNeighborA, a);
+                }
+            }
+        }
+
+        float effA = a0;
+        if (expPx > 0.25) effA = mix(a0, maxNeighborA, clamp(expPx / 8.0, 0.0, 1.0));
+        else if (expPx < -0.25) effA = mix(a0, minNeighborA, clamp(-expPx / 8.0, 0.0, 1.0));
+
+        float gradLen = length(grad);
+        vec2 n2 = gradLen > 1e-4 ? (-grad / gradLen) : vec2(0.0);
+        fragColor = vec4(effA, effA >= 0.40 ? minEdge : 0.0, n2.x * 0.5 + 0.5, n2.y * 0.5 + 0.5);
+        return;
+    }
+
+    // Pass 1: 3D bevel + perspective extrusion + Multi-Object + Animation Engine + PBR IBL
+    vec2 center = acPontoNoBuffer(vec2(0.5, 0.5));
+    vec2 posShift = vec2(worldPosX, -worldPosY) * px;
+    float scale = max((groupSize / 10.0) * worldScale * exp(-worldPosZ * 0.0005), 0.05);
+    float aspect = acResolution.x / max(acResolution.y, 1.0);
+
+    vec2 pScreen = (acScreenNorm - (center + posShift)) / scale;
+    pScreen.x *= aspect;
+    pScreen = applyDeform(pScreen);
+
+    float focal = 2.2;
+    float extrudePx = clamp(extrude * 28.0 * pxScale, 0.0, 160.0);
+    float extrudeZ = extrudePx * max(px.x * aspect, px.y) * 2.6;
+    float rawBevelAmt = clamp(bevelDepth * 0.72, -2.0, 2.0);
+    float bevelAmt = (abs(rawBevelAmt) < 0.28 && bevelSize > 0.05)
+        ? (rawBevelAmt >= 0.0 ? 0.28 : -0.28)
+        : rawBevelAmt;
+    float specAmt = specular > 2.0 ? clamp(specular / 100.0, 0.0, 2.0) : clamp(specular, 0.0, 2.0);
+    float shinPow = shininess > 2.0 ? clamp(shininess, 2.0, 128.0) : mix(20.0, 110.0, clamp(shininess, 0.0, 1.0));
+    float envAmt = clamp(max(specAmt, 0.65) * 1.15, 0.0, 2.0);
+    mat3 worldR = rotZ(radians(worldRotZ)) * rotY(radians(worldRotY)) * rotX(radians(worldRotX));
+    float lodScale = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+
+    bool hasMultiTransform = moEnable && (
+        abs(moSize - 1.0) > 1e-3 || moSizeRandom > 1e-3 ||
+        abs(moRotX) + abs(moRotY) + abs(moRotZ) + abs(moRotRandom) > 0.05 ||
+        abs(moDisplace) > 1e-3 || moDisplaceRandom > 1e-3 ||
+        moScatter > 1e-3 || abs(moNoise) > 1e-3
+    );
+    bool hasAnimEngine = aeEnable && aeAnimation > 0.001;
+
+    vec3 outRgb = vec3(0.0);
+    float outA = 0.0;
+
+    if (!hasMultiTransform && !hasAnimEngine) {
+        mat3 invR = transpose(worldR);
+        vec3 rayO = invR * vec3(0.0, 0.0, -focal);
+        vec3 rayD = normalize(invR * vec3(pScreen, focal));
+        if (abs(rayD.z) < 1e-4) rayD.z = 1e-4 * (rayD.z >= 0.0 ? 1.0 : -1.0);
+        vec3 viewDir = normalize(worldR * (-rayD));
+
+        float tFront = -rayO.z / rayD.z;
+        vec3 hitFront = rayO + rayD * tFront;
+        vec2 uvFront = vec2(hitFront.x / aspect, hitFront.y) + center;
+
+        vec4 frontColor = vec4(0.0);
+        float frontSdfR = 0.0;
+        if (uvFront.x >= 0.0 && uvFront.x <= 1.0 && uvFront.y >= 0.0 && uvFront.y <= 1.0) {
+            vec2 faceRelief = clamp(hitFront.xy * 0.26, vec2(-0.22), vec2(0.22));
+            frontColor = shadeBevelFront(uvFront, faceRelief, worldR, viewDir, bevelAmt,
+                                         specAmt, shinPow, envAmt, frontSdfR);
+        }
+
+        vec4 sideColor = vec4(0.0);
+        if (extrudeZ > 1e-5 && frontColor.a < 0.99) {
+            vec2 autoShift = (abs(worldRotX) + abs(worldRotY) < 0.5)
+                ? vec2(-0.18, -0.45) * (extrudePx * px.y * 0.55)
+                : vec2(0.0);
+            const int STEPS = 28;
+            int activeSteps = lodScale < 0.7 ? 14 : STEPS;
+            float prevR = frontSdfR;
+            float prevFrac = 0.0;
+            vec3 sideRgbAcc = vec3(0.0);
+            float sideAAcc = 0.0;
+            for (int s = 1; s <= STEPS; s++) {
+                if (s > activeSteps) break;
+                float frac = float(s) / float(activeSteps);
+                float zTarget = frac * extrudeZ;
+                float tHit = (zTarget - rayO.z) / rayD.z;
+                vec3 hitP = rayO + rayD * tHit;
+                vec2 uvS = vec2(hitP.x / aspect, hitP.y) + center + autoShift * frac;
+                if (uvS.x < 0.0 || uvS.x > 1.0 || uvS.y < 0.0 || uvS.y > 1.0) {
+                    prevR = 0.0;
+                    prevFrac = frac;
+                    continue;
+                }
+
+                vec4 sdfS = texture(sdfBuf, uvS);
+                if (sdfS.r > 0.22) {
+                    float crossT = clamp((0.40 - prevR) / max(sdfS.r - prevR, 0.05), 0.0, 1.0);
+                    float hitFrac = mix(prevFrac, frac, crossT);
+                    float tHitR = (hitFrac * extrudeZ - rayO.z) / rayD.z;
+                    vec3 hitPR = rayO + rayD * tHitR;
+                    vec2 uvHit = vec2(hitPR.x / aspect, hitPR.y) + center + autoShift * hitFrac;
+                    float hitSdfR = 0.0;
+                    vec3 shadedSide = shadeSideSlice(uvHit, sdfS.ba * 2.0 - 1.0, hitFrac, worldR, viewDir,
+                                                     specAmt, shinPow, envAmt, hitSdfR);
+                    float sliceA = smoothstep(0.08, 0.52, max(hitSdfR, sdfS.r * 0.85));
+                    float w = (1.0 - sideAAcc) * sliceA;
+                    sideRgbAcc += shadedSide * w;
+                    sideAAcc += w;
+                    if (sideAAcc >= 0.96) break;
+                }
+                prevR = sdfS.r;
+                prevFrac = frac;
+            }
+            if (sideAAcc > 1e-4) {
+                sideColor = vec4(sideRgbAcc / sideAAcc, clamp(sideAAcc, 0.0, 1.0));
+            }
+        }
+
+        outRgb = frontColor.rgb * frontColor.a + sideColor.rgb * sideColor.a * (1.0 - frontColor.a);
+        outA = frontColor.a + sideColor.a * (1.0 - frontColor.a);
+        if (outA > 1e-4) outRgb /= max(outA, 1e-4);
+    } else {
+        int count = acGlyphCount > 0 ? min(acGlyphCount, 24) : 4;
+        vec4 fallbackBox = acCaixaDoTexto.z > 0.001 && acCaixaDoTexto.w > 0.001
+            ? vec4(acCaixaDoTexto.x, 1.0 - (acCaixaDoTexto.y + acCaixaDoTexto.w), acCaixaDoTexto.x + acCaixaDoTexto.z, 1.0 - acCaixaDoTexto.y)
+            : vec4(0.15, 0.15, 0.85, 0.85);
+
+        vec2 wordCenterUv = vec2(0.0);
+        vec3 meanHash = vec3(0.0);
+        for (int gi = 0; gi < 24; gi++) {
+            if (gi >= count) break;
+            vec4 b = acGlyphCount > 0 ? acGlyphBoxes[gi] : vec4(
+                mix(fallbackBox.x, fallbackBox.z, float(gi) / 4.0),
+                fallbackBox.y,
+                mix(fallbackBox.x, fallbackBox.z, float(gi + 1) / 4.0),
+                fallbackBox.w
+            );
+            wordCenterUv += 0.5 * (b.xy + b.zw);
+            meanHash += vec3(
+                hash11(float(gi) * 1.37 + aeSeed * 0.013),
+                hash11(float(gi) * 2.71 + aeSeed * 0.029 + 11.7),
+                hash11(float(gi) * 3.93 + aeSeed * 0.041 + 3.1)
+            );
+        }
+        wordCenterUv /= float(max(count, 1));
+        meanHash /= float(max(count, 1));
+        vec3 hashBias = count > 1 ? (meanHash - vec3(0.5)) * 0.85 : vec3(0.0);
+
+        vec2 wordCenterLocal = vec2((wordCenterUv.x - center.x) * aspect, wordCenterUv.y - center.y);
+        vec2 uvPad = max(vec2(abs(expand) * pxScale), vec2(2.0)) * px;
+        vec2 autoShift = (abs(worldRotX) + abs(worldRotY) + abs(moRotX) + abs(moRotY) + abs(moRotRandom) < 0.5)
+            ? vec2(-0.18, -0.45) * (extrudePx * px.y * 0.55)
+            : vec2(0.0);
+
+        float bestT = 1e9;
+        vec4 bestCol = vec4(0.0);
+        vec4 backCol = vec4(0.0);
+
+        for (int gi = 0; gi < 24; gi++) {
+            if (gi >= count) break;
+            vec4 gBox = acGlyphCount > 0 ? acGlyphBoxes[gi] : vec4(
+                mix(fallbackBox.x, fallbackBox.z, float(gi) / 4.0),
+                fallbackBox.y,
+                mix(fallbackBox.x, fallbackBox.z, float(gi + 1) / 4.0),
+                fallbackBox.w
+            );
+            vec2 gUvC = 0.5 * (gBox.xy + gBox.zw);
+            vec2 cLocal = vec2((gUvC.x - center.x) * aspect, gUvC.y - center.y);
+
+            float h1 = hash11(float(gi) * 1.37 + aeSeed * 0.013);
+            float h2 = hash11(float(gi) * 2.71 + aeSeed * 0.029 + 11.7);
+            float h3 = hash11(float(gi) * 3.93 + aeSeed * 0.041 + 3.1);
+            vec3 hOff = vec3(h1, h2, h3) - vec3(0.5) - hashBias;
+
+            float gScale = moEnable ? max(moSize * (1.0 + (h1 - 0.5) * clamp(moSizeRandom / 100.0, 0.0, 1.5)), 0.05) : 1.0;
+            float aeFade = 1.0;
+            if (hasAnimEngine) {
+                float prog = clamp(aeAnimation / 100.0, 0.0, 1.0);
+                float orderVal = float(gi) / float(max(count - 1, 1));
+                if (aeType == 0) orderVal = 0.0;
+                else if (aeType == 2) orderVal = clamp(length(cLocal - wordCenterLocal) * 2.0, 0.0, 1.0);
+                else if (aeType == 3) orderVal = h1;
+                else if (aeType == 4) orderVal = 1.0 - orderVal;
+                if (aeDisconnect) orderVal = clamp(orderVal + (h2 - 0.5) * clamp(aeRandomness / 100.0, 0.0, 1.0), 0.0, 1.0);
+                float win = max(clamp(aeSmoothness / 100.0, 0.02, 1.0), 0.05);
+                float localT = clamp((prog * (1.0 + win) - orderVal) / win, 0.0, 1.0);
+                float eased = easeProgress(localT, aeEase);
+                float groupDelta = float(aeFinishGroup - aeStartGroup);
+                float aeScale = max(mix(1.0, groupDelta == 0.0 ? 1.0 : 0.08, eased), 0.02);
+                gScale *= aeScale;
+                aeFade = mix(1.0, groupDelta == 0.0 ? 1.0 : 0.0, eased);
+            }
+            if (aeFade < 0.01) continue;
+
+            vec2 dispXY = vec2(0.0);
+            float dispZ = 0.0;
+            mat3 moR = mat3(1.0);
+            if (moEnable) {
+                vec2 rel = cLocal - wordCenterLocal;
+                vec2 radDir = length(rel) > 1e-4 ? normalize(rel) : normalize(vec2(cos(h2 * 6.28318), sin(h2 * 6.28318)) + vec2(1e-4));
+                float dispAmt = clamp(moDisplace, -1.0, 2.0);
+                float dispCurve = dispAmt < 0.0 ? -pow(-dispAmt, 1.35) : dispAmt;
+                dispXY = rel * dispCurve * 0.50
+                       + radDir * (dispCurve * 0.020 + (h3 - 0.5) * moDisplaceRandom * 0.004)
+                       + vec2(h1 - 0.5, h2 - 0.5) * (moScatter * 0.0012);
+                if (abs(moNoise) > 0.01) {
+                    float ns = max(moNoiseScale, 0.05);
+                    float ev = radians(moNoiseEvolution);
+                    vec2 nv = vec2(
+                        valueNoise(vec2(float(gi) * ns + ev * 0.25, 1.7)) - 0.5,
+                        valueNoise(vec2(float(gi) * ns - ev * 0.25, 9.3)) - 0.5
+                    );
+                    dispXY += nv * clamp(moNoise * 0.0015, -0.6, 0.6);
+                }
+                dispZ = hOff.y * (abs(dispCurve) * 0.045 + moScatter * 0.0008 + abs(moRotRandom) * 0.00004);
+                vec3 moRad = vec3(radians(moRotX), radians(moRotY), radians(moRotZ))
+                           + hOff * vec3(0.32, 0.28, 0.36) * radians(moRotRandom);
+                moR = eulerMat(moRad, moRotOrder);
+            }
+
+            mat3 R_i = worldR * moR;
+            mat3 invR_i = transpose(R_i);
+            vec3 glyphWorldPos = worldR * vec3(cLocal + dispXY, dispZ);
+            vec3 rayO_i = invR_i * (vec3(0.0, 0.0, -focal) - glyphWorldPos);
+            vec3 rayD_i = normalize(invR_i * vec3(pScreen, focal));
+            if (abs(rayD_i.z) < 1e-4) rayD_i.z = 1e-4 * (rayD_i.z >= 0.0 ? 1.0 : -1.0);
+            vec3 viewDir_i = normalize(R_i * (-rayD_i));
+
+            float tFront_i = -rayO_i.z / rayD_i.z;
+            if (tFront_i <= 0.05) continue;
+
+            vec3 hitFront_i = rayO_i + rayD_i * tFront_i;
+            vec2 hitLocal_i = hitFront_i.xy / max(gScale, 0.02);
+            vec2 uvF = gUvC + vec2(hitLocal_i.x / aspect, hitLocal_i.y);
+
+            vec4 frontColor = vec4(0.0);
+            float frontSdfR = 0.0;
+            if (uvF.x >= gBox.x - uvPad.x && uvF.x <= gBox.z + uvPad.x &&
+                uvF.y >= gBox.y - uvPad.y && uvF.y <= gBox.w + uvPad.y &&
+                uvF.x >= 0.0 && uvF.x <= 1.0 && uvF.y >= 0.0 && uvF.y <= 1.0) {
+                vec2 faceRelief = clamp(hitLocal_i * 1.15, vec2(-0.24), vec2(0.24));
+                frontColor = shadeBevelFront(uvF, faceRelief, R_i, viewDir_i, bevelAmt,
+                                             specAmt, shinPow, envAmt, frontSdfR);
+            }
+
+            vec4 sideColor = vec4(0.0);
+            float tSideHit = 1e9;
+            float sideSlabPad = extrudeZ * 1.4 / max(gScale, 0.02) + 0.02;
+            if (extrudeZ > 1e-5 && frontColor.a < 0.99 &&
+                uvF.x >= gBox.x - sideSlabPad && uvF.x <= gBox.z + sideSlabPad &&
+                uvF.y >= gBox.y - sideSlabPad && uvF.y <= gBox.w + sideSlabPad) {
+                const int GSTEPS = 16;
+                int activeSteps = lodScale < 0.7 ? 9 : GSTEPS;
+                float prevR = frontSdfR;
+                float prevFrac = 0.0;
+                vec3 sideRgbAcc = vec3(0.0);
+                float sideAAcc = 0.0;
+                for (int s = 1; s <= GSTEPS; s++) {
+                    if (s > activeSteps) break;
+                    float frac = float(s) / float(activeSteps);
+                    float zTarget = frac * extrudeZ;
+                    float tHit = (zTarget - rayO_i.z) / rayD_i.z;
+                    if (tHit <= 0.05) {
+                        prevR = 0.0;
+                        prevFrac = frac;
+                        continue;
+                    }
+                    vec3 hitP = rayO_i + rayD_i * tHit;
+                    vec2 hitSideLocal = hitP.xy / max(gScale, 0.02);
+                    vec2 uvS = gUvC + vec2(hitSideLocal.x / aspect, hitSideLocal.y) + autoShift * frac;
+                    if (uvS.x < gBox.x - uvPad.x || uvS.x > gBox.z + uvPad.x ||
+                        uvS.y < gBox.y - uvPad.y || uvS.y > gBox.w + uvPad.y ||
+                        uvS.x < 0.0 || uvS.x > 1.0 || uvS.y < 0.0 || uvS.y > 1.0) {
+                        prevR = 0.0;
+                        prevFrac = frac;
+                        continue;
+                    }
+
+                    vec4 sdfS = texture(sdfBuf, uvS);
+                    if (sdfS.r > 0.22) {
+                        float crossT = clamp((0.40 - prevR) / max(sdfS.r - prevR, 0.05), 0.0, 1.0);
+                        float hitFrac = mix(prevFrac, frac, crossT);
+                        float tHitR = (hitFrac * extrudeZ - rayO_i.z) / rayD_i.z;
+                        vec3 hitPR = rayO_i + rayD_i * tHitR;
+                        vec2 hitSideLocalR = hitPR.xy / max(gScale, 0.02);
+                        vec2 uvHit = gUvC + vec2(hitSideLocalR.x / aspect, hitSideLocalR.y) + autoShift * hitFrac;
+                        uvHit = clamp(uvHit, vec2(gBox.x - uvPad.x, gBox.y - uvPad.y), vec2(gBox.z + uvPad.x, gBox.w + uvPad.y));
+                        float hitSdfR = 0.0;
+                        vec3 shadedSide = shadeSideSlice(uvHit, sdfS.ba * 2.0 - 1.0, hitFrac, R_i, viewDir_i,
+                                                         specAmt, shinPow, envAmt, hitSdfR);
+                        float sliceA = smoothstep(0.08, 0.52, max(hitSdfR, sdfS.r * 0.85));
+                        if (tSideHit > 1e8) tSideHit = max(tHitR, tHit);
+                        float w = (1.0 - sideAAcc) * sliceA;
+                        sideRgbAcc += shadedSide * w;
+                        sideAAcc += w;
+                        if (sideAAcc >= 0.96) break;
+                    }
+                    prevR = sdfS.r;
+                    prevFrac = frac;
+                }
+                if (sideAAcc > 1e-4) {
+                    sideColor = vec4(sideRgbAcc / sideAAcc, clamp(sideAAcc, 0.0, 1.0));
+                }
+            }
+
+            vec3 gRgb = frontColor.rgb * frontColor.a + sideColor.rgb * sideColor.a * (1.0 - frontColor.a);
+            float gA = (frontColor.a + sideColor.a * (1.0 - frontColor.a)) * aeFade;
+            if (gA > 0.01) {
+                float rawGA = frontColor.a + sideColor.a * (1.0 - frontColor.a);
+                gRgb /= max(rawGA, 1e-4);
+                float tHit_i = frontColor.a > 0.01 ? tFront_i : tSideHit;
+                vec4 gCol = vec4(gRgb, gA);
+                if (tHit_i < bestT) {
+                    if (bestCol.a > 0.01) backCol = bestCol;
+                    bestT = tHit_i;
+                    bestCol = gCol;
+                } else if (backCol.a < 0.01) {
+                    backCol = gCol;
+                }
+            }
+        }
+
+        outRgb = bestCol.rgb * bestCol.a + backCol.rgb * backCol.a * (1.0 - bestCol.a);
+        outA = bestCol.a + backCol.a * (1.0 - bestCol.a);
+        if (outA > 1e-4) outRgb /= max(outA, 1e-4);
+    }
+
+    float invG = 2.2 / max(gamma, 0.1);
+    vec3 clampedOut = clamp(outRgb, 0.0, 1.0);
+    outRgb = mix(vec3(0.0), pow(max(clampedOut, vec3(1e-6)), vec3(invG)), greaterThan(clampedOut, vec3(0.0)));
+    fragColor = vec4(outRgb, clamp(outA, 0.0, 1.0));
 }
     ]]></shader>
 </effect>
