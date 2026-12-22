@@ -11851,12 +11851,20 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         if (def.stage == "element3d") {
             if (TexBuffer* dst = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8)) {
                 uint32_t envLayerTex = 0;
-                if (auto itEnv = item.layerTextures.find("ambiente"); itEnv != item.layerTextures.end() && itEnv->second) {
-                    GrBackendTexture envBackendTex;
-                    GrGLTextureInfo envGlInfo;
-                    if (SkImages::GetBackendTextureFromImage(itEnv->second, &envBackendTex, false) &&
-                        GrBackendTextures::GetGLTextureInfo(envBackendTex, &envGlInfo)) {
-                        envLayerTex = static_cast<uint32_t>(envGlInfo.fID);
+                const Property* envProp = layerEffect.prop("ambiente");
+                const bool hasExplicitEnvLayer = (envProp != nullptr && !envProp->text.empty());
+                if (hasExplicitEnvLayer) {
+                    if (auto itEnv = item.layerTextures.find("ambiente");
+                        itEnv != item.layerTextures.end() && itEnv->second &&
+                        itEnv->second->width() > 1 && itEnv->second->height() > 1) {
+                        GrBackendTexture envBackendTex;
+                        GrGLTextureInfo envGlInfo{};
+                        if (SkImages::GetBackendTextureFromImage(itEnv->second, &envBackendTex, false) &&
+                            GrBackendTextures::GetGLTextureInfo(envBackendTex, &envGlInfo) &&
+                            envGlInfo.fID != 0 &&
+                            static_cast<uint32_t>(envGlInfo.fID) != chainInBuf->tex) {
+                            envLayerTex = static_cast<uint32_t>(envGlInfo.fID);
+                        }
                     }
                 }
                 if (RunElement3dEffect(grContext, def, layerEffect, frame, chainInBuf->tex, dst->fbo, baseW, baseH, envLayerTex)) {
