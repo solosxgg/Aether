@@ -632,7 +632,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 gesture = HIDDEN
                                 held = Offset.Zero
                                 val totalDrag = position - down.position
-                                if (downMoveAxis != null && downMoveLayout != null) {
+                                if (downMoveAxis != null) {
                                     val updated = startScene.applyGizmoMove(startLayer, startSampleMs, downMoveAxis, totalDrag, downMoveLayout, currentScale)
                                     gizmoHud = GizmoHudState(downMoveAxis, formatGizmoHud(downMoveAxis, Gizmo3dMode.Move, updated))
                                     state.editSelected(key = GIZMO_3D_KEY) { updated }
@@ -751,7 +751,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         CropAutoView(state, quad.takeUnless { state.playing }, size, with(LocalDensity.current) { reserveEnd.toPx() }, touching)
         state.layerPoints?.let { points -> (world ?: FlatPlane.takeIf { points.scene })?.takeUnless { state.playing }?.let { LayerPointsOverlay(points, it, scale, Offset(dx, dy)) } }
         if (state.drawing == null && !editingText) ColliderOverlay(state, scale, Offset(dx, dy))
-        if (showGizmo && gizmoLayer != null) {
+        if (showGizmo) {
             Gizmo3dCanvas(
                 scene = scene,
                 layer = gizmoLayer,
