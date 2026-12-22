@@ -1967,6 +1967,45 @@ inline float HashObj(int idx, int salt) {
     return static_cast<float>(x & 0x00ffffffu) / static_cast<float>(0x00ffffffu);
 }
 
+inline float HashObj(int idx, int salt, int axis) {
+    return HashObj(idx * 3 + axis, salt);
+}
+
+inline float Hash3D(int ix, int iy, int iz, int seed) {
+    uint32_t h = static_cast<uint32_t>(ix * 374761393 + iy * 668265263 + iz * 2147483647 + seed * 1597334677);
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    h ^= (h >> 16u);
+    return static_cast<float>(h & 0x00ffffffu) / static_cast<float>(0x00ffffffu) * 2.0f - 1.0f;
+}
+
+inline float ValueNoise3D(float x, float y, float z, int seed) {
+    const int ix = static_cast<int>(std::floor(x));
+    const int iy = static_cast<int>(std::floor(y));
+    const int iz = static_cast<int>(std::floor(z));
+    const float fx = x - static_cast<float>(ix);
+    const float fy = y - static_cast<float>(iy);
+    const float fz = z - static_cast<float>(iz);
+    const float ux = fx * fx * (3.0f - 2.0f * fx);
+    const float uy = fy * fy * (3.0f - 2.0f * fy);
+    const float uz = fz * fz * (3.0f - 2.0f * fz);
+    auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
+    const float c000 = Hash3D(ix, iy, iz, seed);
+    const float c100 = Hash3D(ix + 1, iy, iz, seed);
+    const float c010 = Hash3D(ix, iy + 1, iz, seed);
+    const float c110 = Hash3D(ix + 1, iy + 1, iz, seed);
+    const float c001 = Hash3D(ix, iy, iz + 1, seed);
+    const float c101 = Hash3D(ix + 1, iy, iz + 1, seed);
+    const float c011 = Hash3D(ix, iy + 1, iz + 1, seed);
+    const float c111 = Hash3D(ix + 1, iy + 1, iz + 1, seed);
+    const float x00 = lerp(c000, c100, ux);
+    const float x10 = lerp(c010, c110, ux);
+    const float x01 = lerp(c001, c101, ux);
+    const float x11 = lerp(c011, c111, ux);
+    const float y0 = lerp(x00, x10, uy);
+    const float y1 = lerp(x01, x11, uy);
+    return lerp(y0, y1, uz);
+}
+
 struct MultiObjParams {
     bool enabled = false;
     float size = 1.0f;
@@ -1986,6 +2025,8 @@ struct MultiObjParams {
 
 struct AnimEngineParams {
     bool enabled = false;
+    int startGroup = 0;
+    int finishGroup = 1;
     float animationPct = 0.0f;
     int type = 1; // 0=Uniform, 1=Directional, 2=Radial, 3=Random, 4=Shape Order
     float smoothness = 50.0f;
@@ -2026,7 +2067,8 @@ inline Mat4 ComputeSubObjectTransform(
     int totalObjects,
     const MultiObjParams& mo,
     const AnimEngineParams& ae,
-    float& outAlphaScale) {
+    float& outAlphaScale,
+    Vec3 groupCenter = {0.0f, 0.0f, 0.0f}) {
     outAlphaScale = 1.0f;
     Mat4 m = Mat4Identity();
 
@@ -2060,15 +2102,21 @@ inline Mat4 ComputeSubObjectTransform(
         const float s = std::max(0.01f, mo.size * (1.0f + rSize));
         sx = s; sy = s; sz = s;
 
-        const float rRot = rRotActive ? ((HashObj(i, 23) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
-        rx = (mo.rotXDeg + rRot * 0.5f) * kDegToRad;
-        ry = (mo.rotYDeg + rRot) * kDegToRad;
-        rz = (mo.rotZDeg + rRot * 0.25f) * kDegToRad;
+        const int rotSeed = static_cast<int>(ae.seed) + 23;
+        const float rRotX = rRotActive ? ((HashObj(i, rotSeed, 0) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
+        const float rRotY = rRotActive ? ((HashObj(i, rotSeed, 1) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
+        const float rRotZ = rRotActive ? ((HashObj(i, rotSeed, 2) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
+        rx = (mo.rotXDeg + rRotX) * kDegToRad;
+        ry = (mo.rotYDeg + rRotY) * kDegToRad;
+        rz = (mo.rotZDeg + rRotZ) * kDegToRad;
 
-        const float dispNoise = (HashObj(i, 37) * 2.0f - 1.0f) * (mo.displaceRandom * 0.01f);
-        const float dispAmt = (mo.displace * (1.0f + dispNoise) + dispNoise * 5.0f) * 0.02f;
-        tx += obj.center.x * dispAmt;
-        ty += obj.center.y * dispAmt;
+        const float dispRand = (std::fabs(mo.displaceRandom) > 1e-4f)
+            ? (HashObj(i, 37) * 2.0f - 1.0f) * (mo.displaceRandom * 0.01f)
+            : 0.0f;
+        const float dispAmt = (mo.displace * (1.0f + dispRand) + dispRand * 0.5f) * 0.02f;
+        tx += (obj.center.x - groupCenter.x) * dispAmt;
+        ty += (obj.center.y - groupCenter.y) * dispAmt;
+        tz += (obj.center.z - groupCenter.z) * dispAmt;
 
         if (std::fabs(mo.scatter) > 1e-4f) {
             const float sc = mo.scatter * 0.002f;
@@ -2080,21 +2128,34 @@ inline Mat4 ComputeSubObjectTransform(
             const float ev = mo.noiseEvolutionDeg * kDegToRad;
             const float ns = std::max(0.05f, mo.noiseScale);
             const float na = mo.noise * 0.002f;
-            tx += std::sin(obj.center.x * ns * 2.1f + obj.center.y * ns * 0.9f + ev) * na;
-            ty += std::cos(obj.center.x * ns * 1.7f - obj.center.y * ns * 1.1f + ev * 1.1f) * na;
-            tz += std::sin(obj.center.x * ns * 1.3f + obj.center.y * ns * 1.5f - ev * 0.8f) * na;
+            const float nx = obj.center.x * ns + ev * 0.5f;
+            const float ny = obj.center.y * ns - ev * 0.35f;
+            const float nz = obj.center.z * ns + ev * 0.25f;
+            const int nSeed = static_cast<int>(ae.seed);
+            tx += ValueNoise3D(nx, ny, nz, nSeed + 101) * na;
+            ty += ValueNoise3D(nx + 17.3f, ny + 31.7f, nz + 7.1f, nSeed + 211) * na;
+            tz += ValueNoise3D(nx + 43.1f, ny + 11.9f, nz + 29.3f, nSeed + 307) * na;
         }
     }
 
-    if (aeActive) {
+    if (aeActive && ae.startGroup != ae.finishGroup) {
         const float anim = ClampF(ae.animationPct * 0.01f, 0.0f, 1.0f);
         float order = 0.0f;
         if (ae.disconnect && totalObjects > 1) {
-            if (ae.type == 1) order = normIdx;
-            else if (ae.type == 2) order = std::fabs(normIdx - 0.5f) * 2.0f;
-            else if (ae.type == 3) order = HashObj(i, static_cast<int>(ae.seed));
-            else if (ae.type == 4) order = 1.0f - normIdx;
-            else order = 0.0f;
+            const float dx = obj.center.x - groupCenter.x;
+            const float dy = obj.center.y - groupCenter.y;
+            const float dz = obj.center.z - groupCenter.z;
+            if (ae.type == 1) {
+                order = ClampF((dx + dy * 0.25f) * 0.5f + 0.5f, 0.0f, 1.0f);
+            } else if (ae.type == 2) {
+                order = ClampF(std::sqrt(dx * dx + dy * dy + dz * dz) * 1.25f, 0.0f, 1.0f);
+            } else if (ae.type == 3) {
+                order = HashObj(i, static_cast<int>(ae.seed));
+            } else if (ae.type == 4) {
+                order = normIdx;
+            } else {
+                order = 0.0f;
+            }
         }
         const float jitter = (HashObj(i, static_cast<int>(ae.seed) + 7) - 0.5f) * (ae.randomness * 0.01f);
         order = ClampF(order + jitter, 0.0f, 1.0f);

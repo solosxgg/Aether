@@ -12349,7 +12349,7 @@ TexBuffer* RunNovaElement3d(
                 const GLint loc = glGetUniformLocation(prog, name);
                 if (loc >= 0) glUniformMatrix4fv(loc, 1, GL_FALSE, mat.m);
             };
-            SetUniform3f(e.pDeform, "twistPhase", dp.twistXDeg * 0.01f, dp.twistYDeg * 0.01f, dp.twistZDeg * 0.01f);
+            SetUniform3f(e.pDeform, "twistPhase", dp.twistXDeg * nova_fx::element3d::kDegToRad, dp.twistYDeg * nova_fx::element3d::kDegToRad, dp.twistZDeg * nova_fx::element3d::kDegToRad);
             SetUniform3f(e.pDeform, "twistRotate", 0.0f, 0.0f, 0.0f);
             setM4(e.pDeform, "twistOrientation", id);
             setM4(e.pDeform, "twistOrientationInv", id);
@@ -12493,6 +12493,8 @@ TexBuffer* RunNovaElement3d(
 
     nova_fx::element3d::AnimEngineParams ae;
     ae.enabled = evalNow("aeEnable", 0, 0.0f) >= 0.5f;
+    ae.startGroup = static_cast<int>(std::lround(evalNow("aeStartGroup", 0, 0.0f)));
+    ae.finishGroup = static_cast<int>(std::lround(evalNow("aeFinishGroup", 0, 1.0f)));
     ae.animationPct = evalNow("aeAnimation", 0, 0.0f);
     ae.type = static_cast<int>(std::lround(evalNow("aeType", 0, 1.0f)));
     ae.smoothness = evalNow("aeSmoothness", 0, 50.0f);
