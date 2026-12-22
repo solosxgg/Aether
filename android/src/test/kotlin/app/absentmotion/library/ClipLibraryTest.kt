@@ -1,7 +1,9 @@
 package app.absentmotion.library
 
+import app.absentmotion.model.FlowMotionBlur
 import app.absentmotion.model.Scene
 import app.absentmotion.model.effects
+import app.absentmotion.model.flowMotionBlur
 import app.absentmotion.model.layerIdSet
 import app.absentmotion.model.posZ
 import app.absentmotion.model.remapped
@@ -42,7 +44,7 @@ class ClipLibraryTest {
         """
         <scene title="Test" width="1080" height="1920" fps="60" totalTime="5000">
           <media uri="$videoUri" filename="anime_clip.mp4" title="Anime" type="video/mp4" width="1080" height="1920" duration="5000000" fps="60.0"/>
-          <shape id="10" label="Gojo Twixtor" startTime="1200" endTime="3200" fillType="media" fillVideo="$videoUri" mediaFillMode="fill" inTime="500" outTime="2500" threeD="true" timeInterp="optical_flow" crop="0.1,0.1,0.9,0.9" s=".rect">
+          <shape id="10" label="Gojo Twixtor" startTime="1200" endTime="3200" fillType="media" fillVideo="$videoUri" mediaFillMode="fill" inTime="500" outTime="2500" threeD="true" timeInterp="optical_flow" flowMotionBlur="high" crop="0.1,0.1,0.9,0.9" s=".rect">
             <transform>
               <location value="540,960,-120">
                 <kf t="0" v="540,960,-120" e="cubicBezier 0.42 0.0 0.58 1.0"/>
@@ -172,6 +174,7 @@ class ClipLibraryTest {
         assertEquals(12f, firstClip.layer.tilt.first, 1e-3f)
         assertEquals(-8f, firstClip.layer.tilt.second, 1e-3f)
         assertEquals(TimeInterpolation.OpticalFlow, firstClip.layer.timeInterpolation)
+        assertEquals(FlowMotionBlur.High, firstClip.layer.flowMotionBlur)
         assertTrue(firstClip.layer.node.child("speedMap") != null)
         assertTrue(firstClip.layer.effects.any { it["id"] == "app.absentmotion.twixtor.flow" })
         assertEquals("0.1,0.1,0.9,0.9", firstClip.layer.node["crop"])

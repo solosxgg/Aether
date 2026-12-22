@@ -39,8 +39,11 @@ fun flatCurve(speed: Float, count: Int = 5): List<CurvePoint> = List(count) { i 
 
 val SpeedRamp.curve: List<CurvePoint> get() = points.mapIndexed { i, (u, speed) -> CurvePoint(u, speed, RAMP_EASE.takeIf { i > 0 }) }
 
+fun curvesMatch(a: List<CurvePoint>, b: List<CurvePoint>): Boolean =
+    a.size == b.size && a.zip(b).all { (p, q) -> abs(p.u - q.u) < MATCH && abs(p.speed - q.speed) < MATCH && p.ease == q.ease }
+
 fun List<CurvePoint>.ramp(): SpeedRamp? = SpeedRamp.entries.firstOrNull { ramp ->
-    ramp.points.size == size && ramp.curve.zip(this).all { (a, b) -> abs(a.u - b.u) < MATCH && abs(a.speed - b.speed) < MATCH && a.ease == b.ease }
+    curvesMatch(ramp.curve, this)
 }
 
 fun List<CurvePoint>.speedAt(u: Float): Float {

@@ -596,7 +596,8 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             val cells = preparedCells(layer, smoothing, frame.pair)
             val key = Triple(frame, smoothing, cells != null)
             if (publishedMix == key) return true
-            if (frame.pair.a == frame.pair.b || frame.pair.t <= 0f) return false
+            if (frame.pair.a == frame.pair.b) return false
+            if (frame.blur <= 0f && frame.pair.t <= 0f) return false
             val wanted = setOf(frame.pair.a, frame.pair.b)
             for (pts in wanted) {
                 if (pts in held) continue
@@ -609,7 +610,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             }
             val method = if (smoothing.method == FrameInterpolation.Ai) FrameInterpolation.Flow else smoothing.method
             if (!engine.interpolateVideo(uri, id, longArrayOf(frame.pair.a, frame.pair.a, frame.pair.b, frame.pair.b), frame.pair.t,
-                    method.ordinal, false, 0f, smoothing.flowParams(DebugFrameInterpolation.params()), null, cells)) {
+                    method.ordinal, false, frame.blur, smoothing.flowParams(DebugFrameInterpolation.params()), null, cells)) {
                 held.clear()
                 return false
             }

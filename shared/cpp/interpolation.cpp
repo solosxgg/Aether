@@ -229,24 +229,48 @@ uniform float4 w;
 half4 main(float2 q) { return p.eval(q) * half(w.x) + a.eval(q) * half(w.y) + b.eval(q) * half(w.z) + n.eval(q) * half(w.w); }
 )";
 
-const char* const kMotionBlur = R"(
+std::string MotionBlurSource(int taps) {
+    return std::string(R"(
 uniform shader image;
 uniform shader flow;
 uniform float t;
 uniform float k;
 uniform float d;
 uniform float2 size;
+uniform float2 flowSize;
 half4 main(float2 p) {
-    float4 f = float4(flow.eval(p / d));
-    float2 v = mix(f.rg, -f.ba, t) * d * k;
-    float4 sum = float4(0);
-    for (int i = 0; i < 16; i++) {
-        float s = (float(i) + 0.5) / 16.0 - 0.5;
-        sum += float4(image.eval(clamp(p + v * s, float2(0.5), size - float2(0.5))));
+    float2 c = clamp(p, float2(0.5), max(size - float2(0.5), float2(0.5)));
+    float2 fc = clamp(c / max(d, 1.0), float2(0.5), max(flowSize - float2(0.5), float2(0.5)));
+    float4 f = float4(flow.eval(fc));
+    float2 v = mix(f.rg, -f.ba, clamp(t, 0.0, 1.0)) * d * k;
+    float len = length(v);
+    if (!(len >= 0.5)) {
+        float4 base = float4(image.eval(c));
+        float ba = clamp(base.a, 0.0, 1.0);
+        return half4(half3(clamp(base.rgb, float3(0.0), float3(ba))), half(ba));
     }
-    return half4(sum / 16.0);
+    float maxSpan = max(min(size.x, size.y) * 0.25, 16.0);
+    if (len > maxSpan) {
+        v *= maxSpan / len;
+    }
+    float4 sum = float4(0);
+    float wsum = 0.0;
+    const int TAPS = )") + std::to_string(taps) + R"(;
+    for (int i = 0; i < TAPS; i++) {
+        float u = (float(i) / float(TAPS - 1)) * 2.0 - 1.0;
+        float w = exp(-2.2 * u * u);
+        float2 q = clamp(c + v * (0.5 * u), float2(0.5), max(size - float2(0.5), float2(0.5)));
+        float4 s = float4(image.eval(q));
+        float sa = clamp(s.a, 0.0, 1.0);
+        sum += float4(clamp(s.rgb, float3(0.0), float3(sa)), sa) * w;
+        wsum += w;
+    }
+    float4 outColor = sum / max(wsum, 1e-5);
+    float alpha = clamp(outColor.a, 0.0, 1.0);
+    return half4(half3(clamp(outColor.rgb, float3(0.0), float3(alpha))), half(alpha));
 }
 )";
+}
 
 const char* const kMoshMotion = R"(
 uniform shader flow;
@@ -628,18 +652,160 @@ sk_sp<SkImage> FlowFromCells(const GpuContext& context, const int16_t* values, i
     return flow;
 }
 
+int MotionBlurTapCount(float length) {
+    if (!std::isfinite(length) || length <= 0.0f) return 0;
+    if (length <= 0.35f) return 7;
+    if (length <= 0.70f) return 11;
+    return 15;
+}
+
+float MotionBlurMaxSpan(int width, int height) {
+    return std::max(std::min((float)std::max(width, 1), (float)std::max(height, 1)) * 0.25f, 16.0f);
+}
+
+float MotionBlurTapWeight(int index, int taps) {
+    if (taps <= 1) return 1.0f;
+    const float u = (2.0f * (float)index / (float)(taps - 1)) - 1.0f;
+    return std::exp(-2.2f * u * u);
+}
+
+void ClampMotionBlurVector(float vx, float vy, int width, int height, float* outX, float* outY) {
+    if (!outX || !outY) return;
+    if (!std::isfinite(vx) || !std::isfinite(vy)) {
+        *outX = 0.0f;
+        *outY = 0.0f;
+        return;
+    }
+    const float len = std::hypot(vx, vy);
+    if (!(len >= 0.5f)) {
+        *outX = 0.0f;
+        *outY = 0.0f;
+        return;
+    }
+    const float maxSpan = MotionBlurMaxSpan(width, height);
+    const float scale = len > maxSpan ? (maxSpan / len) : 1.0f;
+    *outX = vx * scale;
+    *outY = vy * scale;
+}
+
+namespace {
+
+void SampleBilinearRgba(const uint8_t* src, int width, int height, size_t rowBytes, float px, float py, bool premul, float out[4]) {
+    const float cx = std::clamp(px, 0.5f, std::max((float)width - 0.5f, 0.5f)) - 0.5f;
+    const float cy = std::clamp(py, 0.5f, std::max((float)height - 0.5f, 0.5f)) - 0.5f;
+    const int x0 = std::clamp((int)std::floor(cx), 0, width - 1);
+    const int y0 = std::clamp((int)std::floor(cy), 0, height - 1);
+    const int x1 = std::min(x0 + 1, width - 1);
+    const int y1 = std::min(y0 + 1, height - 1);
+    const float fx = cx - (float)x0;
+    const float fy = cy - (float)y0;
+    const float wx[4] = {(1.0f - fx) * (1.0f - fy), fx * (1.0f - fy), (1.0f - fx) * fy, fx * fy};
+    const uint8_t* p[4] = {
+        src + (size_t)y0 * rowBytes + (size_t)x0 * 4,
+        src + (size_t)y0 * rowBytes + (size_t)x1 * 4,
+        src + (size_t)y1 * rowBytes + (size_t)x0 * 4,
+        src + (size_t)y1 * rowBytes + (size_t)x1 * 4,
+    };
+    out[0] = out[1] = out[2] = out[3] = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        const float a = std::clamp(p[i][3] / 255.0f, 0.0f, 1.0f);
+        const float rgbScale = premul ? (1.0f / 255.0f) : (a / 255.0f);
+        out[0] += std::min((float)p[i][0] * rgbScale, a) * wx[i];
+        out[1] += std::min((float)p[i][1] * rgbScale, a) * wx[i];
+        out[2] += std::min((float)p[i][2] * rgbScale, a) * wx[i];
+        out[3] += a * wx[i];
+    }
+}
+
+void SampleBilinearFlow(const float* flow, int width, int height, float px, float py, float out[4]) {
+    const float cx = std::clamp(px, 0.5f, std::max((float)width - 0.5f, 0.5f)) - 0.5f;
+    const float cy = std::clamp(py, 0.5f, std::max((float)height - 0.5f, 0.5f)) - 0.5f;
+    const int x0 = std::clamp((int)std::floor(cx), 0, width - 1);
+    const int y0 = std::clamp((int)std::floor(cy), 0, height - 1);
+    const int x1 = std::min(x0 + 1, width - 1);
+    const int y1 = std::min(y0 + 1, height - 1);
+    const float fx = cx - (float)x0;
+    const float fy = cy - (float)y0;
+    const float wx[4] = {(1.0f - fx) * (1.0f - fy), fx * (1.0f - fy), (1.0f - fx) * fy, fx * fy};
+    const int idx[4] = {(y0 * width + x0) * 4, (y0 * width + x1) * 4, (y1 * width + x0) * 4, (y1 * width + x1) * 4};
+    out[0] = out[1] = out[2] = out[3] = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        for (int c = 0; c < 4; c++) out[c] += flow[idx[i] + c] * wx[i];
+    }
+}
+
+}
+
+void MotionBlurRgbaCpu(const uint8_t* src, uint8_t* dst, int width, int height, size_t rowBytes,
+                       const float* flowRgba, int flowWidth, int flowHeight, float t, float length, int divisor, bool premul) {
+    if (!src || !dst || width <= 0 || height <= 0 || rowBytes < (size_t)width * 4) return;
+    const int taps = MotionBlurTapCount(length);
+    if (taps == 0 || !flowRgba || flowWidth <= 0 || flowHeight <= 0) {
+        for (int y = 0; y < height; y++) std::memcpy(dst + (size_t)y * rowBytes, src + (size_t)y * rowBytes, (size_t)width * 4);
+        return;
+    }
+    const float tc = std::clamp(t, 0.0f, 1.0f);
+    const float d = (float)std::max(divisor, 1);
+    for (int y = 0; y < height; y++) {
+        const float py = (float)y + 0.5f;
+        uint8_t* rowDst = dst + (size_t)y * rowBytes;
+        const uint8_t* rowSrc = src + (size_t)y * rowBytes;
+        for (int x = 0; x < width; x++) {
+            const float px = (float)x + 0.5f;
+            float f[4];
+            SampleBilinearFlow(flowRgba, flowWidth, flowHeight, px / d, py / d, f);
+            const float rawVx = (f[0] + (-f[2] - f[0]) * tc) * d * length;
+            const float rawVy = (f[1] + (-f[3] - f[1]) * tc) * d * length;
+            float vx = 0.0f, vy = 0.0f;
+            ClampMotionBlurVector(rawVx, rawVy, width, height, &vx, &vy);
+            if (vx == 0.0f && vy == 0.0f) {
+                std::memcpy(rowDst + (size_t)x * 4, rowSrc + (size_t)x * 4, 4);
+                continue;
+            }
+            float sum[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            float wsum = 0.0f;
+            for (int i = 0; i < taps; i++) {
+                const float u = (2.0f * (float)i / (float)(taps - 1)) - 1.0f;
+                const float w = MotionBlurTapWeight(i, taps);
+                float sample[4];
+                SampleBilinearRgba(src, width, height, rowBytes, px + vx * (0.5f * u), py + vy * (0.5f * u), premul, sample);
+                for (int c = 0; c < 4; c++) sum[c] += sample[c] * w;
+                wsum += w;
+            }
+            const float inv = 1.0f / std::max(wsum, 1e-5f);
+            const float a = std::clamp(sum[3] * inv, 0.0f, 1.0f);
+            uint8_t* outPx = rowDst + (size_t)x * 4;
+            for (int c = 0; c < 3; c++) {
+                const float premulC = std::clamp(sum[c] * inv, 0.0f, a);
+                const float finalC = premul ? premulC : (a > 1e-5f ? std::clamp(premulC / a, 0.0f, 1.0f) : 0.0f);
+                outPx[c] = (uint8_t)std::lround(finalC * 255.0f);
+            }
+            outPx[3] = (uint8_t)std::lround(a * 255.0f);
+        }
+    }
+}
+
 sk_sp<SkImage> MotionBlur(const GpuContext& context, const sk_sp<SkImage>& image,
                           const sk_sp<SkImage>& flow, float t, float length, int divisor) {
-    static const sk_sp<SkRuntimeEffect> blur = Compile(kMotionBlur);
-    if (!blur || !image || !flow) return nullptr;
+    if (!image) return nullptr;
+    const int taps = MotionBlurTapCount(length);
+    if (taps == 0 || !flow) return image;
+    static const sk_sp<SkRuntimeEffect> blur[3] = {
+        Compile(MotionBlurSource(7)),
+        Compile(MotionBlurSource(11)),
+        Compile(MotionBlurSource(15)),
+    };
+    const sk_sp<SkRuntimeEffect>& effect = taps <= 7 ? blur[0] : taps <= 11 ? blur[1] : blur[2];
+    if (!effect) return image;
     Gpu gpu(context);
-    SkRuntimeShaderBuilder builder(blur);
+    SkRuntimeShaderBuilder builder(effect);
     builder.child("image") = Sample(image);
     builder.child("flow") = Sample(flow);
-    builder.uniform("t") = t;
+    builder.uniform("t") = std::clamp(t, 0.0f, 1.0f);
     builder.uniform("k") = length;
     builder.uniform("d") = (float)std::max(divisor, 1);
     builder.uniform("size") = SkV2{(float)image->width(), (float)image->height()};
+    builder.uniform("flowSize") = SkV2{(float)flow->width(), (float)flow->height()};
     sk_sp<SkImage> out = gpu.draw(gpu.picture(image->width(), image->height()), builder);
     if (!gpu.submit() || !out) {
         LOGE("motion blur failed");

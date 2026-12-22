@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+
 #include "engine.h"
 #include "include/core/SkImage.h"
 
@@ -45,5 +48,12 @@ sk_sp<SkImage> SynthesizeFrame(const GpuContext& context, const sk_sp<SkImage>& 
 
 sk_sp<SkImage> MotionBlur(const GpuContext& context, const sk_sp<SkImage>& image,
                           const sk_sp<SkImage>& flow, float t, float length, int divisor);
+
+int MotionBlurTapCount(float length);
+float MotionBlurMaxSpan(int width, int height);
+float MotionBlurTapWeight(int index, int taps);
+void ClampMotionBlurVector(float vx, float vy, int width, int height, float* outX, float* outY);
+void MotionBlurRgbaCpu(const uint8_t* src, uint8_t* dst, int width, int height, size_t rowBytes,
+                       const float* flowRgba, int flowWidth, int flowHeight, float t, float length, int divisor, bool premul);
 
 }

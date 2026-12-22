@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -43,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,8 +64,8 @@ import app.absentmotion.editor.turnOffRemap
 import app.absentmotion.editor.turnOnRemap
 import app.absentmotion.editor.setVideoSpeed
 import app.absentmotion.editor.stretchEndToPlayhead
-import app.absentmotion.model.CurvePoint
 import app.absentmotion.model.FASTEST_SPEED
+import app.absentmotion.model.FlowMotionBlur
 import app.absentmotion.model.Layer
 import app.absentmotion.model.RemapRef
 import app.absentmotion.model.VideoTiming
@@ -69,8 +73,9 @@ import app.absentmotion.model.remapped
 import app.absentmotion.model.SLOWEST_SPEED
 import app.absentmotion.model.SpeedTicks
 import app.absentmotion.model.TimeInterpolation
+import app.absentmotion.model.flowMotionBlur
 import app.absentmotion.model.timeInterpolation
-import app.absentmotion.model.withTimeInterpolation
+import app.absentmotion.model.withTimeInterpolationAndBlur
 import app.absentmotion.model.isKeyframed
 import app.absentmotion.model.normalSpeed
 import app.absentmotion.model.layerSpeed
@@ -82,6 +87,7 @@ import app.absentmotion.platform.BackHandler
 import app.absentmotion.ui.AppDialog
 import app.absentmotion.ui.editor.LocalEditorScope
 import app.absentmotion.ui.editor.PanelIcons
+import app.absentmotion.ui.export.ExportIcons
 import app.absentmotion.ui.home.DialogPill
 import kotlinx.coroutines.CoroutineScope
 import app.absentmotion.ui.editor.effects.AiProgressDialog
@@ -101,15 +107,15 @@ fun SpeedPanel(state: EditorState, layer: Layer, modifier: Modifier = Modifier) 
     val prepare = remember(context, state.engine) { FlowPrepares.forEngine(context.applicationContext, state.engine) }
     val video = layer.mediaFill?.video == true
     var tab by remember(layer.id) { mutableIntStateOf(if (layer.remapped && video) 2 else if (layer.node.child("speedMap")?.isKeyframed == true) 1 else 0) }
-    var editing by remember(layer.id) { mutableStateOf<List<CurvePoint>?>(null) }
+    var editing by remember(layer.id) { mutableStateOf<CurveEditTarget?>(null) }
     if (!layer.mediaTimed) {
         NormalSpeed(state, layer, ai, prepare, modifier)
         return
     }
     BackHandler(editing != null) { editing = null }
     Swap(editing != null, modifier, rise = 0.dp) {
-        val base = editing
-        if (base != null) SpeedCurveEditor(state, layer, ai, base, { editing = null }, Modifier.fillMaxSize())
+        val target = editing
+        if (target != null) SpeedCurveEditor(state, layer, target, { editing = null }, Modifier.fillMaxSize())
         else Column(Modifier.fillMaxSize()) {
             val locked = layer.remapped && video
             if (locked && tab != 2) SideEffect { tab = 2 }
@@ -297,10 +303,16 @@ private fun RetimeGlyph(index: Int, modifier: Modifier) {
 @Composable
 internal fun SmoothChip(state: EditorState, layer: Layer, prepare: FlowPrepare, modifier: Modifier = Modifier) {
     val mode = layer.timeInterpolation
+    val blur = layer.flowMotionBlur
     var open by remember(layer.id) { mutableStateOf(false) }
     val scope = LocalEditorScope.current
     val video = layer.mediaFill?.video == true
-    val label = if (mode.active) stringResource(R.string.speed_smooth_active, stringResource(mode.shortLabel)) else stringResource(R.string.speed_smooth)
+    val label = when {
+        mode == TimeInterpolation.OpticalFlow && blur != FlowMotionBlur.Off ->
+            stringResource(R.string.speed_smooth_active_blur, stringResource(mode.shortLabel), stringResource(blur.shortLabel))
+        mode.active -> stringResource(R.string.speed_smooth_active, stringResource(mode.shortLabel))
+        else -> stringResource(R.string.speed_smooth)
+    }
     RampChip(label, video, mode.active, modifier) { open = true }
     if (open) TimeInterpolationPicker(state, layer, prepare, scope) { open = false }
 }
@@ -308,6 +320,8 @@ internal fun SmoothChip(state: EditorState, layer: Layer, prepare: FlowPrepare, 
 @Composable
 private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: FlowPrepare, scope: CoroutineScope, close: () -> Unit) {
     var picked by remember(layer.id) { mutableStateOf(layer.timeInterpolation) }
+    var blur by remember(layer.id) { mutableStateOf(layer.flowMotionBlur) }
+    var blurHelp by remember { mutableStateOf(false) }
     AppDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.time_interp_title), color = Am.OnDark, fontSize = 16.sp) },
@@ -326,13 +340,85 @@ private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: F
                             Text(stringResource(option.help), color = if (chosen) Am.OnAccent else Am.OnDarkDim, fontSize = 11.sp)
                         }
                     }
+                    if (option == TimeInterpolation.OpticalFlow && picked == TimeInterpolation.OpticalFlow) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(top = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    stringResource(R.string.time_interp_motion_blur),
+                                    color = Am.OnDark,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Box(
+                                    Modifier.size(22.dp).clip(CircleShape).background(Am.Panel)
+                                        .clickable(role = Role.Button) { blurHelp = !blurHelp },
+                                    Alignment.Center,
+                                ) {
+                                    Icon(
+                                        ExportIcons.Help,
+                                        stringResource(R.string.time_interp_motion_blur_a11y),
+                                        Modifier.size(16.dp),
+                                        tint = if (blurHelp) Am.Accent else Am.OnDarkDim,
+                                    )
+                                }
+                            }
+                            if (blurHelp) {
+                                Box(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Am.PreviewBg)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.time_interp_motion_blur_help),
+                                        color = Am.OnDarkDim,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                    )
+                                }
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(8.dp))
+                                    .background(Am.PreviewBg).padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                for (level in FlowMotionBlur.entries) {
+                                    val selected = level == blur
+                                    Box(
+                                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp))
+                                            .background(if (selected) Color.White else Color.Transparent)
+                                            .semantics { this.selected = selected }
+                                            .clickable(role = Role.RadioButton) { blur = level },
+                                        Alignment.Center,
+                                    ) {
+                                        Text(
+                                            stringResource(level.label),
+                                            color = if (selected) Am.Accent else Am.OnDark,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            autoSize = TextAutoSize.StepBased(8.sp, 12.sp, 0.5.sp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
             DialogPill(stringResource(R.string.ok), editor = true) {
-                val updated = layer.withTimeInterpolation(picked)
-                if (picked != layer.timeInterpolation) state.editSelected { it.withTimeInterpolation(picked) }
+                val updated = layer.withTimeInterpolationAndBlur(picked, blur)
+                if (picked != layer.timeInterpolation || blur != layer.flowMotionBlur) {
+                    state.editSelected { it.withTimeInterpolationAndBlur(picked, blur) }
+                }
                 close()
                 if (picked == TimeInterpolation.OpticalFlow) {
                     if (!prepare.isReady(updated) && !(prepare.running && prepare.layerId == updated.id)) {
@@ -343,6 +429,7 @@ private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: F
                 }
             }
         },
+        dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false, editor = true, onClick = close) },
         containerColor = Am.Field,
     )
 }

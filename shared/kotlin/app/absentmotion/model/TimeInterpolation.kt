@@ -3,7 +3,9 @@ package app.absentmotion.model
 import androidx.annotation.StringRes
 import app.absentmotion.R
 import app.absentmotion.export.FrameInterpolation
+import app.absentmotion.export.MotionBlur
 import app.absentmotion.export.Smoothing
+import java.util.Locale
 
 /**
  * Nova's Time Interpolation for a clip, stored as the `timeInterp` attribute of the layer node.
@@ -54,14 +56,63 @@ enum class TimeInterpolation(@StringRes val label: Int, @StringRes val shortLabe
     }
 }
 
+enum class FlowMotionBlur(
+    @StringRes val label: Int,
+    @StringRes val shortLabel: Int,
+    val xml: String,
+    val motionBlur: MotionBlur,
+) {
+    Off(R.string.time_interp_blur_off, R.string.time_interp_blur_off, "off", MotionBlur.Off),
+    Low(R.string.time_interp_blur_low, R.string.time_interp_blur_low_short, "low", MotionBlur.Low),
+    Medium(R.string.time_interp_blur_medium, R.string.time_interp_blur_medium_short, "medium", MotionBlur.Medium),
+    High(R.string.time_interp_blur_high, R.string.time_interp_blur_high_short, "high", MotionBlur.High);
+
+    companion object {
+        private val Names = HashMap<String, FlowMotionBlur>().apply {
+            for (level in FlowMotionBlur.entries) {
+                put(level.xml, level)
+                put(level.name.lowercase(Locale.ROOT), level)
+            }
+            put("none", Off)
+            put("med", Medium)
+            put("0", Off)
+            put("1", Low)
+            put("2", Medium)
+            put("3", High)
+        }
+
+        fun of(value: String?): FlowMotionBlur =
+            value?.trim()?.lowercase(Locale.ROOT)?.replace('-', '_')?.let { Names[it] } ?: Off
+    }
+}
+
 val Layer.timeInterpolation: TimeInterpolation get() = TimeInterpolation.of(node["timeInterp"])
 
 fun Layer.withTimeInterpolation(mode: TimeInterpolation): Layer =
     copy(node = node.with("timeInterp", mode.xml.takeUnless { it == TimeInterpolation.Off.xml }))
+
+val Layer.flowMotionBlur: FlowMotionBlur get() = FlowMotionBlur.of(node["flowMotionBlur"])
+
+fun Layer.withFlowMotionBlur(blur: FlowMotionBlur): Layer =
+    copy(node = node.with("flowMotionBlur", blur.xml.takeUnless { it == FlowMotionBlur.Off.xml }))
+
+fun Layer.withTimeInterpolationAndBlur(mode: TimeInterpolation, blur: FlowMotionBlur): Layer =
+    copy(
+        node = node
+            .with("timeInterp", mode.xml.takeUnless { it == TimeInterpolation.Off.xml })
+            .with("flowMotionBlur", blur.xml.takeUnless { it == FlowMotionBlur.Off.xml }),
+    )
 
 /**
  * What the frame reader should do for a clip: the clip's own mode, or, when it is [TimeInterpolation.Off],
  * the smoothing the export screen asked for.
  */
 fun Layer.smoothingAt(fallback: Smoothing): Smoothing = timeInterpolation.method
-    ?.let { Smoothing(it, fallback.level, fallback.blur, fallback.blurScale) } ?: fallback
+    ?.let {
+        val blur = if (timeInterpolation == TimeInterpolation.OpticalFlow && flowMotionBlur != FlowMotionBlur.Off) {
+            flowMotionBlur.motionBlur
+        } else {
+            fallback.blur
+        }
+        Smoothing(it, fallback.level, blur, fallback.blurScale)
+    } ?: fallback

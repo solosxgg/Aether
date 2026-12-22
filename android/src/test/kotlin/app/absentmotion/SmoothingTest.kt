@@ -1,5 +1,6 @@
 package app.absentmotion
 
+import app.absentmotion.editor.EditHistory
 import app.absentmotion.export.ExportSettings
 import app.absentmotion.export.FrameInterpolation
 import app.absentmotion.export.MotionBlur
@@ -9,12 +10,21 @@ import app.absentmotion.export.frameTimeMs
 import app.absentmotion.export.settingsFromJson
 import app.absentmotion.export.settingsToJson
 import app.absentmotion.media.smoothFrame
+import app.absentmotion.model.FlowMotionBlur
 import app.absentmotion.model.FramePair
 import app.absentmotion.model.Layer
 import app.absentmotion.model.Scene
+import app.absentmotion.model.TimeInterpolation
 import app.absentmotion.model.XmlNode
+import app.absentmotion.model.copyLayers
 import app.absentmotion.model.exportFrame
 import app.absentmotion.model.exportFrameMs
+import app.absentmotion.model.flowMotionBlur
+import app.absentmotion.model.smoothingAt
+import app.absentmotion.model.timeInterpolation
+import app.absentmotion.model.withFlowMotionBlur
+import app.absentmotion.model.withTimeInterpolation
+import app.absentmotion.model.withTimeInterpolationAndBlur
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -106,5 +116,47 @@ class SmoothingTest {
         assertEquals(0.25f, frame(Smoothing(FrameInterpolation.Flow, blur = MotionBlur.Medium), 21, 60)!!.blur, 1e-3f)
         assertEquals(1f, frame(Smoothing(blur = MotionBlur.Medium, blurScale = 2f), 10, 30, shown = thirty[10])!!.blur, 1e-3f)
         assertEquals(0f, frame(Smoothing(blur = MotionBlur.High), 10, 30, shown = thirty.last())!!.blur, 0f)
+    }
+
+    @Test fun flowMotionBlurXmlRoundTripUndoAndDuplication() {
+        val base = clip()
+        assertEquals(FlowMotionBlur.Off, base.flowMotionBlur)
+        assertNull(base.node["flowMotionBlur"])
+        assertEquals(FlowMotionBlur.Off, base.withFlowMotionBlur(FlowMotionBlur.Off).flowMotionBlur)
+        assertNull(base.withFlowMotionBlur(FlowMotionBlur.Off).node["flowMotionBlur"])
+
+        for ((level, xmlAttr) in listOf(
+            FlowMotionBlur.Low to "low",
+            FlowMotionBlur.Medium to "medium",
+            FlowMotionBlur.High to "high",
+        )) {
+            val updated = base.withTimeInterpolationAndBlur(TimeInterpolation.OpticalFlow, level)
+            assertEquals(xmlAttr, updated.node["flowMotionBlur"])
+            val reparsed = Scene.parse(Scene.create("t", 1920, 1080, 30, 0).add(updated).toXml()).layer(1)!!
+            assertEquals(TimeInterpolation.OpticalFlow, reparsed.timeInterpolation)
+            assertEquals(level, reparsed.flowMotionBlur)
+            assertEquals(level.motionBlur, reparsed.smoothingAt(Smoothing()).blur)
+            val duplicated = copyLayers(listOf(reparsed), newId = { 2L }).single()
+            assertEquals(level, duplicated.flowMotionBlur)
+        }
+
+        val unknown = Layer(base.node.with("flowMotionBlur", "extreme"))
+        assertEquals(FlowMotionBlur.Off, unknown.flowMotionBlur)
+
+        val switchedAway = base.withTimeInterpolationAndBlur(TimeInterpolation.OpticalFlow, FlowMotionBlur.High)
+            .withTimeInterpolation(TimeInterpolation.PixelMotion)
+        assertEquals(FlowMotionBlur.High, switchedAway.flowMotionBlur)
+        assertEquals(MotionBlur.Off, switchedAway.smoothingAt(Smoothing()).blur)
+        val switchedBack = switchedAway.withTimeInterpolation(TimeInterpolation.OpticalFlow)
+        assertEquals(MotionBlur.High, switchedBack.smoothingAt(Smoothing()).blur)
+
+        var current = Scene.create("t", 1920, 1080, 30, 0).add(base)
+        val history = EditHistory({ current }) { next, _ -> current = next }
+        history.edit(null, current.update(1) { it.withTimeInterpolationAndBlur(TimeInterpolation.OpticalFlow, FlowMotionBlur.Medium) })
+        assertEquals(FlowMotionBlur.Medium, current.layer(1)!!.flowMotionBlur)
+        history.undo()
+        assertEquals(FlowMotionBlur.Off, current.layer(1)!!.flowMotionBlur)
+        history.redo()
+        assertEquals(FlowMotionBlur.Medium, current.layer(1)!!.flowMotionBlur)
     }
 }
