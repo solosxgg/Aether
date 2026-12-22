@@ -1522,6 +1522,7 @@ internal object NovaImporter {
         if (cenas != null) {
             val sceneB64 = cenas.optStr("scene")
             if (sceneB64.isNotEmpty()) {
+                setProp("sceneData", "string", sceneB64, overrideExisting = true)
                 val raw = runCatching { Base64.getDecoder().decode(sceneB64) }.getOrNull()
                 if (raw != null && raw.size >= 8 &&
                     raw[0] == 'E'.code.toByte() && raw[1] == 'M'.code.toByte() &&
@@ -1537,6 +1538,7 @@ internal object NovaImporter {
                     var slot0MatIdx: Int? = null
                     var slot1MatIdx: Int? = null
                     var bevel0Extrude: Float? = null
+                    var bevel0Expand: Float? = null
                     var bevel0Depth: Float? = null
                     var bevel0Size: Float? = null
                     var bevel0Curve: Float? = null
@@ -1594,9 +1596,10 @@ internal object NovaImporter {
                                     when (tag) {
                                         160 -> if (len == 4) curBevelLayer = bb.getInt(pos)
                                         161 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Extrude = it }
-                                        163 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Depth = it }
+                                        162 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Expand = it }
                                         164 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Size = it }
                                         165 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Curve = it }
+                                        166 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Depth = it }
                                         167 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Segments = it }
                                         200 -> if (len == 4) {
                                             val matIdx = bb.getInt(pos)
@@ -1641,6 +1644,7 @@ internal object NovaImporter {
                     }
 
                     bevel0Extrude?.let { setProp("extrude", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("extrude")) }
+                    bevel0Expand?.let { setProp("expand", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("expand")) }
                     bevel0Size?.let { setProp("bevelSize", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("bevelSize")) }
                     bevel0Depth?.let { setProp("bevelDepth", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("bevelDepth")) }
                     bevel0Curve?.let { setProp("bevelCurve", "float", formatFloats(floatArrayOf(it)), overrideExisting = !hasValKeys("bevelCurve")) }

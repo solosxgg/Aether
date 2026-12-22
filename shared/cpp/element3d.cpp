@@ -745,11 +745,425 @@ struct EmsDefaults {
     float extrude = 1.0f;
 };
 
-bool ParsePadraoEms(const uint8_t* data, size_t size, EmsDefaults& out) {
-    out = EmsDefaults{};
-    if (!data || size < 4u) return false;
+struct EmsMaterial {
+    bool valid = false;
+    float stdDiffuse[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    bool hasStdDiffuse = false;
+    float stdSpecular = 1.0f;
+    bool hasStdSpecular = false;
+    float stdShininess = 0.5f;
+    bool hasStdShininess = false;
+    float illumination = 0.0f;
+    bool hasIllumination = false;
+    float stdReflect[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    bool hasStdReflect = false;
+
+    bool physActive = false;
+    float physDiffuse[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    bool hasPhysDiffuse = false;
+    float physSpec[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    bool hasPhysSpec = false;
+    float physRoughness = 0.25f;
+    bool hasPhysRoughness = false;
+    float physReflectivity = 0.5f;
+    bool hasPhysReflectivity = false;
+    float physMetallic = 0.0f;
+    bool hasPhysMetallic = false;
+    float physTint[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    bool hasPhysTint = false;
+};
+
+struct EmsBevelCopy {
+    int layerIndex = 0;
+    bool present = false;
+    bool enabled = true;
+    bool enabledSet = false;
+    float extrude = 1.0f;
+    bool hasExtrude = false;
+    float expand = 0.0f;
+    bool hasExpand = false;
+    float zOffset = 0.0f;
+    bool hasZOffset = false;
+    float bevelSize = 0.5f;
+    bool hasBevelSize = false;
+    float bevelDepth = 1.0f;
+    bool hasBevelDepth = false;
+    float bevelCurve = 1.0f;
+    bool hasBevelCurve = false;
+    float bevelSegments = 3.0f;
+    bool hasBevelSegments = false;
+    bool backBevel = false;
+    bool outline = false;
+    int materialSlot = -1;
+    int bevelMaterialSlot = -1;
+};
+
+struct EmsSceneData {
+    bool valid = false;
+    bool hasEnvExposure = false;
+    float envExposure = 1.0f;
+    bool hasEnvTint = false;
+    float envTint[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    std::vector<EmsMaterial> materials;
+    std::vector<EmsBevelCopy> bevelCopies;
+    int fallbackSlot0 = -1;
+    int fallbackSlot1 = -1;
+};
+
+bool DecodeBase64(const std::string& input, std::vector<uint8_t>& out) {
+    out.clear();
+    if (input.empty()) return false;
+    static constexpr int8_t kDec[256] = {
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-2,-2,-1,-1,-2,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,
+        52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-3,-1,-1,
+        -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,
+        15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
+        -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,
+        41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    };
+    out.reserve((input.size() * 3u) / 4u + 4u);
+    uint32_t acc = 0u;
+    int bits = 0;
+    bool sawPad = false;
+    for (unsigned char ch : input) {
+        const int8_t d = kDec[ch];
+        if (d == -2) continue;
+        if (d == -3) {
+            sawPad = true;
+            continue;
+        }
+        if (d < 0 || sawPad) {
+            out.clear();
+            return false;
+        }
+        acc = (acc << 6u) | static_cast<uint32_t>(d);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<uint8_t>((acc >> static_cast<unsigned>(bits)) & 0xFFu));
+        }
+    }
+    return !out.empty();
+}
+
+void ReadRgba8(const uint8_t* p, float out[4]) {
+    out[0] = static_cast<float>(p[0]) * (1.0f / 255.0f);
+    out[1] = static_cast<float>(p[1]) * (1.0f / 255.0f);
+    out[2] = static_cast<float>(p[2]) * (1.0f / 255.0f);
+    out[3] = static_cast<float>(p[3]) * (1.0f / 255.0f);
+}
+
+bool ParseEmsSceneData(const uint8_t* data, size_t size, EmsSceneData& out) {
+    out = EmsSceneData{};
+    if (!data || size < 8u) return false;
     if (data[0] != 'E' || data[1] != 'M' || data[2] != 'S' || data[3] != 0x04) {
         return false;
+    }
+
+    enum class Section { Header, Material, Object };
+    Section sec = Section::Header;
+    int curMatIdx = -1;
+    bool curObjIsExtrusion = false;
+    bool sawExtrusionObj = false;
+    int curBevelIdx = -1;
+    int pendingEnableIdx = -1;
+    bool any300Seen = false;
+    std::array<EmsBevelCopy, 5> copies{};
+    for (int i = 0; i < 5; ++i) {
+        copies[static_cast<size_t>(i)].layerIndex = i;
+        copies[static_cast<size_t>(i)].enabled = (i == 0);
+    }
+
+    size_t pos = 4u;
+    int tags = 0;
+    while (pos + 4u <= size) {
+        const uint16_t tag = ReadLeU16(data + pos);
+        const uint16_t sz = ReadLeU16(data + pos + 2u);
+        pos += 4u;
+        if (tag == 0xFFFFu || sz > size - pos) break;
+        const uint8_t* p = data + pos;
+        ++tags;
+
+        if (tag == 500u) {
+            sec = Section::Material;
+            curObjIsExtrusion = false;
+            curBevelIdx = -1;
+            out.materials.emplace_back();
+            curMatIdx = static_cast<int>(out.materials.size()) - 1;
+            out.materials.back().valid = true;
+        } else if (tag == 501u && (sec != Section::Material || curMatIdx < 0)) {
+            sec = Section::Material;
+            curObjIsExtrusion = false;
+            curBevelIdx = -1;
+            out.materials.emplace_back();
+            curMatIdx = static_cast<int>(out.materials.size()) - 1;
+            out.materials.back().valid = true;
+        } else if (tag == 100u) {
+            sec = Section::Object;
+            curMatIdx = -1;
+            curObjIsExtrusion = false;
+            curBevelIdx = -1;
+            pendingEnableIdx = -1;
+        } else if (sec == Section::Header) {
+            if (tag == 52u && sz == 4u) {
+                const float v = ReadLeF32(p);
+                if (std::isfinite(v)) {
+                    out.hasEnvExposure = true;
+                    out.envExposure = ClampF(v, 0.0f, 5.0f);
+                }
+            } else if (tag == 63u && sz == 12u) {
+                const float r = ReadLeF32(p + 0u);
+                const float g = ReadLeF32(p + 4u);
+                const float b = ReadLeF32(p + 8u);
+                if (std::isfinite(r) && std::isfinite(g) && std::isfinite(b)) {
+                    out.hasEnvTint = true;
+                    out.envTint[0] = ClampF(r, 0.0f, 1.0f);
+                    out.envTint[1] = ClampF(g, 0.0f, 1.0f);
+                    out.envTint[2] = ClampF(b, 0.0f, 1.0f);
+                    out.envTint[3] = 1.0f;
+                }
+            }
+        } else if (sec == Section::Material && curMatIdx >= 0) {
+            EmsMaterial& m = out.materials[static_cast<size_t>(curMatIdx)];
+            switch (tag) {
+                case 510u:
+                    if (sz == 4u) { ReadRgba8(p, m.stdDiffuse); m.hasStdDiffuse = true; }
+                    break;
+                case 513u:
+                    if (sz == 4u) {
+                        const float v = ReadLeF32(p);
+                        if (std::isfinite(v)) { m.stdSpecular = ClampF(v, 0.0f, 10.0f); m.hasStdSpecular = true; }
+                    }
+                    break;
+                case 514u:
+                    if (sz == 4u) {
+                        const float v = ReadLeF32(p);
+                        if (std::isfinite(v)) { m.stdShininess = ClampF(v, 0.0f, 10.0f); m.hasStdShininess = true; }
+                    }
+                    break;
+                case 516u:
+                    if (sz == 4u) {
+                        const float v = ReadLeF32(p);
+                        if (std::isfinite(v)) { m.illumination = ClampF(v, 0.0f, 5.0f); m.hasIllumination = true; }
+                    }
+                    break;
+                case 517u:
+                    if (sz == 4u) { ReadRgba8(p, m.stdReflect); m.hasStdReflect = true; }
+                    break;
+                case 650u:
+                    if (sz == 4u) m.physActive = (ReadLeF32(p) > 0.5f);
+                    else if (sz == 1u) m.physActive = (p[0] != 0u);
+                    break;
+                case 652u:
+                    if (sz == 4u) { ReadRgba8(p, m.physDiffuse); m.hasPhysDiffuse = true; }
+                    break;
+                case 653u:
+                    if (sz == 4u) { ReadRgba8(p, m.physSpec); m.hasPhysSpec = true; }
+                    break;
+                case 654u:
+                    if (sz == 4u) {
+                        const float v = ReadLeF32(p);
+                        if (std::isfinite(v)) { m.physRoughness = ClampF(v, 0.0f, 1.0f); m.hasPhysRoughness = true; }
+                    }
+                    break;
+                case 655u:
+                    if (sz == 4u) {
+                        const float v = ReadLeF32(p);
+                        if (std::isfinite(v)) { m.physReflectivity = ClampF(v, 0.0f, 2.0f); m.hasPhysReflectivity = true; }
+                    }
+                    break;
+                case 656u:
+                    if (sz == 4u) {
+                        const float v = ReadLeF32(p);
+                        if (std::isfinite(v)) { m.physMetallic = ClampF(v, 0.0f, 1.0f); m.hasPhysMetallic = true; }
+                    }
+                    break;
+                case 658u:
+                    if (sz == 4u) { ReadRgba8(p, m.physTint); m.hasPhysTint = true; }
+                    break;
+                default:
+                    break;
+            }
+        } else if (sec == Section::Object) {
+            if ((tag == 101u || tag == 102u) && sz >= 15u) {
+                if (std::memcmp(p, "Extrusion Model", 15u) == 0) {
+                    curObjIsExtrusion = true;
+                    sawExtrusionObj = true;
+                }
+            } else if (curObjIsExtrusion) {
+                switch (tag) {
+                    case 300u:
+                        if (sz == 4u) {
+                            const int32_t idx = static_cast<int32_t>(ReadLeU32(p));
+                            if (idx >= 0 && idx < 5) {
+                                pendingEnableIdx = idx;
+                                any300Seen = true;
+                            }
+                        }
+                        break;
+                    case 301u:
+                        if (pendingEnableIdx >= 0 && pendingEnableIdx < 5 && (sz == 1u || sz == 4u)) {
+                            const bool en = (sz == 1u) ? (p[0] != 0u) : (ReadLeU32(p) != 0u);
+                            copies[static_cast<size_t>(pendingEnableIdx)].enabled = en;
+                            copies[static_cast<size_t>(pendingEnableIdx)].enabledSet = true;
+                        }
+                        break;
+                    case 160u:
+                        if (sz == 4u) {
+                            const int32_t idx = static_cast<int32_t>(ReadLeU32(p));
+                            if (idx >= 0 && idx < 5) {
+                                curBevelIdx = idx;
+                                copies[static_cast<size_t>(idx)].present = true;
+                            }
+                        }
+                        break;
+                    case 161u:
+                        if (sz == 4u && curBevelIdx >= 0 && curBevelIdx < 5) {
+                            const float v = ReadLeF32(p);
+                            if (std::isfinite(v)) {
+                                auto& c = copies[static_cast<size_t>(curBevelIdx)];
+                                c.extrude = ClampF(v, 0.0f, 100.0f);
+                                c.hasExtrude = true;
+                            }
+                        }
+                        break;
+                    case 162u:
+                        if (sz == 4u && curBevelIdx >= 0 && curBevelIdx < 5) {
+                            const float v = ReadLeF32(p);
+                            if (std::isfinite(v)) {
+                                auto& c = copies[static_cast<size_t>(curBevelIdx)];
+                                c.expand = ClampF(v, -20.0f, 40.0f);
+                                c.hasExpand = true;
+                            }
+                        }
+                        break;
+                    case 163u:
+                        if (sz == 4u && curBevelIdx >= 0 && curBevelIdx < 5) {
+                            const float v = ReadLeF32(p);
+                            if (std::isfinite(v)) {
+                                auto& c = copies[static_cast<size_t>(curBevelIdx)];
+                                c.zOffset = ClampF(v, -100.0f, 100.0f);
+                                c.hasZOffset = true;
+                            }
+                        }
+                        break;
+                    case 164u:
+                        if (sz == 4u && curBevelIdx >= 0 && curBevelIdx < 5) {
+                            const float v = ReadLeF32(p);
+                            if (std::isfinite(v)) {
+                                auto& c = copies[static_cast<size_t>(curBevelIdx)];
+                                c.bevelSize = ClampF(v, 0.0f, 100.0f);
+                                c.hasBevelSize = true;
+                            }
+                        }
+                        break;
+                    case 165u:
+                        if (sz == 4u && curBevelIdx >= 0 && curBevelIdx < 5) {
+                            const float v = ReadLeF32(p);
+                            if (std::isfinite(v)) {
+                                auto& c = copies[static_cast<size_t>(curBevelIdx)];
+                                c.bevelCurve = ClampF(v, -1.0f, 1.0f);
+                                c.hasBevelCurve = true;
+                            }
+                        }
+                        break;
+                    case 166u:
+                        if (sz == 4u && curBevelIdx >= 0 && curBevelIdx < 5) {
+                            const float v = ReadLeF32(p);
+                            if (std::isfinite(v)) {
+                                auto& c = copies[static_cast<size_t>(curBevelIdx)];
+                                c.bevelDepth = ClampF(v, -100.0f, 100.0f);
+                                c.hasBevelDepth = true;
+                            }
+                        }
+                        break;
+                    case 167u:
+                        if (sz == 4u && curBevelIdx >= 0 && curBevelIdx < 5) {
+                            const float v = ReadLeF32(p);
+                            if (std::isfinite(v)) {
+                                auto& c = copies[static_cast<size_t>(curBevelIdx)];
+                                c.bevelSegments = ClampF(v, 0.0f, 16.0f);
+                                c.hasBevelSegments = true;
+                            }
+                        }
+                        break;
+                    case 168u:
+                        if ((sz == 1u || sz == 4u) && curBevelIdx >= 0 && curBevelIdx < 5) {
+                            copies[static_cast<size_t>(curBevelIdx)].backBevel =
+                                (sz == 1u) ? (p[0] != 0u) : (ReadLeU32(p) != 0u);
+                        }
+                        break;
+                    case 169u:
+                        if ((sz == 1u || sz == 4u) && curBevelIdx >= 0 && curBevelIdx < 5) {
+                            copies[static_cast<size_t>(curBevelIdx)].outline =
+                                (sz == 1u) ? (p[0] != 0u) : (ReadLeU32(p) != 0u);
+                        }
+                        break;
+                    case 200u:
+                        if (sz == 4u) {
+                            const int32_t matIdx = static_cast<int32_t>(ReadLeU32(p));
+                            if (out.fallbackSlot0 < 0) out.fallbackSlot0 = matIdx;
+                            else if (out.fallbackSlot1 < 0) out.fallbackSlot1 = matIdx;
+                            if (curBevelIdx >= 0 && curBevelIdx < 5) {
+                                auto& c = copies[static_cast<size_t>(curBevelIdx)];
+                                if (c.materialSlot < 0) c.materialSlot = matIdx;
+                                else if (c.bevelMaterialSlot < 0) c.bevelMaterialSlot = matIdx;
+                            }
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+        pos += static_cast<size_t>(sz);
+    }
+
+    for (int i = 0; i < 5; ++i) {
+        auto& c = copies[static_cast<size_t>(i)];
+        if (!c.present) continue;
+        const bool isEnabled = any300Seen ? (c.enabledSet ? c.enabled : (i == 0)) : true;
+        if (!isEnabled) continue;
+        if (c.materialSlot < 0 && out.fallbackSlot0 >= 0) {
+            c.materialSlot = out.fallbackSlot0;
+        }
+        out.bevelCopies.push_back(c);
+    }
+    if (out.bevelCopies.empty() && (sawExtrusionObj || !out.materials.empty())) {
+        EmsBevelCopy defCopy;
+        defCopy.present = true;
+        defCopy.enabled = true;
+        defCopy.materialSlot = (out.fallbackSlot0 >= 0) ? out.fallbackSlot0 : (out.materials.empty() ? -1 : 0);
+        defCopy.bevelMaterialSlot = (out.fallbackSlot1 >= 0 && out.fallbackSlot1 != defCopy.materialSlot)
+            ? out.fallbackSlot1 : -1;
+        out.bevelCopies.push_back(defCopy);
+    }
+
+    out.valid = (tags > 0) && (!out.materials.empty() || !out.bevelCopies.empty());
+    return out.valid;
+}
+
+bool ParsePadraoEms(const uint8_t* data, size_t size, EmsDefaults& out) {
+    out = EmsDefaults{};
+    EmsSceneData scene;
+    if (ParseEmsSceneData(data, size, scene)) {
+        out.valid = true;
+        if (!scene.bevelCopies.empty() && scene.bevelCopies[0].hasExtrude) {
+            out.extrude = scene.bevelCopies[0].extrude;
+        }
+    }
+    if (!data || size < 4u || data[0] != 'E' || data[1] != 'M' || data[2] != 'S' || data[3] != 0x04) {
+        return out.valid;
     }
     size_t pos = 4u;
     int tags = 0;
@@ -757,7 +1171,7 @@ bool ParsePadraoEms(const uint8_t* data, size_t size, EmsDefaults& out) {
         const uint16_t tag = ReadLeU16(data + pos);
         const uint16_t sz = ReadLeU16(data + pos + 2u);
         pos += 4u;
-        if (tag == 0xffffu || sz > size - pos) break;
+        if (tag == 0xFFFFu || sz > size - pos) break;
         const uint8_t* payload = data + pos;
         ++tags;
         if (tag == 105u && sz == 4u) {
@@ -766,7 +1180,7 @@ bool ParsePadraoEms(const uint8_t* data, size_t size, EmsDefaults& out) {
         }
         pos += static_cast<size_t>(sz);
     }
-    out.valid = (tags > 0);
+    out.valid = out.valid || (tags > 0);
     return out.valid;
 }
 
@@ -1320,11 +1734,28 @@ struct MeshSubObject {
     Vec3 minLocal{};
     Vec3 maxLocal{};
     int index = 0;
+    int bevelCopyIndex = 0;
+    int materialSlot = -1;
+    int bevelMatSlot = -1;
+};
+
+struct ResolvedBevelCopy {
+    float extrude = 1.0f;
+    float expand = 0.0f;
+    float zOffset = 0.0f;
+    float bevelSize = 0.5f;
+    float bevelDepth = 1.0f;
+    float bevelCurve = 1.0f;
+    int bevelSegs = 3;
+    bool outline = false;
+    int materialSlot = -1;
+    int bevelMatSlot = -1;
 };
 
 struct BaseMesh {
     std::vector<Vertex> verts;
     std::vector<MeshSubObject> slices;
+    int glyphCount = 0;
     Vec3 groupCenter{};
     float halfW = 1.0f;
     float halfH = 1.0f;
@@ -1459,14 +1890,19 @@ void AppendGlyphGeometry(
     BaseMesh& mesh,
     const Element3dGlyphOutline& g,
     int glyphIndex,
+    int bevelCopyIndex,
+    int materialSlot,
+    int bevelMatSlot,
     float boundsW,
     float boundsH,
     float halfD,
+    float zOffsetAmt,
     float expandAmt,
     float bevelW,
     float bevelZ,
     float bevelCurve,
     int bevelSegs,
+    bool outlineOnly,
     bool isSlab,
     float slabMinX,
     float slabMinY) {
@@ -1485,6 +1921,9 @@ void AppendGlyphGeometry(
     MeshSubObject slice;
     slice.center = {g.centroid.x, g.centroid.y, 0.0f};
     slice.index = glyphIndex;
+    slice.bevelCopyIndex = bevelCopyIndex;
+    slice.materialSlot = materialSlot;
+    slice.bevelMatSlot = bevelMatSlot;
     slice.firstVertex = static_cast<int>(mesh.verts.size());
     slice.bodyFirstVertex = slice.firstVertex;
     slice.minLocal = {1e9f, 1e9f, 1e9f};
@@ -1494,6 +1933,7 @@ void AppendGlyphGeometry(
     const float invH = 1.0f / std::max(0.01f, boundsH);
 
     auto makeV = [&](Vec3 p, Vec3 n, Vec3 sn) -> Vertex {
+        p.z += zOffsetAmt;
         slice.minLocal.x = std::min(slice.minLocal.x, p.x);
         slice.minLocal.y = std::min(slice.minLocal.y, p.y);
         slice.minLocal.z = std::min(slice.minLocal.z, p.z);
@@ -1511,29 +1951,32 @@ void AppendGlyphGeometry(
     const float capZ = halfD + effBevelZ;
     const float wallZ = halfD;
 
-    // 1) Body triangles first: Front & Back caps + Side walls
-    for (int ri = 0; ri < static_cast<int>(rings.size()); ++ri) {
-        if (rings[static_cast<size_t>(ri)].isHole) continue;
-        std::vector<const std::vector<Vec2>*> childHoles;
-        for (int hj = 0; hj < static_cast<int>(rings.size()); ++hj) {
-            if (rings[static_cast<size_t>(hj)].isHole && rings[static_cast<size_t>(hj)].parentOuter == ri) {
-                childHoles.push_back(&rings[static_cast<size_t>(hj)].pts);
+    // 1) Body triangles first: Front & Back caps (unless outlineOnly with rim) + Side walls
+    const bool buildCaps = !outlineOnly || (!hasBevel && wallZ <= 1e-6f);
+    if (buildCaps) {
+        for (int ri = 0; ri < static_cast<int>(rings.size()); ++ri) {
+            if (rings[static_cast<size_t>(ri)].isHole) continue;
+            std::vector<const std::vector<Vec2>*> childHoles;
+            for (int hj = 0; hj < static_cast<int>(rings.size()); ++hj) {
+                if (rings[static_cast<size_t>(hj)].isHole && rings[static_cast<size_t>(hj)].parentOuter == ri) {
+                    childHoles.push_back(&rings[static_cast<size_t>(hj)].pts);
+                }
             }
-        }
-        const std::vector<Vec2> merged = BridgeOuterAndHoles(rings[static_cast<size_t>(ri)].pts, childHoles);
-        std::vector<std::array<Vec2, 3>> tris;
-        EarClipPolygon(merged, tris);
-        for (const auto& t : tris) {
-            const Vec3 fn{0.0f, 0.0f, 1.0f};
-            const Vec3 bn{0.0f, 0.0f, -1.0f};
-            PushTri(mesh.verts,
-                    makeV({t[0].x, t[0].y, capZ}, fn, fn),
-                    makeV({t[1].x, t[1].y, capZ}, fn, fn),
-                    makeV({t[2].x, t[2].y, capZ}, fn, fn));
-            PushTri(mesh.verts,
-                    makeV({t[0].x, t[0].y, -capZ}, bn, bn),
-                    makeV({t[2].x, t[2].y, -capZ}, bn, bn),
-                    makeV({t[1].x, t[1].y, -capZ}, bn, bn));
+            const std::vector<Vec2> merged = BridgeOuterAndHoles(rings[static_cast<size_t>(ri)].pts, childHoles);
+            std::vector<std::array<Vec2, 3>> tris;
+            EarClipPolygon(merged, tris);
+            for (const auto& t : tris) {
+                const Vec3 fn{0.0f, 0.0f, 1.0f};
+                const Vec3 bn{0.0f, 0.0f, -1.0f};
+                PushTri(mesh.verts,
+                        makeV({t[0].x, t[0].y, capZ}, fn, fn),
+                        makeV({t[1].x, t[1].y, capZ}, fn, fn),
+                        makeV({t[2].x, t[2].y, capZ}, fn, fn));
+                PushTri(mesh.verts,
+                        makeV({t[0].x, t[0].y, -capZ}, bn, bn),
+                        makeV({t[2].x, t[2].y, -capZ}, bn, bn),
+                        makeV({t[1].x, t[1].y, -capZ}, bn, bn));
+            }
         }
     }
 
@@ -1690,35 +2133,42 @@ void AppendGlyphGeometry(
 std::unique_ptr<BaseMesh> BuildBaseMesh(
     const Element3dGeometryInput& input,
     float aspect,
-    float extrude,
-    float expand,
-    float bevelSize,
-    float bevelDepth,
-    float bevelCurve,
-    int bevelSegs) {
+    const std::vector<ResolvedBevelCopy>& copies) {
     auto mesh = std::make_unique<BaseMesh>();
     const bool useOutlines = input.hasOutlines && !input.glyphs.empty();
     const float refH = useOutlines ? std::max(0.12f, input.refGlyphH) : 1.0f;
-
-    const float halfD = std::max(0.002f, extrude * 0.11f * refH);
-    const float rawBevelW = std::max(0.0f, bevelSize * 0.0175f * refH);
-    const float bevelW = std::min(rawBevelW, refH * 0.18f);
-    const float bevelZ = ClampF(bevelDepth * 0.0175f * refH, -halfD * 0.85f, halfD * 2.5f);
-    const float expandAmt = ClampF(expand * 0.012f * refH, -refH * 0.12f, refH * 0.35f);
     mesh->refGlyphH = refH;
+
+    auto appendForCopy = [&](const Element3dGlyphOutline& g, int glyphIdx, int copyIdx, const ResolvedBevelCopy& cp,
+                             float bw, float bh, bool isSlab, float slabMinX, float slabMinY) {
+        const float halfD = std::max(0.002f, cp.extrude * 0.11f * refH);
+        const float rawBevelW = std::max(0.0f, cp.bevelSize * 0.0175f * refH);
+        const float bevelW = std::min(rawBevelW, refH * 0.18f);
+        const float bevelZ = ClampF(cp.bevelDepth * 0.0175f * refH, -halfD * 0.85f, halfD * 2.5f);
+        const float expandAmt = ClampF(cp.expand * 0.012f * refH, -refH * 0.12f, refH * 0.35f);
+        const float zOffsetAmt = cp.zOffset * 0.22f * refH;
+        AppendGlyphGeometry(
+            *mesh, g, glyphIdx, copyIdx, cp.materialSlot, cp.bevelMatSlot,
+            bw, bh, halfD, zOffsetAmt, expandAmt, bevelW, bevelZ, cp.bevelCurve, cp.bevelSegs,
+            cp.outline, isSlab, slabMinX, slabMinY);
+    };
 
     if (useOutlines) {
         mesh->isRasterSlab = false;
         const float bw = std::max(0.05f, input.boundsW);
         const float bh = std::max(0.05f, input.boundsH);
-        int idx = 0;
-        for (const auto& g : input.glyphs) {
-            AppendGlyphGeometry(*mesh, g, idx++, bw, bh, halfD, expandAmt, bevelW, bevelZ, bevelCurve, bevelSegs, false, 0.0f, 0.0f);
+        mesh->glyphCount = static_cast<int>(input.glyphs.size());
+        for (size_t ci = 0u; ci < copies.size(); ++ci) {
+            const int copyIdx = static_cast<int>(ci);
+            for (size_t gi = 0u; gi < input.glyphs.size(); ++gi) {
+                appendForCopy(input.glyphs[gi], static_cast<int>(gi), copyIdx, copies[ci], bw, bh, false, 0.0f, 0.0f);
+            }
         }
     }
 
     if (mesh->slices.empty()) {
         mesh->isRasterSlab = true;
+        mesh->glyphCount = 1;
         const float hw = ClampF(aspect * 0.65f, 0.2f, 2.5f);
         const float hh = 0.65f;
         Element3dGlyphOutline slab;
@@ -1726,7 +2176,9 @@ std::unique_ptr<BaseMesh> BuildBaseMesh(
         Element3dContour rect;
         rect.pts = {{-hw, -hh}, {hw, -hh}, {hw, hh}, {-hw, hh}};
         slab.contours.push_back(std::move(rect));
-        AppendGlyphGeometry(*mesh, slab, 0, hw * 2.0f, hh * 2.0f, halfD, expandAmt, bevelW, bevelZ, bevelCurve, bevelSegs, true, -hw, -hh);
+        for (size_t ci = 0u; ci < copies.size(); ++ci) {
+            appendForCopy(slab, 0, static_cast<int>(ci), copies[ci], hw * 2.0f, hh * 2.0f, true, -hw, -hh);
+        }
     }
 
     if (!mesh->slices.empty()) {
@@ -2307,6 +2759,10 @@ struct Element3dContextState {
 
     std::unordered_map<uint64_t, CachedGpuMesh> meshCache;
     uint64_t meshSeq = 0;
+
+    uint64_t cachedSceneDataHash = 0;
+    std::string cachedSceneDataStr;
+    EmsSceneData cachedEmsScene{};
 };
 
 std::mutex& ContextMapMutex() {
@@ -2980,12 +3436,7 @@ uint64_t ComputeMeshKey(
     uint64_t outlineHash,
     bool hasOutlines,
     float aspect,
-    float extrude,
-    float expand,
-    float bevelSize,
-    float bevelDepth,
-    float bevelCurve,
-    int bevelSegs) {
+    const std::vector<ResolvedBevelCopy>& copies) {
     uint64_t h = 14695981039346656037ull;
     auto mixVal = [&](uint64_t v) {
         h ^= v;
@@ -2999,12 +3450,19 @@ uint64_t ComputeMeshKey(
     };
     mixVal(hasOutlines ? outlineHash : 0x51AB51ABu);
     if (!hasOutlines) mixF(aspect);
-    mixF(extrude);
-    mixF(expand);
-    mixF(bevelSize);
-    mixF(bevelDepth);
-    mixF(bevelCurve);
-    mixVal(static_cast<uint64_t>(bevelSegs));
+    mixVal(static_cast<uint64_t>(copies.size()));
+    for (const auto& cp : copies) {
+        mixF(cp.extrude);
+        mixF(cp.expand);
+        mixF(cp.zOffset);
+        mixF(cp.bevelSize);
+        mixF(cp.bevelDepth);
+        mixF(cp.bevelCurve);
+        mixVal(static_cast<uint64_t>(cp.bevelSegs));
+        mixVal(cp.outline ? 1ull : 0ull);
+        mixVal(static_cast<uint64_t>(static_cast<int64_t>(cp.materialSlot)));
+        mixVal(static_cast<uint64_t>(static_cast<int64_t>(cp.bevelMatSlot)));
+    }
     return h;
 }
 
@@ -3012,15 +3470,9 @@ CachedGpuMesh* GetOrBuildGpuMesh(
     Element3dContextState& st,
     const Element3dGeometryInput& input,
     float aspect,
-    float extrude,
-    float expand,
-    float bevelSize,
-    float bevelDepth,
-    float bevelCurve,
-    int bevelSegs) {
+    const std::vector<ResolvedBevelCopy>& copies) {
     const uint64_t key = ComputeMeshKey(
-        input.outlineHash, input.hasOutlines && !input.glyphs.empty(),
-        aspect, extrude, expand, bevelSize, bevelDepth, bevelCurve, bevelSegs);
+        input.outlineHash, input.hasOutlines && !input.glyphs.empty(), aspect, copies);
 
     if (auto it = st.meshCache.find(key); it != st.meshCache.end()) {
         it->second.lastUsedSeq = ++st.meshSeq;
@@ -3042,8 +3494,7 @@ CachedGpuMesh* GetOrBuildGpuMesh(
         st.meshCache.erase(vic);
     }
 
-    std::unique_ptr<BaseMesh> base = BuildBaseMesh(
-        input, aspect, extrude, expand, bevelSize, bevelDepth, bevelCurve, bevelSegs);
+    std::unique_ptr<BaseMesh> base = BuildBaseMesh(input, aspect, copies);
     if (!base || base->verts.empty() || base->slices.empty()) return nullptr;
 
     CachedGpuMesh gm;
@@ -3102,6 +3553,127 @@ bool RunElement3dEffect(
         out[3] = ClampF(evalParam(name, 0, defA), 0.0f, 1.0f);
     };
 
+    struct MaterialParams {
+        float diffCol[4]{1.0f, 1.0f, 1.0f, 1.0f};
+        float reflCol[4]{1.0f, 1.0f, 1.0f, 1.0f};
+        float metallic = 0.0f;
+        float roughness = 0.25f;
+        float reflectivity = 0.5f;
+        float specular = 1.0f;
+        float shininess = 0.5f;
+        float illumination = 0.0f;
+    };
+
+    auto buildMaterialUbo = [&](const MaterialParams& mp,
+                                bool hasIblFlag,
+                                bool useDiffuseMapFlag,
+                                float alphaThreshold,
+                                bool clearDiffuseForModelColor) -> UboMaterialProperties {
+        float effRough = mp.roughness;
+        if (mp.shininess >= 0.5f) {
+            const float t = ClampF((mp.shininess - 0.5f) * 2.0f, 0.0f, 1.0f);
+            effRough = mp.roughness * (1.0f - 0.65f * t);
+        } else {
+            const float t = ClampF((0.5f - mp.shininess) * 2.0f, 0.0f, 1.0f);
+            effRough = mp.roughness + (1.0f - mp.roughness) * 0.5f * t;
+        }
+        effRough = ClampF(effRough, 0.01f, 1.0f);
+        const float envMultScale = ClampF(0.85f + mp.reflectivity * 0.35f, 0.75f, 1.45f);
+        const float dielRefl = ClampF(0.28f * mp.reflectivity, 0.0f, 1.0f);
+        const float metalRefl = ClampF(mp.reflectivity * 1.8f, 0.0f, 1.0f);
+        const float reflAmt = ClampF(dielRefl * (1.0f - mp.metallic) + metalRefl * mp.metallic, 0.0f, 1.0f);
+
+        UboMaterialProperties uMat{};
+        if (clearDiffuseForModelColor) {
+            uMat.diffuseColor[0] = 1.0f; uMat.diffuseColor[1] = 1.0f; uMat.diffuseColor[2] = 1.0f; uMat.diffuseColor[3] = 1.0f;
+        } else {
+            uMat.diffuseColor[0] = mp.diffCol[0]; uMat.diffuseColor[1] = mp.diffCol[1]; uMat.diffuseColor[2] = mp.diffCol[2]; uMat.diffuseColor[3] = 1.0f;
+        }
+        const bool reflExplicitlyTinted = (std::min({mp.reflCol[0], mp.reflCol[1], mp.reflCol[2]}) < 0.98f);
+        std::memcpy(uMat.specularColor, mp.reflCol, sizeof(mp.reflCol));
+        uMat.emissiveColor[0] = mp.diffCol[0]; uMat.emissiveColor[1] = mp.diffCol[1]; uMat.emissiveColor[2] = mp.diffCol[2]; uMat.emissiveColor[3] = 1.0f;
+        for (int ci = 0; ci < 3; ++ci) {
+            uMat.reflectColor[ci] = reflExplicitlyTinted
+                ? mp.reflCol[ci]
+                : (1.0f - mp.metallic) + mp.diffCol[ci] * mp.metallic;
+        }
+        uMat.reflectColor[3] = 1.0f;
+        uMat.refractColor[0] = 1.0f; uMat.refractColor[1] = 1.0f; uMat.refractColor[2] = 1.0f; uMat.refractColor[3] = 1.0f;
+        uMat.diffuseAmount = 1.0f;
+        uMat.ambientAmount = 1.0f;
+        uMat.specularAmount = ClampF(mp.specular, 0.0f, 5.0f);
+        uMat.emissiveAmount = mp.illumination;
+        uMat.specularShininess = ClampF(1.0f - effRough, 0.0f, 1.0f);
+        uMat.specularSize = effRough;
+        uMat.environmentMultiplier = hasIblFlag ? envMultScale : 0.0f;
+        uMat.opacity = 1.0f;
+        uMat.twoSided = 1.0f;
+        uMat.reflectAmount = reflAmt;
+        uMat.reflectSpecularInfluence = 1.0f;
+        uMat.ambientOcclusionAmount = 0.65f;
+        uMat.alphaThreshold = alphaThreshold;
+        uMat.receiveShadow = 1;
+        uMat.ignoreIbl = hasIblFlag ? 0 : 1;
+        uMat.energyConservation = 1;
+        uMat.normal.simple = 1;
+        uMat.normal.swapXY = 0;
+        uMat.normal.invert[0] = 1.0f;
+        uMat.normal.invert[1] = 1.0f;
+        InitDefaultChannel(uMat.diffuseChannel, useDiffuseMapFlag ? 1.0f : 0.0f);
+        InitDefaultChannel(uMat.specularChannel, 0.0f);
+        InitDefaultChannel(uMat.occlusionChannel, 0.0f);
+        InitDefaultChannel(uMat.emissiveChannel, 0.0f);
+        InitDefaultChannel(uMat.normalChannel, 0.0f);
+        InitDefaultChannel(uMat.environmentChannel, 1.0f);
+        InitDefaultChannel(uMat.reflectChannel, 0.0f);
+        return uMat;
+    };
+
+    auto emsMatToParams = [](const EmsMaterial& m) -> MaterialParams {
+        MaterialParams mp;
+        if (m.physActive) {
+            const bool hasNonWhiteTint = m.hasPhysTint &&
+                (std::min({m.physTint[0], m.physTint[1], m.physTint[2]}) < 0.99f);
+            if (hasNonWhiteTint) {
+                std::memcpy(mp.diffCol, m.physTint, sizeof(mp.diffCol));
+            } else if (m.hasPhysDiffuse) {
+                std::memcpy(mp.diffCol, m.physDiffuse, sizeof(mp.diffCol));
+            } else if (m.hasStdDiffuse) {
+                std::memcpy(mp.diffCol, m.stdDiffuse, sizeof(mp.diffCol));
+            }
+            if (m.hasPhysSpec) {
+                std::memcpy(mp.reflCol, m.physSpec, sizeof(mp.reflCol));
+            } else if (m.hasStdReflect) {
+                std::memcpy(mp.reflCol, m.stdReflect, sizeof(mp.reflCol));
+            }
+            mp.metallic = m.hasPhysMetallic ? m.physMetallic : 0.0f;
+            mp.roughness = m.hasPhysRoughness ? m.physRoughness : 0.25f;
+            mp.reflectivity = m.hasPhysReflectivity ? m.physReflectivity : 0.5f;
+        } else {
+            if (m.hasStdDiffuse) {
+                std::memcpy(mp.diffCol, m.stdDiffuse, sizeof(mp.diffCol));
+            }
+            if (m.hasStdReflect) {
+                std::memcpy(mp.reflCol, m.stdReflect, sizeof(mp.reflCol));
+            }
+            mp.metallic = 0.0f;
+            mp.shininess = m.hasStdShininess ? m.stdShininess : 0.5f;
+            mp.roughness = ClampF((1.0f - mp.shininess) * 0.55f, 0.04f, 0.95f);
+            mp.reflectivity = m.hasStdReflect ? 0.5f : 0.35f;
+        }
+        mp.specular = m.hasStdSpecular ? m.stdSpecular : 1.0f;
+        mp.shininess = m.hasStdShininess ? m.stdShininess : 0.5f;
+        mp.illumination = m.hasIllumination ? m.illumination : 0.0f;
+        return mp;
+    };
+
+    auto findStringProp = [&](const char* name) -> const std::string* {
+        for (const Property& prop : layerEffect.props) {
+            if (prop.name == name && !prop.text.empty()) return &prop.text;
+        }
+        return nullptr;
+    };
+
     Element3dContextState& st = GetContextState();
     std::lock_guard<std::mutex> lock(st.mutex);
     ScopedGlState glGuard;
@@ -3111,13 +3683,35 @@ bool RunElement3dEffect(
         return false;
     }
 
+    EmsSceneData emsScene;
+    if (const std::string* sceneProp = findStringProp("sceneData")) {
+        uint64_t sh = 14695981039346656037ull;
+        for (unsigned char ch : *sceneProp) {
+            sh ^= ch;
+            sh *= 1099511628211ull;
+        }
+        if (sh == st.cachedSceneDataHash && *sceneProp == st.cachedSceneDataStr) {
+            emsScene = st.cachedEmsScene;
+        } else {
+            std::vector<uint8_t> raw;
+            if (DecodeBase64(*sceneProp, raw)) {
+                ParseEmsSceneData(raw.data(), raw.size(), emsScene);
+            }
+            st.cachedSceneDataHash = sh;
+            st.cachedSceneDataStr = *sceneProp;
+            st.cachedEmsScene = emsScene;
+        }
+    }
+
     // Top-level & Bevel parameters (`inputImg` supplies raster srcTex; `ambiente` supplies envLayerTex)
     const GLuint inputImgTex = static_cast<GLuint>(srcTex);
     const GLuint ambienteTex = static_cast<GLuint>(envLayerTex);
     (void)evalParam("ambiente", 0, 0.0f);
     (void)evalParam("inputImg", 0, 0.0f);
 
-    const float extrudeDef = st.emsDefaults.valid ? st.emsDefaults.extrude : 1.0f;
+    const float extrudeDef = (emsScene.valid && !emsScene.bevelCopies.empty() && emsScene.bevelCopies[0].hasExtrude)
+        ? emsScene.bevelCopies[0].extrude
+        : (st.emsDefaults.valid ? st.emsDefaults.extrude : 1.0f);
     const float extrude = ClampF(evalParam("extrude", 0, extrudeDef), 0.0f, 100.0f);
     const float expand = ClampF(evalParam("expand", 0, 0.0f), -20.0f, 40.0f);
     const float bevelSize = ClampF(evalParam("bevelSize", 0, 0.5f), 0.0f, 100.0f);
@@ -3125,9 +3719,65 @@ bool RunElement3dEffect(
     const float bevelCurve = ClampF(evalParam("bevelCurve", 0, 1.0f), -1.0f, 1.0f);
     const int bevelSegs = ClampI(static_cast<int>(std::lround(evalParam("bevelSegments", 0, 3.0f))), 0, 16);
 
+    std::vector<ResolvedBevelCopy> copies;
+    if (emsScene.valid && !emsScene.bevelCopies.empty()) {
+        const auto& c0 = emsScene.bevelCopies[0];
+        const float ext0 = c0.hasExtrude ? c0.extrude : extrude;
+        const float bs0 = c0.hasBevelSize ? c0.bevelSize : bevelSize;
+        const float bd0 = c0.hasBevelDepth ? c0.bevelDepth : bevelDepth;
+        const float exp0 = c0.hasExpand ? c0.expand : 0.0f;
+        const float extScale = (ext0 > 1e-4f) ? (extrude / ext0) : 1.0f;
+        const float bsScale = (bs0 > 1e-4f) ? (bevelSize / bs0) : 1.0f;
+        const float bdScale = (std::fabs(bd0) > 1e-4f) ? (bevelDepth / bd0) : 1.0f;
+        const float expDelta = expand - exp0;
+
+        copies.reserve(emsScene.bevelCopies.size());
+        for (size_t bi = 0u; bi < emsScene.bevelCopies.size(); ++bi) {
+            const auto& c = emsScene.bevelCopies[bi];
+            ResolvedBevelCopy rc;
+            if (bi == 0u) {
+                rc.extrude = extrude;
+                rc.expand = expand;
+                rc.zOffset = c.hasZOffset ? c.zOffset : 0.0f;
+                rc.bevelSize = bevelSize;
+                rc.bevelDepth = bevelDepth;
+                rc.bevelCurve = bevelCurve;
+                rc.bevelSegs = bevelSegs;
+            } else {
+                rc.extrude = (ext0 > 1e-4f)
+                    ? std::max(0.0f, (c.hasExtrude ? c.extrude : ext0) * extScale)
+                    : std::max(0.0f, (c.hasExtrude ? c.extrude : ext0) + (extrude - ext0));
+                rc.expand = (c.hasExpand ? c.expand : 0.0f) + expDelta;
+                rc.zOffset = c.hasZOffset ? c.zOffset : 0.0f;
+                rc.bevelSize = (bs0 > 1e-4f)
+                    ? std::max(0.0f, (c.hasBevelSize ? c.bevelSize : bs0) * bsScale)
+                    : std::max(0.0f, (c.hasBevelSize ? c.bevelSize : bs0) + (bevelSize - bs0));
+                rc.bevelDepth = (std::fabs(bd0) > 1e-4f)
+                    ? ((c.hasBevelDepth ? c.bevelDepth : bd0) * bdScale)
+                    : ((c.hasBevelDepth ? c.bevelDepth : bd0) + (bevelDepth - bd0));
+                rc.bevelCurve = c.hasBevelCurve ? c.bevelCurve : bevelCurve;
+                rc.bevelSegs = c.hasBevelSegments
+                    ? ClampI(static_cast<int>(std::lround(c.bevelSegments)), 0, 16)
+                    : bevelSegs;
+            }
+            rc.outline = c.outline;
+            rc.materialSlot = c.materialSlot;
+            rc.bevelMatSlot = c.bevelMaterialSlot;
+            copies.push_back(rc);
+        }
+    } else {
+        ResolvedBevelCopy single;
+        single.extrude = extrude;
+        single.expand = expand;
+        single.bevelSize = bevelSize;
+        single.bevelDepth = bevelDepth;
+        single.bevelCurve = bevelCurve;
+        single.bevelSegs = bevelSegs;
+        copies.push_back(single);
+    }
+
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
-    CachedGpuMesh* gpuMesh = GetOrBuildGpuMesh(
-        st, frame.element3d, aspect, extrude, expand, bevelSize, bevelDepth, bevelCurve, bevelSegs);
+    CachedGpuMesh* gpuMesh = GetOrBuildGpuMesh(st, frame.element3d, aspect, copies);
     if (!gpuMesh || !gpuMesh->base || gpuMesh->base->slices.empty()) {
         if (grContext) grContext->resetContext(kAll_GrBackendState);
         return false;
@@ -3137,7 +3787,7 @@ bool RunElement3dEffect(
     // Transform parameters
     const float groupSize = std::max(0.0f, evalParam("groupSize", 0, 10.0f));
     const float worldScale = std::max(0.0f, evalParam("worldScale", 0, 1.0f));
-    const float restScale = base.isRasterSlab ? 1.0f : 1.92f;
+    const float restScale = base.isRasterSlab ? 1.0f : 1.12f;
     const float totalScale = std::max(0.001f, worldScale * (groupSize * 0.1f) * restScale);
     const float worldPosX = evalParam("worldPosX", 0, 0.0f);
     const float worldPosY = evalParam("worldPosY", 0, 0.0f);
@@ -3192,13 +3842,25 @@ bool RunElement3dEffect(
     ae.disconnect = evalParam("aeDisconnect", 0, 0.0f) > 0.5f;
     ae.seed = static_cast<uint32_t>(std::max<int64_t>(0, std::llround(evalParam("aeSeed", 0, 5000.0f))));
 
-    const size_t glyphCount = base.slices.size();
+    const size_t glyphCount = static_cast<size_t>(std::max(1, base.glyphCount));
+    std::vector<Vec3> glyphCenters(glyphCount, base.groupCenter);
+    std::vector<bool> haveCenter(glyphCount, false);
+    for (const auto& sl : base.slices) {
+        if (sl.index >= 0 && static_cast<size_t>(sl.index) < glyphCount) {
+            const size_t gi = static_cast<size_t>(sl.index);
+            if (!haveCenter[gi]) {
+                glyphCenters[gi] = sl.center;
+                haveCenter[gi] = true;
+            }
+        }
+    }
+
     std::vector<Mat4> moAeMats(glyphCount, Mat4::Identity());
     const Vec3 G = base.groupCenter;
 
     float minX = 1e9f, maxX = -1e9f, maxRad = 1e-4f;
     for (size_t gi = 0u; gi < glyphCount; ++gi) {
-        const Vec3 c = base.slices[gi].center;
+        const Vec3 c = glyphCenters[gi];
         minX = std::min(minX, c.x);
         maxX = std::max(maxX, c.x);
         const Vec3 d = c - G;
@@ -3211,7 +3873,7 @@ bool RunElement3dEffect(
 
     for (size_t gi = 0u; gi < glyphCount; ++gi) {
         const uint32_t ugi = static_cast<uint32_t>(gi);
-        const Vec3 Ci = base.slices[gi].center;
+        const Vec3 Ci = glyphCenters[gi];
 
         float gScale = 1.0f;
         float rx = 0.0f, ry = 0.0f, rz = 0.0f;
@@ -3219,9 +3881,20 @@ bool RunElement3dEffect(
 
         if (mo.enabled) {
             gScale = std::max(0.0f, mo.size * (1.0f + mo.sizeRandom * 0.01f * RandSigned(mo.seed, ugi, 3u)));
-            rx = mo.rotXDeg + (mo.rotRandomDeg != 0.0f ? mo.rotRandomDeg * RandSigned(mo.seed, ugi, 0u) : 0.0f);
-            ry = mo.rotYDeg + (mo.rotRandomDeg != 0.0f ? mo.rotRandomDeg * RandSigned(mo.seed, ugi, 1u) : 0.0f);
-            rz = mo.rotZDeg + (mo.rotRandomDeg != 0.0f ? mo.rotRandomDeg * RandSigned(mo.seed, ugi, 2u) : 0.0f);
+            rx = mo.rotXDeg;
+            ry = mo.rotYDeg;
+            rz = mo.rotZDeg;
+            if (std::fabs(mo.rotRandomDeg) > 1e-4f) {
+                const float wx = RandSigned(mo.seed, ugi, 0u) * 0.55f;
+                const float wy = RandSigned(mo.seed, ugi, 1u) * 0.85f;
+                const float wz = RandSigned(mo.seed, ugi, 2u) * 0.45f;
+                const float wLen = std::sqrt(wx * wx + wy * wy + wz * wz);
+                const float mag = 0.35f + 0.65f * Rand01(mo.seed, ugi, 8u);
+                const float k = (wLen > 1e-5f) ? (mo.rotRandomDeg * mag / std::max(1.0f, wLen)) : 0.0f;
+                rx += wx * k;
+                ry += wy * k;
+                rz += wz * k;
+            }
 
             const float dispFactor = 1.0f + mo.displace + (mo.displaceRandom * 0.01f) * RandSigned(mo.seed, ugi, 4u);
             newCenter = G + (Ci - G) * dispFactor;
@@ -3338,8 +4011,8 @@ bool RunElement3dEffect(
     Vec3 minPre{1e9f, 1e9f, 1e9f}, maxPre{-1e9f, -1e9f, -1e9f};
     Vec3 minUnitCam{1e9f, 1e9f, 1e9f}, maxUnitCam{-1e9f, -1e9f, -1e9f};
     Vec3 minScaledCam{1e9f, 1e9f, 1e9f}, maxScaledCam{-1e9f, -1e9f, -1e9f};
-    for (size_t gi = 0u; gi < glyphCount; ++gi) {
-        const auto& sl = base.slices[gi];
+    for (const auto& sl : base.slices) {
+        const size_t gi = static_cast<size_t>(ClampI(sl.index, 0, static_cast<int>(glyphCount) - 1));
         const Mat4 mMo = moAeMats[gi];
         const Mat4 mUnit = matWorldUnit * mMo;
         const Mat4 mScaled = matWorldNoPos * mMo;
@@ -3367,17 +4040,35 @@ bool RunElement3dEffect(
     }
 
     // Build deformed vertex buffer if Deform is active, else draw directly from cached VBO
+    const bool hasMultiMat = emsScene.valid && !emsScene.materials.empty();
+    struct DeformBatch {
+        int firstVert = 0;
+        int vertCount = 0;
+        int matSlot = -1;
+        bool isBevel = false;
+    };
+    std::vector<DeformBatch> deformBatches;
     GLuint activeVbo = gpuMesh->vbo;
     GLsizei activeStride = static_cast<GLsizei>(sizeof(Vertex));
-    int deformBodyVerts = 0;
-    int deformBevelVerts = 0;
     int deformTotalVerts = 0;
 
     if (runDeform) {
-        std::vector<Vertex> bodyVerts;
-        std::vector<Vertex> bevelVerts;
-        for (size_t gi = 0u; gi < glyphCount; ++gi) {
-            const auto& sl = base.slices[gi];
+        struct DeformBucket {
+            int matSlot = -1;
+            bool isBevel = false;
+            std::vector<Vertex> verts;
+        };
+        std::vector<DeformBucket> buckets;
+        auto bucketFor = [&](int matSlot, bool isBevel) -> std::vector<Vertex>& {
+            for (auto& b : buckets) {
+                if (b.matSlot == matSlot && b.isBevel == isBevel) return b.verts;
+            }
+            buckets.push_back({matSlot, isBevel, {}});
+            return buckets.back().verts;
+        };
+
+        for (const auto& sl : base.slices) {
+            const size_t gi = static_cast<size_t>(ClampI(sl.index, 0, static_cast<int>(glyphCount) - 1));
             const Mat4& mMo = moAeMats[gi];
             const Mat4 nMat = Mat4NormalMatrix(mMo);
             auto xformRange = [&](int first, int count, std::vector<Vertex>& dst) {
@@ -3395,24 +4086,30 @@ bool RunElement3dEffect(
                     dst.push_back(outV);
                 }
             };
-            xformRange(sl.bodyFirstVertex, sl.bodyVertexCount, bodyVerts);
-            xformRange(sl.bevelFirstVertex, sl.bevelVertexCount, bevelVerts);
+            if (hasMultiMat) {
+                const int bSlot = sl.materialSlot;
+                const int bevSlot = (sl.bevelMatSlot >= 0) ? sl.bevelMatSlot : sl.materialSlot;
+                if (sl.bodyVertexCount > 0) xformRange(sl.bodyFirstVertex, sl.bodyVertexCount, bucketFor(bSlot, false));
+                if (sl.bevelVertexCount > 0) xformRange(sl.bevelFirstVertex, sl.bevelVertexCount, bucketFor(bevSlot, false));
+            } else {
+                if (sl.bodyVertexCount > 0) xformRange(sl.bodyFirstVertex, sl.bodyVertexCount, bucketFor(-1, false));
+                if (sl.bevelVertexCount > 0) xformRange(sl.bevelFirstVertex, sl.bevelVertexCount, bucketFor(-1, true));
+            }
         }
 
         const float maxEdge = base.refGlyphH * 0.16f;
-        SubdivideTriangleListRange(bodyVerts, maxEdge);
-        if (bevelVerts.size() < kMaxDeformVerts / 2u) {
-            SubdivideTriangleListRange(bevelVerts, maxEdge * 1.4f);
-        }
-
-        deformBodyVerts = static_cast<int>(bodyVerts.size());
-        deformBevelVerts = static_cast<int>(bevelVerts.size());
-        deformTotalVerts = deformBodyVerts + deformBevelVerts;
-
         std::vector<Vertex> combined;
-        combined.reserve(static_cast<size_t>(deformTotalVerts));
-        combined.insert(combined.end(), bodyVerts.begin(), bodyVerts.end());
-        combined.insert(combined.end(), bevelVerts.begin(), bevelVerts.end());
+        for (auto& b : buckets) {
+            if (combined.size() < kMaxDeformVerts / 2u) {
+                SubdivideTriangleListRange(b.verts, b.isBevel ? (maxEdge * 1.4f) : maxEdge);
+            }
+            if (b.verts.empty()) continue;
+            const int firstV = static_cast<int>(combined.size());
+            const int cntV = static_cast<int>(b.verts.size());
+            combined.insert(combined.end(), b.verts.begin(), b.verts.end());
+            deformBatches.push_back({firstV, cntV, b.matSlot, b.isBevel});
+        }
+        deformTotalVerts = static_cast<int>(combined.size());
 
         const float defHalfW = std::max(0.05f, (maxPre.x - minPre.x) * 0.5f);
         const float defHalfH = std::max(0.05f, (maxPre.y - minPre.y) * 0.5f);
@@ -3538,8 +4235,8 @@ bool RunElement3dEffect(
     const float unitHalfW = std::max(std::fabs(minUnitCam.x), std::fabs(maxUnitCam.x));
     const float unitHalfH = std::max(std::fabs(minUnitCam.y), std::fabs(maxUnitCam.y));
     const float camDistBase = 1.0f / tanHalfY;
-    const float fitDistY = (maxUnitCam.z * restScale) + (unitHalfH * restScale * 1.04f) / tanHalfY;
-    const float fitDistX = (maxUnitCam.z * restScale) + (unitHalfW * restScale * 1.04f) / tanHalfX;
+    const float fitDistY = (maxUnitCam.z * restScale) + (unitHalfH * restScale * 1.14f) / tanHalfY;
+    const float fitDistX = (maxUnitCam.z * restScale) + (unitHalfW * restScale * 1.14f) / tanHalfX;
     const float camDist = std::max({camDistBase, fitDistY, fitDistX});
 
     const float frontZ = maxScaledCam.z + std::max(0.0f, worldOffset.z);
@@ -3553,10 +4250,15 @@ bool RunElement3dEffect(
 
     // Environment, Material & Lighting parameters
     const int envPreset = ClampI(static_cast<int>(std::lround(evalParam("envPreset", 0, 0.0f))), 0, 4);
-    const float envExposure = ClampF(evalParam("envExposure", 0, 1.0f), 0.0f, 5.0f);
+    const float envExposureDef = emsScene.hasEnvExposure ? emsScene.envExposure : 1.0f;
+    const float envExposure = ClampF(evalParam("envExposure", 0, envExposureDef), 0.0f, 5.0f);
     const float envRotRad = evalParam("envRotation", 0, 0.0f) * kDegToRad;
     float envTint[4]{1.0f, 1.0f, 1.0f, 1.0f};
-    evalColor("envTint", 1.0f, 1.0f, 1.0f, 1.0f, envTint);
+    if (!hasLayerProp("envTint") && emsScene.hasEnvTint) {
+        std::memcpy(envTint, emsScene.envTint, sizeof(envTint));
+    } else {
+        evalColor("envTint", 1.0f, 1.0f, 1.0f, 1.0f, envTint);
+    }
 
     float diffCol[4]{1.0f, 1.0f, 1.0f, 1.0f};
     float reflCol[4]{1.0f, 1.0f, 1.0f, 1.0f};
@@ -3747,68 +4449,61 @@ bool RunElement3dEffect(
     glBindBuffer(GL_UNIFORM_BUFFER, st.uboModel);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uModel), &uModel);
 
-    // Upload MaterialProperties UBO (calibrated for vivid metallic reflections & bevel highlights)
-    const bool useBevelTint = (bevelCol[3] > 0.01f);
-    float effRoughness = roughness;
-    if (shininess >= 0.5f) {
-        const float t = ClampF((shininess - 0.5f) * 2.0f, 0.0f, 1.0f);
-        effRoughness = roughness * (1.0f - 0.65f * t);
-    } else {
-        const float t = ClampF((0.5f - shininess) * 2.0f, 0.0f, 1.0f);
-        effRoughness = roughness + (1.0f - roughness) * 0.5f * t;
-    }
-    effRoughness = ClampF(effRoughness, 0.01f, 1.0f);
-    const float envMultScale = ClampF(0.85f + reflectivity * 0.35f, 0.75f, 1.45f);
-    const float dielRefl = ClampF(0.28f * reflectivity, 0.0f, 1.0f);
-    const float metalRefl = ClampF(reflectivity * 1.8f, 0.0f, 1.0f);
-    const float reflAmt = ClampF(dielRefl * (1.0f - metallic) + metalRefl * metallic, 0.0f, 1.0f);
-
-    UboMaterialProperties uMat{};
-    if (useBevelTint) {
-        uMat.diffuseColor[0] = 1.0f; uMat.diffuseColor[1] = 1.0f; uMat.diffuseColor[2] = 1.0f; uMat.diffuseColor[3] = 1.0f;
-    } else {
-        uMat.diffuseColor[0] = diffCol[0]; uMat.diffuseColor[1] = diffCol[1]; uMat.diffuseColor[2] = diffCol[2]; uMat.diffuseColor[3] = 1.0f;
-    }
-    const bool reflExplicitlyTinted = (std::min({reflCol[0], reflCol[1], reflCol[2]}) < 0.98f);
-    std::memcpy(uMat.specularColor, reflCol, sizeof(reflCol));
-    uMat.emissiveColor[0] = diffCol[0]; uMat.emissiveColor[1] = diffCol[1]; uMat.emissiveColor[2] = diffCol[2]; uMat.emissiveColor[3] = 1.0f;
-    for (int ci = 0; ci < 3; ++ci) {
-        uMat.reflectColor[ci] = reflExplicitlyTinted
-            ? reflCol[ci]
-            : (1.0f - metallic) + diffCol[ci] * metallic;
-    }
-    uMat.reflectColor[3] = 1.0f;
-    uMat.refractColor[0] = 1.0f; uMat.refractColor[1] = 1.0f; uMat.refractColor[2] = 1.0f; uMat.refractColor[3] = 1.0f;
-    uMat.diffuseAmount = 1.0f;
-    uMat.ambientAmount = 1.0f;
-    uMat.specularAmount = ClampF(specular, 0.0f, 5.0f);
-    uMat.emissiveAmount = illumination;
-    uMat.specularShininess = ClampF(1.0f - effRoughness, 0.0f, 1.0f);
-    uMat.specularSize = effRoughness;
-    uMat.environmentMultiplier = hasIbl ? envMultScale : 0.0f;
-    uMat.opacity = 1.0f;
-    uMat.twoSided = 1.0f;
-    uMat.reflectAmount = reflAmt;
-    uMat.reflectSpecularInfluence = 1.0f;
-    uMat.ambientOcclusionAmount = 0.65f;
-    uMat.alphaThreshold = (base.isRasterSlab && inputImgTex != 0u) ? 0.05f : 0.01f;
-    uMat.receiveShadow = 1;
-    uMat.ignoreIbl = hasIbl ? 0 : 1;
-    uMat.energyConservation = 1;
-    uMat.normal.simple = 1;
-    uMat.normal.swapXY = 0;
-    uMat.normal.invert[0] = 1.0f;
-    uMat.normal.invert[1] = 1.0f;
+    // Upload MaterialProperties UBOs (per-slot EMS4 materials + live UI overrides)
+    const bool useBevelTint = (!hasMultiMat || copies.size() <= 1u) && (bevelCol[3] > 0.01f);
     const bool useDiffuseMap = (base.isRasterSlab && inputImgTex != 0u);
-    InitDefaultChannel(uMat.diffuseChannel, useDiffuseMap ? 1.0f : 0.0f);
-    InitDefaultChannel(uMat.specularChannel, 0.0f);
-    InitDefaultChannel(uMat.occlusionChannel, 0.0f);
-    InitDefaultChannel(uMat.emissiveChannel, 0.0f);
-    InitDefaultChannel(uMat.normalChannel, 0.0f);
-    InitDefaultChannel(uMat.environmentChannel, 1.0f);
-    InitDefaultChannel(uMat.reflectChannel, 0.0f);
+    const float alphaThresh = useDiffuseMap ? 0.05f : 0.01f;
+
+    MaterialParams uiMatParams;
+    std::memcpy(uiMatParams.diffCol, diffCol, sizeof(diffCol));
+    std::memcpy(uiMatParams.reflCol, reflCol, sizeof(reflCol));
+    uiMatParams.metallic = metallic;
+    uiMatParams.roughness = roughness;
+    uiMatParams.reflectivity = reflectivity;
+    uiMatParams.specular = specular;
+    uiMatParams.shininess = shininess;
+    uiMatParams.illumination = illumination;
+
+    const bool useSplitModelColor = useBevelTint && (!hasMultiMat || copies[0].bevelMatSlot < 0);
+    const UboMaterialProperties uiMatUbo = buildMaterialUbo(
+        uiMatParams, hasIbl, useDiffuseMap, alphaThresh, useSplitModelColor);
+    const UboMaterialProperties uiMatUboDirect = buildMaterialUbo(
+        uiMatParams, hasIbl, useDiffuseMap, alphaThresh, false);
+
+    const int primaryMatSlot = (!copies.empty() && copies[0].materialSlot >= 0)
+        ? copies[0].materialSlot
+        : emsScene.fallbackSlot0;
+    const bool uiMatExplicit = hasLayerProp("diffuseColor") || hasLayerProp("metallic") ||
+        hasLayerProp("roughness") || hasLayerProp("reflectivity") ||
+        hasLayerProp("specularColor") || hasLayerProp("reflectColor");
+
+    std::vector<UboMaterialProperties> emsMatUbos;
+    if (hasMultiMat) {
+        emsMatUbos.reserve(emsScene.materials.size());
+        for (size_t mi = 0u; mi < emsScene.materials.size(); ++mi) {
+            if (static_cast<int>(mi) == primaryMatSlot && uiMatExplicit) {
+                emsMatUbos.push_back(uiMatUboDirect);
+            } else {
+                const MaterialParams mp = emsMatToParams(emsScene.materials[mi]);
+                emsMatUbos.push_back(buildMaterialUbo(mp, hasIbl, useDiffuseMap, alphaThresh, false));
+            }
+        }
+    }
+
+    int lastBoundMatSlot = -999;
+    auto bindMaterialSlot = [&](int slot) {
+        if (slot == lastBoundMatSlot) return;
+        lastBoundMatSlot = slot;
+        const UboMaterialProperties* target = &uiMatUbo;
+        if (hasMultiMat && slot >= 0 && static_cast<size_t>(slot) < emsMatUbos.size()) {
+            target = &emsMatUbos[static_cast<size_t>(slot)];
+        }
+        glBindBuffer(GL_UNIFORM_BUFFER, st.uboMaterial);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(UboMaterialProperties), target);
+    };
+
     glBindBuffer(GL_UNIFORM_BUFFER, st.uboMaterial);
-    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uMat), &uMat);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(UboMaterialProperties), &uiMatUbo);
 
     auto uploadShaderState = [&](const Mat4& modelM,
                                  int objId,
@@ -3852,36 +4547,50 @@ bool RunElement3dEffect(
         1.0f
     };
 
-    auto drawScenePass = [&](bool useEnv, bool useAo, bool useShadows, bool splitBevelColor) {
+    auto drawScenePass = [&](bool useEnv, bool useAo, bool useShadows, bool bindMaterials) {
         if (runDeform) {
-            if (splitBevelColor) {
-                if (deformBodyVerts > 0) {
-                    uploadShaderState(matWorldFull, 0, diffCol, useEnv, useAo, useShadows);
-                    glDrawArrays(GL_TRIANGLES, 0, deformBodyVerts);
+            for (const DeformBatch& b : deformBatches) {
+                if (b.vertCount <= 0) continue;
+                if (bindMaterials && hasMultiMat) {
+                    bindMaterialSlot(b.matSlot);
+                    uploadShaderState(matWorldFull, 0, whiteCol, useEnv, useAo, useShadows);
+                } else if (bindMaterials && useSplitModelColor) {
+                    uploadShaderState(matWorldFull, 0, b.isBevel ? bevelMixCol : diffCol, useEnv, useAo, useShadows);
+                } else {
+                    uploadShaderState(matWorldFull, 0, whiteCol, useEnv, useAo, useShadows);
                 }
-                if (deformBevelVerts > 0) {
-                    uploadShaderState(matWorldFull, 0, bevelMixCol, useEnv, useAo, useShadows);
-                    glDrawArrays(GL_TRIANGLES, deformBodyVerts, deformBevelVerts);
-                }
-            } else if (deformTotalVerts > 0) {
-                uploadShaderState(matWorldFull, 0, whiteCol, useEnv, useAo, useShadows);
-                glDrawArrays(GL_TRIANGLES, 0, deformTotalVerts);
+                glDrawArrays(GL_TRIANGLES, b.firstVert, b.vertCount);
             }
         } else {
-            for (size_t gi = 0u; gi < glyphCount; ++gi) {
-                const auto& sl = base.slices[gi];
-                const Mat4 modelM = matWorldFull * moAeMats[gi];
-                if (splitBevelColor) {
+            for (const auto& sl : base.slices) {
+                const int gi = ClampI(sl.index, 0, static_cast<int>(glyphCount) - 1);
+                const Mat4 modelM = matWorldFull * moAeMats[static_cast<size_t>(gi)];
+                if (bindMaterials && hasMultiMat) {
+                    if (sl.bevelMatSlot >= 0 && sl.bevelMatSlot != sl.materialSlot && sl.bevelVertexCount > 0) {
+                        if (sl.bodyVertexCount > 0) {
+                            bindMaterialSlot(sl.materialSlot);
+                            uploadShaderState(modelM, gi, whiteCol, useEnv, useAo, useShadows);
+                            glDrawArrays(GL_TRIANGLES, sl.bodyFirstVertex, sl.bodyVertexCount);
+                        }
+                        bindMaterialSlot(sl.bevelMatSlot);
+                        uploadShaderState(modelM, gi, whiteCol, useEnv, useAo, useShadows);
+                        glDrawArrays(GL_TRIANGLES, sl.bevelFirstVertex, sl.bevelVertexCount);
+                    } else if (sl.vertexCount > 0) {
+                        bindMaterialSlot(sl.materialSlot);
+                        uploadShaderState(modelM, gi, whiteCol, useEnv, useAo, useShadows);
+                        glDrawArrays(GL_TRIANGLES, sl.firstVertex, sl.vertexCount);
+                    }
+                } else if (bindMaterials && useSplitModelColor) {
                     if (sl.bodyVertexCount > 0) {
-                        uploadShaderState(modelM, static_cast<int>(gi), diffCol, useEnv, useAo, useShadows);
+                        uploadShaderState(modelM, gi, diffCol, useEnv, useAo, useShadows);
                         glDrawArrays(GL_TRIANGLES, sl.bodyFirstVertex, sl.bodyVertexCount);
                     }
                     if (sl.bevelVertexCount > 0) {
-                        uploadShaderState(modelM, static_cast<int>(gi), bevelMixCol, useEnv, useAo, useShadows);
+                        uploadShaderState(modelM, gi, bevelMixCol, useEnv, useAo, useShadows);
                         glDrawArrays(GL_TRIANGLES, sl.bevelFirstVertex, sl.bevelVertexCount);
                     }
                 } else if (sl.vertexCount > 0) {
-                    uploadShaderState(modelM, static_cast<int>(gi), whiteCol, useEnv, useAo, useShadows);
+                    uploadShaderState(modelM, gi, whiteCol, useEnv, useAo, useShadows);
                     glDrawArrays(GL_TRIANGLES, sl.firstVertex, sl.vertexCount);
                 }
             }
@@ -4068,7 +4777,7 @@ bool RunElement3dEffect(
     SetUniform1f(mainProg, "saidaHighlightCompression", 0.35f);
 
     BindMeshAttribs(mainProg, st.renderVao, activeVbo, activeStride);
-    drawScenePass(hasIbl, hasSsao, hasShadow, useBevelTint);
+    drawScenePass(hasIbl, hasSsao, hasShadow, true);
 
     // 5) Resolve MSAA to straight-alpha RGBA8 in dstFbo (gl_xml_fx premultiplies at chain exit)
     glDisable(GL_DEPTH_TEST);

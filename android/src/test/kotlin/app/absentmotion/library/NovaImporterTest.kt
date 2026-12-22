@@ -706,6 +706,8 @@ class NovaImporterTest {
         val fx = textNode.children.single { it.name == "effect" && it["id"] == "nova.effect.aeelement" }
 
         fun prop(name: String) = fx.children.firstOrNull { it.name == "property" && it["name"] == name }
+        assertEquals("string", prop("sceneData")?.get("type"))
+        assertEquals(sceneB64, prop("sceneData")?.get("value"))
         assertEquals("true", prop("moEnable")?.get("value"))
         assertEquals("#ff8b0d1e", prop("diffuseColor")?.get("value"))
         assertEquals("#ffffdcdc", prop("specularColor")?.get("value"))
@@ -812,6 +814,8 @@ class NovaImporterTest {
         val goldScene = store.load(goldReport.id)!!.node
         val goldFx = goldScene.children.first { it.name == "text" }.children.single { it.name == "effect" && it["id"] == "nova.effect.aeelement" }
         fun gProp(name: String) = goldFx.children.firstOrNull { it.name == "property" && it["name"] == name }
+        assertEquals("string", gProp("sceneData")?.get("type"))
+        assertEquals(goldSceneB64, gProp("sceneData")?.get("value"))
         assertEquals("#ff000000", gProp("diffuseColor")?.get("value"))
         assertEquals("#ffd4af37", gProp("specularColor")?.get("value"))
     }
