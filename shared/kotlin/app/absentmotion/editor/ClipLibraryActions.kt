@@ -196,7 +196,7 @@ private fun bitmapToThumbPng(bitmap: Bitmap): ByteArray? {
     }
     return try {
         ByteArrayOutputStream().use { out ->
-            if (scaled.compress(Bitmap.CompressFormat.PNG, 90, out)) out.toByteArray() else null
+            if (scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, out)) out.toByteArray() else null
         }
     } finally {
         if (scaled !== bitmap) scaled.recycle()
