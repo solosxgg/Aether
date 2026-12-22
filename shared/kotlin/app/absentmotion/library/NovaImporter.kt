@@ -1461,8 +1461,7 @@ internal object NovaImporter {
                         val resolvedDiffuse = if (m.physActive) {
                             when {
                                 m.physTintHex != null && m.physTintHex != "#ffffffff" -> m.physTintHex
-                                m.physDiffuseHex != null && m.physDiffuseHex != "#ff000000" -> m.physDiffuseHex
-                                m.physSpecHex != null -> m.physSpecHex
+                                m.physDiffuseHex != null -> m.physDiffuseHex
                                 else -> m.stdDiffuseHex
                             }
                         } else {

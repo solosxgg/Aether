@@ -753,6 +753,7 @@ struct NovaFxState {
         uint64_t iblCustomKey = 0;
         int iblCachedPreset = -1;
         bool iblReady = false;
+        bool iblForceRgba8 = false;
 
         nova_fx::element3d::MeshData mesh;
         std::vector<nova_fx::element3d::Vertex> cpuDeformVerts;
@@ -11870,8 +11871,8 @@ bool EnsureElement3dIbl(
     constexpr int kCube = nova_fx::element3d::kIblCubeSize;
     constexpr int kMips = nova_fx::element3d::kIblMipLevels;
     constexpr int kSamples = nova_fx::element3d::kIblSamples;
-    constexpr int kEnvW = 128;
-    constexpr int kEnvH = 64;
+    constexpr int kEnvW = 256;
+    constexpr int kEnvH = 128;
     constexpr GLenum kGlBgraExt = 0x80E1u;
     constexpr GLenum kGlBgra8Ext = 0x93A1u;
 
@@ -11939,12 +11940,17 @@ bool EnsureElement3dIbl(
             glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
         }
     } else {
-        // Upload procedural HDR equirectangular map
+        // Upload procedural equirectangular map using core GLES 3.00 GL_RGBA8 for guaranteed GL_LINEAR sampling
         std::vector<float> envData;
         nova_fx::element3d::BuildProceduralEnvEquirect(kEnvW, kEnvH, p, envData);
+        std::vector<uint8_t> envRgba8(envData.size(), 255u);
+        for (size_t i = 0u; i < envData.size(); ++i) {
+            const float c = nova_fx::element3d::ClampF(envData[i], 0.0f, 1.0f);
+            envRgba8[i] = static_cast<uint8_t>(std::lround(c * 255.0f));
+        }
         if (!e.iblEnvTex) glGenTextures(1, &e.iblEnvTex);
         glBindTexture(GL_TEXTURE_2D, e.iblEnvTex);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, kEnvW, kEnvH, 0, GL_RGBA, GL_FLOAT, envData.data());
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kEnvW, kEnvH, 0, GL_RGBA, GL_UNSIGNED_BYTE, envRgba8.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -11954,32 +11960,30 @@ bool EnsureElement3dIbl(
         e.iblEnvIsCustom = false;
     }
 
-    // Persistent scratch raw cube texture (avoids per-frame glGenTextures/glDeleteTextures stalls)
-    if (!e.iblRawCubeTex) {
-        glGenTextures(1, &e.iblRawCubeTex);
+    auto allocCubeTargets = [&](bool useRgba8) {
+        const GLint internalFmt = useRgba8 ? GL_RGBA8 : GL_RGBA16F;
+        const GLenum pixType = useRgba8 ? GL_UNSIGNED_BYTE : GL_HALF_FLOAT;
+        if (!e.iblRawCubeTex) glGenTextures(1, &e.iblRawCubeTex);
         glBindTexture(GL_TEXTURE_CUBE_MAP, e.iblRawCubeTex);
         for (int f = 0; f < 6; ++f) {
             glTexImage2D(
                 GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f),
-                0, GL_RGBA16F, kCube, kCube, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+                0, internalFmt, kCube, kCube, 0, GL_RGBA, pixType, nullptr);
         }
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-    }
-    const GLuint rawCube = e.iblRawCubeTex;
 
-    if (!e.iblCubeTex) {
-        glGenTextures(1, &e.iblCubeTex);
+        if (!e.iblCubeTex) glGenTextures(1, &e.iblCubeTex);
         glBindTexture(GL_TEXTURE_CUBE_MAP, e.iblCubeTex);
         for (int mip = 0; mip < kMips; ++mip) {
             const int dim = std::max(1, kCube >> mip);
             for (int f = 0; f < 6; ++f) {
                 glTexImage2D(
                     GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f),
-                    mip, GL_RGBA16F, dim, dim, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+                    mip, internalFmt, dim, dim, 0, GL_RGBA, pixType, nullptr);
             }
         }
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -11989,6 +11993,10 @@ bool EnsureElement3dIbl(
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BASE_LEVEL, 0);
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, kMips - 1);
+    };
+
+    if (!e.iblRawCubeTex || !e.iblCubeTex) {
+        allocCubeTargets(e.iblForceRgba8);
     }
 
     glDisable(GL_DEPTH_TEST);
@@ -11997,54 +12005,68 @@ bool EnsureElement3dIbl(
     glBindFramebuffer(GL_FRAMEBUFFER, e.iblFbo);
     const auto& bases = nova_fx::element3d::GetCubeFaceBases();
 
-    // Pass 1: Equirectangular -> rawCube mip 0
-    glUseProgram(e.pIblCubo);
-    glViewport(0, 0, kCube, kCube);
-    BindTexUnit2D(0, e.iblEnvTex);
-    SetUniform1i(e.pIblCubo, "textureSampler", 0);
-    for (int f = 0; f < 6; ++f) {
-        glFramebufferTexture2D(
-            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-            GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f), rawCube, 0);
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-            return false;
-        }
-        SetUniform3f(e.pIblCubo, "initialCoord", bases[static_cast<size_t>(f)].init[0], bases[static_cast<size_t>(f)].init[1], bases[static_cast<size_t>(f)].init[2]);
-        SetUniform3f(e.pIblCubo, "coordIncX", bases[static_cast<size_t>(f)].dx[0], bases[static_cast<size_t>(f)].dx[1], bases[static_cast<size_t>(f)].dx[2]);
-        SetUniform3f(e.pIblCubo, "coordIncY", bases[static_cast<size_t>(f)].dy[0], bases[static_cast<size_t>(f)].dy[1], bases[static_cast<size_t>(f)].dy[2]);
-        DrawElement3dFullscreenQuad(e.pIblCubo, e.quadVao, e.quadVbo);
-    }
-
-    glBindTexture(GL_TEXTURE_CUBE_MAP, rawCube);
-    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
-
-    // Pass 2: GGX importance-sampled prefilter -> iblCubeTex mips 0..6
-    glUseProgram(e.pIblFiltro);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, rawCube);
-    SetUniform1i(e.pIblFiltro, "textureSampler", 0);
-    BindTexUnit2D(1, e.iblSamplesTex);
-    SetUniform1i(e.pIblFiltro, "samplesSampler", 1);
-    const GLint locNumSamples = glGetUniformLocation(e.pIblFiltro, "numSamples");
-    const GLint locLayer = glGetUniformLocation(e.pIblFiltro, "roughnessLayer");
-    if (locNumSamples >= 0) glUniform1ui(locNumSamples, static_cast<GLuint>(kSamples));
-
-    for (int mip = 0; mip < kMips; ++mip) {
-        const int dim = std::max(1, kCube >> mip);
-        glViewport(0, 0, dim, dim);
-        SetUniform1f(e.pIblFiltro, "sampleLod", static_cast<float>(mip) * 0.75f);
-        if (locLayer >= 0) glUniform1ui(locLayer, static_cast<GLuint>(mip));
+    auto renderCubePasses = [&]() -> bool {
+        const GLuint rawCube = e.iblRawCubeTex;
+        // Pass 1: Equirectangular -> rawCube mip 0
+        glUseProgram(e.pIblCubo);
+        glViewport(0, 0, kCube, kCube);
+        BindTexUnit2D(0, e.iblEnvTex);
+        SetUniform1i(e.pIblCubo, "textureSampler", 0);
         for (int f = 0; f < 6; ++f) {
             glFramebufferTexture2D(
                 GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f), e.iblCubeTex, mip);
+                GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f), rawCube, 0);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
                 return false;
             }
-            SetUniform3f(e.pIblFiltro, "initialCoord", bases[static_cast<size_t>(f)].init[0], bases[static_cast<size_t>(f)].init[1], bases[static_cast<size_t>(f)].init[2]);
-            SetUniform3f(e.pIblFiltro, "coordIncX", bases[static_cast<size_t>(f)].dx[0], bases[static_cast<size_t>(f)].dx[1], bases[static_cast<size_t>(f)].dx[2]);
-            SetUniform3f(e.pIblFiltro, "coordIncY", bases[static_cast<size_t>(f)].dy[0], bases[static_cast<size_t>(f)].dy[1], bases[static_cast<size_t>(f)].dy[2]);
-            DrawElement3dFullscreenQuad(e.pIblFiltro, e.quadVao, e.quadVbo);
+            SetUniform3f(e.pIblCubo, "initialCoord", bases[static_cast<size_t>(f)].init[0], bases[static_cast<size_t>(f)].init[1], bases[static_cast<size_t>(f)].init[2]);
+            SetUniform3f(e.pIblCubo, "coordIncX", bases[static_cast<size_t>(f)].dx[0], bases[static_cast<size_t>(f)].dx[1], bases[static_cast<size_t>(f)].dx[2]);
+            SetUniform3f(e.pIblCubo, "coordIncY", bases[static_cast<size_t>(f)].dy[0], bases[static_cast<size_t>(f)].dy[1], bases[static_cast<size_t>(f)].dy[2]);
+            DrawElement3dFullscreenQuad(e.pIblCubo, e.quadVao, e.quadVbo);
+        }
+
+        glBindTexture(GL_TEXTURE_CUBE_MAP, rawCube);
+        glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+
+        // Pass 2: GGX importance-sampled prefilter -> iblCubeTex mips 0..6
+        glUseProgram(e.pIblFiltro);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, rawCube);
+        SetUniform1i(e.pIblFiltro, "textureSampler", 0);
+        BindTexUnit2D(1, e.iblSamplesTex);
+        SetUniform1i(e.pIblFiltro, "samplesSampler", 1);
+        const GLint locNumSamples = glGetUniformLocation(e.pIblFiltro, "numSamples");
+        const GLint locLayer = glGetUniformLocation(e.pIblFiltro, "roughnessLayer");
+        if (locNumSamples >= 0) glUniform1ui(locNumSamples, static_cast<GLuint>(kSamples));
+
+        for (int mip = 0; mip < kMips; ++mip) {
+            const int dim = std::max(1, kCube >> mip);
+            glViewport(0, 0, dim, dim);
+            SetUniform1f(e.pIblFiltro, "sampleLod", static_cast<float>(mip) * 0.75f);
+            if (locLayer >= 0) glUniform1ui(locLayer, static_cast<GLuint>(mip));
+            for (int f = 0; f < 6; ++f) {
+                glFramebufferTexture2D(
+                    GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                    GL_TEXTURE_CUBE_MAP_POSITIVE_X + static_cast<GLenum>(f), e.iblCubeTex, mip);
+                if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                    return false;
+                }
+                SetUniform3f(e.pIblFiltro, "initialCoord", bases[static_cast<size_t>(f)].init[0], bases[static_cast<size_t>(f)].init[1], bases[static_cast<size_t>(f)].init[2]);
+                SetUniform3f(e.pIblFiltro, "coordIncX", bases[static_cast<size_t>(f)].dx[0], bases[static_cast<size_t>(f)].dx[1], bases[static_cast<size_t>(f)].dx[2]);
+                SetUniform3f(e.pIblFiltro, "coordIncY", bases[static_cast<size_t>(f)].dy[0], bases[static_cast<size_t>(f)].dy[1], bases[static_cast<size_t>(f)].dy[2]);
+                DrawElement3dFullscreenQuad(e.pIblFiltro, e.quadVao, e.quadVbo);
+            }
+        }
+        return true;
+    };
+
+    if (!renderCubePasses()) {
+        if (!e.iblForceRgba8) {
+            e.iblForceRgba8 = true;
+            allocCubeTargets(true);
+            if (!renderCubePasses()) return false;
+        } else {
+            return false;
         }
     }
 
@@ -12521,7 +12543,7 @@ TexBuffer* RunNovaElement3d(
     const float specular = (rawSpecular > 2.0f) ? (rawSpecular * 0.01f) : rawSpecular;
     const float shininess = (rawShininess > 2.0f) ? (rawShininess * 0.01f) : rawShininess;
     const float metallic = nova_fx::element3d::ClampF(evalNow("metallic", 0, 0.0f), 0.0f, 1.0f);
-    const float roughness = nova_fx::element3d::ClampF(evalNow("roughness", 0, 0.25f), 0.02f, 1.0f);
+    const float roughness = nova_fx::element3d::ClampF(evalNow("roughness", 0, 0.25f), 0.0f, 1.0f);
     const float reflectivity = std::max(0.0f, evalNow("reflectivity", 0, 0.5f));
     const float illumination = std::max(0.0f, evalNow("illumination", 0, 0.0f));
     const float gamma = std::max(0.5f, evalNow("gamma", 0, 2.2f));
@@ -12681,18 +12703,28 @@ TexBuffer* RunNovaElement3d(
     const float specShininess = usePhysical
         ? nova_fx::element3d::ClampF(1.0f - roughness, 0.0f, 1.0f)
         : nova_fx::element3d::ClampF(shininess * 0.5f, 0.05f, 1.0f);
-    const float reflTarget = nova_fx::element3d::ClampF(
-        metallic + (1.0f - metallic) * 0.28f * reflectivity, 0.0f, 1.0f);
-    const float envMultScale = hasCustomEnv ? std::max(0.95f, reflectivity) : std::max(0.75f, reflectivity);
+    const float envMultScale = nova_fx::element3d::ClampF(0.85f + reflectivity * 0.35f, 0.75f, 1.45f);
+    const float dielRefl = nova_fx::element3d::ClampF(0.28f * reflectivity, 0.0f, 1.0f);
+    const float metalRefl = nova_fx::element3d::ClampF(reflectivity * 1.8f, 0.0f, 1.0f);
+    const float reflAmt = nova_fx::element3d::ClampF(
+        dielRefl * (1.0f - metallic) + metalRefl * metallic, 0.0f, 1.0f);
 
     nova_fx::element3d::UboMaterialProperties uMat{};
     std::memcpy(uMat.diffuseColor, diffCol, sizeof(diffCol));
     std::memcpy(uMat.specularColor, specCol, sizeof(specCol));
     uMat.emissiveColor[0] = diffCol[0]; uMat.emissiveColor[1] = diffCol[1]; uMat.emissiveColor[2] = diffCol[2]; uMat.emissiveColor[3] = 1.0f;
-    // Tint reflections toward diffuseColor for metallic surfaces; keep dielectric F0 neutral/specularColor
+    // Never double-square (diffCol * specCol): use non-white specCol directly; when specCol is white,
+    // tint reflections by mix(1.0, diffCol, metallic) unless diffCol is pure black (chrome/silver).
+    const bool specNonWhite = (std::min({specCol[0], specCol[1], specCol[2]}) < 0.98f);
+    const bool diffNonBlack = (std::max({diffCol[0], diffCol[1], diffCol[2]}) > 0.02f);
     for (int ci = 0; ci < 3; ++ci) {
-        const float metalTint = diffCol[ci] * specCol[ci];
-        uMat.reflectColor[ci] = specCol[ci] * (1.0f - metallic) + metalTint * metallic;
+        if (specNonWhite) {
+            uMat.reflectColor[ci] = specCol[ci];
+        } else if (diffNonBlack) {
+            uMat.reflectColor[ci] = (1.0f - metallic) + diffCol[ci] * metallic;
+        } else {
+            uMat.reflectColor[ci] = specCol[ci];
+        }
     }
     uMat.reflectColor[3] = 1.0f;
     uMat.refractColor[0] = 1.0f; uMat.refractColor[1] = 1.0f; uMat.refractColor[2] = 1.0f; uMat.refractColor[3] = 1.0f;
@@ -12706,8 +12738,7 @@ TexBuffer* RunNovaElement3d(
     uMat.environmentMultiplier = hasIbl ? envMultScale : 0.0f;
     uMat.opacity = 1.0f;
     uMat.twoSided = 1.0f;
-    uMat.reflectAmount = nova_fx::element3d::ClampF(
-        reflTarget * std::max(reflectivity, (metallic > 0.01f || hasCustomEnv) ? 0.85f : 0.35f), 0.0f, 1.0f);
+    uMat.reflectAmount = reflAmt;
     if (bevelCol[3] > 0.01f) {
         const float bw = bevelCol[3] * 0.35f;
         for (int ci = 0; ci < 3; ++ci) {
@@ -12736,7 +12767,14 @@ TexBuffer* RunNovaElement3d(
 
     // Precompute per-object matrices (or use fast single-draw when Multi-Object & AnimEngine are inactive)
     const int nObjs = static_cast<int>(e.mesh.objects.size());
-    const bool usePerObjDraw = (nObjs > 1) && nova_fx::element3d::IsSubObjectTransformActive(mo, ae);
+    const bool usePerObjDraw = (nObjs >= 1) && nova_fx::element3d::IsSubObjectTransformActive(mo, ae);
+    nova_fx::element3d::Vec3 groupCenter{0.0f, 0.0f, 0.0f};
+    if (usePerObjDraw) {
+        for (int oi = 0; oi < nObjs; ++oi) {
+            groupCenter = nova_fx::element3d::Vec3Add(groupCenter, e.mesh.objects[static_cast<size_t>(oi)].center);
+        }
+        groupCenter = nova_fx::element3d::Vec3Scale(groupCenter, 1.0f / static_cast<float>(nObjs));
+    }
     std::vector<nova_fx::element3d::Mat4> objMats;
     std::vector<float> objAlphas;
     if (usePerObjDraw) {
@@ -12745,7 +12783,7 @@ TexBuffer* RunNovaElement3d(
         for (int oi = 0; oi < nObjs; ++oi) {
             float aScale = 1.0f;
             const nova_fx::element3d::Mat4 localM =
-                nova_fx::element3d::ComputeSubObjectTransform(e.mesh.objects[static_cast<size_t>(oi)], nObjs, mo, ae, aScale);
+                nova_fx::element3d::ComputeSubObjectTransform(e.mesh.objects[static_cast<size_t>(oi)], nObjs, mo, ae, aScale, groupCenter);
             objMats[static_cast<size_t>(oi)] = nova_fx::element3d::Mat4Mul(worldMat, localM);
             objAlphas[static_cast<size_t>(oi)] = aScale;
         }

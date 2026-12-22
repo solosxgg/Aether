@@ -363,7 +363,7 @@ internal object EncoderTrouble {
 internal fun openVideoEncoder(s: ExportSettings, width: Int, height: Int, hot: Boolean, note: (UiText) -> Unit = {}, bitrate: Int? = null): MediaCodec =
     openVideoEncoder(s, width, height, hot, note, bitrate, pad540p = false).codec
 
-private data class OpenedEncoder(val codec: MediaCodec, val width: Int, val height: Int)
+private data class OpenedEncoder(val codec: MediaCodec, val width: Int, val height: Int, val surface: Surface? = null)
 
 private fun MediaCodecInfo.encodeSize(mime: String, width: Int, height: Int, pad540p: Boolean): Pair<Int, Int>? {
     val caps = getCapabilitiesForType(mime).videoCapabilities ?: return null
@@ -377,7 +377,7 @@ internal fun <T> encoderOrder(candidates: List<T>, bad: (T) -> Boolean, hardware
     candidates.sortedWith(compareBy<T> { bad(it) }.thenByDescending { hardware(it) }.thenByDescending { exact(it) })
 
 private fun openVideoEncoder(
-    s: ExportSettings, width: Int, height: Int, hot: Boolean, note: (UiText) -> Unit, bitrate: Int? = null, pad540p: Boolean, hardwareOnly: Boolean = false,
+    s: ExportSettings, width: Int, height: Int, hot: Boolean, note: (UiText) -> Unit, bitrate: Int? = null, pad540p: Boolean, hardwareOnly: Boolean = false, start: Boolean = false,
 ): OpenedEncoder {
     val mime = s.codec.mime
     val all = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {
@@ -409,12 +409,12 @@ private fun openVideoEncoder(
         val efforts = if (hot) listOf(true, false) else listOf(false, true)
         for (bestEffort in efforts) for (profile in if (high) listOf(true, false) else listOf(false)) for (picked in listOf(mode, null).distinct()) {
             try {
-                configureWithFallback(codec, info, s, w, h, profile, bestEffort, hot, rate, picked)
+                val inputSurface = configureWithFallback(codec, info, s, w, h, profile, bestEffort, hot, rate, picked, start)
                 Log.i("AMExport", "encoding with ${info.name}${if (profile) " (High)" else ""}${if (bestEffort) " at best effort" else ""} at $rate bps, mode ${picked ?: "default"}; rated for ${rated.toInt()} fps at ${w}x$h")
                 if (highFailed && !profile) HighRefused += key
                 if (!info.hardware && infos.any { it.first.hardware }) note(txt(R.string.export_note_software))
                 EncoderTrouble.last = "${info.name}:${w}x$h"
-                return OpenedEncoder(codec, w, h)
+                return OpenedEncoder(codec, w, h, inputSurface)
             } catch (e: Exception) {
                 last = e
                 if (profile) highFailed = true
@@ -438,18 +438,29 @@ internal fun bitrateMode(exact: Boolean, supported: (Int) -> Boolean): Int? = wh
 
 private fun configureWithFallback(
     codec: MediaCodec, info: MediaCodecInfo, s: ExportSettings, width: Int, height: Int,
-    profile: Boolean, bestEffort: Boolean, hot: Boolean, bitrate: Int, mode: Int?,
-) {
-    val attempts = listOf(true to true, false to true, false to false)
+    profile: Boolean, bestEffort: Boolean, hot: Boolean, bitrate: Int, mode: Int?, start: Boolean,
+): Surface? {
+    val attempts = if (hot) listOf(true to true, false to true, false to false) else listOf(false to true, false to false)
     var lastError: Exception? = null
     for ((useRate, usePriority) in attempts) {
+        var createdSurface: Surface? = null
         try {
             codec.configure(encoderFormat(info, s, width, height, profile, bestEffort, hot, bitrate, mode, useRate, usePriority), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            return
+            if (start) {
+                createdSurface = codec.createInputSurface()
+                codec.start()
+            }
+            return createdSurface
         } catch (e: IllegalArgumentException) {
+            createdSurface?.release()
             lastError = e
             runCatching { codec.reset() }
         } catch (e: MediaCodec.CodecException) {
+            createdSurface?.release()
+            lastError = e
+            runCatching { codec.reset() }
+        } catch (e: IllegalStateException) {
+            createdSurface?.release()
             lastError = e
             runCatching { codec.reset() }
         }
@@ -472,10 +483,7 @@ private fun encoderFormat(
     setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
     if (profile) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
     if (usePriority) setInteger(MediaFormat.KEY_PRIORITY, if (bestEffort) 1 else 0)
-    if (useOperatingRate) {
-        if (hot) setInteger(MediaFormat.KEY_OPERATING_RATE, s.fps)
-        else if (!bestEffort) setInteger(MediaFormat.KEY_OPERATING_RATE, maxOf(s.fps * 4, 240))
-    }
+    if (useOperatingRate && hot) setInteger(MediaFormat.KEY_OPERATING_RATE, s.fps)
 }
 
 private fun hardwareEncodes(mime: String, width: Int, height: Int): Boolean = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any {
@@ -491,12 +499,12 @@ private suspend fun encode(
 ) {
     var turn = false
     val opened = if (turnsForEncoder(s, width, height)) {
-        runCatching { openVideoEncoder(s, width, height, hotAtStart, note, pad540p = true, hardwareOnly = true) }.getOrNull()
-            ?: openVideoEncoder(s, height, width, hotAtStart, note, pad540p = true).also { turn = true }
+        runCatching { openVideoEncoder(s, width, height, hotAtStart, note, pad540p = true, hardwareOnly = true, start = true) }.getOrNull()
+            ?: openVideoEncoder(s, height, width, hotAtStart, note, pad540p = true, start = true).also { turn = true }
     } else {
-        openVideoEncoder(s, width, height, hotAtStart, note, pad540p = true)
+        openVideoEncoder(s, width, height, hotAtStart, note, pad540p = true, start = true)
     }
-    val (encoder, codedWidth, codedHeight) = opened
+    val (encoder, codedWidth, codedHeight, preInput) = opened
     val displayWidth = if (turn) height else width
     val displayHeight = if (turn) width else height
     val crop = (displayWidth to displayHeight).takeIf { displayWidth != codedWidth || displayHeight != codedHeight }
@@ -505,10 +513,15 @@ private suspend fun encode(
     val failure = AtomicReference<Throwable>()
     fun fail(t: Throwable) { failure.compareAndSet(null, t); stop.set(true) }
     val pcm = audio != null && s.audio.codec == AudioCodec.Pcm
+    fun releaseOpenedEncoder() {
+        if (preInput != null) runCatching { encoder.stop() }
+        encoder.release()
+        preInput?.release()
+    }
     val picture = try {
         if (ffampWritesMov(s, audio != null, PlatformFeatures.ffamp)) File.createTempFile("export", ".mp4") else null
     } catch (t: Throwable) {
-        encoder.release()
+        releaseOpenedEncoder()
         throw t
     }
     val pictureFile = try {
@@ -520,21 +533,20 @@ private suspend fun encode(
         picture?.let { RandomAccessFile(it, "rw") }
     } catch (t: Throwable) {
         picture?.delete()
-        encoder.release()
+        releaseOpenedEncoder()
         throw t
     }
     val drawnShare = if (picture != null) MovDrawnShare else 0.98f
     val mux = try { Mux(openSink(if (picture != null) Container.Mp4 else s.container, pictureFile?.fd ?: out, s.fps, fixedBt601(encoder.codecInfo), if (turn) 90 else 0), if (audio != null && !pcm) 2 else 1, MuxBudgetBytes, stop::get, ::fail) }
-        catch (t: Throwable) { encoder.release(); pictureFile?.close(); picture?.delete(); throw t }
+        catch (t: Throwable) { releaseOpenedEncoder(); pictureFile?.close(); picture?.delete(); throw t }
     val videoDone = AtomicBoolean()
     val workers = ArrayList<Thread>()
-    var surface: Surface? = null
+    var surface: Surface? = preInput
     var audioEncoder: MediaCodec? = null
     val spent = LongArray(3)
     fun worker(name: String, body: () -> Unit) { workers += thread(name = "am-export-$name") { try { body() } catch (t: Throwable) { fail(t) } } }
     try {
-        val input = encoder.createInputSurface().also { surface = it }
-        encoder.start()
+        val input = preInput ?: encoder.createInputSurface().also { surface = it; encoder.start() }
         worker("video") { drain(encoder, mux, videoDone, BASE_US, videoCrop = crop) }
         if (audio != null && !pcm) {
             val sound = s.audio
@@ -596,7 +608,7 @@ private suspend fun encode(
                         ImageWriter.Builder(input).setMaxImages(maxImages).setHardwareBufferFormat(HardwareBuffer.RGBA_8888)
                             .setUsage(HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE).build()
                     }
-                    try { buildWriter(4) } catch (_: Exception) { buildWriter(3) }
+                    try { buildWriter(3) } catch (_: Exception) { buildWriter(2) }
                 }
                 val dequeuer = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "am-export-dequeue").apply { isDaemon = true } }
                 val dequeueTask = java.util.concurrent.Callable<android.media.Image> { writer.dequeueInputImage() }

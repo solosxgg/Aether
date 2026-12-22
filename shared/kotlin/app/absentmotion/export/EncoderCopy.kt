@@ -93,11 +93,7 @@ internal class EncoderFeed(input: Surface, width: Int, height: Int, turn: Boolea
             } catch (t: Throwable) {
                 if (list.size >= 2) return list.toTypedArray()
                 list.forEach { it.close() }
-                if (list.isEmpty()) throw t
-                return Array(2) {
-                    if (it < list.size) list[it]
-                    else HardwareBuffer.create(width, height, HardwareBuffer.RGBA_8888, 1, usage)
-                }
+                throw t
             }
         }
     }

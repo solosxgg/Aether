@@ -128,6 +128,7 @@ internal class ExportClock(private val plannedMs: Long?, private val startNs: Lo
 
     private var lastDone = 0f
     private var reports = 0
+    private var samplesAfterOrigin = 0
     private var firstNs = 0L
     private var lastNs = 0L
     private var busyNs = 0L
@@ -148,23 +149,29 @@ internal class ExportClock(private val plannedMs: Long?, private val startNs: Lo
             if (nowNs - firstNs >= WarmUpNs) origin = Sample(0L, done).also(recent::addLast)
             return
         }
+        samplesAfterOrigin++
         if (skipsStalls) gapNs = gapNs.coerceAtMost(MaxGapNs)
         busyNs += gapNs
         recent.addLast(Sample(busyNs, done))
         val windowNs = maxOf(WindowNs, busyNs / 3)
         while (recent.size > 2 && recent[1].busyNs <= busyNs - windowNs) recent.removeFirst()
+        if (samplesAfterOrigin < 2 && done < 0.05f) return
         val from = recent.first()
         val recentPace = (busyNs - from.busyNs) / (done - from.done).toDouble()
         val overallPace = busyNs / (done - start.done).toDouble()
-        val measured = (RecentWeight * recentPace + (1 - RecentWeight) * overallPace) * (1 - done) / 1e9
-        val trust = (busyNs.toDouble() / TrustNs).coerceAtLeast(done.toDouble()).coerceAtMost(1.0)
-        leftAtLast = planLeft(nowNs)?.let { it + (measured - it) * trust } ?: measured
+        val rawMeasured = (RecentWeight * recentPace + (1 - RecentWeight) * overallPace) * (1 - done) / 1e9
+        val plan = planLeft(nowNs)
+        val measured = if (plan != null && done < 0.02f) rawMeasured.coerceAtMost(maxOf(plan * 3.0, 180.0)) else rawMeasured
+        val progressTrust = ((done - start.done).toDouble() / 0.04).coerceIn(0.0, 1.0)
+        val trust = minOf(busyNs.toDouble() / TrustNs, progressTrust).coerceAtLeast(done.toDouble()).coerceAtMost(1.0)
+        leftAtLast = plan?.let { it + (measured - it) * trust } ?: measured
     }
 
     @Synchronized fun secondsLeft(nowNs: Long = System.nanoTime()): Int? {
         if (lastDone >= 1f) return 0
-        val target = (if (leftAtLast.isNaN()) planLeft(nowNs) else leftAtLast - minOf(nowNs - lastNs, maxOf(HoldNs, 3 * usualGapNs())) / 1e9)?.coerceAtLeast(0.0)
-        if (target == null || !skipsStalls && (nowNs - lastNs > StallNs || target >= MostSeconds)) {
+        val ready = lastDone > 0f && (samplesAfterOrigin >= 2 || lastDone >= 0.05f)
+        val target = (if (!ready || leftAtLast.isNaN()) planLeft(nowNs) else leftAtLast - minOf(nowNs - lastNs, maxOf(HoldNs, 3 * usualGapNs())) / 1e9)?.coerceAtLeast(0.0)
+        if (target == null || (!skipsStalls && nowNs - lastNs > StallNs) || (target >= MostSeconds && (!skipsStalls || lastDone < 0.05f))) {
             shown = Double.NaN
             return null
         }
@@ -178,7 +185,7 @@ internal class ExportClock(private val plannedMs: Long?, private val startNs: Lo
     }
 
     private fun restart() {
-        lastDone = 0f; reports = 0; busyNs = 0L; origin = null; recent.clear(); leftAtLast = Double.NaN
+        lastDone = 0f; reports = 0; samplesAfterOrigin = 0; busyNs = 0L; origin = null; recent.clear(); leftAtLast = Double.NaN
     }
 
     private fun usualGapNs(): Long = if (reports > 1) (lastNs - firstNs) / (reports - 1) else 0L

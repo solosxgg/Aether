@@ -98,6 +98,28 @@ class ExportClockTest {
         assertWithin(0.1, ticks.from(8.0))
     }
 
+    @Test fun singleSlowStartupFrameDoesNotExplodeEtaAtZeroPercent() {
+        val clock = ExportClock(35_000, 0)
+        clock.add(0f, ns(0.05))
+        assertEquals(35, clock.secondsLeft(ns(0.05)))
+        clock.add(0.001f, ns(0.1))
+        assertEquals(35, clock.secondsLeft(ns(0.1)))
+        clock.add(0.002f, ns(0.8))
+        assertEquals(34, clock.secondsLeft(ns(0.8)))
+        clock.add(0.003f, ns(5.8))
+        val afterOneSlow = clock.secondsLeft(ns(5.8))!!
+        assertTrue("expected sane ETA near plan, got $afterOneSlow", afterOneSlow in 20..40)
+        clock.add(0.004f, ns(10.8))
+        val afterTwoSlow = clock.secondsLeft(ns(10.8))!!
+        assertTrue("expected capped ETA without 84:42 spike, got $afterTwoSlow", afterTwoSlow < 180)
+        val unguided = ExportClock(null, 0)
+        unguided.add(0.001f, ns(0.1))
+        unguided.add(0.002f, ns(0.8))
+        assertNull(unguided.secondsLeft(ns(0.8)))
+        unguided.add(0.003f, ns(5.8))
+        assertNull(unguided.secondsLeft(ns(5.8)))
+    }
+
     @Test fun aSlowdownToHalfSpeedStopsTheCountWithinSecondsAndIsFollowedWithoutJumps() {
         val ticks = watch(frames(List(900) { frame } + List(900) { 2 * frame }), 62_000)
         val before = ticks.at(31.0).shown!!
