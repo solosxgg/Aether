@@ -1,6 +1,8 @@
 package app.absentmotion.media
 
 import android.content.Context
+import app.absentmotion.export.SmoothLevel
+import app.absentmotion.model.flowQualityXml
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -14,7 +16,15 @@ import java.security.MessageDigest
 import java.util.Locale
 
 /** A clip whose motion is prepared, named by what it was prepared from so an edited clip is prepared again. */
-internal data class OpticalFlowClip(val id: Long, val uri: String, val version: String, val inTimeMs: Int, val outTimeMs: Int, val loopInMs: Int = inTimeMs)
+internal data class OpticalFlowClip(
+    val id: Long,
+    val uri: String,
+    val version: String,
+    val inTimeMs: Int,
+    val outTimeMs: Int,
+    val loopInMs: Int = inTimeMs,
+    val quality: SmoothLevel = SmoothLevel.Medium,
+)
 
 /** The frame pairs of one clip that a Prepare job walks, in order. */
 internal class OpticalFlowJob(
@@ -61,7 +71,7 @@ internal class FlowCache private constructor(private val root: File) {
         }
 
         fun keyOf(clip: OpticalFlowClip): String {
-            val text = "${clip.uri}|${clip.version}|${clip.inTimeMs}|${clip.outTimeMs}|${clip.loopInMs}"
+            val text = "${clip.uri}|${clip.version}|${clip.inTimeMs}|${clip.outTimeMs}|${clip.loopInMs}|${clip.quality.flowQualityXml}"
             val digest = MessageDigest.getInstance("SHA-1").digest(text.toByteArray())
             return buildString(24) {
                 append(clip.id)

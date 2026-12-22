@@ -161,10 +161,12 @@ data class Smoothing(
     val active: Boolean get() = method != FrameInterpolation.Off || blur != MotionBlur.Off
     @get:StringRes val label: Int get() = if (method != FrameInterpolation.Off) method.label else R.string.export_motion_blur
 
-    fun flowParams(medium: FloatArray): FloatArray = when {
+    fun flowParams(medium: FloatArray): FloatArray = flowParams(medium, Tier.runs(Feature.FlowHigh))
+
+    fun flowParams(medium: FloatArray, allowHigh: Boolean): FloatArray = when {
         method != FrameInterpolation.Flow -> medium
         level == SmoothLevel.Low -> floatArrayOf(8f, 4f, 4f, 1f, 0.15f, 4f)
-        level == SmoothLevel.High && Tier.runs(Feature.FlowHigh) -> floatArrayOf(2f, 6f, 8f, 2f, 0.15f, 4f)
+        level == SmoothLevel.High && allowHigh -> floatArrayOf(2f, 6f, 8f, 2f, 0.15f, 4f)
         else -> medium.copyOf().also { it[3] = maxOf(it[3], 2f) }
     }
 }

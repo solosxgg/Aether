@@ -455,6 +455,36 @@ int FusedIndex(int remaining, int most) {
 
 }
 
+FlowQuality FlowQualityOf(int value) {
+    if (value <= static_cast<int>(FlowQuality::Low)) return FlowQuality::Low;
+    if (value >= static_cast<int>(FlowQuality::High)) return FlowQuality::High;
+    return FlowQuality::Medium;
+}
+
+InterpolationParams FlowQualityParams(FlowQuality quality) {
+    switch (quality) {
+        case FlowQuality::Low:
+            return {8, 4, 4, 1, 0.15f, 4};
+        case FlowQuality::High:
+            return {2, 6, 8, 2, 0.15f, 4};
+        case FlowQuality::Medium:
+        default:
+            return {4, 5, 6, 2, 0.15f, 4};
+    }
+}
+
+const char* FlowQualityCacheTag(FlowQuality quality) {
+    switch (quality) {
+        case FlowQuality::Low:
+            return "low";
+        case FlowQuality::High:
+            return "high";
+        case FlowQuality::Medium:
+        default:
+            return "medium";
+    }
+}
+
 sk_sp<SkImage> EstimateFlow(const GpuContext& context, const sk_sp<SkImage>& a,
                             const sk_sp<SkImage>& b, const InterpolationParams& params, FlowStats* stats) {
     const Effects& fx = Shaders();
@@ -464,6 +494,8 @@ sk_sp<SkImage> EstimateFlow(const GpuContext& context, const sk_sp<SkImage>& a,
     else context.graphite->submit(skgpu::graphite::SyncToCpu::kYes);
 #endif
     const auto start = Clock::now();
+    const float alpha = (std::isfinite(params.alpha) && params.alpha > 0.0f) ? params.alpha : 0.15f;
+    const int fuse = std::max(params.fuse, 1);
     Gpu gpu(context);
     const auto pyramid = Pyramid(gpu, fx, a, b, std::max(params.divisor, 1), std::max(params.levels, 1));
     sk_sp<SkImage> flow;
@@ -474,7 +506,7 @@ sk_sp<SkImage> EstimateFlow(const GpuContext& context, const sk_sp<SkImage>& a,
         sk_sp<SkSurface> terms = gpu.field(2 * w, h), ping = gpu.field(w, h), pong = gpu.field(w, h);
         float scale = flow ? 0.5f : 1.0f, gain = flow ? 2.0f : 0.0f;
         sk_sp<SkImage> current = flow ? flow : grey;
-        const int iterations = std::clamp(params.iterations << level, 1, 64);
+        const int iterations = std::clamp(std::max(params.iterations, 1) << level, 1, 64);
         for (int warp = 0; warp < std::max(params.warps, 1) && current; warp++) {
             SkRuntimeShaderBuilder d(fx.derivatives);
             d.child("pyramid") = Sample(grey);
@@ -484,13 +516,13 @@ sk_sp<SkImage> EstimateFlow(const GpuContext& context, const sk_sp<SkImage>& a,
             d.uniform("size") = size;
             const sk_sp<SkImage> derivatives = gpu.draw(terms, d);
             for (int done = 0; done < iterations && derivatives && current;) {
-                const int fused = FusedIndex(iterations - done, params.fuse);
+                const int fused = FusedIndex(iterations - done, fuse);
                 SkRuntimeShaderBuilder j(fx.jacobi[fused]);
                 j.child("flow") = Sample(current, scale == 1.0f ? SkFilterMode::kNearest : SkFilterMode::kLinear);
                 j.child("terms") = Sample(derivatives, SkFilterMode::kNearest);
                 j.uniform("scale") = scale;
                 j.uniform("gain") = gain;
-                j.uniform("alpha2") = params.alpha * params.alpha;
+                j.uniform("alpha2") = alpha * alpha;
                 j.uniform("size") = size;
                 current = gpu.draw(ping, j);
                 std::swap(ping, pong);
@@ -513,6 +545,7 @@ sk_sp<SkImage> SynthesizeFrame(const GpuContext& context, const sk_sp<SkImage>& 
     static const sk_sp<SkRuntimeEffect> soft = Compile(kSoft);
     const Effects& fx = Shaders();
     if (!fx.ok() || !a || !b) return nullptr;
+    const float clampedT = std::isfinite(t) ? std::clamp(t, 0.0f, 1.0f) : 0.0f;
     const bool four = !flow && before && after;
     if (four && !soft) return nullptr;
     const auto start = Clock::now();
@@ -521,12 +554,17 @@ sk_sp<SkImage> SynthesizeFrame(const GpuContext& context, const sk_sp<SkImage>& 
     builder.child("a") = Sample(a);
     builder.child("b") = Sample(b);
     if (four) {
-        const float u = 1 - t;
+        const float u = 1.0f - clampedT;
         builder.child("p") = Sample(before);
         builder.child("n") = Sample(after);
-        builder.uniform("w") = SkV4{u * u * u / 6, (3 * t * t * t - 6 * t * t + 4) / 6, (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6, t * t * t / 6};
+        builder.uniform("w") = SkV4{
+            u * u * u / 6,
+            (3 * clampedT * clampedT * clampedT - 6 * clampedT * clampedT + 4) / 6,
+            (-3 * clampedT * clampedT * clampedT + 3 * clampedT * clampedT + 3 * clampedT + 1) / 6,
+            clampedT * clampedT * clampedT / 6,
+        };
     } else {
-        builder.uniform("t") = t;
+        builder.uniform("t") = clampedT;
     }
     if (flow) {
         builder.child("flow") = Sample(flow);

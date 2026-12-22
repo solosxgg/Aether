@@ -1,9 +1,12 @@
 package app.absentmotion.model
 
 import androidx.annotation.StringRes
+import app.absentmotion.Feature
 import app.absentmotion.R
+import app.absentmotion.Tier
 import app.absentmotion.export.FrameInterpolation
 import app.absentmotion.export.MotionBlur
+import app.absentmotion.export.SmoothLevel
 import app.absentmotion.export.Smoothing
 import java.util.Locale
 
@@ -86,22 +89,53 @@ enum class FlowMotionBlur(
     }
 }
 
+val SmoothLevel.flowQualityXml: String
+    get() = when (this) {
+        SmoothLevel.Low -> "low"
+        SmoothLevel.Medium -> "medium"
+        SmoothLevel.High -> "high"
+    }
+
+fun flowQualityOf(value: String?): SmoothLevel =
+    when (value?.trim()?.lowercase(Locale.ROOT)?.replace('-', '_')) {
+        "low" -> SmoothLevel.Low
+        "high" -> SmoothLevel.High
+        else -> SmoothLevel.Medium
+    }
+
 val Layer.timeInterpolation: TimeInterpolation get() = TimeInterpolation.of(node["timeInterp"])
 
 fun Layer.withTimeInterpolation(mode: TimeInterpolation): Layer =
     copy(node = node.with("timeInterp", mode.xml.takeUnless { it == TimeInterpolation.Off.xml }))
+
+val Layer.flowQuality: SmoothLevel get() = flowQualityOf(node["flowQuality"])
+
+fun Layer.withFlowQuality(quality: SmoothLevel): Layer =
+    copy(node = node.with("flowQuality", quality.flowQualityXml.takeUnless { it == SmoothLevel.Medium.flowQualityXml }))
 
 val Layer.flowMotionBlur: FlowMotionBlur get() = FlowMotionBlur.of(node["flowMotionBlur"])
 
 fun Layer.withFlowMotionBlur(blur: FlowMotionBlur): Layer =
     copy(node = node.with("flowMotionBlur", blur.xml.takeUnless { it == FlowMotionBlur.Off.xml }))
 
+fun Layer.withTimeInterpolationSettings(
+    mode: TimeInterpolation,
+    quality: SmoothLevel = flowQuality,
+    blur: FlowMotionBlur = flowMotionBlur,
+): Layer = copy(
+    node = node
+        .with("timeInterp", mode.xml.takeUnless { it == TimeInterpolation.Off.xml })
+        .with("flowQuality", quality.flowQualityXml.takeUnless { it == SmoothLevel.Medium.flowQualityXml })
+        .with("flowMotionBlur", blur.xml.takeUnless { it == FlowMotionBlur.Off.xml }),
+)
+
 fun Layer.withTimeInterpolationAndBlur(mode: TimeInterpolation, blur: FlowMotionBlur): Layer =
-    copy(
-        node = node
-            .with("timeInterp", mode.xml.takeUnless { it == TimeInterpolation.Off.xml })
-            .with("flowMotionBlur", blur.xml.takeUnless { it == FlowMotionBlur.Off.xml }),
-    )
+    withTimeInterpolationSettings(mode, flowQuality, blur)
+
+fun Layer.opticalFlowParams(
+    medium: FloatArray,
+    allowHigh: Boolean = Tier.runs(Feature.FlowHigh) || (timeInterpolation == TimeInterpolation.OpticalFlow && flowQuality == SmoothLevel.High),
+): FloatArray = smoothingAt(Smoothing()).flowParams(medium, allowHigh)
 
 /**
  * What the frame reader should do for a clip: the clip's own mode, or, when it is [TimeInterpolation.Off],
@@ -109,10 +143,11 @@ fun Layer.withTimeInterpolationAndBlur(mode: TimeInterpolation, blur: FlowMotion
  */
 fun Layer.smoothingAt(fallback: Smoothing): Smoothing = timeInterpolation.method
     ?.let {
+        val level = if (timeInterpolation == TimeInterpolation.OpticalFlow) flowQuality else fallback.level
         val blur = if (timeInterpolation == TimeInterpolation.OpticalFlow && flowMotionBlur != FlowMotionBlur.Off) {
             flowMotionBlur.motionBlur
         } else {
             fallback.blur
         }
-        Smoothing(it, fallback.level, blur, fallback.blurScale)
+        Smoothing(it, level, blur, fallback.blurScale)
     } ?: fallback

@@ -9,6 +9,8 @@ import app.absentmotion.export.Smoothing
 import app.absentmotion.export.frameTimeMs
 import app.absentmotion.export.settingsFromJson
 import app.absentmotion.export.settingsToJson
+import app.absentmotion.media.FlowCache
+import app.absentmotion.media.OpticalFlowClip
 import app.absentmotion.media.smoothFrame
 import app.absentmotion.model.FlowMotionBlur
 import app.absentmotion.model.FramePair
@@ -20,11 +22,15 @@ import app.absentmotion.model.copyLayers
 import app.absentmotion.model.exportFrame
 import app.absentmotion.model.exportFrameMs
 import app.absentmotion.model.flowMotionBlur
+import app.absentmotion.model.flowQuality
+import app.absentmotion.model.opticalFlowParams
 import app.absentmotion.model.smoothingAt
 import app.absentmotion.model.timeInterpolation
 import app.absentmotion.model.withFlowMotionBlur
+import app.absentmotion.model.withFlowQuality
 import app.absentmotion.model.withTimeInterpolation
 import app.absentmotion.model.withTimeInterpolationAndBlur
+import app.absentmotion.model.withTimeInterpolationSettings
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -157,6 +163,67 @@ class SmoothingTest {
         history.undo()
         assertEquals(FlowMotionBlur.Off, current.layer(1)!!.flowMotionBlur)
         history.redo()
+        assertEquals(FlowMotionBlur.Medium, current.layer(1)!!.flowMotionBlur)
+    }
+
+    @Test fun flowQualityXmlRoundTripCacheKeysAndUndo() {
+        val base = clip()
+        assertEquals(SmoothLevel.Medium, base.flowQuality)
+        assertNull(base.node["flowQuality"])
+        assertNull(base.withFlowQuality(SmoothLevel.Medium).node["flowQuality"])
+
+        for ((quality, xmlAttr) in listOf(
+            SmoothLevel.Low to "low",
+            SmoothLevel.Medium to null,
+            SmoothLevel.High to "high",
+        )) {
+            val updated = base.withTimeInterpolationSettings(TimeInterpolation.OpticalFlow, quality, FlowMotionBlur.Low)
+            assertEquals(xmlAttr, updated.node["flowQuality"])
+            val reparsed = Scene.parse(Scene.create("t", 1920, 1080, 30, 0).add(updated).toXml()).layer(1)!!
+            assertEquals(TimeInterpolation.OpticalFlow, reparsed.timeInterpolation)
+            assertEquals(quality, reparsed.flowQuality)
+            assertEquals(FlowMotionBlur.Low, reparsed.flowMotionBlur)
+            assertEquals(quality, reparsed.smoothingAt(Smoothing()).level)
+            val duplicated = copyLayers(listOf(reparsed), newId = { 2L }).single()
+            assertEquals(quality, duplicated.flowQuality)
+        }
+
+        val medium = floatArrayOf(4f, 5f, 6f, 1f, 0.15f, 4f)
+        val lowLayer = base.withTimeInterpolationSettings(TimeInterpolation.OpticalFlow, SmoothLevel.Low, FlowMotionBlur.Off)
+        val medLayer = base.withTimeInterpolationSettings(TimeInterpolation.OpticalFlow, SmoothLevel.Medium, FlowMotionBlur.Off)
+        val highLayer = base.withTimeInterpolationSettings(TimeInterpolation.OpticalFlow, SmoothLevel.High, FlowMotionBlur.Off)
+        assertArrayEquals(floatArrayOf(8f, 4f, 4f, 1f, 0.15f, 4f), lowLayer.opticalFlowParams(medium), 0f)
+        assertArrayEquals(floatArrayOf(4f, 5f, 6f, 2f, 0.15f, 4f), medLayer.opticalFlowParams(medium), 0f)
+        assertArrayEquals(floatArrayOf(2f, 6f, 8f, 2f, 0.15f, 4f), highLayer.opticalFlowParams(medium), 0f)
+
+        val keys = SmoothLevel.entries.map { q ->
+            FlowCache.keyOf(OpticalFlowClip(1L, "content://clip", "v1", 0, 5000, 0, q))
+        }.toSet()
+        assertEquals(3, keys.size)
+
+        val unknown = Layer(base.node.with("flowQuality", "extreme"))
+        assertEquals(SmoothLevel.Medium, unknown.flowQuality)
+
+        val switchedAway = highLayer.withTimeInterpolation(TimeInterpolation.PixelMotion)
+        assertEquals(SmoothLevel.High, switchedAway.flowQuality)
+        assertEquals(SmoothLevel.Medium, switchedAway.smoothingAt(Smoothing()).level)
+        val switchedBack = switchedAway.withTimeInterpolation(TimeInterpolation.OpticalFlow)
+        assertEquals(SmoothLevel.High, switchedBack.smoothingAt(Smoothing()).level)
+
+        var current = Scene.create("t", 1920, 1080, 30, 0).add(base)
+        val history = EditHistory({ current }) { next, _ -> current = next }
+        history.edit(null, current.update(1) {
+            it.withTimeInterpolationSettings(TimeInterpolation.OpticalFlow, SmoothLevel.High, FlowMotionBlur.Medium)
+        })
+        assertEquals(SmoothLevel.High, current.layer(1)!!.flowQuality)
+        assertEquals(FlowMotionBlur.Medium, current.layer(1)!!.flowMotionBlur)
+        history.undo()
+        assertEquals(TimeInterpolation.Off, current.layer(1)!!.timeInterpolation)
+        assertEquals(SmoothLevel.Medium, current.layer(1)!!.flowQuality)
+        assertEquals(FlowMotionBlur.Off, current.layer(1)!!.flowMotionBlur)
+        history.redo()
+        assertEquals(TimeInterpolation.OpticalFlow, current.layer(1)!!.timeInterpolation)
+        assertEquals(SmoothLevel.High, current.layer(1)!!.flowQuality)
         assertEquals(FlowMotionBlur.Medium, current.layer(1)!!.flowMotionBlur)
     }
 }

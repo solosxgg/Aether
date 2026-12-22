@@ -1812,6 +1812,7 @@
     <string name="time_interp_pixel_motion_help">The graphics card follows how the picture moves and draws the in-between frames as you play. No waiting.</string>
     <string name="time_interp_optical_flow">Optical Flow</string>
     <string name="time_interp_optical_flow_help">Follows the motion of the whole clip first, for the cleanest in-between frames. Runs automatically in the background.</string>
+    <string name="time_interp_quality_hint">Higher quality tracks finer detail with longer analysis.</string>
     <string name="time_interp_motion_blur">Motion Blur</string>
     <string name="time_interp_motion_blur_a11y">About Motion Blur</string>
     <string name="time_interp_motion_blur_help">Uses Optical Flow motion vectors to blur moving subjects naturally while static areas stay sharp. Off applies none; Low, Medium, and High add progressively stronger shutter blur.</string>

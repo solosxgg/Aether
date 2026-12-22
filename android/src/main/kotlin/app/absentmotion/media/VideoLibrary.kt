@@ -6,7 +6,9 @@ import app.absentmotion.ai.AiSmooth
 import app.absentmotion.ai.argb
 import android.net.Uri
 import android.util.Log
+import app.absentmotion.Feature
 import app.absentmotion.R
+import app.absentmotion.Tier
 import app.absentmotion.engine.EngineThread
 import app.absentmotion.export.ExportError
 import app.absentmotion.export.exportCheck
@@ -16,6 +18,8 @@ import app.absentmotion.export.SmoothLevel
 import app.absentmotion.export.Smoothing
 import app.absentmotion.model.FramePair
 import app.absentmotion.model.Layer
+import app.absentmotion.model.TimeInterpolation
+import app.absentmotion.model.flowQuality
 import app.absentmotion.model.timeInterpolation
 import app.absentmotion.model.smoothingAt
 import app.absentmotion.model.MoshPlan
@@ -560,7 +564,8 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             val ai = smoothing.method == FrameInterpolation.Ai && frame.pair.a != frame.pair.b && frame.pair.t > 0f && !aiFailed
             val made = if (ai) aiFrameOrNull(this.source ?: uri, frame.pair.a, frame.pair.b, frame.pair.t, smoothing.level, stamps) else null
             val method = if (smoothing.method == FrameInterpolation.Ai && made == null) FrameInterpolation.Flow else smoothing.method
-            if (!render(frame, method, smoothing, made, cells)) {
+            val allowHigh = Tier.runs(Feature.FlowHigh) || (layer.timeInterpolation == TimeInterpolation.OpticalFlow && layer.flowQuality == SmoothLevel.High)
+            if (!render(frame, method, smoothing, made, cells, allowHigh)) {
                 held.clear()
                 throw ExportError(txt(R.string.media_error_interp_render, txt(request.smoothing.label)))
             }
@@ -572,8 +577,8 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         }
 
         /** Draws the in-between frame into the engine, first from the prepared cells and then from a fresh estimate. */
-        private suspend fun render(frame: SmoothFrame, method: FrameInterpolation, smoothing: Smoothing, made: Bitmap?, cells: ShortArray?): Boolean {
-            val params = smoothing.flowParams(DebugFrameInterpolation.params())
+        private suspend fun render(frame: SmoothFrame, method: FrameInterpolation, smoothing: Smoothing, made: Bitmap?, cells: ShortArray?, allowHigh: Boolean): Boolean {
+            val params = smoothing.flowParams(DebugFrameInterpolation.params(), allowHigh)
             val frames = longArrayOf(frame.before, frame.pair.a, frame.pair.b, frame.after)
             if (cells != null && engine.interpolateVideo(uri, id, frames, frame.pair.t, method.ordinal, frame.soft, frame.blur, params, made, cells)) return true
             return engine.interpolateVideo(uri, id, frames, frame.pair.t, method.ordinal, frame.soft, frame.blur, params, made)
@@ -609,8 +614,9 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 held += pts
             }
             val method = if (smoothing.method == FrameInterpolation.Ai) FrameInterpolation.Flow else smoothing.method
+            val allowHigh = Tier.runs(Feature.FlowHigh) || (layer.timeInterpolation == TimeInterpolation.OpticalFlow && layer.flowQuality == SmoothLevel.High)
             if (!engine.interpolateVideo(uri, id, longArrayOf(frame.pair.a, frame.pair.a, frame.pair.b, frame.pair.b), frame.pair.t,
-                    method.ordinal, false, frame.blur, smoothing.flowParams(DebugFrameInterpolation.params()), null, cells)) {
+                    method.ordinal, false, frame.blur, smoothing.flowParams(DebugFrameInterpolation.params(), allowHigh), null, cells)) {
                 held.clear()
                 return false
             }
@@ -623,13 +629,13 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
 
         /** The prepared cells of a pair when the clip prepares its motion and the cache survived; otherwise `null`. */
         private fun preparedCells(layer: Layer, smoothing: Smoothing, pair: FramePair): ShortArray? {
-            if (smoothing.method != FrameInterpolation.Flow || pair.a == pair.b) return null
+            if (layer.timeInterpolation != TimeInterpolation.OpticalFlow || smoothing.method != FrameInterpolation.Flow || pair.a == pair.b) return null
             return FlowCache.of(context).read(FlowCache.keyOf(clipOf(layer)), pair.a, pair.b)
         }
 
         private fun clipOf(layer: Layer): OpticalFlowClip {
-            val fill = layer.mediaFill ?: return OpticalFlowClip(layer.id, uri, version ?: "", 0, Int.MAX_VALUE)
-            return OpticalFlowClip(layer.id, fill.uri, version ?: "", fill.inTime, fill.outTime, layer.loopStart ?: fill.inTime)
+            val fill = layer.mediaFill ?: return OpticalFlowClip(layer.id, uri, version ?: "", 0, Int.MAX_VALUE, quality = layer.flowQuality)
+            return OpticalFlowClip(layer.id, fill.uri, version ?: "", fill.inTime, fill.outTime, layer.loopStart ?: fill.inTime, layer.flowQuality)
         }
 
         private suspend fun moshed(source: VideoDecoder, sample: VideoSample, plan: MoshPlan, exact: Boolean, abandoned: () -> Boolean): Boolean {

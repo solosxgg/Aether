@@ -21,8 +21,11 @@ import app.absentmotion.model.TEXT_ANIM_CONFIG
 import app.absentmotion.model.TEXT_PROPS_TAG
 import app.absentmotion.model.TEXT_SELECTOR_TAG
 import app.absentmotion.model.TextAnimProp
+import app.absentmotion.export.SmoothLevel
 import app.absentmotion.model.FlowMotionBlur
 import app.absentmotion.model.TimeInterpolation
+import app.absentmotion.model.flowQualityOf
+import app.absentmotion.model.flowQualityXml
 import app.absentmotion.model.XmlNode
 import app.absentmotion.model.cameraFovOf
 import app.absentmotion.model.cameraZoomOf
@@ -388,6 +391,9 @@ internal object NovaImporter {
                             val timeInterp = TimeInterpolation.of(
                                 content.optStr("timeInterpolation").ifBlank { content.optStr("time_interpolation") })
                             if (timeInterp.active) attrs["timeInterp"] = timeInterp.xml
+                            val flowQuality = flowQualityOf(
+                                content.optStr("flowQuality").ifBlank { content.optStr("flow_quality") })
+                            if (flowQuality != SmoothLevel.Medium) attrs["flowQuality"] = flowQuality.flowQualityXml
                             val flowBlur = FlowMotionBlur.of(
                                 content.optStr("flowMotionBlur").ifBlank { content.optStr("flow_motion_blur") })
                             if (flowBlur != FlowMotionBlur.Off) attrs["flowMotionBlur"] = flowBlur.xml

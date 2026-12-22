@@ -27,6 +27,12 @@ struct FlowStats {
     double ms = 0;
 };
 
+enum class FlowQuality : int { Low = 0, Medium = 1, High = 2 };
+
+FlowQuality FlowQualityOf(int value);
+InterpolationParams FlowQualityParams(FlowQuality quality);
+const char* FlowQualityCacheTag(FlowQuality quality);
+
 sk_sp<SkImage> EstimateFlow(const GpuContext& context, const sk_sp<SkImage>& a,
                             const sk_sp<SkImage>& b, const InterpolationParams& params, FlowStats* stats);
 

@@ -1,9 +1,11 @@
 package app.absentmotion.library
 
+import app.absentmotion.export.SmoothLevel
 import app.absentmotion.model.FlowMotionBlur
 import app.absentmotion.model.Scene
 import app.absentmotion.model.effects
 import app.absentmotion.model.flowMotionBlur
+import app.absentmotion.model.flowQuality
 import app.absentmotion.model.layerIdSet
 import app.absentmotion.model.posZ
 import app.absentmotion.model.remapped
@@ -44,7 +46,7 @@ class ClipLibraryTest {
         """
         <scene title="Test" width="1080" height="1920" fps="60" totalTime="5000">
           <media uri="$videoUri" filename="anime_clip.mp4" title="Anime" type="video/mp4" width="1080" height="1920" duration="5000000" fps="60.0"/>
-          <shape id="10" label="Gojo Twixtor" startTime="1200" endTime="3200" fillType="media" fillVideo="$videoUri" mediaFillMode="fill" inTime="500" outTime="2500" threeD="true" timeInterp="optical_flow" flowMotionBlur="high" crop="0.1,0.1,0.9,0.9" s=".rect">
+          <shape id="10" label="Gojo Twixtor" startTime="1200" endTime="3200" fillType="media" fillVideo="$videoUri" mediaFillMode="fill" inTime="500" outTime="2500" threeD="true" timeInterp="optical_flow" flowQuality="high" flowMotionBlur="high" crop="0.1,0.1,0.9,0.9" s=".rect">
             <transform>
               <location value="540,960,-120">
                 <kf t="0" v="540,960,-120" e="cubicBezier 0.42 0.0 0.58 1.0"/>
@@ -174,6 +176,7 @@ class ClipLibraryTest {
         assertEquals(12f, firstClip.layer.tilt.first, 1e-3f)
         assertEquals(-8f, firstClip.layer.tilt.second, 1e-3f)
         assertEquals(TimeInterpolation.OpticalFlow, firstClip.layer.timeInterpolation)
+        assertEquals(SmoothLevel.High, firstClip.layer.flowQuality)
         assertEquals(FlowMotionBlur.High, firstClip.layer.flowMotionBlur)
         assertTrue(firstClip.layer.node.child("speedMap") != null)
         assertTrue(firstClip.layer.effects.any { it["id"] == "app.absentmotion.twixtor.flow" })
@@ -278,5 +281,33 @@ class ClipLibraryTest {
         assertTrue(access.allows(managedFile.toURI().toString()))
         assertFalse(access.allows(File(root, "index.json").toURI().toString()))
         assertFalse(access.allows(library.elementFile(imported)!!.toURI().toString()))
+    }
+
+    @Test fun preservesLowAndHighFlowQualityThroughSaveAndGroupInsert() {
+        val library = newLibrary()
+        val scene = Scene.parse(
+            """
+            <scene title="S" width="1080" height="1920" fps="60" totalTime="5000">
+              <media uri="${mediaSource.toURI()}" filename="anime_clip.mp4" type="video/mp4" width="1080" height="1920" duration="4000000" fps="60"/>
+              <shape id="1" label="LowFlow" startTime="0" endTime="2000" fillType="media" fillVideo="${mediaSource.toURI()}" timeInterp="optical_flow" flowQuality="low" flowMotionBlur="medium" s=".rect"/>
+              <embedScene id="2" startTime="0" endTime="2000">
+                <scene width="1080" height="1920" fps="60" totalTime="2000">
+                  <shape id="3" label="HighFlow" startTime="0" endTime="2000" fillType="media" fillVideo="${mediaSource.toURI()}" timeInterp="optical_flow" flowQuality="high" s=".rect"/>
+                </scene>
+              </embedScene>
+            </scene>
+            """.trimIndent(),
+        )
+        val lowSaved = library.saveFromLayer(scene.layer(1)!!, scene, name = "LowFlow")
+        val lowReady = (library.buildInsertableLayer(lowSaved, 0L, setOf(1L, 2L, 3L), scene) as ClipBuildResult.Ready).clip
+        assertEquals(TimeInterpolation.OpticalFlow, lowReady.layer.timeInterpolation)
+        assertEquals(SmoothLevel.Low, lowReady.layer.flowQuality)
+        assertEquals(FlowMotionBlur.Medium, lowReady.layer.flowMotionBlur)
+
+        val groupSaved = library.saveFromLayer(scene.layer(2)!!, scene, name = "GroupHighFlow")
+        val groupReady = (library.buildInsertableLayer(groupSaved, 500_000L, setOf(1L, 2L, 3L), scene) as ClipBuildResult.Ready).clip
+        val nestedLayer = groupReady.layer.nested!!.layers.single()
+        assertEquals(TimeInterpolation.OpticalFlow, nestedLayer.timeInterpolation)
+        assertEquals(SmoothLevel.High, nestedLayer.flowQuality)
     }
 }

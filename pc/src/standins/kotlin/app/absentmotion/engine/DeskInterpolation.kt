@@ -2,13 +2,19 @@ package app.absentmotion.engine
 
 import android.content.Context
 import android.net.Uri
+import app.absentmotion.Feature
+import app.absentmotion.Tier
 import app.absentmotion.ai.AiSmooth
 import app.absentmotion.export.FrameInterpolation
+import app.absentmotion.export.SmoothLevel
 import app.absentmotion.export.Smoothing
 import app.absentmotion.media.VideoSources
 import app.absentmotion.media.smoothFrame
 import app.absentmotion.media.ptsAt
 import app.absentmotion.model.Scene
+import app.absentmotion.model.TimeInterpolation
+import app.absentmotion.model.flowQuality
+import app.absentmotion.model.timeInterpolation
 import app.absentmotion.model.videoTiming
 import app.absentmotion.model.videoTimeUs
 import app.absentmotion.model.exportFrameMs
@@ -81,6 +87,8 @@ internal class DeskInterpolation(private val context: Context, private val smoot
             if (second.width != width || second.height != height) continue
             val after = second.rgba
             val blur = frame.blur
+            val allowHigh = Tier.runs(Feature.FlowHigh) || (layer.timeInterpolation == TimeInterpolation.OpticalFlow && layer.flowQuality == SmoothLevel.High)
+            val flowMedium = floatArrayOf(4f, 5f, 6f, 1f, 0.15f, 4f)
             if (interpolate && layerSmoothing.method == FrameInterpolation.Ai && net != null && t > 0.001f && t < 0.999f) {
                 val result = try { net?.between(argbOf(first), argbOf(second), width, height, t) }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -92,7 +100,7 @@ internal class DeskInterpolation(private val context: Context, private val smoot
                         rgba[4*i] = (result[i] shr 16).toByte(); rgba[4*i+1] = (result[i] shr 8).toByte()
                         rgba[4*i+2] = result[i].toByte(); rgba[4*i+3] = (result[i] ushr 24).toByte()
                     }
-                    check(engine.interpolate(fill.uri, layer.id, width, height, before, after, null, null, rgba, t, 3, blur, layerSmoothing.flowParams(floatArrayOf(4f, 5f, 6f, 1f, 0.15f, 4f))))
+                    check(engine.interpolate(fill.uri, layer.id, width, height, before, after, null, null, rgba, t, 3, blur, layerSmoothing.flowParams(flowMedium, allowHigh)))
                     continue
                 }
             }
@@ -100,7 +108,7 @@ internal class DeskInterpolation(private val context: Context, private val smoot
             val previous = if (frame.soft) extra(frame.before) else null
             val following = if (frame.soft) extra(frame.after) else null
             val mode = if (!interpolate) 0 else when (layerSmoothing.method) { FrameInterpolation.Blend -> 1; else -> 2 }
-            val params = layerSmoothing.flowParams(floatArrayOf(4f, 5f, 6f, 1f, 0.15f, 4f))
+            val params = layerSmoothing.flowParams(flowMedium, allowHigh)
             check(engine.interpolate(fill.uri, layer.id, width, height, before, after, previous, following, null, t, mode, blur, params))
         }
         if (!app.absentmotion.platform.PlatformFeatures.desktop) (readers.keys - used).forEach { uri -> readers.remove(uri)?.close(); frameCache.remove(uri) }

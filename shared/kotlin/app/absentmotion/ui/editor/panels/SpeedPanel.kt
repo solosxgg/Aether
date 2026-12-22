@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +51,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.absentmotion.Feature
 import app.absentmotion.R
+import app.absentmotion.Risk
+import app.absentmotion.RiskAsk
+import app.absentmotion.Tier
 import app.absentmotion.ai.AiAction
 import app.absentmotion.ai.AiTools
 import app.absentmotion.ai.reverseMark
@@ -64,6 +69,8 @@ import app.absentmotion.editor.turnOffRemap
 import app.absentmotion.editor.turnOnRemap
 import app.absentmotion.editor.setVideoSpeed
 import app.absentmotion.editor.stretchEndToPlayhead
+import app.absentmotion.export.Choice
+import app.absentmotion.export.SmoothLevel
 import app.absentmotion.model.FASTEST_SPEED
 import app.absentmotion.model.FlowMotionBlur
 import app.absentmotion.model.Layer
@@ -74,8 +81,9 @@ import app.absentmotion.model.SLOWEST_SPEED
 import app.absentmotion.model.SpeedTicks
 import app.absentmotion.model.TimeInterpolation
 import app.absentmotion.model.flowMotionBlur
+import app.absentmotion.model.flowQuality
 import app.absentmotion.model.timeInterpolation
-import app.absentmotion.model.withTimeInterpolationAndBlur
+import app.absentmotion.model.withTimeInterpolationSettings
 import app.absentmotion.model.isKeyframed
 import app.absentmotion.model.normalSpeed
 import app.absentmotion.model.layerSpeed
@@ -85,6 +93,7 @@ import app.absentmotion.model.steppedSpeed
 import app.absentmotion.model.tickSpeed
 import app.absentmotion.platform.BackHandler
 import app.absentmotion.ui.AppDialog
+import app.absentmotion.ui.RiskDialog
 import app.absentmotion.ui.editor.LocalEditorScope
 import app.absentmotion.ui.editor.PanelIcons
 import app.absentmotion.ui.export.ExportIcons
@@ -320,13 +329,18 @@ internal fun SmoothChip(state: EditorState, layer: Layer, prepare: FlowPrepare, 
 @Composable
 private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: FlowPrepare, scope: CoroutineScope, close: () -> Unit) {
     var picked by remember(layer.id) { mutableStateOf(layer.timeInterpolation) }
+    var quality by remember(layer.id) { mutableStateOf(layer.flowQuality) }
     var blur by remember(layer.id) { mutableStateOf(layer.flowMotionBlur) }
     var blurHelp by remember { mutableStateOf(false) }
+    var riskAsk by remember { mutableStateOf<RiskAsk?>(null) }
+    val qualityChoices = SmoothLevel.entries.map { level ->
+        if (level == SmoothLevel.High) Tier.choice(level, Feature.FlowHigh) else Choice(level)
+    }
     AppDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.time_interp_title), color = Am.OnDark, fontSize = 16.sp) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.time_interp_about), color = Am.OnDarkDim, fontSize = 12.sp)
                 for (option in TimeInterpolation.entries) {
                     val chosen = option == picked
@@ -345,8 +359,72 @@ private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: F
                             Modifier.fillMaxWidth().padding(top = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            Text(
+                                stringResource(R.string.export_quality),
+                                color = Am.OnDark,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
                             Row(
-                                Modifier.fillMaxWidth(),
+                                Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(8.dp))
+                                    .background(Am.PreviewBg).padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                for (choice in qualityChoices) {
+                                    val level = choice.value
+                                    val selected = level == quality
+                                    val reason = choice.reason
+                                    Box(
+                                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp))
+                                            .background(if (selected) Color.White else Color.Transparent)
+                                            .semantics { this.selected = selected }
+                                            .clickable(role = Role.RadioButton) {
+                                                if (choice.risky && reason != null) {
+                                                    if (!selected) {
+                                                        riskAsk = RiskAsk(listOf(Risk(Feature.FlowHigh, reason))) {
+                                                            quality = level
+                                                        }
+                                                    }
+                                                } else {
+                                                    quality = level
+                                                }
+                                            },
+                                        Alignment.Center,
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            if (choice.risky) {
+                                                Icon(
+                                                    ExportIcons.Warning,
+                                                    null,
+                                                    Modifier.size(13.dp),
+                                                    tint = if (selected) Am.Accent else Am.Warning,
+                                                )
+                                            }
+                                            Text(
+                                                stringResource(level.label),
+                                                color = if (selected) Am.Accent else Am.OnDark,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                autoSize = TextAutoSize.StepBased(8.sp, 12.sp, 0.5.sp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                stringResource(R.string.time_interp_quality_hint),
+                                color = Am.OnDarkDim,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                            )
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 2.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -415,13 +493,13 @@ private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: F
         },
         confirmButton = {
             DialogPill(stringResource(R.string.ok), editor = true) {
-                val updated = layer.withTimeInterpolationAndBlur(picked, blur)
-                if (picked != layer.timeInterpolation || blur != layer.flowMotionBlur) {
-                    state.editSelected { it.withTimeInterpolationAndBlur(picked, blur) }
+                val updated = layer.withTimeInterpolationSettings(picked, quality, blur)
+                if (picked != layer.timeInterpolation || quality != layer.flowQuality || blur != layer.flowMotionBlur) {
+                    state.editSelected { it.withTimeInterpolationSettings(picked, quality, blur) }
                 }
                 close()
                 if (picked == TimeInterpolation.OpticalFlow) {
-                    if (!prepare.isReady(updated) && !(prepare.running && prepare.layerId == updated.id)) {
+                    if (!prepare.isReady(updated) && !prepare.isPreparing(updated)) {
                         prepare.start(updated, scope)
                     }
                 } else if (prepare.running && prepare.layerId == layer.id) {
@@ -432,6 +510,10 @@ private fun TimeInterpolationPicker(state: EditorState, layer: Layer, prepare: F
         dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false, editor = true, onClick = close) },
         containerColor = Am.Field,
     )
+    RiskDialog(riskAsk, Am.OnDark, Am.Warning, Am.Field) { chosen ->
+        riskAsk = null
+        chosen?.proceed?.invoke()
+    }
 }
 
 @Composable
