@@ -304,6 +304,7 @@ private class TimelineStyles(font: androidx.compose.ui.text.font.FontFamily?) {
     val audioLabel = label.copy(color = Am.OnAudioBar)
     val header = TextStyle(color = Am.OnDark, fontSize = 13.sp, fontFamily = font)
     val hiddenHeader = TextStyle(color = Am.OnDarkDim, fontSize = 13.sp, fontFamily = font)
+    val badge3d = TextStyle(color = Am.Accent, fontSize = 8.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontFamily = font)
 }
 
 @Composable
@@ -2538,6 +2539,7 @@ private fun DrawScope.drawRow(
     val labelStyle = if (mediaLabel || missing) styles.mediaLabel else if (layer.kind == "audio") styles.audioLabel else styles.label
     val labelLeft = if (deskLayout) max(left, headerWidth) else left
     drawLabel(layer.shownName(), measurer, if (missing && right > left) drawMissingBar(outline, left, right, barTop, barBottom, labelLeft) else labelLeft, right, barTop, barBottom, labelStyle, mediaLabel)
+    if (layer.is3d && !deskLayout && right - labelLeft > 56.dp.toPx()) draw3dBadge(measurer, styles, min(right, size.width - HandleInset.toPx() - 8.dp.toPx()) - 24.dp.toPx(), centre)
     drawOtherKeys(otherKeys, scene, time, left, right, centre, outline)
     drawKeyframes(keyFrames, scene, selected, frame, time, left, right, centre, outline, appear, held, hoverKey)
     if (deskLayout) {
@@ -2595,10 +2597,22 @@ private fun DrawScope.drawDeskHeader(layer: Layer, chosen: Boolean, hovered: Boo
     translate(EyeCentre.toPx() - icon.width / 2, top + (height - icon.height) / 2) { with(eye) { draw(icon) } }
     drawPadlock(lock, layer.locked || layer.timingLocked, top, height)
     val left = (ThumbLeft + ThumbSize + 4.dp).toPx()
-    val room = (width - trim - left - pillHeight / 2 - 4.dp.toPx()).toInt()
+    val badgeSpace = if (layer.is3d) 26.dp.toPx() else 0f
+    val room = (width - trim - left - pillHeight / 2 - 4.dp.toPx() - badgeSpace).toInt()
     if (room < 1) return
     val text = measurer.measure(layer.shownName(), if (layer.hidden) styles.hiddenHeader else styles.header, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room))
     drawText(text, topLeft = Offset(left, top + (height - text.size.height) / 2))
+    if (layer.is3d) draw3dBadge(measurer, styles, width - trim - pillHeight / 2 - 22.dp.toPx(), top + height / 2)
+}
+
+private fun DrawScope.draw3dBadge(measurer: TextMeasurer, styles: TimelineStyles, left: Float, centreY: Float) {
+    val label = measurer.measure("3D", styles.badge3d, maxLines = 1)
+    val w = label.size.width + 6.dp.toPx()
+    val h = label.size.height + 2.dp.toPx()
+    val top = centreY - h / 2f
+    drawRoundRect(Am.Panel.copy(alpha = 0.85f), Offset(left, top), Size(w, h), CornerRadius(3.dp.toPx()))
+    drawRoundRect(Am.Accent.copy(alpha = 0.7f), Offset(left, top), Size(w, h), CornerRadius(3.dp.toPx()), style = Stroke(0.8.dp.toPx()))
+    drawText(label, topLeft = Offset(left + 3.dp.toPx(), top + 1.dp.toPx()))
 }
 
 internal fun Layer.usesMissing(missing: Set<String>) = missing.isNotEmpty() && node.mediaUris().any { it in missing }

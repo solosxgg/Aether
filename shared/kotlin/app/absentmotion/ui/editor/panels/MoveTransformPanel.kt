@@ -6,7 +6,10 @@ import app.absentmotion.ui.theme.pressShape
 import app.absentmotion.ui.editor.deskSp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -152,6 +155,41 @@ internal fun MoveTransformPanel(
             4 -> SkewTab(state, layer)
             else -> PivotTab(state, layer, onFlip)
         }
+        if (layer.canBe3d && (tab == 0 || tab == 1 || tab == 3)) {
+            val compactTop = tab == 1 && turn != null && !deskLayout && !state.settings.rotateFree
+            ThreeDTogglePill(
+                is3d = layer.is3d,
+                compact = compactTop,
+                onToggle = { state.editSelected { it.with3d(!it.is3d) } },
+                modifier = if (compactTop) Modifier.align(Alignment.TopEnd).padding(top = 18.px, end = 6.px)
+                else Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThreeDTogglePill(is3d: Boolean, compact: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.a11y_toggle_3d_layer)
+    val shape = RoundedCornerShape(6.dp)
+    val borderColor = if (is3d) Am.Accent else Color.White.copy(alpha = 0.14f)
+    val bgColor = if (is3d) Am.Accent.copy(alpha = 0.18f) else Am.Field
+    val tint = if (is3d) Am.Accent else Am.OnDarkDim
+    Row(
+        modifier
+            .clip(shape)
+            .background(bgColor)
+            .border(1.dp, borderColor, shape)
+            .clickable(role = Role.Switch, onClick = onToggle)
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 4.dp else 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!compact) {
+            PanelIcon(PanelIcons.Cube3d, tint, size = 14.dp)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text("3D", color = tint, fontSize = if (compact) 10.sp else 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -599,7 +637,7 @@ internal fun TransformSummary(state: EditorState, layer: Layer, modifier: Modifi
     }
     val rows = listOfNotNull(
         R.string.a11y_tab_move to "X ${formatFixed(at[0], 2)}   Y ${formatFixed(at[1], 2)}   Z ${formatFixed(at[2], 2)}",
-        R.string.a11y_tab_rotate to formatFixed(layer.rotation, 1) + "º",
+        R.string.a11y_tab_rotate to if (layer.is3d) "X ${formatFixed(layer.rotX, 1)}º  Y ${formatFixed(layer.rotY, 1)}º  Z ${formatFixed(layer.rotZ, 1)}º" else formatFixed(layer.rotation, 1) + "º",
         size?.let { R.string.panel_size to it },
         R.string.a11y_tab_skew to "X ${formatFixed(layer.skew[0], 1)}º   Y ${formatFixed(layer.skew[1], 1)}º",
         if (layer.kind == "camera") null else R.string.a11y_tab_pivot to "X ${formatFixed(layer.pivot[0], 2)}   Y ${formatFixed(layer.pivot[1], 2)}",

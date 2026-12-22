@@ -337,6 +337,9 @@ internal object NovaImporter {
                     if (parentUuid != null) attrs["parent"] = "${siblingIds.getValue(parentUuid)}"
                     if (clipMask && kind != "audio" && kind != "camera" && kind != "null") attrs["clippingMask"] = "true"
                     if (blendStr != null && kind != "audio" && kind != "camera" && kind != "null") attrs["blending"] = blendStr
+                    if (kind !in setOf("audio", "camera", "null") && (layer.optBoolean("is3D", false) || layer.optBoolean("threeD", false) || has3dTransform(transformNode))) {
+                        attrs["threeD"] = "true"
+                    }
 
                     val node = when (kind) {
                         "group" -> {
@@ -1140,6 +1143,16 @@ internal object NovaImporter {
         children += buildAnimNode("opacity", opKeys, opVal)
 
         return XmlNode("transform", children = children)
+    }
+
+    private fun has3dTransform(transform: XmlNode): Boolean {
+        if (transform.child("tilt") != null) return true
+        val loc = transform.child("location") ?: return false
+        fun zNonZero(v: String?): Boolean {
+            val z = v?.split(',')?.getOrNull(2)?.trim()?.toFloatOrNull() ?: 0f
+            return abs(z) > 1e-4f
+        }
+        return zNonZero(loc["value"]) || loc.children.any { it.name == "kf" && zNonZero(it["v"]) }
     }
 
     private fun mergeLocationNode(posObj: JSONObject?, posZObj: JSONObject?, durUs: Long, offsetX: Float, offsetY: Float): XmlNode {

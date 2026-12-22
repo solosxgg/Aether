@@ -209,7 +209,7 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
         if (kind == "camera" && moving) state.selectedId?.let { CameraMovesSheet(state, it) { moving = false } }
         val presets = Tile(Presets) { openPresets(state) }
         val effects = Tile(Effects) { state.effectIndex = -1; state.panel = EditorPanel.Effects }
-        val transform = Tile(MoveTransform, onLongClick = if (deskLayout) { { controls = true } } else null, menu = {
+        val transform = Tile(MoveTransform, badge = still?.is3d == true, onLongClick = if (deskLayout) { { controls = true } } else null, menu = {
             Presence(controls) { TransformControlsMenu(state) { basic -> controls = false; if (basic != null) state.panel = EditorPanel.MoveTransform } }
         }) { state.panel = EditorPanel.MoveTransform }
         val blending = Tile(Blending) { state.panel = EditorPanel.Blending }
@@ -264,6 +264,7 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
         val failed = stringResource(R.string.screenshot_failed)
         val modelFacts = if (kind == "model") app.absentmotion.ui.editor.panels.rememberModelFacts(still) else null
         val baseMore = listOfNotNull(
+            if (still?.canBe3d == true) Tile(ThreeDLayer, active = still.is3d, badge = still.is3d) { state.editSelected { it.with3d(!it.is3d) } } else null,
             if (kind == "embedScene" && still.link != null && still.isEditableGroup) Tile(ElementPropsButton) { properties = true } else null,
             if (kind == "model") Tile(TexturesTool) { state.panel = EditorPanel.Textures } else null,
             if (kind == "model" && modelFacts?.bones?.isNotEmpty() == true) Tile(PoseTool) { state.panel = EditorPanel.Pose } else null,
@@ -416,6 +417,7 @@ private val ColorFill = Tool(R.string.layer_tool_fill_color, PanelIcons.PaintBuc
 private val BorderShadow = Tool(R.string.layer_tool_frame_shadow, PanelIcons.BorderShadow, 18.1f)
 private val Blending = Tool(R.string.layer_tool_opacity_blend, PanelIcons.Blending, 18.3f)
 private val MoveTransform = Tool(R.string.layer_tool_transform, PanelIcons.MoveTransform, 18.1f)
+private val ThreeDLayer = Tool(R.string.transform_3d_layer, PanelIcons.Cube3d, 18.1f)
 private val EditShape = Tool(R.string.layer_tool_shape_options, PanelIcons.EditShape, 16f)
 private val EditText = Tool(R.string.layer_tool_edit_text, TextIcons.Edit, 16f)
 private val ElementPropsButton = Tool(R.string.asset_properties, PanelIcons.EditShape, 16f)
@@ -519,7 +521,7 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
     val shown = state.transformTab.takeIf(usableTab) ?: 0
     if (shown != state.transformTab) SideEffect { state.transformTab = shown }
     val catalog by state.engine.effects.collectAsState()
-    val threeD = !desk && shown == ROTATE_TAB && (state.settings.rotate3d || layer.hasTilt()) && (selected.kind != "camera" || state.scene.depthOrder)
+    val threeD = shown == ROTATE_TAB && (layer.is3d || (!desk && state.settings.rotate3d) || layer.hasTilt()) && (selected.kind != "camera" || state.scene.depthOrder)
     val turn = if (move) turnFor(selected, catalog, shown, threeD) else null
     val moveXyz = move && shown == 0 && state.settings.moveXyzRotation
     val moveTurn = if (moveXyz) (turnFor(selected, catalog, TILT_TAB, threeD = true) ?: Turn()) else null
@@ -552,6 +554,12 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
     } else shown
     val menuTurn = if (moveXyz && movePad.group == MovePadGroup.Rotation && (moveTurn?.effect ?: -1) >= 0) moveTurn else turn
     val menuExtra: @Composable (close: () -> Unit) -> Unit = { close ->
+        if (selected.canBe3d) {
+            MenuRow(stringResource(R.string.transform_3d_layer), trailing = if (layer.is3d) PanelIcons.Check else null, divider = true) {
+                state.editSelected { it.with3d(!it.is3d) }
+                close()
+            }
+        }
         if (shown == 0 || shown == PIVOT_TAB) {
             if (canPivot) MenuRow(stringResource(R.string.a11y_tab_pivot), trailing = if (shown == PIVOT_TAB) PanelIcons.Check else null, divider = false) { state.transformTab = if (shown == PIVOT_TAB) 0 else PIVOT_TAB; close() }
             MenuRow(stringResource(R.string.transform_enable_xyz_rotation), trailing = if (state.settings.moveXyzRotation) PanelIcons.Check else null, divider = true) {

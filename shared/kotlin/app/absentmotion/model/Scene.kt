@@ -309,7 +309,10 @@ data class Layer(val node: XmlNode, val t: Float = 0f, val snap: ClosedFloatingP
     val hidden: Boolean get() = node["hidden"] == "true"
     val locked: Boolean get() = node["lock"] == "all"
     val timingLocked: Boolean get() = node["lock"] == "all" || node["lock"] == "timing"
+    val is3d: Boolean get() = node["threeD"] == "true"
+    val canBe3d: Boolean get() = kind !in setOf("audio", "camera", "light")
     val mixesPieces: Boolean get() = node["mixPieces"] != "false"
+    fun with3d(on: Boolean) = copy(node = node.with("threeD", if (on) "true" else null))
     fun withMixPieces(on: Boolean) = copy(node = node.with("mixPieces", if (on) null else "false"))
     val fillType: String get() = node["fillType"] ?: "none"
     val fillColor: Int get() = parseColor(element(PropRef.FillColor)?.valueAt(t)) ?: 0xFFFFFFFF.toInt()
@@ -324,6 +327,10 @@ data class Layer(val node: XmlNode, val t: Float = 0f, val snap: ClosedFloatingP
     val skew: FloatArray get() = transform("skew", 0f, 0f).let { floatArrayOf(Math.toDegrees(it[0].toDouble()).toFloat(), Math.toDegrees(it[1].toDouble()).toFloat()) }
 
     val tilt: FloatArray get() = transform("tilt", 0f, 0f)
+    val posZ: Float get() = location[2]
+    val rotX: Float get() = tilt[0]
+    val rotY: Float get() = tilt[1]
+    val rotZ: Float get() = rotation
 
     fun transform(name: String, vararg defaults: Float): FloatArray =
         floats(node.child("transform")?.child(name)?.valueAt(t), defaults)
@@ -368,6 +375,9 @@ data class Layer(val node: XmlNode, val t: Float = 0f, val snap: ClosedFloatingP
     fun withSkew(x: Float, y: Float) = withTransform("skew", Math.toRadians(x.toDouble()).toFloat(), Math.toRadians(y.toDouble()).toFloat())
 
     fun withTilt(x: Float, y: Float) = withTransform("tilt", x, y)
+    fun withPosZ(z: Float) = location.let { withTransform("location", it[0], it[1], z) }
+    fun withRotX(x: Float) = tilt.let { withTilt(x, it[1]) }
+    fun withRotY(y: Float) = tilt.let { withTilt(it[0], y) }
 
     val scaleLinked: Boolean get() = node["scaleLinked"] != "false"
 

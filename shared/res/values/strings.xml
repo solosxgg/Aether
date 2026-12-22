@@ -3835,4 +3835,8 @@
     <string name="stickers_favorite_remove">Remove Favorite</string>
     <string name="stickers_delete_local">Delete from Device</string>
     <string name="stickers_insert">Add to Timeline</string>
+    <string name="transform_3d_layer">3D Layer</string>
+    <string name="a11y_toggle_3d_layer">Toggle 3D layer</string>
+    <string name="gizmo_move">Move</string>
+    <string name="gizmo_rotate">Rotate</string>
 </resources>

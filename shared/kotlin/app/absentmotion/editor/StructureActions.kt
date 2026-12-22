@@ -271,9 +271,9 @@ private fun DoubleArray.on(x: Double, y: Double, z: Double) = DoubleArray(3) { i
 
 private fun DoubleArray.inverse() = DoubleArray(9) { this[it % 3 * 3 + it / 3] }
 
-private fun turnOf(rot: Float, tilt: FloatArray) = mul(spin(2, rot.toDouble()), mul(spin(1, -tilt[1].toDouble()), spin(0, -tilt[0].toDouble())))
+internal fun turnOf(rot: Float, tilt: FloatArray) = mul(spin(2, rot.toDouble()), mul(spin(1, -tilt[1].toDouble()), spin(0, -tilt[0].toDouble())))
 
-private class Pose(val place: Place, val turn: DoubleArray)
+internal class Pose(val place: Place, val turn: DoubleArray)
 
 internal class ParentPull(private val scale: Int, private val scaleWeight: Float, private val rotate: Int, private val rotateWeight: Float) {
     private fun pulled(mode: Int, weight: Float, neutral: Float, parent: Float) = when (mode) { 1 -> neutral; 2 -> neutral + (parent - neutral) * weight; else -> parent }
@@ -316,7 +316,7 @@ private fun euler(m: DoubleArray, near: Float): Pair<Float, FloatArray> {
     return (a + 360 * Math.round((near - a) / 360)).toFloat() to floatArrayOf((-Math.toDegrees(c)).toFloat(), (-Math.toDegrees(b)).toFloat())
 }
 
-private fun Scene.parentOf(layer: Layer): Layer? =
+internal fun Scene.parentOf(layer: Layer): Layer? =
     layer.node["parent"]?.toLongOrNull()?.takeIf { it != layer.id }?.let { id -> layers.firstOrNull { it.id == id } }
 
 internal fun Scene.place(layer: Layer, timeMs: Int, depth: Int = 0): Place {
@@ -324,7 +324,7 @@ internal fun Scene.place(layer: Layer, timeMs: Int, depth: Int = 0): Place {
     return compose(ownPlace(layer, timeMs, fps), place(parent, timeMs, depth + 1), layer.pull(timeMs, fps))
 }
 
-private fun Scene.pose(layer: Layer, timeMs: Int, depth: Int = 0): Pose {
+internal fun Scene.pose(layer: Layer, timeMs: Int, depth: Int = 0): Pose {
     val own = ownPlace(layer, timeMs, fps)
     val turn = turnOf(own.rot, layer.at(timeMs, fps).tilt)
     val parent = parentOf(layer)?.takeIf { depth < 16 }?.let { pose(it, timeMs, depth + 1) } ?: return Pose(own, turn)

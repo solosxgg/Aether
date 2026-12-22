@@ -86,10 +86,23 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import app.absentmotion.editor.EditorPanel
 import app.absentmotion.editor.EditorState
+import app.absentmotion.editor.Gizmo3dAxis
+import app.absentmotion.editor.Gizmo3dMode
+import app.absentmotion.editor.GizmoMoveLayout
+import app.absentmotion.editor.GizmoRotateHit
 import app.absentmotion.editor.activeCropBox
+import app.absentmotion.editor.applyGizmoMove
+import app.absentmotion.editor.applyGizmoRotate
+import app.absentmotion.editor.buildGizmoMoveLayout
+import app.absentmotion.editor.buildGizmoRotateLayout
 import app.absentmotion.editor.cameraDragged
 import app.absentmotion.editor.clearSelection
+import app.absentmotion.editor.formatGizmoHud
+import app.absentmotion.editor.hitTestMoveGizmo
+import app.absentmotion.editor.hitTestRotateGizmo
+import app.absentmotion.editor.rotateRingDeltaDeg
 import app.absentmotion.editor.switchLayer
+import app.absentmotion.editor.view3d
 import app.absentmotion.editor.viewedCamera
 import app.absentmotion.editor.MultiSelect
 import app.absentmotion.editor.place
@@ -333,6 +346,23 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     }
     val currentScale by rememberUpdatedState(scale)
     val currentOffset by rememberUpdatedState(Offset(dx, dy))
+    var userGizmoMode by remember { mutableStateOf(Gizmo3dMode.Move) }
+    var gizmoHud by remember { mutableStateOf<GizmoHudState?>(null) }
+    val activeGizmoMode = when {
+        state.livePanel == EditorPanel.MoveTransform && (state.transformTab == ROTATE_TAB || state.transformTab == TILT_TAB) -> Gizmo3dMode.Rotate
+        state.livePanel == EditorPanel.MoveTransform && state.transformTab == 0 -> Gizmo3dMode.Move
+        else -> userGizmoMode
+    }
+    val gizmoLayer = state.selected?.takeIf {
+        it.is3d && it.canBe3d && !state.playing && !state.panZoomMode && state.drawing == null &&
+            state.livePanel != EditorPanel.Crop && state.livePanel != EditorPanel.EditText &&
+            it.activeAt(state.sampleMs)
+    }
+    val showGizmo = gizmoLayer != null && (state.livePanel == EditorPanel.Tools || state.livePanel == EditorPanel.Effects ||
+        (state.livePanel == EditorPanel.MoveTransform && state.transformTab in intArrayOf(0, ROTATE_TAB, TILT_TAB)))
+    val currentGizmoMode by rememberUpdatedState(activeGizmoMode)
+    val currentShowGizmo by rememberUpdatedState(showGizmo)
+    val view3d = remember(scene, state.sampleMs, state.cameraMode) { scene.view3d(state.sampleMs, state.cameraMode) }
 
     val view = LocalView.current
     val screenDensity = LocalDensity.current.density
@@ -422,6 +452,8 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                     var drifted = false
                     val starts = HashMap<PointerId, Offset>()
                     val startLayer = state.selected
+                    val startScene = state.scene
+                    val startSampleMs = state.sampleMs
                     val shownQuad = quad
                     val cropPage = state.cropPage
                     val frameQuad = shownQuad?.let { q -> startLayer?.let { if (state.livePanel == EditorPanel.Crop && cropPage == 1) q else uncroppedQuad(q, it) } ?: q }
@@ -444,7 +476,20 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                         ?.filter { it.second < 24.dp.toPx() }?.minByOrNull { it.second }?.first ?: -1
                     val grabOffset = if (pointGrab >= 0) (onScreen(points!!.points[pointGrab]) ?: down.position) - down.position else Offset.Zero
                     if (pointGrab >= 0) points?.pick?.invoke(pointGrab)
-                    val handle = if (pointGrab >= 0) -1 else if (startLayer != null && startQuad != null && state.livePanel == EditorPanel.EditText && !startLayer.onTextPath) {
+                    val gizmoModeAtDown = currentGizmoMode
+                    val downView3d = if (pointGrab < 0 && startLayer != null && currentShowGizmo) startScene.view3d(startSampleMs, state.cameraMode) else null
+                    val downMoveLayout: GizmoMoveLayout? = if (downView3d != null && startLayer != null && gizmoModeAtDown == Gizmo3dMode.Move) {
+                        startScene.buildGizmoMoveLayout(startLayer, startSampleMs, downView3d, currentScale, currentOffset, 64.dp.toPx(), 18.dp.toPx())
+                    } else null
+                    val downRotateLayout = if (downView3d != null && startLayer != null && gizmoModeAtDown == Gizmo3dMode.Rotate) {
+                        startScene.buildGizmoRotateLayout(startLayer, startSampleMs, downView3d, currentScale, currentOffset, 58.dp.toPx())
+                    } else null
+                    val downMoveAxis: Gizmo3dAxis? = downMoveLayout?.let { hitTestMoveGizmo(it, down.position, 26.dp.toPx(), 18.dp.toPx()) }
+                    val downRotateHit: GizmoRotateHit? = if (downRotateLayout != null && downView3d != null && startLayer != null) {
+                        startScene.hitTestRotateGizmo(downRotateLayout, startLayer, startSampleMs, downView3d, currentScale, currentOffset, down.position, 22.dp.toPx())
+                    } else null
+                    val gizmoGrabbed = downMoveAxis != null || downRotateHit != null
+                    val handle = if (pointGrab >= 0 || gizmoGrabbed) -1 else if (startLayer != null && startQuad != null && state.livePanel == EditorPanel.EditText && !startLayer.onTextPath) {
                         val centre = if (startLayer.textAlign == "right") (startQuad[0] + startQuad[3]) / 2f else (startQuad[1] + startQuad[2]) / 2f
                         if ((centre - down.position).getDistance() < 24.dp.toPx()) 9 else -1
                     } else if (gradientMode) {
@@ -583,6 +628,20 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 held = Offset.Zero
                                 val lens = state.cameraMode && state.scene.viewedCamera(state.sampleMs)?.id == startLayer.id
                                 state.editSelected(key = "preview-gesture") { state.scene.cameraDragged(it, state.sampleMs, move.x, move.y, zoom, lens) }
+                            } else if (moved && startLayer != null && gizmoGrabbed && fingers == 1) {
+                                gesture = HIDDEN
+                                held = Offset.Zero
+                                val totalDrag = position - down.position
+                                if (downMoveAxis != null && downMoveLayout != null) {
+                                    val updated = startScene.applyGizmoMove(startLayer, startSampleMs, downMoveAxis, totalDrag, downMoveLayout, currentScale)
+                                    gizmoHud = GizmoHudState(downMoveAxis, formatGizmoHud(downMoveAxis, Gizmo3dMode.Move, updated))
+                                    state.editSelected(key = GIZMO_3D_KEY) { updated }
+                                } else if (downRotateHit != null) {
+                                    val deltaDeg = rotateRingDeltaDeg(downRotateHit, totalDrag)
+                                    val updated = applyGizmoRotate(startLayer, downRotateHit.axis, deltaDeg)
+                                    gizmoHud = GizmoHudState(downRotateHit.axis, formatGizmoHud(downRotateHit.axis, Gizmo3dMode.Rotate, updated))
+                                    state.editSelected(key = GIZMO_3D_KEY) { updated }
+                                }
                             } else if (moved && turning != null && !(canvasGesture && fingers > 1)) {
                                 gesture = HIDDEN
                                 turning(if (fingers > 1) Offset.Zero else (pan + held) / density, if (fingers > 1) event.calculateRotation() else 0f)
@@ -624,6 +683,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                         finished = true
                     } finally {
                         if (snapAxes != null) state.snapGuides = emptyList()
+                        gizmoHud = null
                         gesture = IDLE
                         multiMoving = false
                         if (!finished) {
@@ -654,7 +714,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                         state.endGesture()
                     } else if (tapped != null) {
                         points?.tap?.invoke(tapped)
-                    } else if ((handle < 0 || farFromDots) && state.livePanel != EditorPanel.EditText && state.livePanel != EditorPanel.Crop) {
+                    } else if (!gizmoGrabbed && (handle < 0 || farFromDots) && state.livePanel != EditorPanel.EditText && state.livePanel != EditorPanel.Crop) {
                         val point = (down.position - currentOffset) / currentScale
                         val generation = ++tapGeneration
                         scope.launch {
@@ -691,6 +751,30 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         CropAutoView(state, quad.takeUnless { state.playing }, size, with(LocalDensity.current) { reserveEnd.toPx() }, touching)
         state.layerPoints?.let { points -> (world ?: FlatPlane.takeIf { points.scene })?.takeUnless { state.playing }?.let { LayerPointsOverlay(points, it, scale, Offset(dx, dy)) } }
         if (state.drawing == null && !editingText) ColliderOverlay(state, scale, Offset(dx, dy))
+        if (showGizmo && gizmoLayer != null) {
+            Gizmo3dCanvas(
+                scene = scene,
+                layer = gizmoLayer,
+                timeMs = state.sampleMs,
+                view = view3d,
+                mode = activeGizmoMode,
+                scale = scale,
+                offset = Offset(dx, dy),
+                hud = gizmoHud,
+                modifier = Modifier.fillMaxSize(),
+            )
+            GizmoModePill(
+                mode = activeGizmoMode,
+                onSelect = { next ->
+                    if (state.livePanel == EditorPanel.MoveTransform) {
+                        state.transformTab = if (next == Gizmo3dMode.Rotate) ROTATE_TAB else 0
+                    } else {
+                        userGizmoMode = next
+                    }
+                },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = reserveEnd + 10.dp),
+            )
+        }
         if (editingText) Canvas(Modifier.fillMaxSize()) {
             val q = frame ?: return@Canvas
             val points = List(4) { Offset(q[2 * it] * scale + dx, q[2 * it + 1] * scale + dy) }
@@ -849,7 +933,7 @@ internal fun centreKept(corners: List<Offset>, pivot: Offset, start: FloatArray,
 internal fun grownScale(scale: Float, zoom: Float) = if (scale == 0f && zoom > 1f) 0.01f * zoom else scale * zoom
 
 internal const val MULTI_KEY = "preview-multi"
-private val GestureEditKeys = listOf<Any>("preview-gesture", "preview-handle", "gradient-handle", "text-wrap", "crop-drag", "turn", MULTI_KEY)
+private val GestureEditKeys = listOf<Any>("preview-gesture", "preview-handle", "gradient-handle", "text-wrap", "crop-drag", "turn", MULTI_KEY, GIZMO_3D_KEY)
 
 internal fun roundRectResized(layer: Layer, scaled: FloatArray, startScale: FloatArray): Layer? {
     if (layer.kind != "shape" || layer.shape != ".roundrect") return null

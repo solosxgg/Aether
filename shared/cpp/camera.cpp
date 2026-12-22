@@ -74,8 +74,9 @@ Seen Look(const View& v, const Placement& p) {
         point = v.tilt.map(rotated.x(), rotated.y(), point.z, 0);
     }
     s.depth = point.z;
-    s.visible = s.depth >= kNearest;
-    const float k = v.focal / (v.orthographic ? std::max(-v.eyeZ, kNearest) : std::max(s.depth, kNearest));
+    s.visible = std::isfinite(s.depth) && s.depth >= kNearest;
+    const float safeDepth = std::isfinite(s.depth) ? std::max(s.depth, kNearest) : kNearest;
+    const float k = v.focal / (v.orthographic ? std::max(-v.eyeZ, kNearest) : safeDepth);
     s.location = v.middle + (v.tilt == SkM44() ? SkMatrix::RotateDeg(-v.rotation).mapVector(SkVector{point.x, point.y} * k) : SkVector{point.x * k, point.y * k});
     s.scale = {p.scale.fX * k, p.scale.fY * k};
     s.rotation = p.rotation - v.rotation;
@@ -188,7 +189,8 @@ SkMatrix PlaneMatrix(const std::vector<Layer>& layers, const Layer& layer, int w
         }
     }
     const float depth = p.z - v.eyeZ;
-    const float k = v.focal / (v.orthographic ? std::max(-v.eyeZ, kNearest) : std::max(depth, kNearest));
+    const float safeDepth = std::isfinite(depth) ? std::max(depth, kNearest) : kNearest;
+    const float k = v.focal / (v.orthographic ? std::max(-v.eyeZ, kNearest) : safeDepth);
     return SkMatrix::Translate(v.middle.fX, v.middle.fY).preRotate(-v.rotation).preScale(k, k).preTranslate(-v.eye.fX, -v.eye.fY);
 }
 
@@ -465,7 +467,7 @@ bool SeeLayers(const std::vector<Layer>& layers, int width, int height, bool top
         Layer copy = l;
         copy.parent = 0;
         copy.placed = true;
-        copy.sight = {&layers, &l, camera, width, height, depthOrder};
+        copy.sight = {&layers, &l, camera, width, height, depthOrder, 0, 0.f, {}};
         float d = 0;
         bool drop = false;
         if (l.kind != "camera") {
@@ -510,7 +512,7 @@ bool SeeLayers(const std::vector<Layer>& layers, int width, int height, bool top
         const size_t end = k + 1 < starts.size() ? starts[k + 1] : copies.size();
         for (size_t i = starts[k]; i < end; i++) copies[i].sight.run = run;
     };
-    if (!depthOrder || !camera) {
+    if (!depthOrder) {
         std::stable_sort(order.begin(), order.end(), farther);
     } else {
         static thread_local std::vector<size_t> slots, sorted;
@@ -572,7 +574,7 @@ Layer Sighted(const std::vector<Layer>& layers, const Layer& l, int width, int h
     const View now = camera ? LayerView(layers, *camera, width, height, timeMs, depthOrder) : DefaultView(width, height);
     copy.parent = 0;
     copy.placed = true;
-    copy.sight = {&layers, &l, camera, width, height, depthOrder};
+    copy.sight = {&layers, &l, camera, width, height, depthOrder, 0, 0.f, {}};
     copy.projected = Solid(l, p) || (camera && now.tilt != SkM44() && Spatial(l, p, timeMs));
     return copy;
 }
