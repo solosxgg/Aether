@@ -2,6 +2,15 @@ name: dev-ios-ipa
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner image'
+        required: false
+        default: 'macos-latest'
+        type: choice
+        options:
+          - macos-latest
+          - macos-15
   push:
     branches:
       - dev-gl-engine
@@ -16,7 +25,7 @@ concurrency:
 
 jobs:
   dev-ios-unsigned-ipa:
-    runs-on: macos-14
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
