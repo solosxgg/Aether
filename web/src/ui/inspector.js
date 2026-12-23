@@ -9,6 +9,9 @@ import {
 import {
   BLEND_MODES,
   EFFECT_DEFS,
+  FLOW_BLUR_LEVELS,
+  FLOW_QUALITY_LEVELS,
+  TIME_INTERP_MODES,
   findKeyframeNear,
   removeKeyframeNear,
   upsertKeyframe,
@@ -83,6 +86,18 @@ export class InspectorController {
     });
 
     const body = this.container.querySelector('#inspector-body');
+    if (layer.missingMediaName && !layer.mediaId) {
+      const relinkBar = document.createElement('div');
+      relinkBar.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border-radius:8px; background:rgba(255,107,122,0.12); border:1px solid rgba(255,107,122,0.35);';
+      relinkBar.innerHTML = `
+        <span style="font-size:12px; color:var(--warning); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+          Missing: ${escapeHtml(layer.missingMediaName)}
+        </span>
+        <button class="btn btn-sm btn-primary" id="relink-media-btn">Relink Media</button>
+      `;
+      relinkBar.querySelector('#relink-media-btn').onclick = () => this.cb.onRelinkMedia?.(layer.id);
+      body.appendChild(relinkBar);
+    }
     if (this.activeTab === 'transform') this.renderTransformTab(body, layer, evalState, localTime);
     else if (this.activeTab === 'speed') this.renderSpeedTab(body, layer, savedSpeedPresets);
     else if (this.activeTab === 'effects') this.renderEffectsTab(body, layer, evalState, localTime);
@@ -386,6 +401,73 @@ export class InspectorController {
       };
     });
     body.appendChild(strip);
+
+    const mode = layer.timeInterp || 'off';
+    const interpRow = document.createElement('div');
+    interpRow.className = 'prop-row';
+    interpRow.innerHTML = `
+      <span class="prop-label">Time Interp</span>
+      <div style="display:flex; gap:6px; flex:1; flex-wrap:wrap;">
+        ${TIME_INTERP_MODES.map((m) => `
+          <button class="pill-toggle ${mode === m.id ? 'active' : ''}" data-time-interp="${m.id}">${m.label}</button>
+        `).join('')}
+      </div>
+    `;
+    interpRow.querySelectorAll('[data-time-interp]').forEach((btn) => {
+      btn.onclick = () => {
+        const nextMode = btn.dataset.timeInterp;
+        this.cb.onMutateLayer(layer.id, (l) => {
+          l.timeInterp = nextMode;
+          if (!l.flowQuality) l.flowQuality = 'medium';
+          if (!l.flowMotionBlur) l.flowMotionBlur = 'off';
+        });
+      };
+    });
+    body.appendChild(interpRow);
+
+    if (mode === 'opticalFlow') {
+      const qual = layer.flowQuality || 'medium';
+      const qualRow = document.createElement('div');
+      qualRow.className = 'prop-row';
+      qualRow.innerHTML = `
+        <span class="prop-label">Flow Quality</span>
+        <div style="display:flex; gap:6px; flex:1; flex-wrap:wrap;">
+          ${FLOW_QUALITY_LEVELS.map((q) => `
+            <button class="pill-toggle ${qual === q.id ? 'active' : ''}" data-flow-qual="${q.id}">${q.label}</button>
+          `).join('')}
+        </div>
+      `;
+      qualRow.querySelectorAll('[data-flow-qual]').forEach((btn) => {
+        btn.onclick = () => {
+          const nextQ = btn.dataset.flowQual;
+          this.cb.onMutateLayer(layer.id, (l) => {
+            l.flowQuality = nextQ;
+          });
+        };
+      });
+      body.appendChild(qualRow);
+
+      const blur = layer.flowMotionBlur || 'off';
+      const blurRow = document.createElement('div');
+      blurRow.className = 'prop-row';
+      blurRow.innerHTML = `
+        <span class="prop-label">Motion Blur</span>
+        <div style="display:flex; gap:6px; flex:1; flex-wrap:wrap;">
+          ${FLOW_BLUR_LEVELS.map((b) => `
+            <button class="pill-toggle ${blur === b.id ? 'active' : ''}" data-flow-blur="${b.id}">${b.label}</button>
+          `).join('')}
+        </div>
+      `;
+      blurRow.querySelectorAll('[data-flow-blur]').forEach((btn) => {
+        btn.onclick = () => {
+          const nextB = btn.dataset.flowBlur;
+          this.cb.onMutateLayer(layer.id, (l) => {
+            l.flowMotionBlur = nextB;
+          });
+        };
+      });
+      body.appendChild(blurRow);
+    }
   }
 
   renderEffectsTab(body, layer, evalState, localTime) {

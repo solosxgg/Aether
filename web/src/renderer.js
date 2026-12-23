@@ -1,8 +1,13 @@
 import {
+  FLOW_BLUR_CONFIG,
+  FLOW_MAX_BLUR_SPAN_PX,
+  FLOW_MAX_DISP_PX,
+  FLOW_QUALITY_DIVISORS,
   buildLayerMVPMatrix,
   clamp,
+  computeBracketingFrames,
   computeLayerQuad,
-  evaluateLayerState,
+  getSourceTimeMs,
   projectPoint3D,
   sortLayersForRender,
 } from './math.js';
@@ -138,6 +143,230 @@ void main() {
 }
 `;
 
+const FULLSCREEN_VERT_SRC = `#version 300 es
+precision highp float;
+in vec2 aPos;
+in vec2 aUv;
+out vec2 vUv;
+void main() {
+  vUv = aUv;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+const FLOW_EST_FRAG_SRC = `#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uTexPrev;
+uniform sampler2D uTexNext;
+uniform vec2 uWorkTexel;
+uniform vec2 uFullTexel;
+uniform float uMaxDisp;
+uniform float uDivisor;
+uniform int uQuality;
+out vec4 outColor;
+
+float lumaAt(sampler2D tex, vec2 uv) {
+  vec3 c = texture(tex, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
+  return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+float patchSad(sampler2D texA, sampler2D texB, vec2 uv, vec2 shiftPx) {
+  vec2 uvB = uv + shiftPx * uFullTexel;
+  float s = 0.0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      vec2 off = vec2(float(dx), float(dy)) * uWorkTexel;
+      s += abs(lumaAt(texA, uv + off) - lumaAt(texB, uvB + off));
+    }
+  }
+  return s;
+}
+
+vec2 refineSubpixel(sampler2D texA, sampler2D texB, vec2 uv, vec2 bestPx, float stepPx, float centerSad) {
+  float sadL = patchSad(texA, texB, uv, bestPx - vec2(stepPx, 0.0));
+  float sadR = patchSad(texA, texB, uv, bestPx + vec2(stepPx, 0.0));
+  float denomX = sadL + sadR - 2.0 * centerSad;
+  float subX = abs(denomX) > 1e-4 ? clamp(0.5 * (sadL - sadR) / denomX, -0.5, 0.5) : 0.0;
+
+  float sadU = patchSad(texA, texB, uv, bestPx - vec2(0.0, stepPx));
+  float sadD = patchSad(texA, texB, uv, bestPx + vec2(0.0, stepPx));
+  float denomY = sadU + sadD - 2.0 * centerSad;
+  float subY = abs(denomY) > 1e-4 ? clamp(0.5 * (sadU - sadD) / denomY, -0.5, 0.5) : 0.0;
+
+  return bestPx + vec2(subX, subY) * stepPx;
+}
+
+void main() {
+  // Coarse search over +/- 22.4 px
+  float coarseStep = uMaxDisp * 0.35;
+  vec2 bestFwd = vec2(0.0);
+  float bestFwdSad = 1e9;
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      vec2 cand = vec2(float(i), float(j)) * coarseStep;
+      float sad = patchSad(uTexPrev, uTexNext, vUv, cand);
+      if (sad < bestFwdSad) {
+        bestFwdSad = sad;
+        bestFwd = cand;
+      }
+    }
+  }
+
+  // Fine local refinement
+  float fineStep = max(1.0, uDivisor * 0.5);
+  int fineRad = uQuality >= 2 ? 2 : 1;
+  vec2 centerCoarse = bestFwd;
+  for (int j = -2; j <= 2; j++) {
+    if (abs(j) > fineRad) continue;
+    for (int i = -2; i <= 2; i++) {
+      if (abs(i) > fineRad) continue;
+      vec2 cand = centerCoarse + vec2(float(i), float(j)) * fineStep;
+      float sad = patchSad(uTexPrev, uTexNext, vUv, cand);
+      if (sad < bestFwdSad) {
+        bestFwdSad = sad;
+        bestFwd = cand;
+      }
+    }
+  }
+  bestFwd = refineSubpixel(uTexPrev, uTexNext, vUv, bestFwd, fineStep, bestFwdSad);
+
+  // Backward flow seeded at -bestFwd
+  vec2 bestBwd = -bestFwd;
+  float bestBwdSad = patchSad(uTexNext, uTexPrev, vUv, bestBwd);
+  vec2 bwdSeed = bestBwd;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      if (i == 0 && j == 0) continue;
+      vec2 cand = bwdSeed + vec2(float(i), float(j)) * fineStep;
+      float sad = patchSad(uTexNext, uTexPrev, vUv, cand);
+      if (sad < bestBwdSad) {
+        bestBwdSad = sad;
+        bestBwd = cand;
+      }
+    }
+  }
+  bestBwd = refineSubpixel(uTexNext, uTexPrev, vUv, bestBwd, fineStep, bestBwdSad);
+
+  float scale = 2.0 * uMaxDisp;
+  vec2 encFwd = 0.5 + clamp(bestFwd / scale, -0.5, 0.5);
+  vec2 encBwd = 0.5 + clamp(bestBwd / scale, -0.5, 0.5);
+  outColor = vec4(encFwd, encBwd);
+}
+`;
+
+const FLOW_SMOOTH_FRAG_SRC = `#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uFlowTex;
+uniform sampler2D uTexPrev;
+uniform vec2 uWorkTexel;
+out vec4 outColor;
+
+float lumaAt(vec2 uv) {
+  vec3 c = texture(uTexPrev, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
+  return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+void main() {
+  float centerL = lumaAt(vUv);
+  vec4 acc = vec4(0.0);
+  float wSum = 0.0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      vec2 uv = clamp(vUv + vec2(float(dx), float(dy)) * uWorkTexel, vec2(0.001), vec2(0.999));
+      float d = abs(lumaAt(uv) - centerL);
+      float spatial = (dx == 0 && dy == 0) ? 2.0 : (abs(dx) + abs(dy) == 1 ? 1.0 : 0.65);
+      float w = spatial * exp(-d * 14.0);
+      acc += texture(uFlowTex, uv) * w;
+      wSum += w;
+    }
+  }
+  outColor = acc / max(wSum, 1e-4);
+}
+`;
+
+const FLOW_SYNTH_FRAG_SRC = `#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uTexPrev;
+uniform sampler2D uTexNext;
+uniform sampler2D uFlowTex;
+uniform vec2 uFullTexel;
+uniform float uAlpha;
+uniform float uMaxDisp;
+uniform int uMode;
+uniform float uShutter;
+uniform int uTapCount;
+uniform float uMaxBlurSpan;
+out vec4 outColor;
+
+vec4 sampleClamped(sampler2D tex, vec2 uv) {
+  return texture(tex, clamp(uv, vec2(0.001), vec2(0.999)));
+}
+
+vec4 blendFlowPair(vec2 baseUv, vec2 fwd, vec2 bwd, float alpha, float occBias) {
+  vec4 p = sampleClamped(uTexPrev, baseUv - alpha * fwd * uFullTexel);
+  vec4 n = sampleClamped(uTexNext, baseUv - (1.0 - alpha) * bwd * uFullTexel);
+  float wNext = mix(alpha, alpha < 0.5 ? alpha * 0.65 : 1.0 - (1.0 - alpha) * 0.65, occBias);
+  float a = mix(p.a, n.a, wNext);
+  float wp = (1.0 - wNext) * max(p.a, 1e-4);
+  float wn = wNext * max(n.a, 1e-4);
+  vec3 rgb = (p.rgb * wp + n.rgb * wn) / max(wp + wn, 1e-4);
+  return vec4(rgb, a);
+}
+
+void main() {
+  if (uMode == 1) {
+    vec4 p = sampleClamped(uTexPrev, vUv);
+    vec4 n = sampleClamped(uTexNext, vUv);
+    float a = mix(p.a, n.a, uAlpha);
+    float wp = (1.0 - uAlpha) * max(p.a, 1e-4);
+    float wn = uAlpha * max(n.a, 1e-4);
+    outColor = vec4((p.rgb * wp + n.rgb * wn) / max(wp + wn, 1e-4), a);
+    return;
+  }
+
+  vec4 enc = texture(uFlowTex, clamp(vUv, vec2(0.001), vec2(0.999)));
+  float scale = 2.0 * uMaxDisp;
+  vec2 fwd = (enc.rg - 0.5) * scale;
+  vec2 bwd = (enc.ba - 0.5) * scale;
+  float occBias = clamp((length(fwd + bwd) - 4.0) / 12.0, 0.0, 1.0);
+  vec2 v = 0.5 * (fwd - bwd);
+
+  vec2 blurVec = v * uShutter;
+  float spanLen = length(blurVec);
+  if (uTapCount <= 1 || uShutter <= 0.001 || spanLen < 0.5) {
+    outColor = blendFlowPair(vUv, fwd, bwd, uAlpha, occBias);
+    return;
+  }
+
+  if (spanLen > uMaxBlurSpan) {
+    blurVec *= (uMaxBlurSpan / spanLen);
+  }
+
+  vec3 rgbAcc = vec3(0.0);
+  float rgbW = 0.0;
+  float alphaAcc = 0.0;
+  float alphaW = 0.0;
+  float denom = max(1.0, float(uTapCount - 1));
+
+  for (int i = 0; i < 15; i++) {
+    if (i >= uTapCount) break;
+    float t = (float(i) / denom) - 0.5;
+    float w = exp(-0.5 * (t / 0.28) * (t / 0.28));
+    vec4 s = blendFlowPair(vUv + t * blurVec * uFullTexel, fwd, bwd, uAlpha, occBias);
+    alphaAcc += s.a * w;
+    alphaW += w;
+    float cw = w * max(s.a, 1e-4);
+    rgbAcc += s.rgb * cw;
+    rgbW += cw;
+  }
+
+  outColor = vec4(rgbAcc / max(rgbW, 1e-4), alphaAcc / max(alphaW, 1e-4));
+}
+`;
+
 class WebGL2LayerRenderer {
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -181,6 +410,8 @@ class WebGL2LayerRenderer {
     this.vao = gl.createVertexArray();
     this.vbo = gl.createBuffer();
     this.tex = gl.createTexture();
+    this.texPrev = gl.createTexture();
+    this.texNext = gl.createTexture();
 
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
@@ -193,11 +424,16 @@ class WebGL2LayerRenderer {
     gl.enableVertexAttribArray(aUv);
     gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 16, 8);
 
-    gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const setupTex = (t) => {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    };
+    setupTex(this.tex);
+    setupTex(this.texPrev);
+    setupTex(this.texNext);
 
     this.uniforms = {
       uMVP: gl.getUniformLocation(prog, 'uMVP'),
@@ -212,10 +448,170 @@ class WebGL2LayerRenderer {
       uGlow: gl.getUniformLocation(prog, 'uGlow'),
       uRgbSplit: gl.getUniformLocation(prog, 'uRgbSplit'),
     };
+
+    this.initFlowPrograms(compile);
     this.ready = true;
   }
 
-  renderLayer(source, baseW, baseH, canvasW, canvasH, state, is3d) {
+  initFlowPrograms(compile) {
+    const gl = this.gl;
+    const linkQuadProgram = (fragSrc) => {
+      const vs = compile(gl.VERTEX_SHADER, FULLSCREEN_VERT_SRC);
+      const fs = compile(gl.FRAGMENT_SHADER, fragSrc);
+      if (!vs || !fs) return null;
+      const p = gl.createProgram();
+      gl.attachShader(p, vs);
+      gl.attachShader(p, fs);
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
+      return p;
+    };
+
+    this.flowEstProgram = linkQuadProgram(FLOW_EST_FRAG_SRC);
+    this.flowSmoothProgram = linkQuadProgram(FLOW_SMOOTH_FRAG_SRC);
+    this.flowSynthProgram = linkQuadProgram(FLOW_SYNTH_FRAG_SRC);
+
+    this.quadVao = gl.createVertexArray();
+    this.quadVbo = gl.createBuffer();
+    gl.bindVertexArray(this.quadVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadVbo);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([
+        -1, -1, 0, 0,
+         1, -1, 1, 0,
+        -1,  1, 0, 1,
+         1,  1, 1, 1,
+      ]),
+      gl.STATIC_DRAW
+    );
+    if (this.flowSynthProgram) {
+      const aPos = gl.getAttribLocation(this.flowSynthProgram, 'aPos');
+      const aUv = gl.getAttribLocation(this.flowSynthProgram, 'aUv');
+      if (aPos >= 0) {
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 16, 0);
+      }
+      if (aUv >= 0) {
+        gl.enableVertexAttribArray(aUv);
+        gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 16, 8);
+      }
+    }
+
+    // Standard RGBA8 FBOs (zero float-texture dependency for iOS Safari)
+    this.flowFboA = { fbo: gl.createFramebuffer(), tex: gl.createTexture(), w: 0, h: 0 };
+    this.flowFboB = { fbo: gl.createFramebuffer(), tex: gl.createTexture(), w: 0, h: 0 };
+    this.synthFbo = { fbo: gl.createFramebuffer(), tex: gl.createTexture(), w: 0, h: 0 };
+  }
+
+  ensureFboSize(slot, w, h) {
+    const gl = this.gl;
+    const tw = Math.max(2, Math.min(this.maxTexSize, Math.round(w)));
+    const th = Math.max(2, Math.min(this.maxTexSize, Math.round(h)));
+    if (slot.w === tw && slot.h === th) return;
+    slot.w = tw;
+    slot.h = th;
+    gl.bindTexture(gl.TEXTURE_2D, slot.tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, tw, th, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, slot.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, slot.tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  synthesizeDualFrame(prevSource, nextSource, alpha, mode, flowQuality, flowMotionBlur) {
+    if (!this.ready || !this.flowSynthProgram) return null;
+    const gl = this.gl;
+    const rawW = prevSource.videoWidth || prevSource.naturalWidth || prevSource.width || 0;
+    const rawH = prevSource.videoHeight || prevSource.naturalHeight || prevSource.height || 0;
+    if (rawW <= 0 || rawH <= 0) return null;
+    const srcW = Math.min(this.maxTexSize, rawW);
+    const srcH = Math.min(this.maxTexSize, rawH);
+
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.texPrev);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, prevSource);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.texNext);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, nextSource);
+
+    gl.bindVertexArray(this.quadVao);
+
+    if (mode === 'opticalFlow' && this.flowEstProgram && this.flowSmoothProgram) {
+      const divisor = FLOW_QUALITY_DIVISORS[flowQuality] || 4;
+      const workW = Math.max(16, Math.round(srcW / divisor));
+      const workH = Math.max(16, Math.round(srcH / divisor));
+      const qualInt = flowQuality === 'low' ? 0 : flowQuality === 'high' ? 2 : 1;
+
+      this.ensureFboSize(this.flowFboA, workW, workH);
+      this.ensureFboSize(this.flowFboB, workW, workH);
+
+      // Pass 1: Dense block/gradient optical flow into RGBA8 flowFboA
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.flowFboA.fbo);
+      gl.viewport(0, 0, workW, workH);
+      gl.useProgram(this.flowEstProgram);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.texPrev);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.texNext);
+      gl.uniform1i(gl.getUniformLocation(this.flowEstProgram, 'uTexPrev'), 0);
+      gl.uniform1i(gl.getUniformLocation(this.flowEstProgram, 'uTexNext'), 1);
+      gl.uniform2f(gl.getUniformLocation(this.flowEstProgram, 'uWorkTexel'), 1 / workW, 1 / workH);
+      gl.uniform2f(gl.getUniformLocation(this.flowEstProgram, 'uFullTexel'), 1 / srcW, 1 / srcH);
+      gl.uniform1f(gl.getUniformLocation(this.flowEstProgram, 'uMaxDisp'), FLOW_MAX_DISP_PX);
+      gl.uniform1f(gl.getUniformLocation(this.flowEstProgram, 'uDivisor'), divisor);
+      gl.uniform1i(gl.getUniformLocation(this.flowEstProgram, 'uQuality'), qualInt);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // Pass 1b: Edge-aware spatial smoothing into RGBA8 flowFboB
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.flowFboB.fbo);
+      gl.viewport(0, 0, workW, workH);
+      gl.useProgram(this.flowSmoothProgram);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.flowFboA.tex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.texPrev);
+      gl.uniform1i(gl.getUniformLocation(this.flowSmoothProgram, 'uFlowTex'), 0);
+      gl.uniform1i(gl.getUniformLocation(this.flowSmoothProgram, 'uTexPrev'), 1);
+      gl.uniform2f(gl.getUniformLocation(this.flowSmoothProgram, 'uWorkTexel'), 1 / workW, 1 / workH);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+
+    // Pass 2: Motion-compensated synthesis + symmetric directional motion blur -> synthFbo
+    this.ensureFboSize(this.synthFbo, srcW, srcH);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.synthFbo.fbo);
+    gl.viewport(0, 0, srcW, srcH);
+    gl.useProgram(this.flowSynthProgram);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.texPrev);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.texNext);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.flowFboB.tex);
+
+    const blurCfg = FLOW_BLUR_CONFIG[flowMotionBlur] || FLOW_BLUR_CONFIG.off;
+    gl.uniform1i(gl.getUniformLocation(this.flowSynthProgram, 'uTexPrev'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.flowSynthProgram, 'uTexNext'), 1);
+    gl.uniform1i(gl.getUniformLocation(this.flowSynthProgram, 'uFlowTex'), 2);
+    gl.uniform2f(gl.getUniformLocation(this.flowSynthProgram, 'uFullTexel'), 1 / srcW, 1 / srcH);
+    gl.uniform1f(gl.getUniformLocation(this.flowSynthProgram, 'uAlpha'), clamp(alpha, 0, 1));
+    gl.uniform1f(gl.getUniformLocation(this.flowSynthProgram, 'uMaxDisp'), FLOW_MAX_DISP_PX);
+    gl.uniform1i(gl.getUniformLocation(this.flowSynthProgram, 'uMode'), mode === 'opticalFlow' ? 2 : 1);
+    gl.uniform1f(gl.getUniformLocation(this.flowSynthProgram, 'uShutter'), mode === 'opticalFlow' ? blurCfg.shutter : 0);
+    gl.uniform1i(gl.getUniformLocation(this.flowSynthProgram, 'uTapCount'), mode === 'opticalFlow' ? blurCfg.taps : 1);
+    gl.uniform1f(gl.getUniformLocation(this.flowSynthProgram, 'uMaxBlurSpan'), FLOW_MAX_BLUR_SPAN_PX);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { tex: this.synthFbo.tex, srcW, srcH };
+  }
+
+  renderLayer(source, baseW, baseH, canvasW, canvasH, state, is3d, preboundTex = null) {
     if (!this.ready) return null;
     const gl = this.gl;
     if (this.canvas.width !== canvasW || this.canvas.height !== canvasH) {
@@ -223,19 +619,24 @@ class WebGL2LayerRenderer {
       this.canvas.height = canvasH;
     }
 
-    const srcW = source.videoWidth || source.naturalWidth || source.width || baseW;
-    const srcH = source.videoHeight || source.naturalHeight || source.height || baseH;
+    const srcW = preboundTex ? preboundTex.srcW : (source.videoWidth || source.naturalWidth || source.width || baseW);
+    const srcH = preboundTex ? preboundTex.srcH : (source.videoHeight || source.naturalHeight || source.height || baseH);
     if (srcW <= 0 || srcH <= 0) return null;
 
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvasW, canvasH);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this.program);
 
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    if (preboundTex) {
+      gl.bindTexture(gl.TEXTURE_2D, preboundTex.tex);
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    }
 
     const hw = baseW * 0.5;
     const hh = baseH * 0.5;
@@ -271,6 +672,79 @@ class WebGL2LayerRenderer {
 let sharedGL = null;
 let scratchCanvas = null;
 let scratchCtx = null;
+const liveFrameCache = new Map();
+
+function captureVideoToCanvas(video, existingCanvas = null) {
+  const vw = video.videoWidth || 0;
+  const vh = video.videoHeight || 0;
+  if (vw <= 0 || vh <= 0 || video.readyState < 2) return null;
+  const c = existingCanvas || document.createElement('canvas');
+  if (c.width !== vw || c.height !== vh) {
+    c.width = vw;
+    c.height = vh;
+  }
+  c.getContext('2d').drawImage(video, 0, 0, vw, vh);
+  return c;
+}
+
+function resolveLiveDualFrame(layer, video, projectTimeMs, projectFps) {
+  const mode = layer.timeInterp || 'off';
+  if (mode === 'off' || !video || video.readyState < 2 || video.videoWidth === 0) return null;
+  const bracket = computeBracketingFrames(layer, projectTimeMs, layer.sourceFps || projectFps || 30);
+  if (!bracket.needsDualFrame) return null;
+
+  const curVideoMs = (video.currentTime || 0) * 1000;
+  let rec = liveFrameCache.get(layer.id);
+  if (!rec) {
+    const currCanvas = captureVideoToCanvas(video);
+    if (!currCanvas) return null;
+    rec = { prevCanvas: null, prevMs: curVideoMs, currCanvas, currMs: curVideoMs };
+    liveFrameCache.set(layer.id, rec);
+    return null; // Single-frame safe fallback until a second frame arrives
+  }
+
+  const deltaMs = curVideoMs - rec.currMs;
+  if (deltaMs > 4 && deltaMs < 250) {
+    rec.prevCanvas = rec.currCanvas;
+    rec.prevMs = rec.currMs;
+    rec.currCanvas = captureVideoToCanvas(video, rec.prevCanvas === rec.currCanvas ? null : undefined);
+    rec.currMs = curVideoMs;
+  } else if (Math.abs(deltaMs) >= 250) {
+    rec.prevCanvas = null;
+    rec.currCanvas = captureVideoToCanvas(video, rec.currCanvas);
+    rec.currMs = curVideoMs;
+    return null;
+  }
+
+  if (!rec.prevCanvas || !rec.currCanvas) return null;
+  const span = Math.max(1, rec.currMs - rec.prevMs);
+  const alpha = clamp((bracket.sourceTimeMs - rec.prevMs) / span, 0, 1);
+  return {
+    prevElement: rec.prevCanvas,
+    nextElement: rec.currCanvas,
+    alpha: Number.isFinite(alpha) ? alpha : bracket.alpha,
+  };
+}
+
+function drawMissingMediaPlaceholder(ctx, layer, baseW, baseH) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(37, 39, 45, 0.85)';
+  ctx.strokeStyle = 'rgba(255, 107, 122, 0.75)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([12, 8]);
+  ctx.fillRect(-baseW * 0.5, -baseH * 0.5, baseW, baseH);
+  ctx.strokeRect(-baseW * 0.5, -baseH * 0.5, baseW, baseH);
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#FF6B7A';
+  ctx.font = '700 26px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Missing Media', 0, -16);
+  ctx.fillStyle = '#A6ACB8';
+  ctx.font = '500 20px -apple-system, sans-serif';
+  ctx.fillText(String(layer.missingMediaName || 'Relink file'), 0, 18);
+  ctx.restore();
+}
 
 function getGLRenderer() {
   if (!sharedGL) sharedGL = new WebGL2LayerRenderer();
@@ -456,15 +930,50 @@ export function renderFrame(target, project, timeMs, mediaMap, opts = {}) {
   for (const { layer, state } of sorted) {
     if (state.opacity <= 0.002) continue;
     const src = resolveLayerSource(layer, mediaMap);
-    if (!src) continue;
+    if (!src) {
+      if (layer.missingMediaName && (layer.type === 'video' || layer.type === 'image')) {
+        const bw = layer.width || 540;
+        const bh = layer.height || 540;
+        ctx.save();
+        ctx.globalAlpha = state.opacity;
+        ctx.translate(width * 0.5 + state.posX, height * 0.5 + state.posY);
+        ctx.rotate((state.rotation * Math.PI) / 180);
+        ctx.scale(state.scaleX, state.scaleY);
+        drawMissingMediaPlaceholder(ctx, layer, bw, bh);
+        ctx.restore();
+      }
+      continue;
+    }
 
     ctx.save();
     ctx.globalAlpha = state.opacity;
     ctx.globalCompositeOperation = layer.blendMode || 'source-over';
 
-    const needsShader = Boolean(layer.is3d) || hasActiveEffects(state.effects);
+    let dualPair = null;
+    if (layer.type === 'video' && layer.timeInterp && layer.timeInterp !== 'off') {
+      const provided = opts.framePairs?.get?.(layer.id) || null;
+      if (provided) {
+        dualPair = provided;
+      } else {
+        dualPair = resolveLiveDualFrame(layer, src.element, timeMs, project.fps);
+      }
+    }
+
+    const useInterp = Boolean(dualPair && dualPair.prevElement && dualPair.nextElement);
+    const needsShader = Boolean(layer.is3d) || hasActiveEffects(state.effects) || (useInterp && glRenderer && layer.timeInterp === 'opticalFlow') || (useInterp && glRenderer && layer.timeInterp === 'frameMix');
 
     if (needsShader && glRenderer) {
+      let preboundTex = null;
+      if (useInterp) {
+        preboundTex = glRenderer.synthesizeDualFrame(
+          dualPair.prevElement,
+          dualPair.nextElement,
+          dualPair.alpha,
+          layer.timeInterp,
+          layer.flowQuality || 'medium',
+          layer.flowMotionBlur || 'off'
+        );
+      }
       const glCanvas = glRenderer.renderLayer(
         src.element,
         src.baseW,
@@ -472,7 +981,8 @@ export function renderFrame(target, project, timeMs, mediaMap, opts = {}) {
         width,
         height,
         state,
-        Boolean(layer.is3d)
+        Boolean(layer.is3d),
+        preboundTex
       );
       if (glCanvas) {
         ctx.drawImage(glCanvas, 0, 0, width, height);
@@ -485,7 +995,7 @@ export function renderFrame(target, project, timeMs, mediaMap, opts = {}) {
       const quad = computeLayerQuad(src.baseW, src.baseH, state, width, height, true);
       drawProjectedQuadFallback(ctx, src.element, src.baseW, src.baseH, quad);
     } else {
-      // Exact flat 2D fast path
+      // Exact flat 2D fast path (with 2D Canvas fallback for frameMix; safe single-frame fallback for opticalFlow)
       if (hasActiveEffects(state.effects) && typeof ctx.filter === 'string') {
         const fx = state.effects;
         const bright = Math.max(0, Math.pow(2, fx.exposure));
@@ -496,7 +1006,15 @@ export function renderFrame(target, project, timeMs, mediaMap, opts = {}) {
       ctx.translate(width * 0.5 + state.posX, height * 0.5 + state.posY);
       ctx.rotate((state.rotation * Math.PI) / 180);
       ctx.scale(state.scaleX, state.scaleY);
-      ctx.drawImage(src.element, -src.baseW * 0.5, -src.baseH * 0.5, src.baseW, src.baseH);
+      if (useInterp && layer.timeInterp === 'frameMix') {
+        const baseAlpha = ctx.globalAlpha;
+        ctx.globalAlpha = baseAlpha * (1 - clamp(dualPair.alpha, 0, 1));
+        ctx.drawImage(dualPair.prevElement, -src.baseW * 0.5, -src.baseH * 0.5, src.baseW, src.baseH);
+        ctx.globalAlpha = baseAlpha * clamp(dualPair.alpha, 0, 1);
+        ctx.drawImage(dualPair.nextElement, -src.baseW * 0.5, -src.baseH * 0.5, src.baseW, src.baseH);
+      } else {
+        ctx.drawImage(src.element, -src.baseW * 0.5, -src.baseH * 0.5, src.baseW, src.baseH);
+      }
       ctx.filter = 'none';
     }
 

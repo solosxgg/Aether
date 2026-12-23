@@ -7,6 +7,25 @@ export const ASPECT_PRESETS = [
   { id: '4:5', label: '4:5', desc: 'Portrait Feed', w720: 720, h720: 900, w1080: 1080, h1080: 1350 },
 ];
 
+export const TIME_INTERP_MODES = [
+  { id: 'off', label: 'Off' },
+  { id: 'frameMix', label: 'Frame Mix' },
+  { id: 'opticalFlow', label: 'Optical Flow' },
+];
+
+export const FLOW_QUALITY_LEVELS = [
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
+];
+
+export const FLOW_BLUR_LEVELS = [
+  { id: 'off', label: 'Off' },
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
+];
+
 export const BLEND_MODES = [
   { id: 'source-over', label: 'Normal' },
   { id: 'screen', label: 'Screen' },
@@ -90,6 +109,11 @@ export function createLayer(type, opts = {}) {
     speed: opts.speed ?? 1,
     speedCurveId: opts.speedCurveId || 'none',
     speedCurve: opts.speedCurve || null,
+    sourceFps: opts.sourceFps ?? 30,
+    timeInterp: opts.timeInterp || 'off',
+    flowQuality: opts.flowQuality || 'medium',
+    flowMotionBlur: opts.flowMotionBlur || 'off',
+    missingMediaName: opts.missingMediaName || null,
     enabledEffects: opts.enabledEffects || [],
     transform: {
       posX: 0,

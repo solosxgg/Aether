@@ -19,6 +19,7 @@ export class TimelineController {
         <button class="btn btn-primary btn-sm" id="tl-add-btn">${iconSvg('plus', 14)} Add</button>
         <button class="btn btn-sm" id="tl-split-btn">${iconSvg('split', 14)} Split</button>
         <button class="btn btn-sm" id="tl-dup-btn">${iconSvg('copy', 14)} Dup</button>
+        <button class="btn btn-sm" id="tl-save-clip-btn" title="Save Clip to Library">Save Clip</button>
         <button class="btn btn-icon btn-sm" id="tl-up-btn" title="Layer Up">${iconSvg('up', 14)}</button>
         <button class="btn btn-icon btn-sm" id="tl-down-btn" title="Layer Down">${iconSvg('down', 14)}</button>
         <button class="btn btn-icon btn-sm btn-danger" id="tl-del-btn" title="Delete Layer">${iconSvg('trash', 14)}</button>
@@ -45,6 +46,7 @@ export class TimelineController {
     this.container.querySelector('#tl-add-btn').onclick = () => this.openAddSheet();
     this.container.querySelector('#tl-split-btn').onclick = () => this.cb.onSplit();
     this.container.querySelector('#tl-dup-btn').onclick = () => this.cb.onDuplicate();
+    this.container.querySelector('#tl-save-clip-btn').onclick = () => this.cb.onSaveClip?.();
     this.container.querySelector('#tl-up-btn').onclick = () => this.cb.onMoveOrder(1);
     this.container.querySelector('#tl-down-btn').onclick = () => this.cb.onMoveOrder(-1);
     this.container.querySelector('#tl-del-btn').onclick = () => this.cb.onDelete();
@@ -82,6 +84,10 @@ export class TimelineController {
             <strong>Shape Layer</strong>
             <span>Rect, Rounded Box, or Circle</span>
           </button>
+          <button class="option-tile" id="add-library-tile">
+            <strong>Library</strong>
+            <span>Saved Clips &amp; Twixtor presets</span>
+          </button>
         </div>
       </div>
     `;
@@ -97,6 +103,10 @@ export class TimelineController {
     modalRoot.querySelector('#add-shape-tile').onclick = () => {
       modalRoot.classList.add('hidden');
       this.cb.onAddShape();
+    };
+    modalRoot.querySelector('#add-library-tile').onclick = () => {
+      modalRoot.classList.add('hidden');
+      this.cb.onOpenLibrary?.();
     };
   }
 
@@ -295,6 +305,7 @@ export class TimelineController {
     const hasSel = Boolean(selectedLayerId);
     this.container.querySelector('#tl-split-btn').disabled = !hasSel;
     this.container.querySelector('#tl-dup-btn').disabled = !hasSel;
+    this.container.querySelector('#tl-save-clip-btn').disabled = !hasSel;
     this.container.querySelector('#tl-up-btn').disabled = !hasSel;
     this.container.querySelector('#tl-down-btn').disabled = !hasSel;
     this.container.querySelector('#tl-del-btn').disabled = !hasSel;

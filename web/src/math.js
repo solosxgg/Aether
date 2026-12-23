@@ -275,6 +275,142 @@ export function getSourceTimeMs(layer, projectTimeMs) {
 }
 
 // ============================================================================
+// Time Interpolation & Optical Flow Motion Blur Math
+// ============================================================================
+
+export const FLOW_MAX_DISP_PX = 32;
+export const FLOW_MAX_BLUR_SPAN_PX = 48;
+
+export const FLOW_QUALITY_DIVISORS = {
+  low: 8,
+  medium: 4,
+  high: 2,
+};
+
+export const FLOW_BLUR_CONFIG = {
+  off: { shutter: 0, taps: 1 },
+  low: { shutter: 0.25, taps: 7 },
+  medium: { shutter: 0.50, taps: 11 },
+  high: { shutter: 0.90, taps: 15 },
+};
+
+/**
+ * Computes bracketing source frame timestamps (tPrevMs, tNextMs), blend alpha in [0, 1],
+ * and whether dual-frame interpolation/flow is needed vs the zero-overhead single-frame fast path.
+ */
+export function computeBracketingFrames(layer, projectTimeMs, defaultSourceFps = 30) {
+  const sourceTimeMs = getSourceTimeMs(layer, projectTimeMs);
+  const sourceFps = clamp(Number(layer.sourceFps) || Number(defaultSourceFps) || 30, 1, 240);
+  const frameStepMs = 1000 / sourceFps;
+  const frameIdx = Math.max(0, Math.floor(sourceTimeMs / frameStepMs));
+  const tPrevMs = frameIdx * frameStepMs;
+  const tNextMs = (frameIdx + 1) * frameStepMs;
+  const alpha = clamp((sourceTimeMs - tPrevMs) / frameStepMs, 0, 1);
+
+  const baseSpeed = clamp(Number(layer.speed) || 1, 0.05, 8.0);
+  let effectiveSpeed = baseSpeed;
+  if (layer.speedCurve && layer.speedCurve.length >= 2) {
+    const dur = Math.max(1, layer.endMs - layer.startMs);
+    const normT = clamp((projectTimeMs - layer.startMs) / dur, 0, 1);
+    effectiveSpeed = baseSpeed * sampleSpeedCurve(layer.speedCurve, normT);
+  }
+
+  const mode = layer.timeInterp || 'off';
+  const blur = layer.flowMotionBlur || 'off';
+  const isUnitSingle =
+    Math.abs(effectiveSpeed - 1) < 1e-3 &&
+    Math.min(alpha, 1 - alpha) < 0.02 &&
+    !(mode === 'opticalFlow' && blur !== 'off');
+
+  return {
+    sourceTimeMs,
+    sourceFps,
+    frameStepMs,
+    tPrevMs,
+    tNextMs,
+    alpha,
+    effectiveSpeed,
+    needsDualFrame: mode !== 'off' && !isUnitSingle,
+  };
+}
+
+/**
+ * Encodes 2D motion vector (vx, vy) in pixels into RGBA8 [0..255] bytes.
+ * Matches GLSL: 0.5 + clamp(v / (2.0 * maxDisp), -0.5, 0.5)
+ */
+export function encodeFlowRGBA8(vx, vy, maxDisp = FLOW_MAX_DISP_PX) {
+  const denom = 2 * Math.max(1e-4, maxDisp);
+  const rx = 0.5 + clamp(vx / denom, -0.5, 0.5);
+  const ry = 0.5 + clamp(vy / denom, -0.5, 0.5);
+  return [
+    Math.round(clamp(rx, 0, 1) * 255),
+    Math.round(clamp(ry, 0, 1) * 255),
+  ];
+}
+
+/**
+ * Decodes RGBA8 [0..255] flow bytes back into pixel displacement (vx, vy).
+ */
+export function decodeFlowRGBA8(rByte, gByte, maxDisp = FLOW_MAX_DISP_PX) {
+  const scale = 2 * Math.max(1e-4, maxDisp);
+  return {
+    vx: (clamp(rByte, 0, 255) / 255 - 0.5) * scale,
+    vy: (clamp(gByte, 0, 255) / 255 - 0.5) * scale,
+  };
+}
+
+/**
+ * Computes symmetric Gaussian-weighted directional motion blur taps for a flow vector.
+ */
+export function computeFlowBlurTaps(vx, vy, blurLevel = 'off', maxSpanPx = FLOW_MAX_BLUR_SPAN_PX) {
+  const cfg = FLOW_BLUR_CONFIG[blurLevel] || FLOW_BLUR_CONFIG.off;
+  if (!cfg || cfg.shutter <= 0 || cfg.taps <= 1) {
+    return {
+      active: false,
+      shutter: 0,
+      tapCount: 1,
+      spanPx: 0,
+      taps: [{ offsetX: 0, offsetY: 0, weight: 1 }],
+    };
+  }
+  const rawX = (Number.isFinite(vx) ? vx : 0) * cfg.shutter;
+  const rawY = (Number.isFinite(vy) ? vy : 0) * cfg.shutter;
+  const rawLen = Math.hypot(rawX, rawY);
+  if (rawLen < 0.5) {
+    return {
+      active: false,
+      shutter: cfg.shutter,
+      tapCount: cfg.taps,
+      spanPx: rawLen,
+      taps: [{ offsetX: 0, offsetY: 0, weight: 1 }],
+    };
+  }
+  const clampScale = rawLen > maxSpanPx ? maxSpanPx / rawLen : 1;
+  const spanX = rawX * clampScale;
+  const spanY = rawY * clampScale;
+  const spanPx = Math.hypot(spanX, spanY);
+
+  const sigma = 0.28;
+  const taps = [];
+  let weightSum = 0;
+  for (let i = 0; i < cfg.taps; i++) {
+    const t = i / (cfg.taps - 1) - 0.5;
+    const w = Math.exp(-0.5 * (t / sigma) * (t / sigma));
+    weightSum += w;
+    taps.push({ offsetX: t * spanX, offsetY: t * spanY, weight: w });
+  }
+  for (const tap of taps) tap.weight /= weightSum;
+
+  return {
+    active: true,
+    shutter: cfg.shutter,
+    tapCount: cfg.taps,
+    spanPx,
+    taps,
+  };
+}
+
+// ============================================================================
 // 3D Perspective Projection & Depth Sorting
 // ============================================================================
 

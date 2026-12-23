@@ -1,8 +1,10 @@
+import { buildInsertableLayer, importMediaToLibrary } from './clipLibrary.js';
 import { clamp, getSourceTimeMs } from './math.js';
 import {
   HistoryManager,
   cloneProject,
   createLayer,
+  exportProjectBackupJSON,
   parseProjectBackupJSON,
   recalculateProjectDuration,
   uid,
@@ -22,12 +24,14 @@ import {
   saveProject,
   saveSpeedPreset,
 } from './storage.js';
+import { openClipLibraryModal, openSaveClipModal } from './ui/clipLibraryModal.js';
 import { openExportSheet } from './ui/exportSheet.js';
 import { escapeHtml, renderHomeView } from './ui/home.js';
 import { iconSvg } from './ui/icons.js';
 import { InspectorController } from './ui/inspector.js';
 import { PreviewController } from './ui/preview.js';
 import { TimelineController } from './ui/timeline.js';
+import { parseAetherXml, serializeAetherXml } from './xmlBridge.js';
 
 const homeView = document.getElementById('home-view');
 const editorView = document.getElementById('editor-view');
@@ -37,6 +41,9 @@ const timelinePane = document.getElementById('timeline-pane');
 const inspectorPane = document.getElementById('inspector-pane');
 const mediaInput = document.getElementById('media-file-input');
 const backupInput = document.getElementById('backup-file-input');
+const xmlInput = document.getElementById('xml-file-input');
+const relinkInput = document.getElementById('relink-file-input');
+const clipLibInput = document.getElementById('clip-lib-file-input');
 const toastRoot = document.getElementById('toast-root');
 
 const mediaCache = new MediaCache();
@@ -266,10 +273,34 @@ function openProjectSettingsModal() {
         <span class="prop-label">Canvas BG</span>
         <input type="color" class="color-chip" id="ps-bg" value="${p.bgColor || '#0E0F12'}" />
       </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-sm" id="ps-export-json" style="flex:1;">${iconSvg('download', 14)} Backup .json</button>
+        <button class="btn btn-sm" id="ps-export-xml" style="flex:1;">${iconSvg('download', 14)} Export .xml</button>
+      </div>
       <button class="btn btn-primary" id="ps-save">Save Settings</button>
     </div>
   `;
   modalRoot.querySelector('#ps-close').onclick = () => modalRoot.classList.add('hidden');
+  modalRoot.querySelector('#ps-export-json').onclick = () => {
+    const blob = new Blob([exportProjectBackupJSON(p)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(p.name || 'project').replace(/[^\w\-]+/g, '_')}.aetherweb.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  modalRoot.querySelector('#ps-export-xml').onclick = () => {
+    const xml = serializeAetherXml(p, mediaCache.entries);
+    const blob = new Blob([xml], { type: 'application/xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(p.name || 'project').replace(/[^\w\-]+/g, '_')}.xml`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Exported Aether .xml');
+  };
   modalRoot.querySelector('#ps-save').onclick = () => {
     history.push(appState.project);
     p.name = modalRoot.querySelector('#ps-name').value.trim() || p.name;
@@ -359,6 +390,7 @@ async function refreshHome() {
       showToast('Project deleted');
     },
     importBackup: () => backupInput.click(),
+    importXml: () => xmlInput.click(),
     dismissInstallBanner: () => {
       appState.installBannerDismissed = true;
       refreshHome();
@@ -463,6 +495,51 @@ function initEditorControllers() {
       appState.selectedLayerId = layer.id;
       scheduleSave();
       redrawEditor(true);
+    },
+    onSaveClip: () => {
+      const p = appState.project;
+      const layer = p?.layers.find((l) => l.id === appState.selectedLayerId);
+      if (!p || !layer) return;
+      stopPlayback();
+      openSaveClipModal({
+        project: p,
+        layer,
+        mediaCache,
+        onToast: showToast,
+      });
+    },
+    onOpenLibrary: () => {
+      const p = appState.project;
+      if (!p) return;
+      stopPlayback();
+      openClipLibraryModal({
+        project: p,
+        timeMs: appState.timeMs,
+        onRequestImportMedia: (onDone) => {
+          pendingClipLibImportCallback = onDone;
+          clipLibInput.click();
+        },
+        onInsertClip: async (entry, insertMs) => {
+          const existingIds = p.layers.map((l) => l.id);
+          const { layer, mediaRecord } = await buildInsertableLayer(entry, insertMs, existingIds, {
+            projectId: p.id,
+            projectWidth: p.width,
+            projectHeight: p.height,
+          });
+          if (mediaRecord) {
+            await mediaCache.hydrateRecord(mediaRecord);
+          }
+          history.push(p);
+          p.layers.push(layer);
+          p.durationMs = recalculateProjectDuration(p);
+          appState.selectedLayerId = layer.id;
+          syncVideosToTime(appState.timeMs, false);
+          scheduleSave();
+          redrawEditor(true);
+          showToast(`Inserted "${entry.name}"`);
+        },
+        onToast: showToast,
+      });
     },
     onSplit: () => {
       const p = appState.project;
@@ -608,8 +685,15 @@ function initEditorControllers() {
       redrawEditor(true);
       showToast('Preset deleted');
     },
+    onRelinkMedia: (layerId) => {
+      pendingRelinkLayerId = layerId;
+      relinkInput.click();
+    },
   });
 }
+
+let pendingRelinkLayerId = null;
+let pendingClipLibImportCallback = null;
 
 mediaInput.addEventListener('change', async () => {
   const files = [...(mediaInput.files || [])];
@@ -670,6 +754,78 @@ backupInput.addEventListener('change', async () => {
   } catch (err) {
     showToast(err?.message || 'Invalid backup file');
   }
+});
+
+xmlInput.addEventListener('change', async () => {
+  const file = xmlInput.files?.[0];
+  xmlInput.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const { project, warnings } = parseAetherXml(text);
+    await saveProject(project);
+    await openProject(project.id);
+    if (warnings.length > 0) {
+      showToast(`Imported XML (${warnings.length} notice${warnings.length > 1 ? 's' : ''})`);
+    } else {
+      showToast('Aether .xml project imported');
+    }
+  } catch (err) {
+    showToast(err?.message || 'Invalid Aether XML file');
+  }
+});
+
+relinkInput.addEventListener('change', async () => {
+  const file = relinkInput.files?.[0];
+  relinkInput.value = '';
+  const targetId = pendingRelinkLayerId;
+  pendingRelinkLayerId = null;
+  if (!file || !appState.project || !targetId) return;
+  const layer = appState.project.layers.find((l) => l.id === targetId);
+  if (!layer) return;
+  try {
+    const meta = await probeMediaFile(file);
+    const rec = await saveMediaRecord({
+      projectId: appState.project.id,
+      ...meta,
+    });
+    await mediaCache.hydrateRecord(rec);
+    history.push(appState.project);
+    layer.mediaId = rec.id;
+    layer.missingMediaName = null;
+    layer.mediaDurationMs = rec.durationMs || layer.mediaDurationMs;
+    if (rec.type !== 'audio' && rec.width && rec.height) {
+      const fit = Math.min(appState.project.width / rec.width, appState.project.height / rec.height);
+      layer.width = Math.round(rec.width * fit);
+      layer.height = Math.round(rec.height * fit);
+    }
+    syncVideosToTime(appState.timeMs, false);
+    scheduleSave();
+    redrawEditor(true);
+    showToast(`Relinked "${rec.name}"`);
+  } catch (err) {
+    showToast(err?.message || 'Failed to relink media');
+  }
+});
+
+clipLibInput.addEventListener('change', async () => {
+  const files = [...(clipLibInput.files || [])];
+  clipLibInput.value = '';
+  const doneCb = pendingClipLibImportCallback;
+  pendingClipLibImportCallback = null;
+  if (files.length === 0) return;
+  let count = 0;
+  for (const file of files) {
+    try {
+      const meta = await probeMediaFile(file);
+      await importMediaToLibrary(meta, { fps: appState.project?.fps || 30 });
+      count++;
+    } catch (err) {
+      showToast(err?.message || `Failed to import ${file.name}`);
+    }
+  }
+  if (count > 0) showToast(`Added ${count} clip${count > 1 ? 's' : ''} to Library`);
+  doneCb?.();
 });
 
 // Desktop keyboard shortcuts

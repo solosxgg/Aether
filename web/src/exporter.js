@@ -1,6 +1,72 @@
-import { clamp, getSourceTimeMs } from './math.js';
+import { clamp, computeBracketingFrames, getSourceTimeMs } from './math.js';
 import { Mp4Muxer } from './mp4muxer.js';
 import { renderFrame } from './renderer.js';
+
+function drawVideoFrameToCanvas(video, canvas = null) {
+  const vw = video.videoWidth || 0;
+  const vh = video.videoHeight || 0;
+  if (vw <= 0 || vh <= 0) return null;
+  const c = canvas || document.createElement('canvas');
+  if (c.width !== vw || c.height !== vh) {
+    c.width = vw;
+    c.height = vh;
+  }
+  c.getContext('2d').drawImage(video, 0, 0, vw, vh);
+  return c;
+}
+
+async function prepareExportFramePairs(layers, timeMs, mediaMap, projectFps, cacheMap) {
+  const framePairs = new Map();
+  for (const layer of layers) {
+    if (layer.visible === false || layer.type !== 'video' || timeMs < layer.startMs || timeMs >= layer.endMs) continue;
+    const entry = mediaMap?.get?.(layer.mediaId);
+    const video = entry?.element;
+    if (!video) continue;
+
+    const bracket = computeBracketingFrames(layer, timeMs, layer.sourceFps || projectFps || 30);
+    if (!bracket.needsDualFrame) {
+      await seekVideoTo(video, bracket.sourceTimeMs / 1000);
+      continue;
+    }
+
+    let cache = cacheMap.get(layer.id);
+    if (!cache) {
+      cache = { tPrevMs: -1, prevCanvas: null, tNextMs: -1, nextCanvas: null };
+      cacheMap.set(layer.id, cache);
+    }
+
+    const { tPrevMs, tNextMs, alpha } = bracket;
+    if (Math.abs(cache.tPrevMs - tPrevMs) > 0.5 || !cache.prevCanvas) {
+      if (Math.abs(cache.tNextMs - tPrevMs) <= 0.5 && cache.nextCanvas) {
+        // Swap cached nextCanvas into prevCanvas without redundant seek
+        const tmp = cache.prevCanvas;
+        cache.prevCanvas = cache.nextCanvas;
+        cache.nextCanvas = tmp;
+        cache.tPrevMs = tPrevMs;
+        cache.tNextMs = -1;
+      } else {
+        await seekVideoTo(video, tPrevMs / 1000);
+        cache.prevCanvas = drawVideoFrameToCanvas(video, cache.prevCanvas);
+        cache.tPrevMs = tPrevMs;
+      }
+    }
+
+    if (Math.abs(cache.tNextMs - tNextMs) > 0.5 || !cache.nextCanvas) {
+      await seekVideoTo(video, tNextMs / 1000);
+      cache.nextCanvas = drawVideoFrameToCanvas(video, cache.nextCanvas);
+      cache.tNextMs = tNextMs;
+    }
+
+    if (cache.prevCanvas && cache.nextCanvas) {
+      framePairs.set(layer.id, {
+        prevElement: cache.prevCanvas,
+        nextElement: cache.nextCanvas,
+        alpha,
+      });
+    }
+  }
+  return framePairs;
+}
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -261,6 +327,7 @@ async function exportViaMediaRecorder(project, exportCanvas, mediaMap, opts, onP
   const scaleFactor = exportCanvas.width / Math.max(1, project.width);
   const ctx = exportCanvas.getContext('2d');
   const startWall = performance.now();
+  const exportFrameCache = new Map();
 
   recorder.start(250);
   for (let frame = 0; frame < totalFrames; frame++) {
@@ -269,17 +336,10 @@ async function exportViaMediaRecorder(project, exportCanvas, mediaMap, opts, onP
       throw new DOMException('Export cancelled', 'AbortError');
     }
     const timeMs = (frame / fps) * 1000;
-    for (const layer of exportProject.layers) {
-      if (layer.type === 'video' && timeMs >= layer.startMs && timeMs < layer.endMs) {
-        const entry = mediaMap.get(layer.mediaId);
-        if (entry?.element) {
-          await seekVideoTo(entry.element, getSourceTimeMs(layer, timeMs) / 1000);
-        }
-      }
-    }
+    const framePairs = await prepareExportFramePairs(exportProject.layers, timeMs, mediaMap, fps, exportFrameCache);
     ctx.save();
     ctx.setTransform(scaleFactor, 0, 0, scaleFactor, 0, 0);
-    renderFrame(ctx, project, timeMs, mediaMap);
+    renderFrame(ctx, project, timeMs, mediaMap, { framePairs });
     ctx.restore();
 
     const elapsed = performance.now() - startWall;
@@ -384,6 +444,7 @@ export async function exportProjectToMP4(project, mediaMap, options = {}) {
 
   const ctx = exportCanvas.getContext('2d');
   const startWall = performance.now();
+  const exportFrameCache = new Map();
 
   try {
     for (let frame = 0; frame < totalFrames; frame++) {
@@ -393,16 +454,9 @@ export async function exportProjectToMP4(project, mediaMap, options = {}) {
       if (encodeError) throw encodeError;
 
       const timeMs = (frame / fps) * 1000;
-      for (const layer of scaledProject.layers) {
-        if (layer.visible !== false && layer.type === 'video' && timeMs >= layer.startMs && timeMs < layer.endMs) {
-          const entry = mediaMap?.get?.(layer.mediaId);
-          if (entry?.element) {
-            await seekVideoTo(entry.element, getSourceTimeMs(layer, timeMs) / 1000);
-          }
-        }
-      }
+      const framePairs = await prepareExportFramePairs(scaledProject.layers, timeMs, mediaMap, fps, exportFrameCache);
 
-      renderFrame(ctx, scaledProject, timeMs, mediaMap);
+      renderFrame(ctx, scaledProject, timeMs, mediaMap, { framePairs });
 
       const videoFrame = new VideoFrame(exportCanvas, {
         timestamp: Math.round(frame * frameDurUs),

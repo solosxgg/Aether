@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aether-web-studio-v1';
+const CACHE_NAME = 'aether-web-studio-v2';
 
 const APP_SHELL = [
   './',
@@ -13,6 +13,8 @@ const APP_SHELL = [
   './src/math.js',
   './src/model.js',
   './src/storage.js',
+  './src/clipLibrary.js',
+  './src/xmlBridge.js',
   './src/renderer.js',
   './src/mp4muxer.js',
   './src/exporter.js',
@@ -22,6 +24,7 @@ const APP_SHELL = [
   './src/ui/timeline.js',
   './src/ui/inspector.js',
   './src/ui/exportSheet.js',
+  './src/ui/clipLibraryModal.js',
 ];
 
 self.addEventListener('install', (event) => {

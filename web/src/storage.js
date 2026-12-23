@@ -1,9 +1,9 @@
 import { uid } from './model.js';
 
 const DB_NAME = 'aether_web_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
-function openDB() {
+export function openDB() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
@@ -18,13 +18,21 @@ function openDB() {
       if (!db.objectStoreNames.contains('speedPresets')) {
         db.createObjectStore('speedPresets', { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains('clipLibrary')) {
+        const clipStore = db.createObjectStore('clipLibrary', { keyPath: 'id' });
+        clipStore.createIndex('category', 'category', { unique: false });
+        clipStore.createIndex('mediaId', 'mediaId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('clipMedia')) {
+        db.createObjectStore('clipMedia', { keyPath: 'id' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-function txPromise(tx) {
+export function txPromise(tx) {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
@@ -32,7 +40,7 @@ function txPromise(tx) {
   });
 }
 
-function reqPromise(req) {
+export function reqPromise(req) {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -99,6 +107,15 @@ export async function saveMediaRecord(record) {
   await txPromise(tx);
   db.close();
   return item;
+}
+
+export async function getMediaRecord(id) {
+  if (!id) return null;
+  const db = await openDB();
+  const tx = db.transaction('media', 'readonly');
+  const item = await reqPromise(tx.objectStore('media').get(id));
+  db.close();
+  return item || null;
 }
 
 export async function listMediaForProject(projectId) {

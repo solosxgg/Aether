@@ -34,6 +34,7 @@ export function renderHomeView(container, state, actions) {
         </div>
       </div>
       <div class="home-actions">
+        <button class="btn btn-sm" id="home-import-xml-btn" title="Import Aether XML">${iconSvg('upload', 15)} Import .xml</button>
         <button class="btn btn-sm" id="home-import-btn" title="Import Backup">${iconSvg('upload', 15)} Import</button>
         <button class="btn btn-primary btn-sm" id="home-new-btn">${iconSvg('plus', 15)} New Project</button>
       </div>
@@ -90,6 +91,7 @@ export function renderHomeView(container, state, actions) {
 
   container.querySelector('#home-new-btn')?.addEventListener('click', () => openNewProjectModal(actions));
   container.querySelector('#empty-new-btn')?.addEventListener('click', () => openNewProjectModal(actions));
+  container.querySelector('#home-import-xml-btn')?.addEventListener('click', () => actions.importXml?.());
   container.querySelector('#home-import-btn')?.addEventListener('click', () => actions.importBackup());
   container.querySelector('#dismiss-install-btn')?.addEventListener('click', () => actions.dismissInstallBanner());
 
