@@ -2,7 +2,7 @@
   "name": "Aether Web Studio",
   "short_name": "Aether",
   "description": "Offline-first mobile & desktop motion video editor with 3D layers, keyframes, speed curves, effects, and H.264 MP4 export.",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
