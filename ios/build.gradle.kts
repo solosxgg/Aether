@@ -11,7 +11,7 @@ val pcStandins = listOf(
     "export/DeskExportStore.kt", "export/DeskVideoExport.kt", "export/DeskExportRun.kt", "export/DeskExportVerify.kt", "export/DeskAudioExport.kt",
     "audio/DeskPcmDecoder.kt", "audio/DeskAudioEngine.kt",
     "ai/DeskBackgroundRemoval.kt", "desk/DeskProbe.kt", "fonts/DeskTextLayout.kt", "ui/editor/panels/DeskEffectRuler.kt", "platform/DeskThumbnails.kt",
-    "ui/tutorial/DeskGrip.kt", "ui/camera/DeskCameraSource.kt", "media/MediaEngine.kt", "media/FfampEngine.kt", "media/DeskFrameReader.kt", "media/DebugInterpolation.kt",
+    "ui/tutorial/DeskGrip.kt", "ui/camera/DeskCameraSource.kt", "media/MediaEngine.kt", "media/FfampEngine.kt", "media/DeskFrameReader.kt",
     "platform/DeskCompress.kt", "platform/DeskTools.kt", "media/DeskGifVideo.kt",
     "ai/DeskAiNative.kt", "ai/DeskFaces.kt", "ai/DeskSubjects.kt", "ai/DeskReverse.kt", "ai/DeskVideoMatte.kt", "ai/DeskAiVideo.kt", "ai/DeskClipSmooth.kt",
 )
@@ -199,22 +199,15 @@ if (toolVerificationOff && gradle.startParameter.taskNames.any { it.contains("Re
 val generateBuildConfig = tasks.register("generateBuildConfig") {
     val out = layout.buildDirectory.file("generated/strings/app/absentmotion/BuildConfig.kt")
     val version = rootDir.resolve("../version.properties").readLines().associate { it.substringBefore('=').trim() to it.substringAfter('=', "").trim() }
-    val localPropsFile = rootDir.resolve("../local.properties")
-    val localProps = java.util.Properties().apply { if (localPropsFile.isFile) localPropsFile.inputStream().use { load(it) } }
-    val giphyApiKey = (findProperty("GIPHY_API_KEY")?.toString()
-        ?: localProps.getProperty("GIPHY_API_KEY")
-        ?: System.getenv("GIPHY_API_KEY")
-        ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
     inputs.property("version", version.toString())
     inputs.property("toolVerificationOff", toolVerificationOff)
-    inputs.property("giphyApiKey", giphyApiKey)
     val versionName = findProperty("amVersionName")?.toString() ?: version["versionName"]
     val versionCode = findProperty("amVersionCode")?.toString() ?: version["versionCode"] ?: "500"
     inputs.property("versionName", versionName.orEmpty())
     inputs.property("versionCode", versionCode)
     outputs.file(out)
     doLast {
-        out.get().asFile.apply { parentFile.mkdirs(); writeText("package app.absentmotion\n\nobject BuildConfig {\n    const val APPLICATION_ID = \"app.absentmotion\"\n    const val FLAVOR = \"ios\"\n    const val DEBUG = false\n    const val COMPATIBLE = false\n    const val TOOL_VERIFY_OFF = $toolVerificationOff\n    const val GIPHY_API_KEY = \"$giphyApiKey\"\n    const val VERSION_NAME = \"$versionName\"\n    const val VERSION_CODE = $versionCode\n}\n") }
+        out.get().asFile.apply { parentFile.mkdirs(); writeText("package app.absentmotion\n\nobject BuildConfig {\n    const val APPLICATION_ID = \"app.absentmotion\"\n    const val FLAVOR = \"ios\"\n    const val DEBUG = false\n    const val COMPATIBLE = false\n    const val TOOL_VERIFY_OFF = $toolVerificationOff\n    const val VERSION_NAME = \"$versionName\"\n    const val VERSION_CODE = $versionCode\n}\n") }
     }
 }
 tasks.matching { it.name.startsWith("compileKotlinIos") || it.name.endsWith("KotlinMetadata") }.configureEach { dependsOn(generateStrings, generateBuildConfig) }

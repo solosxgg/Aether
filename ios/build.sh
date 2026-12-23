@@ -19,14 +19,9 @@ SIGNING=CODE_SIGNING_ALLOWED=NO
 MODELS=""
 VERSION="$(sed -n 's/^versionName=//p' "$HERE/../version.properties")"
 case "${AM_VERSION_NAME:-}" in *test) MODELS="${AM_TEST_MODELS:-}" ;; esac
-if [ "$SIGNING" = CODE_SIGNING_ALLOWED=NO ]; then
-    set -- CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
-else
-    set -- "$SIGNING"
-fi
 for pass in 1 2; do
     xcodebuild -project "$HERE/App/AbsentMotion.xcodeproj" -scheme AbsentMotion -configuration "$CONFIG" -sdk "$SDK" \
-        -derivedDataPath "$OUT/DerivedData" AM_NATIVE_OUT="$OUT/native" AM_TEST_MODELS="$MODELS" MARKETING_VERSION="$VERSION" "$@" build
+        -derivedDataPath "$OUT/DerivedData" AM_NATIVE_OUT="$OUT/native" AM_TEST_MODELS="$MODELS" MARKETING_VERSION="$VERSION" "$SIGNING" build
 done
 APP="$OUT/DerivedData/Build/Products/$CONFIG-$SDK/AbsentMotion.app"
 if [ "$SDK" = iphoneos ] && [ "$SIGNING" = CODE_SIGNING_ALLOWED=NO ]; then
