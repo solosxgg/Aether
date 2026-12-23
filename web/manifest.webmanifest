@@ -1,0 +1,32 @@
+{
+  "name": "Aether Web Studio",
+  "short_name": "Aether",
+  "description": "Offline-first mobile & desktop motion video editor with 3D layers, keyframes, speed curves, effects, and H.264 MP4 export.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#14161A",
+  "theme_color": "#22242A",
+  "categories": ["photo", "video", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Aether" />
+  <meta name="theme-color" content="#22242A" />
+  <title>Aether Web Studio</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-root">
+    <!-- Home Hub View -->
+    <section id="home-view" class="view home-view"></section>
+
+    <!-- Studio Editor View -->
+    <section id="editor-view" class="view editor-view hidden">
+      <header id="editor-topbar" class="editor-topbar"></header>
+      <div class="editor-workspace">
+        <div id="preview-pane" class="preview-pane"></div>
+        <div class="dock-pane">
+          <div id="timeline-pane" class="timeline-pane"></div>
+          <div id="inspector-pane" class="inspector-pane"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal / Sheet Root -->
+  <div id="modal-root" class="modal-root hidden" aria-hidden="true"></div>
+  <!-- Toast -->
+  <div id="toast-root" class="toast-root"></div>
+  <!-- Hidden File Inputs for iOS Photos / Backup Import -->
+  <input id="media-file-input" type="file" accept="video/*,image/*,audio/*" multiple class="sr-only" />
+  <input id="backup-file-input" type="file" accept=".json,.aetherweb.json,application/json" class="sr-only" />
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
