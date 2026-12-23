@@ -11,10 +11,12 @@ object DesktopNative {
     fun subjectLabels(pixels: IntArray, width: Int, height: Int): ByteArray? = jni { jniBytes(Java_app_absentmotion_pc_engine_DesktopNative_subjectLabels(jniEnv, null, i(pixels), width, height)) }
     fun warpPointer(x: Int, y: Int): Boolean = false
     fun create(): Long = Java_app_absentmotion_pc_engine_DesktopNative_create(jniEnv, null)
+    fun setAssetRoot(path: String): Unit = jni { Java_app_absentmotion_pc_engine_DesktopNative_setAssetRoot(jniEnv, null, s(path)) }
     fun gpuState(): Int = Java_app_absentmotion_pc_engine_DesktopNative_gpuState(jniEnv, null)
     fun useSoftware(on: Boolean): Unit = Java_app_absentmotion_pc_engine_DesktopNative_useSoftware(jniEnv, null, on.jni())
     fun gpuLost(handle: Long): Boolean = Java_app_absentmotion_pc_engine_DesktopNative_gpuLost(jniEnv, null, handle).jni()
     fun trim(handle: Long): Unit = Java_app_absentmotion_pc_engine_DesktopNative_trim(jniEnv, null, handle)
+    fun release(handle: Long): Unit = Java_app_absentmotion_pc_engine_DesktopNative_release(jniEnv, null, handle)
     fun exportPriority(low: Boolean): Unit = Java_app_absentmotion_pc_engine_DesktopNative_exportPriority(jniEnv, null, low.jni())
     fun lowerThread(): Unit = Java_app_absentmotion_pc_engine_DesktopNative_lowerThread(jniEnv, null)
     fun gpuBytes(handle: Long): Long = Java_app_absentmotion_pc_engine_DesktopNative_gpuBytes(jniEnv, null, handle)

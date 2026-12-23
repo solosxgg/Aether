@@ -9,7 +9,7 @@ import app.absentmotion.editor.EditorState
 
 object IosKeys {
     private fun modal(state: EditorState): Boolean =
-        state.exportOpen || state.effectBrowserOpen || state.historyOpen || state.presetsOpen || state.cameraOpen || state.toolOpen != 0 ||
+        state.exportOpen || state.effectBrowserOpen || state.historyOpen || state.presetsOpen || state.stickersOpen || state.clipLibraryOpen || state.saveClipLayerId != null || state.cameraOpen || state.toolOpen != 0 ||
             state.drawing != null || state.fullColor != null || state.keypad != null || state.easingHint || state.ungroupAsk ||
             app.absentmotion.ui.home.DeskModals.open > 0 || app.absentmotion.ui.home.EmbedRequest.templateId != null
 

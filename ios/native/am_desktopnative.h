@@ -7,10 +7,12 @@ extern "C" {
 #endif
 
 jlong Java_app_absentmotion_pc_engine_DesktopNative_create(JNIEnv* a0, jobject a1);
+void Java_app_absentmotion_pc_engine_DesktopNative_setAssetRoot(JNIEnv* e, jobject a1, jstring path);
 jint Java_app_absentmotion_pc_engine_DesktopNative_gpuState(JNIEnv* a0, jobject a1);
 void Java_app_absentmotion_pc_engine_DesktopNative_useSoftware(JNIEnv* a0, jobject a1, jboolean on);
 jboolean Java_app_absentmotion_pc_engine_DesktopNative_gpuLost(JNIEnv* a0, jobject a1, jlong h);
 void Java_app_absentmotion_pc_engine_DesktopNative_trim(JNIEnv* a0, jobject a1, jlong h);
+void Java_app_absentmotion_pc_engine_DesktopNative_release(JNIEnv* e, jobject o, jlong h);
 jlong Java_app_absentmotion_pc_engine_DesktopNative_gpuBytes(JNIEnv* a0, jobject a1, jlong h);
 jstring Java_app_absentmotion_pc_engine_DesktopNative_gpuName(JNIEnv* e, jobject a1);
 void Java_app_absentmotion_pc_engine_DesktopNative_destroy(JNIEnv* a0, jobject a1, jlong h);

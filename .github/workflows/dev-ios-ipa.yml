@@ -1,0 +1,159 @@
+name: dev-ios-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - dev-gl-engine
+    paths:
+      - 'ios/**'
+      - 'shared/**'
+      - '.github/workflows/dev-ios-ipa.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dev-ios-unsigned-ipa:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Select Xcode and build tools
+        run: |
+          if [ -d /Applications/Xcode.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+          command -v cmake >/dev/null || brew install cmake
+          command -v ninja >/dev/null || brew install ninja
+          cmake --version
+          ninja --version
+      - name: Cache Gradle and Kotlin/Native
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.konan
+          key: gradle-ios-${{ runner.os }}-${{ hashFiles('gradle/wrapper/**', 'ios/build.gradle.kts', 'ios/gradle.properties', 'gradle.properties') }}
+          restore-keys: |
+            gradle-ios-${{ runner.os }}-
+      - name: Cache Skia (ios-arm64)
+        id: cache-skia
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/skia/out/ios-arm64
+            third_party/skia/include
+            third_party/skia/src
+            third_party/skia/modules
+            third_party/skia/third_party/externals/expat/expat/lib
+            third_party/skia/third_party/externals/icu/source/common
+          key: skia-ios-arm64-${{ hashFiles('tools/build_skia.sh', 'tools/build_gn.sh', 'tools/skia_sync.py', 'tools/skia-args.gn', 'tools/skia-patches/**') }}-v1
+      - name: Build Skia (ios-arm64)
+        env:
+          CACHE_HIT: ${{ steps.cache-skia.outputs.cache-hit }}
+        run: |
+          OUT="$PWD/third_party/skia/out/ios-arm64"
+          if [ "$CACHE_HIT" != "true" ] || [ ! -f third_party/skia/include/core/SkBlendMode.h ] || [ ! -f "$OUT/libskia.a" ] || [ ! -f "$OUT/libpathops.a" ] || [ ! -f "$OUT/libskparagraph.a" ]; then
+            SKIA="$PWD/third_party/skia"
+            COMMIT=95ee33d7ec7791ab9c071675710a14fe6408ae4f
+            rm -rf "$SKIA"
+            if ! { git init -q "$SKIA" && git -C "$SKIA" remote add origin https://skia.googlesource.com/skia \
+                   && git -C "$SKIA" fetch -q --depth 1 origin "$COMMIT" && git -C "$SKIA" checkout -q FETCH_HEAD; }; then
+              rm -rf "$SKIA"
+              git clone --depth 1 --branch chrome/m156 https://skia.googlesource.com/skia "$SKIA"
+            fi
+            if [ "$(git -C "$SKIA" rev-parse HEAD)" != "$COMMIT" ]; then
+              echo "third_party/skia is at $(git -C "$SKIA" rev-parse HEAD), expected $COMMIT" >&2
+              exit 1
+            fi
+            python3 "$PWD/tools/skia_sync.py" "$SKIA"
+            for p in "$PWD"/tools/skia-patches/*.patch; do
+              if git -C "$SKIA" apply --check "$p" 2>/dev/null; then
+                git -C "$SKIA" apply "$p"
+              elif git -C "$SKIA" apply --reverse --check "$p" 2>/dev/null; then
+                :
+              else
+                echo "cannot apply patch $(basename "$p")" >&2
+                exit 1
+              fi
+            done
+            GN="$("$PWD/tools/build_gn.sh" | tail -n 1)"
+            mkdir -p "$OUT"
+            cat > "$OUT/args.gn" <<'GNARGS'
+          target_os = "ios"
+          target_cpu = "arm64"
+          ios_use_simulator = false
+          ios_min_target = "17.0"
+          skia_ios_use_signing = false
+          is_official_build = true
+          is_debug = false
+          is_component_build = false
+          skia_use_metal = true
+          skia_use_gl = false
+          skia_use_vulkan = false
+          skia_use_dawn = false
+          skia_enable_ganesh = true
+          skia_enable_graphite = false
+          skia_enable_tools = false
+          skia_enable_pdf = false
+          skia_use_dng_sdk = false
+          skia_use_piex = false
+          skia_use_libavif = false
+          skia_use_libjxl_decode = false
+          skia_use_perfetto = false
+          skia_enable_skottie = false
+          skia_use_icu = true
+          skia_use_harfbuzz = true
+          skia_enable_skshaper = true
+          skia_enable_skparagraph = true
+          skia_use_freetype = true
+          skia_enable_fontmgr_custom_empty = true
+          skia_use_system_expat = false
+          skia_use_system_freetype2 = false
+          skia_use_system_harfbuzz = false
+          skia_use_system_icu = false
+          skia_use_system_libjpeg_turbo = false
+          skia_use_system_libpng = false
+          skia_use_system_libwebp = false
+          skia_use_system_zlib = false
+          skia_use_partition_alloc = false
+          extra_cflags = [ "-ffile-prefix-map=../..=skia" ]
+          extra_asmflags = [ "-ffile-prefix-map=../..=skia" ]
+          GNARGS
+            (cd "$SKIA" && "$GN" gen out/ios-arm64)
+            ninja -C "$OUT" -j "$(sysctl -n hw.ncpu)" skia pathops skparagraph skshaper skunicode_core skunicode_icu
+            xcrun libtool -static -o "$OUT/libpathops.a" "$OUT"/obj/src/pathops/*.o
+          fi
+          ls -la "$OUT"/libskia.a "$OUT"/libpathops.a
+      - name: Build unsigned iOS IPA
+        env:
+          AM_SKIA_LIBS: ${{ github.workspace }}/third_party/skia/out/ios-arm64
+          AM_UNSIGNED: '1'
+          GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
+        run: |
+          AM_JOBS="$(sysctl -n hw.ncpu)" sh ios/build.sh iphoneos Release
+      - name: Package and verify unsigned IPA
+        run: |
+          SRC_IPA="ios/build/AbsentMotion.ipa"
+          OUT_IPA="ios/build/Aether-dev-unsigned.ipa"
+          test -s "$SRC_IPA"
+          cp -f "$SRC_IPA" "$OUT_IPA"
+          test -s "$OUT_IPA"
+          unzip -l "$OUT_IPA" | grep -q "Payload/AbsentMotion.app/Info.plist"
+          ls -lh "$OUT_IPA"
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aether-dev-unsigned-ipa
+          path: ios/build/Aether-dev-unsigned.ipa
