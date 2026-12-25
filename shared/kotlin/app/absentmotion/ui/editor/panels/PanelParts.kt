@@ -55,6 +55,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -297,7 +298,7 @@ internal fun rulerTip(context: android.content.Context) {
 
 private var handedDown: PointerId? = null
 
-internal fun Modifier.holdAndDoubleTap(timing: LongArray, slop: Dp? = null, onDoubleTap: (() -> Unit)?): Modifier = androidx.compose.ui.composed {
+internal fun Modifier.holdAndDoubleTap(timing: LongArray, slop: Dp? = null, onDoubleTap: (() -> Unit)?): Modifier = composed {
     val latestDoubleTap by rememberUpdatedState(onDoubleTap)
     pointerInput(onDoubleTap != null) {
         var lastTap = Offset.Zero
