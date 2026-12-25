@@ -1151,7 +1151,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPivotCrosshair(
         drawLine(Color.Black.copy(alpha = 0.55f * alpha), at + d * (r * 0.45f), at + d * (r * 1.65f), line * 2.8f)
         drawLine(Color.White.copy(alpha = alpha), at + d * (r * 0.45f), at + d * (r * 1.65f), stroke)
     }
-    drawCircle(Am.Accent.copy(alpha = alpha), (if (highlighted) 3 else 2.5f).dp.toPx(), at)
+    drawCircle(Am.Accent.copy(alpha = alpha), (if (highlighted) 3f else 2.5f).dp.toPx(), at)
 }
 
 private fun app.absentmotion.model.XmlNode.hasEffect(ids: Set<String>): Boolean =
