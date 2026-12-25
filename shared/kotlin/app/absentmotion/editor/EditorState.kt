@@ -483,16 +483,6 @@ class EditorState(
         if (history.gesturing) saver.draft(root) else saver.commit(root)
     }
 
-    fun resetEditTime() {
-        editTimeSeconds = 0L
-        sessionEditSeconds = 0L
-        savedEditTimeSeconds = 0L
-        if (!lookOnly) {
-            saver.commit(root)
-            saver.flush()
-        }
-    }
-
     init {
         saver.prepare = { it.withEditTimeSeconds(editTimeSeconds) }
         if (!lookOnly) engine.setScene(scene)

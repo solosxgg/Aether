@@ -11,8 +11,10 @@ import app.absentmotion.editor.buildGizmoRotateLayout
 import app.absentmotion.editor.formatGizmoHud
 import app.absentmotion.editor.hitTestMoveGizmo
 import app.absentmotion.editor.hitTestRotateGizmo
+import app.absentmotion.editor.livePivotCanvas
 import app.absentmotion.editor.projectPoint3d
 import app.absentmotion.editor.rotateRingDeltaDeg
+import app.absentmotion.editor.usesAsyncPlacement
 import app.absentmotion.editor.view3d
 import app.absentmotion.model.Easing
 import app.absentmotion.model.PropRef
@@ -191,5 +193,60 @@ class Layer3dMathTest {
         )
         val legacyLayer = sceneOf(legacyNode, width = 1080, height = 1920).layer(2)!!
         assertTrue(legacyLayer.is3d)
+    }
+
+    @Test
+    fun livePivotCanvasTracks2dTransformAndParentedHierarchyWithoutLag() {
+        val parent = XmlNode(
+            "shape",
+            mapOf("id" to "1", "startTime" to "0", "endTime" to "2000", "s" to ".rect"),
+            listOf(
+                XmlNode(
+                    "transform",
+                    children = listOf(
+                        XmlNode("location", mapOf("value" to "540,675,0")),
+                        XmlNode("pivot", mapOf("value" to "40,-20")),
+                        XmlNode("scale", mapOf("value" to "2,0.5")),
+                        XmlNode("rotation", mapOf("value" to "90")),
+                    ),
+                ),
+            ),
+        )
+        val child = XmlNode(
+            "image",
+            mapOf("id" to "2", "parent" to "1", "startTime" to "0", "endTime" to "2000", "s" to ".rect"),
+            listOf(
+                XmlNode(
+                    "transform",
+                    children = listOf(
+                        XmlNode("location", mapOf("value" to "100,0,0")),
+                    ),
+                ),
+            ),
+        )
+        val scene = sceneOf(parent, child, width = 1080, height = 1350)
+        val parentPivot = scene.livePivotCanvas(scene.layer(1)!!, 0, cameraMode = false)
+        assertNotNull(parentPivot)
+        assertEquals(540f, parentPivot!!.x, 1e-3f)
+        assertEquals(675f, parentPivot.y, 1e-3f)
+
+        val childPivot = scene.livePivotCanvas(scene.layer(2)!!, 0, cameraMode = false)
+        assertNotNull(childPivot)
+        assertEquals(540f, childPivot!!.x, 1e-2f)
+        assertEquals(875f, childPivot.y, 1e-2f)
+        assertFalse(scene.usesAsyncPlacement(scene.layer(1)!!))
+
+        val animated = scene.update(1) {
+            it.copy(
+                node = it.node.copy(
+                    children = it.node.children + XmlNode(
+                        "effect",
+                        mapOf("id" to "absent.oscillate"),
+                    ),
+                ),
+            )
+        }
+        assertTrue(animated.usesAsyncPlacement(animated.layer(1)!!))
+        assertTrue(animated.usesAsyncPlacement(animated.layer(2)!!))
     }
 }

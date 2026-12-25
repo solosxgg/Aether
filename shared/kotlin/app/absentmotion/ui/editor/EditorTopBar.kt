@@ -324,7 +324,6 @@ internal fun formatEditDuration(seconds: Long): String {
 @Composable
 internal fun EditTimeChip(state: EditorState, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
-    var confirmReset by remember { mutableStateOf(false) }
     val label = stringResource(R.string.a11y_edit_time)
     val text = formatEditDuration(state.editTimeSeconds)
     val shape = RoundedCornerShape(13.dp)
@@ -335,7 +334,7 @@ internal fun EditTimeChip(state: EditorState, modifier: Modifier = Modifier) {
             .clip(shape)
             .background(Am.Field)
             .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
-            .clickable { confirmReset = false; open = true }
+            .clickable { open = true }
             .semantics(mergeDescendants = true) { contentDescription = "$label, $text" }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -346,43 +345,22 @@ internal fun EditTimeChip(state: EditorState, modifier: Modifier = Modifier) {
     }
     if (open) {
         AppDialog(
-            onDismissRequest = { open = false; confirmReset = false },
+            onDismissRequest = { open = false },
             title = { Text(stringResource(R.string.edit_time_title)) },
             text = {
-                if (confirmReset) {
-                    Text(stringResource(R.string.edit_time_reset_confirm), color = Am.OnDark)
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.edit_time_total), color = Am.OnDarkDim, fontSize = 14.sp)
-                            Text(formatEditDuration(state.editTimeSeconds), color = Am.OnDark, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = tabular)
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.edit_time_session), color = Am.OnDarkDim, fontSize = 14.sp)
-                            Text(formatEditDuration(state.sessionEditSeconds), color = Am.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = tabular)
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.edit_time_total), color = Am.OnDarkDim, fontSize = 14.sp)
+                        Text(formatEditDuration(state.editTimeSeconds), color = Am.OnDark, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = tabular)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.edit_time_session), color = Am.OnDarkDim, fontSize = 14.sp)
+                        Text(formatEditDuration(state.sessionEditSeconds), color = Am.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = tabular)
                     }
                 }
             },
             confirmButton = {
-                if (confirmReset) {
-                    DialogPill(stringResource(R.string.edit_time_reset)) {
-                        state.resetEditTime()
-                        confirmReset = false
-                        open = false
-                    }
-                } else {
-                    DialogPill(stringResource(R.string.action_close)) { open = false }
-                }
-            },
-            dismissButton = {
-                if (confirmReset) {
-                    DialogPill(stringResource(R.string.cancel), primary = false, editor = true) { confirmReset = false }
-                } else {
-                    DialogPill(stringResource(R.string.edit_time_reset), primary = false, enabled = state.editTimeSeconds > 0L, editor = true) {
-                        confirmReset = true
-                    }
-                }
+                DialogPill(stringResource(R.string.action_close)) { open = false }
             },
             containerColor = Am.Field,
             titleContentColor = Am.OnDark,

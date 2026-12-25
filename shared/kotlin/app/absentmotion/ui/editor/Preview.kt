@@ -100,8 +100,10 @@ import app.absentmotion.editor.clearSelection
 import app.absentmotion.editor.formatGizmoHud
 import app.absentmotion.editor.hitTestMoveGizmo
 import app.absentmotion.editor.hitTestRotateGizmo
+import app.absentmotion.editor.livePivotCanvas
 import app.absentmotion.editor.rotateRingDeltaDeg
 import app.absentmotion.editor.switchLayer
+import app.absentmotion.editor.usesAsyncPlacement
 import app.absentmotion.editor.view3d
 import app.absentmotion.editor.viewedCamera
 import app.absentmotion.editor.MultiSelect
@@ -152,6 +154,27 @@ import app.absentmotion.ui.HoldName
 
 internal val EditorState.livePanel get() = if (selectedId == null) EditorPanel.Tools else panel
 
+internal class CanvasViewport(
+    val scale: Float,
+    val offset: Offset,
+    val sceneWidth: Float,
+    val sceneHeight: Float,
+) {
+    val rect: androidx.compose.ui.geometry.Rect
+        get() = androidx.compose.ui.geometry.Rect(
+            offset.x,
+            offset.y,
+            offset.x + sceneWidth * scale,
+            offset.y + sceneHeight * scale,
+        )
+
+    fun canvasToScreen(x: Float, y: Float): Offset = Offset(x * scale + offset.x, y * scale + offset.y)
+
+    fun canvasToScreen(point: Offset): Offset = Offset(point.x * scale + offset.x, point.y * scale + offset.y)
+
+    fun screenToCanvas(point: Offset): Offset = (point - offset) / scale
+}
+
 internal fun previewFrame(width: Float, height: Float, reserve: Float, sceneW: Float, sceneH: Float, zoom: Float, pan: Offset): Triple<Float, Float, Float> {
     val free = width - reserve.coerceAtMost(width / 2f)
     val fit = if (width <= 0f || height <= 0f || sceneW <= 0f || sceneH <= 0f) 1f else min(free / sceneW, height / sceneH).coerceAtLeast(1e-4f)
@@ -175,6 +198,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     val viewZoom = if (fixedView) 1f else state.canvasZoom
     val viewPan = if (fixedView) Offset.Zero else state.canvasPan
     val (scale, dx, dy) = previewFrame(size.width.toFloat(), size.height.toFloat(), with(LocalDensity.current) { reserveEnd.toPx() }, scene.width.toFloat(), scene.height.toFloat(), viewZoom, viewPan)
+    val viewport = CanvasViewport(scale, Offset(dx, dy), scene.width.toFloat(), scene.height.toFloat())
     var gesture by remember { mutableIntStateOf(IDLE) }
     var scrubbing by remember { mutableStateOf(false) }
     var lastScrubTimeMs by remember { mutableIntStateOf(state.timeMs) }
@@ -299,6 +323,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     val cropping = state.livePanel == EditorPanel.Crop
     val shownChange = state.previewChange
     val realCropping = cropping && state.cropPage == 1
+    val rendered by state.engine.rendered.collectAsState()
     LaunchedEffect(state.selectedId, scene, mediaRevision, state.cameraMode, cropping, shownChange, realCropping) {
         if (quadFor != listOf(state.selectedId, cropping, shownChange, realCropping)) {
             quadFor = listOf(state.selectedId, cropping, shownChange, realCropping)
@@ -314,6 +339,15 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
             plane = matrices?.copyOfRange(9, 18)
             world = matrices?.copyOfRange(0, 9)
         }
+    }
+    LaunchedEffect(state.selectedId, rendered.serial, state.cameraMode, cropping, shownChange, realCropping) {
+        if (state.playing || (cropping && shownChange == null && !realCropping)) return@LaunchedEffect
+        val id = state.selectedId ?: return@LaunchedEffect
+        val timeMs = state.timeMs
+        quad = state.engine.layerQuad(id, timeMs)
+        val matrices = state.engine.layerMatrix(id, timeMs)
+        plane = matrices?.copyOfRange(9, 18)
+        world = matrices?.copyOfRange(0, 9)
     }
 
     var multiBox by remember { mutableStateOf<FloatArray?>(null, SameFloats) }
@@ -344,8 +378,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         if (state.playing) return@produceState
         snapshotFlow { state.timeMs }.collectLatest { delay(120); value = state.snapScene(id) }
     }
-    val currentScale by rememberUpdatedState(scale)
-    val currentOffset by rememberUpdatedState(Offset(dx, dy))
+    val currentViewport by rememberUpdatedState(viewport)
     var userGizmoMode by remember { mutableStateOf(Gizmo3dMode.Move) }
     var gizmoHud by remember { mutableStateOf<GizmoHudState?>(null) }
     val activeGizmoMode = when {
@@ -370,7 +403,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     var origin by remember { mutableStateOf(Offset.Zero) }
     val edgeQuad = quad.takeUnless { state.playing }
     val edgePoints = if (edgeQuad == null || state.selectedId == null) emptyList() else {
-        val corners = List(4) { Offset(edgeQuad[2 * it], edgeQuad[2 * it + 1]) * scale + Offset(dx, dy) }
+        val corners = List(4) { viewport.canvasToScreen(edgeQuad[2 * it], edgeQuad[2 * it + 1]) }
         if (state.livePanel == EditorPanel.Crop) state.activeCropBox(state.selected)?.let { cropHandles(corners, it) }.orEmpty() else handlesOf(corners)
     }
     DisposableEffect(view, edgePoints, origin, state.drawing != null) {
@@ -385,22 +418,22 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         if (alt && !zoom && state.selectedId != null && !state.playing) {
             val amount = if (delta.y != 0f) delta.y else delta.x
             if (shift) state.editSelected(key = WHEEL_KEY) { it.withRotation(it.rotation + wheelTurn(amount)) }
-            else wheelScaleLayer(state, at, wheelFactor(amount), plane, scale, Offset(dx, dy))
+            else wheelScaleLayer(state, at, wheelFactor(amount), plane, viewport)
             wheelEnd?.cancel()
             val wheelNode = state.scene.node
             wheelEnd = scope.launch { delay(WHEEL_IDLE_MS); if (state.scene.node === wheelNode) state.endGesture() }
         } else if (zoom || alt) {
             val next = (state.canvasZoom * kotlin.math.exp(-delta.y * 0.1f)).coerceIn(0.01f, 64f)
-            val about = (at - Offset(dx, dy)) / scale - Offset(state.scene.width / 2f, state.scene.height / 2f)
+            val about = viewport.screenToCanvas(at) - Offset(state.scene.width / 2f, state.scene.height / 2f)
             state.canvasPan = pinchedPan(state.canvasPan, about, next / state.canvasZoom)
             state.canvasZoom = next
             state.zoomShown++
         } else {
-            state.canvasPan -= delta * (40f / scale)
+            state.canvasPan -= delta * (40f / viewport.scale)
             state.zoomShown++
         }
     }
-    val panScale by rememberUpdatedState(scale)
+    val panScale by rememberUpdatedState(viewport.scale)
     val middlePan = if (!deskLayout || fixedView) Modifier else Modifier.pointerInput(state) {
         awaitPointerEventScope {
             var last: Offset? = null
@@ -427,7 +460,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     }
     Box(modifier.background(Am.PreviewBg).onSizeChanged { size = it }.onGloballyPositioned { origin = it.positionInRoot() }.then(wheelView).then(middlePan).then(touchWatch)) {
         app.absentmotion.platform.SceneSurface(state.engine, divisor, size, Modifier.fillMaxSize(), stillKey = state) { state.previewSurface = it }
-        CachedFrame(state, cacheUsable, live, dx, dy, scene.width * scale, scene.height * scale)
+        CachedFrame(state, cacheUsable, live, viewport.rect.left, viewport.rect.top, viewport.rect.width, viewport.rect.height)
         if (state.countInRemaining > 0) Text(
             state.countInRemaining.toString(), Modifier.align(Alignment.Center), color = Color.White,
             fontSize = 96.sp, fontWeight = FontWeight.Bold, style = TextStyle(shadow = Shadow(Color.Black, Offset(2f, 2f), 8f)),
@@ -442,7 +475,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                     val canvasGesture = (state.selectedId == null && MultiSelect.ids.isEmpty()) || state.panZoomMode || state.livePanel == EditorPanel.Crop
                     val multi = MultiSelect.ids.takeIf { it.isNotEmpty() && state.selectedId == null && !canvasGesture && !state.playing && state.drawing == null }
                     val multiFrom = multi?.let { state.scene }
-                    val multiQuad = multi?.let { multiBox }?.let { b -> listOf(Offset(b[0], b[1]), Offset(b[2], b[1]), Offset(b[2], b[3]), Offset(b[0], b[3])).map { it * currentScale + currentOffset } }
+                    val multiQuad = multi?.let { multiBox }?.let { b -> listOf(Offset(b[0], b[1]), Offset(b[2], b[1]), Offset(b[2], b[3]), Offset(b[0], b[3])).map(currentViewport::canvasToScreen) }
                     val multiCorner = multiQuad?.let { HandleHit.at(it, down.position, HandleHit.reach(it, density)) } ?: -1
                     val multiGrab = if (multiCorner >= 0 && multiQuad != null) multiQuad[multiCorner] - down.position else Offset.Zero
                     var multiShift = Offset.Zero
@@ -458,7 +491,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                     val cropPage = state.cropPage
                     val frameQuad = shownQuad?.let { q -> startLayer?.let { if (state.livePanel == EditorPanel.Crop && cropPage == 1) q else uncroppedQuad(q, it) } ?: q }
                     val startQuad = (if (state.livePanel == EditorPanel.ColorFill || state.livePanel == EditorPanel.EditText) frameQuad else shownQuad)?.takeUnless { state.playing }
-                        ?.let { q -> List(4) { Offset(q[2 * it], q[2 * it + 1]) * currentScale + currentOffset } }
+                        ?.let { q -> List(4) { currentViewport.canvasToScreen(q[2 * it], q[2 * it + 1]) } }
                     val planeView = plane?.let { v -> Matrix().apply { setValues(v) } }
                     val adjusting = state.pointAdjust.takeIf { state.livePanel == EditorPanel.Effects }
                     val cropFrom = if (state.livePanel == EditorPanel.Crop && startQuad != null) state.activeCropBox(startLayer) else null
@@ -467,9 +500,9 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                     val turning = state.turner
                     val points = state.layerPoints.takeIf { startLayer != null && !state.playing && !state.panZoomMode }
                     val worldView = world?.takeUnless { state.playing }?.let { v -> Matrix().apply { setValues(v) } }?.takeIf { it.invert(Matrix()) }
-                    fun onScreen(p: Pt): Offset? = if (points?.scene == true) Offset(p.x, p.y).takeIf { it.x.isFinite() && it.y.isFinite() }?.let { it * currentScale + currentOffset }
-                        else world?.takeIf { worldView != null }?.projected(p)?.let { Offset(it.x, it.y) * currentScale + currentOffset }
-                    fun inLayer(at: Offset): Pt? = worldView?.inverseMap(((at - currentOffset) / currentScale).let { Pt(it.x, it.y) })
+                    fun onScreen(p: Pt): Offset? = if (points?.scene == true) Offset(p.x, p.y).takeIf { it.x.isFinite() && it.y.isFinite() }?.let(currentViewport::canvasToScreen)
+                        else world?.takeIf { worldView != null }?.projected(p)?.let { Offset(it.x, it.y) }?.let(currentViewport::canvasToScreen)
+                    fun inLayer(at: Offset): Pt? = worldView?.inverseMap(currentViewport.screenToCanvas(at).let { Pt(it.x, it.y) })
                     val adjustBox = if (adjusting != null && worldView != null) world?.let { pivotFrame(it, frameQuad).box } else null
                     val gradientMode = startLayer != null && startQuad != null && !state.panZoomMode && state.livePanel == EditorPanel.ColorFill && startLayer.fillType == "gradient"
                     val pointGrab = if (gradientMode) -1 else points?.points?.indices?.mapNotNull { i -> onScreen(points.points[i])?.let { i to (it - down.position).getDistance() } }
@@ -479,14 +512,14 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                     val gizmoModeAtDown = currentGizmoMode
                     val downView3d = if (pointGrab < 0 && startLayer != null && currentShowGizmo) startScene.view3d(startSampleMs, state.cameraMode) else null
                     val downMoveLayout: GizmoMoveLayout? = if (downView3d != null && startLayer != null && gizmoModeAtDown == Gizmo3dMode.Move) {
-                        startScene.buildGizmoMoveLayout(startLayer, startSampleMs, downView3d, currentScale, currentOffset, 64.dp.toPx(), 18.dp.toPx())
+                        startScene.buildGizmoMoveLayout(startLayer, startSampleMs, downView3d, currentViewport.scale, currentViewport.offset, 64.dp.toPx(), 18.dp.toPx())
                     } else null
                     val downRotateLayout = if (downView3d != null && startLayer != null && gizmoModeAtDown == Gizmo3dMode.Rotate) {
-                        startScene.buildGizmoRotateLayout(startLayer, startSampleMs, downView3d, currentScale, currentOffset, 58.dp.toPx())
+                        startScene.buildGizmoRotateLayout(startLayer, startSampleMs, downView3d, currentViewport.scale, currentViewport.offset, 58.dp.toPx())
                     } else null
                     val downMoveAxis: Gizmo3dAxis? = downMoveLayout?.let { hitTestMoveGizmo(it, down.position, 26.dp.toPx(), 18.dp.toPx()) }
                     val downRotateHit: GizmoRotateHit? = if (downRotateLayout != null && downView3d != null && startLayer != null) {
-                        startScene.hitTestRotateGizmo(downRotateLayout, startLayer, startSampleMs, downView3d, currentScale, currentOffset, down.position, 22.dp.toPx())
+                        startScene.hitTestRotateGizmo(downRotateLayout, startLayer, startSampleMs, downView3d, currentViewport.scale, currentViewport.offset, down.position, 22.dp.toPx())
                     } else null
                     val gizmoGrabbed = downMoveAxis != null || downRotateHit != null
                     val handle = if (pointGrab >= 0 || gizmoGrabbed) -1 else if (startLayer != null && startQuad != null && state.livePanel == EditorPanel.EditText && !startLayer.onTextPath) {
@@ -504,9 +537,12 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                     val grab = if (handle >= 10 && startLayer != null && startQuad != null) startLayer.gradient.let { g ->
                         boxPoint(startQuad, if (handle == 10) g.x0 else g.x1, if (handle == 10) g.y0 else g.y1) - down.position
                     } else Offset.Zero
-                    val startPivot = startLayer?.pivot?.let { onScreen(Pt(it[0], it[1])) }
+                    val startPivot = startLayer?.let { l ->
+                        if (!startScene.usesAsyncPlacement(l)) startScene.livePivotCanvas(l, startSampleMs, state.cameraMode)?.let(currentViewport::canvasToScreen)
+                        else l.pivot.let { onScreen(Pt(it[0], it[1])) }
+                    }
                     val snapAxes = snapScene?.takeIf { startLayer != null && it.id == startLayer.id && plane.isFlat() && !state.playing && startLayer.kind != "camera" && turning == null }
-                        ?.let { state.scene.previewSnapAxes(startLayer!!, state.sampleMs, it, SnapReach.toPx() / currentScale) }
+                        ?.let { state.scene.previewSnapAxes(startLayer!!, state.sampleMs, it, SnapReach.toPx() / currentViewport.scale) }
                     var snapping = snapAxes != null
                     var snapTravel = Offset.Zero
                     var snapShown = Offset.Zero
@@ -537,14 +573,14 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                     val centre = (multiQuad[0] + multiQuad[2]) / 2f
                                     val factor = if (fingers == 1) handleScale(multiCorner, multiQuad, centre, position + multiGrab, floatArrayOf(1f, 1f), 8.dp.toPx())?.get(0) else null
                                     if (factor != null) {
-                                        val about = (centre - currentOffset) / currentScale
+                                        val about = currentViewport.screenToCanvas(centre)
                                         state.edit(MULTI_KEY) { multiFrom.movedTogether(multi, ms, about.x, about.y, factor, 0f, 0f) }
                                     }
                                 } else {
                                     val centroid = event.calculateCentroid(useCurrent = false)
                                     if (centroid.isSpecified && (zoom != 1f || pan + held != Offset.Zero)) {
-                                        val about = (centroid - currentOffset) / currentScale
-                                        multiShift = about + (multiShift - about) * zoom + (pan + held) / currentScale
+                                        val about = currentViewport.screenToCanvas(centroid)
+                                        multiShift = about + (multiShift - about) * zoom + (pan + held) / currentViewport.scale
                                         held = Offset.Zero
                                         multiZoom *= zoom
                                         state.edit(MULTI_KEY) { multiFrom.movedTogether(multi, ms, 0f, 0f, multiZoom, multiShift.x, multiShift.y) }
@@ -565,7 +601,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 val axis = startQuad[1] - startQuad[0]
                                 val drag = position - down.position
                                 val along = (drag.x * axis.x + drag.y * axis.y) / axis.getDistance().coerceAtLeast(1e-3f)
-                                val localX = along / currentScale * (planeView?.unmapVector(Pt(1f, 0f))?.length ?: 1f) / abs(state.scene.place(startLayer, state.sampleMs).sx).coerceAtLeast(1e-3f)
+                                val localX = along / currentViewport.scale * (planeView?.unmapVector(Pt(1f, 0f))?.length ?: 1f) / abs(state.scene.place(startLayer, state.sampleMs).sx).coerceAtLeast(1e-3f)
                                 val factor = when (startLayer.textAlign) { "center" -> 2f; "right" -> -1f; else -> 1f }
                                 val width = (startLayer.wrapWidth + localX * factor).roundToInt().coerceAtLeast(50)
                                 state.editSelected("text-wrap") { startLayer.withResizedTextWrap(width) }
@@ -578,7 +614,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 }
                                 if (startLayer.kind == "embedScene" || (frameQuad !== shownQuad && !inside(startQuad, pivot))) {
                                     val scaled = handleScale(handle, startQuad, (startQuad[0] + startQuad[2]) / 2f, position + handleGrab, startLayer.scale, 8.dp.toPx()) ?: continue
-                                    val shift = (centreKept(startQuad, pivot, startLayer.scale, scaled) / currentScale).let { Pt(it.x, it.y) }.let { planeView?.unmapVector(it) ?: it }
+                                    val shift = (centreKept(startQuad, pivot, startLayer.scale, scaled) / currentViewport.scale).let { Pt(it.x, it.y) }.let { planeView?.unmapVector(it) ?: it }
                                     state.editSelected(key = "preview-handle") {
                                         state.scene.withWorldLocation(startLayer, state.sampleMs) { x, y -> x + shift.x to y + shift.y }.withTransform("scale", scaled[0], scaled[1])
                                     }
@@ -587,7 +623,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 val scaled = handleScale(handle, startQuad, pivot, position + handleGrab, startLayer.scale, 8.dp.toPx()) ?: continue
                                 val resized = if (handle >= 4) roundRectResized(startLayer, scaled, startLayer.scale) else null
                                 if (resized != null) {
-                                    val shift = (-centreKept(startQuad, pivot, startLayer.scale, scaled) / currentScale).let { Pt(it.x, it.y) }.let { planeView?.unmapVector(it) ?: it }
+                                    val shift = (-centreKept(startQuad, pivot, startLayer.scale, scaled) / currentViewport.scale).let { Pt(it.x, it.y) }.let { planeView?.unmapVector(it) ?: it }
                                     state.editSelected(key = "preview-handle") {
                                         val movedLayer = if (shift.x != 0f || shift.y != 0f) state.scene.withWorldLocation(startLayer, state.sampleMs) { x, y -> x + shift.x to y + shift.y } else startLayer
                                         roundRectResized(movedLayer, scaled, startLayer.scale) ?: it.withTransform("scale", scaled[0], scaled[1])
@@ -605,18 +641,18 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                     val width = adjustBox?.let { it[2] - it[0] } ?: 0f
                                     val height = adjustBox?.let { it[3] - it[1] } ?: 0f
                                     if (!adjusting.scene && from != null && to != null && width > 0f && height > 0f) adjusting.move(to.x - from.x, to.y - from.y, width, height)
-                                    else (step / currentScale).let { adjusting.move(it.x, it.y, state.scene.width.toFloat(), state.scene.height.toFloat()) }
+                                    else (step / currentViewport.scale).let { adjusting.move(it.x, it.y, state.scene.width.toFloat(), state.scene.height.toFloat()) }
                                 }
                             } else if (moved && cropFrom != null && startQuad != null && cropGrab >= 0 && fingers == 1) {
                                 val d = boxFraction(startQuad, position) - boxFraction(startQuad, down.position)
                                 val next = if (cropGrab == CROP_INSIDE) cropFrom.moved(d.x, d.y) else cropFrom.dragged(cropGrab, d.x, d.y, cropLock)
                                 if (cropPage == 1) state.realCropBox = next else state.setCrop(next, "crop-drag")
                             } else if (moved && canvasGesture && (fingers > 1 || deskLayout)) {
-                                val move = (pan + held) / currentScale
+                                val move = (pan + held) / currentViewport.scale
                                 held = Offset.Zero
                                 val next = (state.canvasZoom * zoom).coerceIn(0.01f, 64f)
                                 val centroid = event.calculateCentroid(useCurrent = false)
-                                val about = if (centroid.isSpecified) (centroid - currentOffset) / currentScale - Offset(state.scene.width / 2f, state.scene.height / 2f) else Offset.Zero
+                                val about = if (centroid.isSpecified) currentViewport.screenToCanvas(centroid) - Offset(state.scene.width / 2f, state.scene.height / 2f) else Offset.Zero
                                 state.canvasPan = pinchedPan(state.canvasPan + move, about, next / state.canvasZoom)
                                 state.canvasZoom = next
                                 state.zoomShown++
@@ -624,7 +660,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 held = Offset.Zero
                             } else if (moved && startLayer?.kind == "camera" && !(canvasGesture && fingers > 1)) {
                                 gesture = HIDDEN
-                                val move = (pan + held) / currentScale
+                                val move = (pan + held) / currentViewport.scale
                                 held = Offset.Zero
                                 val lens = state.cameraMode && state.scene.viewedCamera(state.sampleMs)?.id == startLayer.id
                                 state.editSelected(key = "preview-gesture") { state.scene.cameraDragged(it, state.sampleMs, move.x, move.y, zoom, lens) }
@@ -633,7 +669,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 held = Offset.Zero
                                 val totalDrag = position - down.position
                                 if (downMoveAxis != null) {
-                                    val updated = startScene.applyGizmoMove(startLayer, startSampleMs, downMoveAxis, totalDrag, downMoveLayout, currentScale)
+                                    val updated = startScene.applyGizmoMove(startLayer, startSampleMs, downMoveAxis, totalDrag, downMoveLayout, currentViewport.scale)
                                     gizmoHud = GizmoHudState(downMoveAxis, formatGizmoHud(downMoveAxis, Gizmo3dMode.Move, updated))
                                     state.editSelected(key = GIZMO_3D_KEY) { updated }
                                 } else if (downRotateHit != null) {
@@ -648,11 +684,11 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 held = Offset.Zero
                             } else if (moved && state.selectedId != null && !(canvasGesture && fingers > 1)) {
                                 gesture = HIDDEN
-                                val s = currentScale
+                                val s = currentViewport.scale
                                 val move = ((pan + held) / s).let { Pt(it.x, it.y) }.let { planeView?.unmapVector(it) ?: it }
                                 held = Offset.Zero
                                 val centroid = event.calculateCentroid(useCurrent = false)
-                                val about = if (centroid.isSpecified) ((centroid - currentOffset) / s).let { Pt(it.x, it.y) }.let { planeView?.inverseMap(it) ?: it } else null
+                                val about = if (centroid.isSpecified) currentViewport.screenToCanvas(centroid).let { Pt(it.x, it.y) }.let { planeView?.inverseMap(it) ?: it } else null
                                 if (snapping && (fingers > 1 || zoom != 1f)) {
                                     snapping = false
                                     state.snapGuides = emptyList()
@@ -715,7 +751,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                     } else if (tapped != null) {
                         points?.tap?.invoke(tapped)
                     } else if (!gizmoGrabbed && (handle < 0 || farFromDots) && state.livePanel != EditorPanel.EditText && state.livePanel != EditorPanel.Crop) {
-                        val point = (down.position - currentOffset) / currentScale
+                        val point = currentViewport.screenToCanvas(down.position)
                         val generation = ++tapGeneration
                         scope.launch {
                             val hit = state.tapTarget(point.x, point.y)
@@ -733,7 +769,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
             },
         )
         if (multiIds.isNotEmpty() && state.selectedId == null && !multiMoving && !state.playing && state.drawing == null) multiBox?.let { b ->
-            MultiSelectionBox(b, scale, Offset(dx, dy), if (refPx > 0f) refPx else size.width / 1080f)
+            MultiSelectionBox(b, viewport, if (refPx > 0f) refPx else size.width / 1080f)
         }
         Presence(hint) { SwipeHint(hintLabel, Modifier.align(Alignment.Center).presence()) }
         if (state.drawing == null) CanvasZoomHud(state, Modifier.align(Alignment.TopStart))
@@ -746,21 +782,30 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         Presence(state.cameraTip && !LocalWide.current) { CameraTip(state, Modifier.align(Alignment.BottomEnd).presence()) }
         EyedropperLoupe(state, Modifier.fillMaxSize())
         val frame = quad.takeUnless { state.playing }?.takeIf { editingText || state.panel == EditorPanel.ColorFill }?.let { q -> state.selected?.let { uncroppedQuad(q, it) } ?: q }
-        GradientHandles(state, frame, scale, Offset(dx, dy))
-        CropOverlay(state, quad.takeUnless { state.playing }, scale, Offset(dx, dy))
+        GradientHandles(state, frame, viewport.scale, viewport.offset)
+        CropOverlay(state, quad.takeUnless { state.playing }, viewport.scale, viewport.offset)
         CropAutoView(state, quad.takeUnless { state.playing }, size, with(LocalDensity.current) { reserveEnd.toPx() }, touching)
-        state.layerPoints?.let { points -> (world ?: FlatPlane.takeIf { points.scene })?.takeUnless { state.playing }?.let { LayerPointsOverlay(points, it, scale, Offset(dx, dy)) } }
+        val activeSelected = state.selected?.takeIf { it.kind != "camera" && it.activeAt(state.sampleMs) }
+        val livePivot = activeSelected?.let { layer ->
+            if (!scene.usesAsyncPlacement(layer)) scene.livePivotCanvas(layer, state.sampleMs, state.cameraMode)
+            else world?.projected(Pt(layer.pivot[0], layer.pivot[1]))?.let { Offset(it.x, it.y) }
+                ?: scene.livePivotCanvas(layer, state.sampleMs, state.cameraMode)
+        }
+        state.layerPoints?.let { points ->
+            val matrix = world ?: FlatPlane.takeIf { points.scene || (points.pivot && livePivot != null) }
+            matrix?.takeUnless { state.playing }?.let {
+                LayerPointsOverlay(points, it, viewport, if (points.pivot && !points.scene) livePivot else null)
+            }
+        }
         if (state.layerPoints == null && !state.playing && state.livePanel == EditorPanel.MoveTransform) {
-            state.selected?.takeIf { it.kind != "camera" && it.activeAt(state.sampleMs) }?.pivot?.let { pivot ->
-                world?.let { w ->
-                    Canvas(Modifier.fillMaxSize()) {
-                        val at = w.projected(Pt(pivot[0], pivot[1]))?.let { Offset(it.x, it.y) * scale + Offset(dx, dy) } ?: return@Canvas
-                        drawPivotCrosshair(at, highlighted = false)
-                    }
+            livePivot?.let { pivotCanvas ->
+                val at = viewport.canvasToScreen(pivotCanvas)
+                Canvas(Modifier.fillMaxSize()) {
+                    drawPivotCrosshair(at, highlighted = false)
                 }
             }
         }
-        if (state.drawing == null && !editingText) ColliderOverlay(state, scale, Offset(dx, dy))
+        if (state.drawing == null && !editingText) ColliderOverlay(state, viewport)
         if (showGizmo) {
             Gizmo3dCanvas(
                 scene = scene,
@@ -768,8 +813,8 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                 timeMs = state.sampleMs,
                 view = view3d,
                 mode = activeGizmoMode,
-                scale = scale,
-                offset = Offset(dx, dy),
+                scale = viewport.scale,
+                offset = viewport.offset,
                 hud = gizmoHud,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -787,7 +832,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         }
         if (editingText) Canvas(Modifier.fillMaxSize()) {
             val q = frame ?: return@Canvas
-            val points = List(4) { Offset(q[2 * it] * scale + dx, q[2 * it + 1] * scale + dy) }
+            val points = List(4) { viewport.canvasToScreen(q[2 * it], q[2 * it + 1]) }
             for (i in 0..3) drawLine(Am.Accent, points[i], points[(i + 1) % 4], 1.dp.toPx())
             if (state.selected?.onTextPath == true) return@Canvas
             val handle = if (state.selected?.textAlign == "right") (points[0] + points[3]) / 2f else (points[1] + points[2]) / 2f
@@ -958,9 +1003,9 @@ internal fun roundRectResized(layer: Layer, scaled: FloatArray, startScale: Floa
 }
 
 @Composable
-private fun MultiSelectionBox(box: FloatArray, scale: Float, offset: Offset, px: Float) {
+private fun MultiSelectionBox(box: FloatArray, viewport: CanvasViewport, px: Float) {
     Canvas(Modifier.fillMaxSize().clipToBounds()) {
-        val corners = listOf(Offset(box[0], box[1]), Offset(box[2], box[1]), Offset(box[2], box[3]), Offset(box[0], box[3])).map { it * scale + offset }
+        val corners = listOf(Offset(box[0], box[1]), Offset(box[2], box[1]), Offset(box[2], box[3]), Offset(box[0], box[3])).map(viewport::canvasToScreen)
         val shortSide = minOf((corners[1] - corners[0]).getDistance(), (corners[2] - corners[1]).getDistance())
         val hScale = if (px > 0f) (shortSide / (120f * px)).coerceIn(0.45f, 1f) else 1f
         val outline = Path().apply { moveTo(corners[0].x, corners[0].y); corners.drop(1).forEach { lineTo(it.x, it.y) }; close() }
@@ -987,9 +1032,9 @@ internal fun handleTurn(from: Offset, to: Offset): Float {
     return turn
 }
 
-private fun wheelScaleLayer(state: EditorState, at: Offset, factor: Float, plane: FloatArray?, scale: Float, offset: Offset) {
+private fun wheelScaleLayer(state: EditorState, at: Offset, factor: Float, plane: FloatArray?, viewport: CanvasViewport) {
     val planeView = plane?.let { v -> Matrix().apply { setValues(v) } }
-    val about = ((at - offset) / scale).let { Pt(it.x, it.y) }.let { planeView?.inverseMap(it) ?: it }
+    val about = viewport.screenToCanvas(at).let { Pt(it.x, it.y) }.let { planeView?.inverseMap(it) ?: it }
     state.editSelected(key = WHEEL_KEY) { layer ->
         state.scene.withWorldLocation(layer, state.sampleMs) { x, y -> about.x + (x - about.x) * factor to about.y + (y - about.y) * factor }
             .withTransform("scale", layer.scale[0] * factor, layer.scale[1] * factor)
@@ -1079,7 +1124,7 @@ private fun inside(quad: List<Offset>, at: Offset): Boolean {
 }
 
 @Composable
-private fun ColliderOverlay(state: EditorState, scale: Float, offset: Offset) {
+private fun ColliderOverlay(state: EditorState, viewport: CanvasViewport) {
     val scene = state.scene
     val ms = state.sampleMs
     val page = state.panel == EditorPanel.SpriteController
@@ -1095,9 +1140,8 @@ private fun ColliderOverlay(state: EditorState, scale: Float, offset: Offset) {
         for (outline in outlines) {
             val path = androidx.compose.ui.graphics.Path()
             for (i in 0 until outline.size / 2) {
-                val x = outline[2 * i] * scale + offset.x
-                val y = outline[2 * i + 1] * scale + offset.y
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                val p = viewport.canvasToScreen(outline[2 * i], outline[2 * i + 1])
+                if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
             }
             path.close()
             drawPath(path, Color.Black.copy(alpha = 0.45f), style = Stroke(3.dp.toPx()))
@@ -1107,11 +1151,17 @@ private fun ColliderOverlay(state: EditorState, scale: Float, offset: Offset) {
 }
 
 @Composable
-private fun LayerPointsOverlay(points: LayerPoints, world: FloatArray, scale: Float, offset: Offset) {
+private fun LayerPointsOverlay(points: LayerPoints, world: FloatArray, viewport: CanvasViewport, livePivot: Offset? = null) {
     Canvas(Modifier.fillMaxSize()) {
-        val shown = points.points.map { p -> (if (points.scene) Offset(p.x, p.y).takeIf { it.x.isFinite() && it.y.isFinite() } else world.projected(p)?.let { Offset(it.x, it.y) })?.let { it * scale + offset } }
+        val shown = points.points.mapIndexed { i, p ->
+            if (points.pivot && !points.scene && i == 0 && livePivot != null) {
+                viewport.canvasToScreen(livePivot)
+            } else {
+                (if (points.scene) Offset(p.x, p.y).takeIf { it.x.isFinite() && it.y.isFinite() } else world.projected(p)?.let { Offset(it.x, it.y) })?.let(viewport::canvasToScreen)
+            }
+        }
         val line = 1.2.dp.toPx()
-        val guide = points.guide.map { p -> world.projected(p)?.let { Offset(it.x, it.y) * scale + offset } }
+        val guide = points.guide.map { p -> world.projected(p)?.let { viewport.canvasToScreen(it.x, it.y) } }
         for (i in 1 until guide.size) {
             val from = guide[i - 1] ?: continue
             val to = guide[i] ?: continue

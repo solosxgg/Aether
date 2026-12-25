@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import app.absentmotion.model.Layer
 import app.absentmotion.model.Scene
 import app.absentmotion.model.cameraFov
+import app.absentmotion.model.effects
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -416,4 +417,29 @@ internal fun formatGizmoHud(axis: Gizmo3dAxis, mode: Gizmo3dMode, layer: Layer):
 private fun formatHudValue(v: Float): String {
     val rounded = kotlin.math.round(v * 10f) / 10f
     return if (abs(rounded) < 0.05f) "0.0" else (if (rounded > 0f) "+" else "") + String.format(java.util.Locale.US, "%.1f", rounded)
+}
+
+private val ASYNC_PLACEMENT_EFFECTS = setOf(
+    "absent.movealongpath",
+    "absent.autoshake",
+    "absent.randomdisplace",
+    "absent.randomjitter",
+    "absent.oscillate",
+    "absent.facetrack",
+    "absent.objecttrack",
+)
+
+internal fun Scene.usesAsyncPlacement(layer: Layer): Boolean = chain(layer).any { ancestor ->
+    ancestor.effects.any { it["hidden"] != "true" && it["id"] in ASYNC_PLACEMENT_EFFECTS } ||
+        ancestor.node.child("transform")?.children?.any { prop -> prop.children.any { it.name == "valueLink" } } == true
+}
+
+internal fun Scene.livePivotCanvas(layer: Layer, timeMs: Int, cameraMode: Boolean): Offset? {
+    val p = pose(layer, timeMs)
+    val z = if (layer.is3d || layer.kind == "model") p.place.z else 0f
+    val needsProjection = layer.is3d || layer.kind == "model" || (cameraMode && viewedCamera(timeMs) != null) ||
+        layers.any { (it.is3d || it.kind == "model") && it.activeAt(timeMs) }
+    if (!needsProjection) return Offset(p.place.x, p.place.y).takeIf { it.x.isFinite() && it.y.isFinite() }
+    val proj = projectPoint3d(view3d(timeMs, cameraMode), Vec3d(p.place.x, p.place.y, z))
+    return proj.scene.takeIf { proj.visible && it.x.isFinite() && it.y.isFinite() }
 }

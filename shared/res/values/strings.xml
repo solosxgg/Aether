@@ -2654,8 +2654,6 @@
     <string name="edit_time_title">Edit Time</string>
     <string name="edit_time_total">Total Edit Time</string>
     <string name="edit_time_session">This Session</string>
-    <string name="edit_time_reset">Reset</string>
-    <string name="edit_time_reset_confirm">Reset the total edit time for this project to 00:00?</string>
     <string name="a11y_edit_time">Project edit time</string>
     <string name="a11y_pivot_top_left">Pivot: top left</string>
     <string name="a11y_pivot_top">Pivot: top</string>
