@@ -310,6 +310,7 @@ internal fun RowScope.DeskTopBar(state: EditorState, onExit: () -> Unit, menu: @
         else Text(state.project.title, Modifier.weight(1f, fill = false), color = Am.OnDark, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${state.scene.width} × ${state.scene.height} · ${state.scene.fps} fps", Modifier.padding(start = 12.dp), color = Am.OnDarkDim, fontSize = 12.sp, maxLines = 1, softWrap = false)
     }
+    EditTimeChip(state, Modifier.padding(end = 6.dp))
     Box(Modifier.tutorialTarget("undo")) { DeskIcon(ChromeIcons.Undo, deskShortcut(R.string.play_undo, deskKeys("Undo", "${DeskMod}Z")), state.canUndo, shortcut = Shortcut.Undo) { state.undo() } }
     Box(Modifier.tutorialTarget("redo")) { DeskIcon(ChromeIcons.Redo, deskShortcut(R.string.play_redo, deskKeys("Redo", DeskRedoKeys)), state.canRedo, shortcut = Shortcut.Redo) { state.redo() } }
     Box(Modifier.tutorialTarget("gear")) { DeskIcon(ChromeIcons.Gear, stringResource(R.string.topbar_project_settings)) { DeskGear.open = true } }

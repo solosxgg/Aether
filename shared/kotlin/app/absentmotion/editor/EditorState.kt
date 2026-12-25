@@ -7,6 +7,7 @@ import app.absentmotion.ai.withMattesFollowing
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -461,7 +462,39 @@ class EditorState(
 
     var overshoot by mutableStateOf(false)
 
+    var editTimeSeconds by mutableLongStateOf(initial.editTimeSeconds)
+        private set
+
+    var sessionEditSeconds by mutableLongStateOf(0L)
+        private set
+
+    private var savedEditTimeSeconds = initial.editTimeSeconds
+
+    fun sceneForSave(scene: Scene = root): Scene = scene.withEditTimeSeconds(editTimeSeconds)
+
+    fun tickEditSecond() {
+        editTimeSeconds++
+        sessionEditSeconds++
+    }
+
+    fun flushEditTime() {
+        if (lookOnly || editTimeSeconds == savedEditTimeSeconds) return
+        savedEditTimeSeconds = editTimeSeconds
+        if (history.gesturing) saver.draft(root) else saver.commit(root)
+    }
+
+    fun resetEditTime() {
+        editTimeSeconds = 0L
+        sessionEditSeconds = 0L
+        savedEditTimeSeconds = 0L
+        if (!lookOnly) {
+            saver.commit(root)
+            saver.flush()
+        }
+    }
+
     init {
+        saver.prepare = { it.withEditTimeSeconds(editTimeSeconds) }
         if (!lookOnly) engine.setScene(scene)
     }
 
@@ -678,6 +711,7 @@ class EditorState(
         }
         dropDraft()
         show(next)
+        savedEditTimeSeconds = editTimeSeconds
         saver.commit(next)
     }
 

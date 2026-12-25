@@ -240,7 +240,7 @@ class MainActivity : ComponentActivity() {
         recovery = Recovery(File(filesDir, "recovery"))
         CrashLogs.install(this)
         app.absentmotion.library.StallWatch.start(this)
-        crashSaver = RecoveryHandler.install(recovery) { editor?.let { it.projectId to it.project } }
+        crashSaver = RecoveryHandler.install(recovery) { editor?.let { it.projectId to it.sceneForSave(it.project) } }
         val reopen = savedInstanceState?.getString(OPEN_PROJECT)
         lifecycleScope.launch {
             try {
@@ -935,6 +935,7 @@ class MainActivity : ComponentActivity() {
         app.absentmotion.editor.PreviewCache.remove()
         closing.commitTyping()
         closing.endGesture()
+        closing.flushEditTime()
         closing.leaveGroups()
         val scene = closing.scene
         lifecycleScope.launch {
@@ -1038,13 +1039,14 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         distrustVideoThumbnails()
+        editor?.flushEditTime()
         editor?.saver?.flush()
         app.absentmotion.export.ExportRun.resumeService(this)
     }
 
     override fun onStop() {
         super.onStop()
-        editor?.let { it.playing = false; engine.audio?.stop() }
+        editor?.let { it.playing = false; it.flushEditTime(); it.saver.flush(); engine.audio?.stop() }
     }
 
     override fun onDestroy() {

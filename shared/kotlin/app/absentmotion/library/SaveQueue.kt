@@ -70,19 +70,21 @@ class ProjectSaver(
 ) {
     private val writeMs = java.util.concurrent.atomic.AtomicLong(0)
     private fun delay(base: Long) = base + (writeMs.get() * 4).coerceAtMost(2_000L)
+    @Volatile var prepare: (Scene) -> Scene = { it }
 
     private val project = SaveQueue<Scene>(executor, { delay(SAVE_DELAY_MS) }, { scene ->
+        val prepared = prepare(scene)
         try {
-            store.save(id, scene)
+            store.save(id, prepared)
         } catch (e: Exception) {
-            runCatching { recovery.write(id, scene) }
+            runCatching { recovery.write(id, prepared) }
             throw e
         }
         recovery.clear(id)
-        runCatching { store.versions.snapshot(id, scene, SNAPSHOT_GAP_MS) }
+        runCatching { store.versions.snapshot(id, prepared, SNAPSHOT_GAP_MS) }
     }, failed, { ms -> writeMs.set(ms) })
 
-    private val drafts = SaveQueue<Scene>(executor, { delay(DRAFT_DELAY_MS) }, { scene -> recovery.write(id, scene) }, {}, { ms -> writeMs.set(ms) })
+    private val drafts = SaveQueue<Scene>(executor, { delay(DRAFT_DELAY_MS) }, { scene -> recovery.write(id, prepare(scene)) }, {}, { ms -> writeMs.set(ms) })
 
     init {
         executor.submit {
@@ -111,7 +113,7 @@ class ProjectSaver(
         return project.flush()
     }
 
-    fun snapshot(scene: Scene): Future<*> = executor.submit { runCatching { store.versions.snapshot(id, scene) } }
+    fun snapshot(scene: Scene): Future<*> = executor.submit { runCatching { store.versions.snapshot(id, prepare(scene)) } }
 
     companion object {
         const val SAVE_DELAY_MS = 400L

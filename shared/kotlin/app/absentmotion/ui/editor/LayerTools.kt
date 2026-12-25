@@ -607,7 +607,7 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
     val pad: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         if (panel == EditorPanel.BorderShadow && !LocalRail.current) BorderShadowTabs(Modifier.align(if (deskLayout) Alignment.TopEnd else Alignment.CenterEnd).width(168.px).then(if (deskLayout) Modifier.height(PanelHeight) else Modifier.fillMaxHeight()).background(Am.Panel))
         when (panel) {
-            EditorPanel.MoveTransform -> Swap(shown, Modifier.fillMaxSize().tutorialTarget("pad"), rise = 0.dp) { MoveTransformPanel(state, layer, shown, turn, Modifier.fillMaxSize(), if (canPivot) { { state.transformTab = if (shown == PIVOT_TAB) 0 else PIVOT_TAB } } else null, moveTurn, movePad) { movePad = it } }
+            EditorPanel.MoveTransform -> Swap(shown, Modifier.fillMaxSize().tutorialTarget("pad"), rise = 0.dp) { MoveTransformPanel(state, layer, shown, turn, Modifier.fillMaxSize(), if (canPivot) { { state.transformTab = if (shown == PIVOT_TAB) 0 else PIVOT_TAB } } else null, moveTurn, movePad, onMovePad = { movePad = it }, onTogglePivot = if (selected.kind != "camera") { { state.transformTab = if (shown == PIVOT_TAB) 0 else PIVOT_TAB } } else null) }
             EditorPanel.ColorFill -> ColorFillPanel(state, layer, fillMedia, { fillMedia = it }, Modifier.fillMaxSize())
             EditorPanel.EditShape -> EditShapePanel(state, layer, Modifier.fillMaxSize())
             EditorPanel.Speed -> SpeedPanel(state, layer, Modifier.fillMaxSize())
@@ -644,7 +644,11 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
             }
             val press = remember { MutableInteractionSource() }
             Box(cell) { DeskTip(tip, Modifier.fillMaxSize()) { Box(
-                Modifier.fillMaxSize().then(if (usable) Modifier.clickable(press, null, role = androidx.compose.ui.semantics.Role.Tab) { if (!pivotShown) state.transformTab = i } else Modifier.dimmed())
+                Modifier.fillMaxSize().then(if (usable) Modifier.clickable(press, null, role = androidx.compose.ui.semantics.Role.Tab) {
+                    state.transformTab = if (i == 0 && canPivot && (shown == 0 || pivotShown)) {
+                        if (pivotShown) 0 else PIVOT_TAB
+                    } else i
+                } else Modifier.dimmed())
                     .semantics(mergeDescendants = true) { this.selected = activeTab }.padding(start = 10.px, end = 11.px, top = 5.px, bottom = 5.px),
             ) {
                 Column(

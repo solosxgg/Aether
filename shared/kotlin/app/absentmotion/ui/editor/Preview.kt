@@ -750,6 +750,16 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         CropOverlay(state, quad.takeUnless { state.playing }, scale, Offset(dx, dy))
         CropAutoView(state, quad.takeUnless { state.playing }, size, with(LocalDensity.current) { reserveEnd.toPx() }, touching)
         state.layerPoints?.let { points -> (world ?: FlatPlane.takeIf { points.scene })?.takeUnless { state.playing }?.let { LayerPointsOverlay(points, it, scale, Offset(dx, dy)) } }
+        if (state.layerPoints == null && !state.playing && state.livePanel == EditorPanel.MoveTransform) {
+            state.selected?.takeIf { it.kind != "camera" && it.activeAt(state.sampleMs) }?.pivot?.let { pivot ->
+                world?.let { w ->
+                    Canvas(Modifier.fillMaxSize()) {
+                        val at = w.projected(Pt(pivot[0], pivot[1]))?.let { Offset(it.x, it.y) * scale + Offset(dx, dy) } ?: return@Canvas
+                        drawPivotCrosshair(at, highlighted = false)
+                    }
+                }
+            }
+        }
         if (state.drawing == null && !editingText) ColliderOverlay(state, scale, Offset(dx, dy))
         if (showGizmo) {
             Gizmo3dCanvas(
@@ -1118,11 +1128,7 @@ private fun LayerPointsOverlay(points: LayerPoints, world: FloatArray, scale: Fl
             if (at == null) return@forEachIndexed
             val chosen = i == points.selected
             if (points.pivot) {
-                val r = 9.dp.toPx()
-                drawCircle(Color.Black.copy(alpha = 0.5f), r + line, at, style = androidx.compose.ui.graphics.drawscope.Stroke(line * 3))
-                drawCircle(Color.White, r, at, style = androidx.compose.ui.graphics.drawscope.Stroke(line * 1.5f))
-                for (d in listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f))) drawLine(Color.White, at + d * (r * 0.45f), at + d * (r * 1.6f), line * 1.5f)
-                drawCircle(Am.Accent, 2.5.dp.toPx(), at)
+                drawPivotCrosshair(at, highlighted = true)
             } else {
                 val r = (if (chosen) 8 else 6).dp.toPx()
                 drawCircle(Color.Black.copy(alpha = 0.55f), r + 1.5.dp.toPx(), at)
@@ -1131,6 +1137,21 @@ private fun LayerPointsOverlay(points: LayerPoints, world: FloatArray, scale: Fl
             }
         }
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPivotCrosshair(at: Offset, highlighted: Boolean) {
+    val line = 1.2.dp.toPx()
+    val r = (if (highlighted) 10 else 8).dp.toPx()
+    val alpha = if (highlighted) 1f else 0.85f
+    val stroke = line * (if (highlighted) 1.8f else 1.4f)
+    if (highlighted) drawCircle(Am.Accent.copy(alpha = 0.25f), r * 1.45f, at)
+    drawCircle(Color.Black.copy(alpha = 0.55f * alpha), r + line, at, style = Stroke(line * 3f))
+    drawCircle(if (highlighted) Am.Accent else Color.White.copy(alpha = alpha), r, at, style = Stroke(stroke))
+    for (d in listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f))) {
+        drawLine(Color.Black.copy(alpha = 0.55f * alpha), at + d * (r * 0.45f), at + d * (r * 1.65f), line * 2.8f)
+        drawLine(Color.White.copy(alpha = alpha), at + d * (r * 0.45f), at + d * (r * 1.65f), stroke)
+    }
+    drawCircle(Am.Accent.copy(alpha = alpha), (if (highlighted) 3 else 2.5f).dp.toPx(), at)
 }
 
 private fun app.absentmotion.model.XmlNode.hasEffect(ids: Set<String>): Boolean =

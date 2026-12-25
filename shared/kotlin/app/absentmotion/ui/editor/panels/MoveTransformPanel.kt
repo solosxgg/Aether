@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,8 +69,10 @@ import app.absentmotion.editor.chain
 import app.absentmotion.editor.place
 import app.absentmotion.editor.LayerPoints
 import app.absentmotion.editor.setPivot
+import app.absentmotion.editor.resetPivot
 import app.absentmotion.editor.PIVOT_LIMIT
 import app.absentmotion.editor.map
+import app.absentmotion.ui.editor.PIVOT_TAB
 import app.absentmotion.model.Pt
 import app.absentmotion.model.Layer
 import app.absentmotion.model.Scene
@@ -141,6 +144,7 @@ internal fun MoveTransformPanel(
     moveTurn: Turn? = null,
     movePad: MovePadState = MovePadState(),
     onMovePad: (MovePadState) -> Unit = {},
+    onTogglePivot: (() -> Unit)? = onFlip,
 ) {
     Box(modifier) {
         when (tab) {
@@ -155,16 +159,54 @@ internal fun MoveTransformPanel(
             4 -> SkewTab(state, layer)
             else -> PivotTab(state, layer, onFlip)
         }
-        if (layer.canBe3d && (tab == 0 || tab == 1 || tab == 3)) {
+        val showPivotPill = onTogglePivot != null && (tab == 0 || tab == PIVOT_TAB)
+        val show3dPill = layer.canBe3d && (tab == 0 || tab == 1 || tab == 3)
+        if (showPivotPill || show3dPill) {
             val compactTop = tab == 1 && layer.is3d && turn != null && !deskLayout && !state.settings.rotateFree
-            ThreeDTogglePill(
-                is3d = layer.is3d,
-                compact = compactTop,
-                onToggle = { state.editSelected { it.with3d(!it.is3d) } },
+            Row(
                 modifier = if (compactTop) Modifier.align(Alignment.TopEnd).padding(top = 18.px, end = 6.px)
                 else Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 10.dp),
-            )
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onTogglePivot != null && (tab == 0 || tab == PIVOT_TAB)) {
+                    PivotTogglePill(
+                        active = tab == PIVOT_TAB,
+                        onToggle = onTogglePivot,
+                    )
+                }
+                if (show3dPill) {
+                    ThreeDTogglePill(
+                        is3d = layer.is3d,
+                        compact = compactTop,
+                        onToggle = { state.editSelected { it.with3d(!it.is3d) } },
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun PivotTogglePill(active: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.a11y_tab_pivot)
+    val shape = RoundedCornerShape(6.dp)
+    val borderColor = if (active) Am.Accent else Color.White.copy(alpha = 0.14f)
+    val bgColor = if (active) Am.Accent.copy(alpha = 0.18f) else Am.Field
+    val tint = if (active) Am.Accent else Am.OnDarkDim
+    Row(
+        modifier
+            .clip(shape)
+            .background(bgColor)
+            .border(1.dp, borderColor, shape)
+            .clickable(role = Role.Switch, onClick = onToggle)
+            .semantics(mergeDescendants = true) { contentDescription = label; selected = active }
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PanelIcon(PanelIcons.TabPivot, tint, size = 14.dp)
+        Spacer(Modifier.width(4.dp))
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -240,7 +282,7 @@ private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?,
     val timing = remember { LongArray(2) }
     val context = androidx.compose.ui.platform.LocalContext.current
     Box(
-        Modifier.fillMaxSize().holdAndDoubleTap(timing, FlipSlop, onFlip.takeIf { moveTurn == null || (movePad.group == MovePadGroup.Position && movePad.x && movePad.y) }).then(app.absentmotion.platform.dragPastEdge()).pointerInput(state) {
+        Modifier.fillMaxSize().holdAndDoubleTap(timing, FlipSlop, onFlip.takeIf { moveTurn == null || movePad.group == MovePadGroup.Position }).then(app.absentmotion.platform.dragPastEdge()).pointerInput(state) {
             var axes = SnapAxis(emptyList()) to SnapAxis(emptyList())
             var origin = now.location
             var rotOrigin = FloatArray(3)
@@ -323,7 +365,7 @@ private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?,
                     else -> R.string.drag_here_to_move_the_layer
                 }
                 TrackpadHint(stringResource(hintId), Modifier)
-                val showFlip = onFlip != null && (if (moveTurn == null) !depth else (movePad.group == MovePadGroup.Position && movePad.x && movePad.y))
+                val showFlip = onFlip != null && (moveTurn == null || movePad.group == MovePadGroup.Position)
                 if (showFlip) FlipHint(stringResource(if (deskLayout) R.string.transform_double_click_pivot else R.string.transform_double_tap_pivot))
             }
         }
@@ -878,6 +920,7 @@ private fun PivotTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?) {
     Box(
         Modifier.fillMaxSize().holdAndDoubleTap(timing, FlipSlop, onFlip).then(app.absentmotion.platform.dragPastEdge()).pointerInput(state) {
             var origin = Pt(0f, 0f)
+            var dragFrame: PivotFrame? = null
             var travel = Offset.Zero
             var scale = 1f
             fun done() { state.endGesture(); rulerTip(context) }
@@ -885,6 +928,7 @@ private fun PivotTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?) {
                 onDragStart = {
                     scale = 0f
                     origin = now.pivot.let { Pt(it[0], it[1]) }
+                    dragFrame = seen
                     travel = Offset.Zero
                 },
                 onDragEnd = ::done, onDragCancel = ::done,
@@ -892,29 +936,58 @@ private fun PivotTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?) {
                 change.consume()
                 if (scale == 0f) scale = if (timing.heldBeforeMoving(change.uptimeMillis, viewConfiguration.longPressTimeoutMillis)) FINE_FACTOR else 1f
                 travel += drag / density * scale
-                val local = seen?.local(origin, Pt(travel.x, travel.y)) ?: return@detectDragGestures
+                val local = (dragFrame ?: seen)?.local(origin, Pt(travel.x, travel.y)) ?: return@detectDragGestures
                 state.setPivot(origin.x + local.x, origin.y + local.y, "pivot-pad")
             }
         },
     ) {
         TrackpadCorners()
-        Column(Modifier.align(Alignment.Center).padding(bottom = 150.px), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.TopCenter).padding(top = 122.px), horizontalAlignment = Alignment.CenterHorizontally) {
             TrackpadHint(stringResource(R.string.drag_here_to_move_the_pivot), Modifier)
             if (onFlip != null) FlipHint(stringResource(if (deskLayout) R.string.transform_double_click_layer else R.string.transform_double_tap_layer))
         }
         Column(Modifier.align(Alignment.TopCenter).padding(top = 17.px)) {
-            Row(Modifier.width(354.px).height(70.px).clip(PanelShape).background(Am.Field)) {
-                ValueCell(formatFixed(at[0], 2), Am.Accent, Modifier.weight(1f), "X") { openKeypad(0) }
-                ValueCell(formatFixed(at[1], 2), Am.Accent, Modifier.weight(1f), "Y") { openKeypad(1) }
+            val canReset = abs(at[0]) > 1e-3f || abs(at[1]) > 1e-3f
+            val resetDesc = stringResource(R.string.a11y_reset_pivot)
+            Row {
+                Row(Modifier.width(354.px).height(70.px).clip(PanelShape).background(Am.Field)) {
+                    ValueCell(formatFixed(at[0], 2), Am.Accent, Modifier.weight(1f), "X") { openKeypad(0) }
+                    ValueCell(formatFixed(at[1], 2), Am.Accent, Modifier.weight(1f), "Y") { openKeypad(1) }
+                }
+                Spacer(Modifier.width(20.px))
+                Row(
+                    Modifier
+                        .width(177.px)
+                        .height(70.px)
+                        .clip(PanelShape)
+                        .background(Am.Field)
+                        .then(if (canReset) Modifier.clickable(role = Role.Button) { state.resetPivot() } else Modifier.dimmed())
+                        .semantics(mergeDescendants = true) { contentDescription = resetDesc },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PanelIcon(PanelIcons.TabPivot, if (canReset) Am.Accent else Am.OnDarkDim, size = 15.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        stringResource(R.string.pivot_reset),
+                        color = if (canReset) Am.Accent else Am.OnDarkDim,
+                        fontSize = deskSp(10.5f),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
             Row(Modifier.height(23.px)) {
                 Caption("X", Modifier.width(177.px).fillMaxHeight())
                 Caption("Y", Modifier.width(177.px).fillMaxHeight())
+                Spacer(Modifier.width(20.px))
+                Caption(stringResource(R.string.pivot_center_label), Modifier.width(177.px).fillMaxHeight())
             }
         }
         val box = frame?.box
         val names = PivotCells.map { stringResource(it) }
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 40.px)) {
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 26.px)) {
             for (row in 0..2) {
                 Row {
                     for (col in 0..2) {
@@ -943,7 +1016,7 @@ private val PivotCells = listOf(
     R.string.a11y_pivot_bottom_left, R.string.a11y_pivot_bottom, R.string.a11y_pivot_bottom_right,
 )
 
-private val FlipSlop = 20.dp
+private val FlipSlop = 64.dp
 
 @Composable
 private fun FlipHint(text: String) {
@@ -966,10 +1039,10 @@ private fun AxesTab(state: EditorState, layer: Layer, turn: Turn) {
     fun colour(which: Int) = if (turn.linked(which, axis)) Am.Accent else Am.OnDark
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.align(Alignment.TopCenter).padding(top = 17.px)) {
-            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.px)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.px)) {
                 for (i in 0..2) NumberBox(formatFixed(values[i], 1) + "º", colour(i), Modifier.width(177.px).height(70.px), fontSize = 13.5f, onSelect = { axis = i }) { openKeypad(i) }
             }
-            Row(Modifier.height(23.px), androidx.compose.foundation.layout.Arrangement.spacedBy(20.px)) {
+            Row(Modifier.height(23.px), Arrangement.spacedBy(20.px)) {
                 for (label in labels) Caption(label, Modifier.width(177.px).fillMaxHeight())
             }
         }

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -82,12 +83,30 @@ internal val LocalEditorScope = staticCompositionLocalOf<CoroutineScope> { error
 @Composable
 fun EditorScreen(state: EditorState, onExit: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val counting = !state.lookOnly && !state.exportOpen &&
+        lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+        (!app.absentmotion.platform.PlatformFeatures.desktop || windowFocused)
+    LaunchedEffect(state, counting) {
+        if (!counting) {
+            state.flushEditTime()
+            return@LaunchedEffect
+        }
+        var ticks = 0
+        while (true) {
+            kotlinx.coroutines.delay(1_000L)
+            state.tickEditSecond()
+            ticks++
+            if (ticks % 15 == 0) state.flushEditTime()
+        }
+    }
     LaunchedEffect(state) {
         androidx.compose.runtime.snapshotFlow { state.project }.collectLatest { project ->
             app.absentmotion.media.VideoProxies.inUse(state, withContext(kotlinx.coroutines.Dispatchers.Default) { project.videoUris() })
         }
     }
-    DisposableEffect(state) { onDispose { app.absentmotion.editor.FlowPrepares.cancel(state.engine); app.absentmotion.media.VideoProxies.inUse(state, emptySet()); app.absentmotion.editor.MultiSelect.clear(); app.absentmotion.ui.editor.DeskDrop.clear() } }
+    DisposableEffect(state) { onDispose { state.flushEditTime(); app.absentmotion.editor.FlowPrepares.cancel(state.engine); app.absentmotion.media.VideoProxies.inUse(state, emptySet()); app.absentmotion.editor.MultiSelect.clear(); app.absentmotion.ui.editor.DeskDrop.clear() } }
     CompositionLocalProvider(LocalEditorScope provides scope, LocalDeskEditor provides deskLayout) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             awaitPointerEventScope {
@@ -128,10 +147,13 @@ private fun EditorBody(state: EditorState, onExit: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, state) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                state.flushEditTime()
+            } else if (event == Lifecycle.Event.ON_STOP) {
                 state.playing = false
                 state.engine.audio?.stop()
                 state.endGesture()
+                state.flushEditTime()
             }
         }
         lifecycle.addObserver(observer)

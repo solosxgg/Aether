@@ -191,7 +191,7 @@ class DeskAppState {
 
     suspend fun startup() {
         try {
-            RecoveryHandler.install(recovery) { editor?.let { it.projectId to it.project } }
+            RecoveryHandler.install(recovery) { editor?.let { it.projectId to it.sceneForSave(it.project) } }
             runCatching { CrashLogs.install(context) }
             CrashLogs.project = { editor?.project }
             CrashLogs.display = runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.joinToString(" + ") { "${it.displayMode.width}x${it.displayMode.height}" } }.getOrDefault("")
@@ -323,6 +323,7 @@ class DeskAppState {
         PreviewCache.remove()
         state.commitTyping()
         state.endGesture()
+        state.flushEditTime()
         state.leaveGroups()
         val scene = state.scene
         val saved = withContext(Dispatchers.IO) { runCatching { state.saver.flush().get(30, java.util.concurrent.TimeUnit.SECONDS) }.exceptionOrNull() !is java.util.concurrent.TimeoutException }

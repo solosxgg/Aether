@@ -6,6 +6,9 @@ import app.absentmotion.ui.adaptive.deskLayout
 import app.absentmotion.ui.tutorial.tutorialTarget
 import app.absentmotion.ui.tutorial.tutorialGuard
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.widthIn
@@ -15,12 +18,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,7 +78,10 @@ import app.absentmotion.ui.theme.Presence
 import app.absentmotion.ui.theme.animatedBackground
 import app.absentmotion.ui.theme.enterFade
 import app.absentmotion.ui.theme.withUiFont
+import app.absentmotion.ui.AppDialog
 import app.absentmotion.ui.HoldName
+import app.absentmotion.ui.home.DialogPill
+import java.util.Locale
 
 private val Underline get() = Am.Deepest
 
@@ -180,6 +191,7 @@ fun EditorTopBar(state: EditorState, onExit: () -> Unit, modifier: Modifier = Mo
             }
         }
         if (layer == null) {
+            EditTimeChip(state, Modifier.padding(horizontal = 4.dp).enterFade())
             ToolBadges()
             TopButton(ChromeIcons.Gear, stringResource(R.string.topbar_project_settings), color, cell.enterFade().tutorialTarget("gear")) { act { settingsOpen = true } }
             val exportLabel = stringResource(R.string.topbar_export_share)
@@ -282,6 +294,99 @@ private fun NameField(state: EditorState, value: String, modifier: Modifier, cle
             cursorBrush = SolidColor(Am.Accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.fillMaxWidth().alpha(if (focused) 1f else 0f)) { inner() }
+                    if (!focused) Text(
+                        text,
+                        Modifier.fillMaxWidth(),
+                        color = Am.OnDark,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content, textAlign = if (end) androidx.compose.ui.text.style.TextAlign.End else androidx.compose.ui.text.style.TextAlign.Unspecified).withUiFont(),
+                    )
+                }
+            },
+        )
+    }
+}
+
+internal fun formatEditDuration(seconds: Long): String {
+    val total = seconds.coerceAtLeast(0L)
+    val h = total / 3600L
+    val m = (total % 3600L) / 60L
+    val s = total % 60L
+    return if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    else String.format(Locale.US, "%02d:%02d", m, s)
+}
+
+@Composable
+internal fun EditTimeChip(state: EditorState, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.a11y_edit_time)
+    val text = formatEditDuration(state.editTimeSeconds)
+    val shape = RoundedCornerShape(13.dp)
+    val tabular = TextStyle(fontFeatureSettings = "tnum", fontFamily = LocalTextStyle.current.fontFamily)
+    Row(
+        modifier
+            .height(26.dp)
+            .clip(shape)
+            .background(Am.Field)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+            .clickable { confirmReset = false; open = true }
+            .semantics(mergeDescendants = true) { contentDescription = "$label, $text" }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(ChromeIcons.Clock, null, Modifier.size(13.dp), tint = Am.OnDarkDim)
+        Text(text, color = Am.OnDark, fontSize = 11.sp, fontWeight = FontWeight.Medium, style = tabular, maxLines = 1, softWrap = false)
+    }
+    if (open) {
+        AppDialog(
+            onDismissRequest = { open = false; confirmReset = false },
+            title = { Text(stringResource(R.string.edit_time_title)) },
+            text = {
+                if (confirmReset) {
+                    Text(stringResource(R.string.edit_time_reset_confirm), color = Am.OnDark)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.edit_time_total), color = Am.OnDarkDim, fontSize = 14.sp)
+                            Text(formatEditDuration(state.editTimeSeconds), color = Am.OnDark, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = tabular)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.edit_time_session), color = Am.OnDarkDim, fontSize = 14.sp)
+                            Text(formatEditDuration(state.sessionEditSeconds), color = Am.Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = tabular)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (confirmReset) {
+                    DialogPill(stringResource(R.string.edit_time_reset)) {
+                        state.resetEditTime()
+                        confirmReset = false
+                        open = false
+                    }
+                } else {
+                    DialogPill(stringResource(R.string.action_close)) { open = false }
+                }
+            },
+            dismissButton = {
+                if (confirmReset) {
+                    DialogPill(stringResource(R.string.cancel), primary = false, editor = true) { confirmReset = false }
+                } else {
+                    DialogPill(stringResource(R.string.edit_time_reset), primary = false, enabled = state.editTimeSeconds > 0L, editor = true) {
+                        confirmReset = true
+                    }
+                }
+            },
+            containerColor = Am.Field,
+            titleContentColor = Am.OnDark,
+            textContentColor = Am.OnDark,
         )
     }
 }

@@ -32,7 +32,7 @@ private fun sameVisual(a: XmlNode?, b: XmlNode?): Boolean = a === b || a != null
 private fun Scene.visualLayers(): List<Layer> = layers.filter { it.kind != "audio" }
 
 private fun Scene.visualHeader(): XmlNode = node.copy(
-    attrs = node.attrs - setOf("title", "modifiedTime", "totalTime", "createdTime"),
+    attrs = node.attrs - setOf("title", "modifiedTime", "totalTime", "createdTime", "editTimeSeconds"),
     children = node.children.filter { it.name !in Scene.LAYER_TAGS && it.name != "bookmark" },
 )
 

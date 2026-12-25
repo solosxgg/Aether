@@ -297,28 +297,41 @@ internal fun rulerTip(context: android.content.Context) {
 
 private var handedDown: PointerId? = null
 
-internal fun Modifier.holdAndDoubleTap(timing: LongArray, slop: Dp? = null, onDoubleTap: (() -> Unit)?): Modifier = pointerInput(onDoubleTap != null) {
-    var lastTap = Offset.Zero
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-        timing[0] = down.uptimeMillis
-        val near = slop == null || (down.position - lastTap).getDistance() <= slop.toPx()
-        if (onDoubleTap != null && near && down.uptimeMillis - timing[1] < viewConfiguration.doubleTapTimeoutMillis) {
-            timing[1] = 0L
-            down.consume()
-            handedDown = down.id
-            awaitPointerEvent(PointerEventPass.Final)
-            if (handedDown == down.id) onDoubleTap()
-            handedDown = null
-            return@awaitEachGesture
-        }
-        var moved = false
-        while (true) {
-            val change = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
-            if (!change.pressed) {
-                if (!moved && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) { timing[1] = change.uptimeMillis; lastTap = down.position }
-                break
+internal fun Modifier.holdAndDoubleTap(timing: LongArray, slop: Dp? = null, onDoubleTap: (() -> Unit)?): Modifier = androidx.compose.ui.composed {
+    val latestDoubleTap by rememberUpdatedState(onDoubleTap)
+    pointerInput(onDoubleTap != null) {
+        var lastTap = Offset.Zero
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            timing[0] = down.uptimeMillis
+            val near = slop == null || (down.position - lastTap).getDistance() <= slop.toPx()
+            if (latestDoubleTap != null && near && down.uptimeMillis - timing[1] < viewConfiguration.doubleTapTimeoutMillis) {
+                timing[1] = 0L
+                down.consume()
+                handedDown = down.id
+                awaitPointerEvent(PointerEventPass.Final)
+                val mine = handedDown == down.id
+                handedDown = null
+                if (mine) {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        change.consume()
+                        if (!change.pressed) break
+                    }
+                    latestDoubleTap?.invoke()
+                }
+                return@awaitEachGesture
+            }
+            var moved = false
+            val tapSlop = viewConfiguration.touchSlop * 2f
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if ((change.position - down.position).getDistance() > tapSlop) moved = true
+                if (!change.pressed) {
+                    if (!moved && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) { timing[1] = change.uptimeMillis; lastTap = down.position }
+                    break
+                }
             }
         }
     }

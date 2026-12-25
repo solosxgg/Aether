@@ -899,7 +899,7 @@ class DeskParityRoundTest {
             settle(600)
             onNodeWithText(text(R.string.transform_advanced_controls)).assertExists()
             val pivot = onAllNodesWithText(text(R.string.a11y_tab_pivot))
-            assertEquals(2, pivot.fetchSemanticsNodes().size)
+            assertEquals(3, pivot.fetchSemanticsNodes().size)
             shot("pivot-3-menu")
             pivot.filter(hasClickAction() and isSelectable().not()).onFirst().performClick()
             settle(600)
