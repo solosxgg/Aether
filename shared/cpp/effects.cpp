@@ -2835,9 +2835,14 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                     }
                 }
                 if (layer.text) {
-                    const SkVector animPad = TextAnimatorPad(layer, layer.localTime(timeMs));
+                    const float lt = layer.localTime(timeMs);
+                    const SkVector animPad = TextAnimatorPad(layer, lt);
                     if (std::isfinite(animPad.fX) && std::isfinite(animPad.fY) && (animPad.fX > 0.0f || animPad.fY > 0.0f)) {
                         workRect.outset(animPad.fX, animPad.fY);
+                    }
+                    const SkVector presetsPad = TextPresetsPad(layer, lt);
+                    if (std::isfinite(presetsPad.fX) && std::isfinite(presetsPad.fY) && (presetsPad.fX > 0.0f || presetsPad.fY > 0.0f)) {
+                        workRect.outset(presetsPad.fX, presetsPad.fY);
                     }
                 }
                 SkRect clipBounds;
@@ -3178,7 +3183,8 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                                 le.id == "com.alightcreative.effects.textspacing" ||
                                                 le.id == "absent.ransomnote" ||
                                                 le.id == "absent.drawingprogress" ||
-                                                le.id == "absent.textexplosion") {
+                                                le.id == "absent.textexplosion" ||
+                                                le.id == "absent.textpresets") {
                                                 dynamicOutline = true;
                                                 break;
                                             }

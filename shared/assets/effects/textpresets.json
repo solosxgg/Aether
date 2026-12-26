@@ -1,0 +1,210 @@
+{
+ "id": "textpresets",
+ "name": "Text Presets",
+ "category": "text",
+ "since": "5.5.4",
+ "native": true,
+ "description": "1-click trending lyric, blur-focus, wave-path & reel text animations",
+ "aliases": [
+  "blur focus",
+  "lyrics",
+  "captions",
+  "karaoke",
+  "wave text",
+  "typewriter",
+  "insta",
+  "reel",
+  "glow"
+ ],
+ "params": [
+  {
+   "id": "preset",
+   "label": "Preset",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Blur Focus",
+    "Blur Rise",
+    "Masked Rise",
+    "Soft Subtitle Blur",
+    "Depth Focus Pull",
+    "Cinematic Tracking",
+    "Wave Path Reveal",
+    "Arc Curve Reveal",
+    "Float Wave",
+    "Glow Flash Pop",
+    "Whip Motion Blur",
+    "3D Flip Rise",
+    "Drop Bounce",
+    "Neon Flicker",
+    "Karaoke Highlight",
+    "Typewriter"
+   ]
+  },
+  {
+   "id": "phase",
+   "label": "Phase",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "In",
+    "Out",
+    "In + Out",
+    "Loop"
+   ]
+  },
+  {
+   "id": "splitBy",
+   "label": "Split By",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Word",
+    "Character",
+    "Line",
+    "Whole"
+   ]
+  },
+  {
+   "id": "order",
+   "label": "Order",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Forward",
+    "Reverse",
+    "Center",
+    "Random"
+   ]
+  },
+  {
+   "id": "inDuration",
+   "label": "In Duration",
+   "type": "float",
+   "default": 0.65,
+   "min": 0.05,
+   "max": 5.0,
+   "step": 0.01,
+   "unit": "s",
+   "slider": true,
+   "when": {
+    "phase": [
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "id": "outDuration",
+   "label": "Out Duration",
+   "type": "float",
+   "default": 0.5,
+   "min": 0.05,
+   "max": 5.0,
+   "step": 0.01,
+   "unit": "s",
+   "slider": true,
+   "when": {
+    "phase": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "id": "stagger",
+   "label": "Stagger",
+   "type": "float",
+   "default": 0.55,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "intensity",
+   "label": "Intensity",
+   "type": "float",
+   "default": 1.0,
+   "min": 0.0,
+   "max": 2.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "blurAmount",
+   "label": "Blur",
+   "type": "float",
+   "default": 12.0,
+   "min": 0.0,
+   "max": 30.0,
+   "step": 0.1,
+   "pixels": true,
+   "slider": true
+  },
+  {
+   "id": "glowAmount",
+   "label": "Glow",
+   "type": "float",
+   "default": 0.4,
+   "min": 0.0,
+   "max": 2.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "glowColor",
+   "label": "Glow Color",
+   "type": "color",
+   "default": "#FFFFFFFF"
+  },
+  {
+   "id": "accentMode",
+   "label": "Accent Word",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Off",
+    "Last Word",
+    "First Word",
+    "Alternating",
+    "Word #"
+   ]
+  },
+  {
+   "id": "accentColor",
+   "label": "Accent Color",
+   "type": "color",
+   "default": "#FFFFD95A"
+  },
+  {
+   "id": "accentWordIndex",
+   "label": "Word #",
+   "type": "float",
+   "default": 2,
+   "min": 1,
+   "max": 20,
+   "step": 1,
+   "slider": true,
+   "when": {
+    "accentMode": [
+     4
+    ]
+   }
+  },
+  {
+   "id": "speed",
+   "label": "Speed",
+   "type": "float",
+   "default": 1.0,
+   "min": 0.2,
+   "max": 4.0,
+   "step": 0.05,
+   "unit": "x",
+   "slider": true
+  }
+ ]
+}

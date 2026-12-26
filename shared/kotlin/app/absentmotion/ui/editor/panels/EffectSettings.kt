@@ -128,6 +128,10 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
     }
     val mix = definition.key in PieceEffects && (definition.key != "particles" || instance.effectProperty("depth")?.valueAt(layer.t) == "true")
     if (mix && !deskLayout) MixPiecesRow(state, layer, enabled)
+    if (definition.key == "textpresets") {
+        TextPresetsSettingsColumn(state, layer, instance, definition, enabled, active, select)
+        return
+    }
     val entries = settingEntries(definition, instance, layer)
     val cut = rowCut(scroll, "${layer.id}:$index:${definition.id}", entries.filterIsInstance<SettingEntry.Param>().count { it.param.tall })
     CompositionLocalProvider(LocalRowCut provides cut) {
@@ -176,6 +180,10 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.effectSettingsItems(
     val mix = definition.key in PieceEffects && (definition.key != "particles" || instance.effectProperty("depth")?.valueAt(layer.t) == "true")
     if (mix && !deskLayout) {
         item(key = "mix") { MixPiecesRow(state, layer, enabled) }
+    }
+    if (definition.key == "textpresets") {
+        textPresetsSettingsItems(state, layer, instance, definition, enabled, active, select)
+        return
     }
     settingEntries(definition, instance, layer).forEach { entry ->
         when (entry) {
@@ -227,10 +235,10 @@ private fun settingEntries(definition: EffectDefinition, instance: XmlNode, laye
     return out
 }
 
-private fun effectParamRaw(instance: XmlNode, layer: Layer, param: EffectParam): String =
+internal fun effectParamRaw(instance: XmlNode, layer: Layer, param: EffectParam): String =
     instance.effectProperty(param.id)?.valueAt(layer.t) ?: param.missingDefault
 
-private fun applyEffectParam(state: EditorState, layer: Layer, index: Int, instance: XmlNode, select: (EffectParam?) -> Unit, param: EffectParam, text: String, gesture: Boolean) {
+internal fun applyEffectParam(state: EditorState, layer: Layer, index: Int, instance: XmlNode, select: (EffectParam?) -> Unit, param: EffectParam, text: String, gesture: Boolean) {
     if (state.selectedId != layer.id || state.effectIndex != index || state.selected?.effects?.getOrNull(index)?.get("id") != instance["id"]) return
     select(param)
     state.editSelected(if (gesture) "effect-$index-${param.id}" else null) { current ->
@@ -239,7 +247,7 @@ private fun applyEffectParam(state: EditorState, layer: Layer, index: Int, insta
 }
 
 @Composable
-private fun EffectRow(state: EditorState, layer: Layer, instance: XmlNode, definition: EffectDefinition, param: EffectParam, raw: String, enabled: Boolean,
+internal fun EffectRow(state: EditorState, layer: Layer, instance: XmlNode, definition: EffectDefinition, param: EffectParam, raw: String, enabled: Boolean,
                       active: EffectParam?, select: (EffectParam?) -> Unit, set: (EffectParam, String, Boolean) -> Unit) {
     val keyed = instance.effectProperty(param.id)?.isKeyframed == true
     val rail = LocalRail.current
