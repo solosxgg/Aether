@@ -190,10 +190,16 @@ private fun applyFloatProp3D(
     id: String,
     value: Float,
     t: Float,
-    snap: Boolean,
+    snap: ClosedFloatingPointRange<Float>,
 ): XmlNode {
     val p = definition.params.firstOrNull { it.id == id } ?: return node
-    return node.withEffectProperty(p.id, p.type, formatFloats(floatArrayOf(value)), t, snap)
+    return node.withEffectProperty(
+        name = p.id,
+        type = p.type,
+        value = formatFloats(floatArrayOf(value)),
+        t = t,
+        snap = snap,
+    )
 }
 
 private fun applyTextProp3D(
@@ -202,10 +208,16 @@ private fun applyTextProp3D(
     id: String,
     value: String,
     t: Float,
-    snap: Boolean,
+    snap: ClosedFloatingPointRange<Float>,
 ): XmlNode {
     val p = definition.params.firstOrNull { it.id == id } ?: return node
-    return node.withEffectProperty(p.id, p.type, value, t, snap)
+    return node.withEffectProperty(
+        name = p.id,
+        type = p.type,
+        value = value,
+        t = t,
+        snap = snap,
+    )
 }
 
 private fun selectText3DMaterial(
@@ -249,7 +261,13 @@ private fun resetSingleLetterOffsets(
     state.editSelected { current ->
         current.withEffect(index) { node ->
             params.fold(node) { acc, param ->
-                acc.withEffectProperty(param.id, param.type, formatFloats(floatArrayOf(0f)), current.t, current.snap)
+                acc.withEffectProperty(
+                    name = param.id,
+                    type = param.type,
+                    value = formatFloats(floatArrayOf(0f)),
+                    t = current.t,
+                    snap = current.snap,
+                )
             }
         }
     }
@@ -417,7 +435,16 @@ private fun Text3DChoiceStrip(
                         .background(if (selected) PanelDark else Am.FieldHi.copy(alpha = 0.35f))
                         .then(if (selected) Modifier.border(1.dp, Am.Accent, ChipShape3D) else Modifier)
                         .clickable(enabled = enabled) {
-                            applyEffectParam(state, layer, index, instance, select, param, formatFloats(floatArrayOf(idx.toFloat())), false)
+                            applyEffectParam(
+                                state = state,
+                                layer = layer,
+                                index = index,
+                                instance = instance,
+                                select = select,
+                                param = param,
+                                text = formatFloats(floatArrayOf(idx.toFloat())),
+                                gesture = false,
+                            )
                         }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,
@@ -451,7 +478,16 @@ private fun SingleLetterSelectorRow(
 
     fun setTarget(next: Int) {
         val clamped = next.coerceIn(0, 20)
-        applyEffectParam(state, layer, index, instance, select, targetParam, formatFloats(floatArrayOf(clamped.toFloat())), false)
+        applyEffectParam(
+            state = state,
+            layer = layer,
+            index = index,
+            instance = instance,
+            select = select,
+            param = targetParam,
+            text = formatFloats(floatArrayOf(clamped.toFloat())),
+            gesture = false,
+        )
     }
 
     Row(
@@ -559,8 +595,27 @@ private fun Text3DParamRow(
     select: (EffectParam?) -> Unit,
 ) {
     val index = state.effectIndex
-    EffectRow(state, layer, instance, definition, param, effectParamRaw(instance, layer, param), enabled, active, select) { p, text, gesture ->
-        applyEffectParam(state, layer, index, instance, select, p, text, gesture)
+    EffectRow(
+        state = state,
+        layer = layer,
+        instance = instance,
+        definition = definition,
+        param = param,
+        raw = effectParamRaw(instance = instance, layer = layer, param = param),
+        enabled = enabled,
+        active = active,
+        select = select,
+    ) { p, text, gesture ->
+        applyEffectParam(
+            state = state,
+            layer = layer,
+            index = index,
+            instance = instance,
+            select = select,
+            param = p,
+            text = text,
+            gesture = gesture,
+        )
     }
 }
 
