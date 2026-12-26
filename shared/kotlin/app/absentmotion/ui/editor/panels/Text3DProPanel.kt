@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import app.absentmotion.editor.EditorState
 import app.absentmotion.effects.EffectDefinition
 import app.absentmotion.effects.EffectParam
+import app.absentmotion.globalState
 import app.absentmotion.model.Layer
 import app.absentmotion.model.XmlNode
 import app.absentmotion.model.effects
@@ -47,36 +50,82 @@ import app.absentmotion.ui.editor.LocalRail
 import app.absentmotion.ui.theme.Am
 import kotlin.math.roundToInt
 
-private data class Text3DMaterialMeta(val index: Int, val label: String, val swatchArgb: Int)
+private data class Text3DMaterialMeta(
+    val index: Int,
+    val label: String,
+    val swatchArgb: Int,
+    val bevel2Argb: Int,
+    val bevel3Argb: Int,
+    val bevel2On: Boolean,
+    val bevel3On: Boolean,
+    val hollow: Boolean,
+    val texture: Int,
+    val profile: Int,
+    val bevel2Glow: Float,
+    val glowBloom: Float,
+)
 
 private val Text3DMaterials = listOf(
-    Text3DMaterialMeta(0, "Gold Neon", 0xFFFFD24A.toInt()),
-    Text3DMaterialMeta(1, "Emerald Neon", 0xFF19F068.toInt()),
-    Text3DMaterialMeta(2, "Cyber Cyan", 0xFF1CE8FF.toInt()),
-    Text3DMaterialMeta(3, "Ruby Neon", 0xFFFF2B4A.toInt()),
-    Text3DMaterialMeta(4, "Chrome Silver", 0xFFD4DEE8.toInt()),
-    Text3DMaterialMeta(5, "Royal Gold Metal", 0xFFE8B432.toInt()),
-    Text3DMaterialMeta(6, "Purple Vapor", 0xFFD13BFF.toInt()),
-    Text3DMaterialMeta(7, "Matte Cinema", 0xFFD2D8E2.toInt()),
+    Text3DMaterialMeta(0, "Gold Neon", 0xFFFFD24A.toInt(), 0xFFFFEA8A.toInt(), 0xFFFFFFFF.toInt(), true, true, false, 0, 1, 0.75f, 0.85f),
+    Text3DMaterialMeta(1, "Emerald Neon", 0xFF19F068.toInt(), 0xFFA6FF5E.toInt(), 0xFFE0FFF0.toInt(), true, true, false, 0, 1, 0.80f, 0.90f),
+    Text3DMaterialMeta(2, "Cyber Cyan", 0xFF1CE8FF.toInt(), 0xFFE0FFFF.toInt(), 0xFFFFFFFF.toInt(), true, true, false, 0, 1, 0.85f, 0.95f),
+    Text3DMaterialMeta(3, "Ruby Neon", 0xFFFF2B4A.toInt(), 0xFFFF7A90.toInt(), 0xFFFFE4E8.toInt(), true, true, false, 0, 1, 0.80f, 0.90f),
+    Text3DMaterialMeta(4, "Chrome Silver", 0xFFD4DEE8.toInt(), 0xFF8C9BA8.toInt(), 0xFFFFFFFF.toInt(), true, true, false, 0, 0, 0.15f, 0.25f),
+    Text3DMaterialMeta(5, "Royal Gold Metal", 0xFFE8B432.toInt(), 0xFFB37D14.toInt(), 0xFFFFF6D6.toInt(), true, true, false, 1, 0, 0.20f, 0.35f),
+    Text3DMaterialMeta(6, "Carbon + Neon", 0xFF242832.toInt(), 0xFF00F0FF.toInt(), 0xFFDCE8F2.toInt(), true, true, false, 2, 0, 1.10f, 0.85f),
+    Text3DMaterialMeta(7, "Hollow Neon Frame", 0xFF20F2FF.toInt(), 0xFFFF2FE0.toInt(), 0xFFFFFFFF.toInt(), true, true, true, 0, 1, 1.00f, 1.15f),
+    Text3DMaterialMeta(8, "Stepped Cinema", 0xFFD2D8E2.toInt(), 0xFF4C5668.toInt(), 0xFFFFFFFF.toInt(), true, true, false, 1, 2, 0.15f, 0.20f),
+    Text3DMaterialMeta(9, "Purple Vapor", 0xFFD13BFF.toInt(), 0xFFFF7CF5.toInt(), 0xFFFCE6FF.toInt(), true, true, false, 0, 1, 0.85f, 0.95f),
 )
+
+private val Text3DTabNames = listOf("Presets", "Geometry", "Multi-Bevel", "Material", "Animate")
 
 private val ChipShape3D = RoundedCornerShape(14.dp)
 private val PillShape3D = RoundedCornerShape(6.dp)
 
 private val ColorParamIds3D = listOf("autoColor", "mainColor")
-private val GeometryParamIds3D = listOf("depth", "perspective", "rotateX", "rotateY", "rotateZ")
-private val SurfaceParamIds3D = listOf("bevelGloss", "sideShading", "lightAngle", "glowBloom")
-private val MotionParamIds3D = listOf("motionScope", "letterStagger", "motionSpeed", "letterSpread")
+private val GeometryDepthIds3D = listOf("depth", "perspective")
+private val GeometryBevelIds3D = listOf("bevelSize", "bevelDepth", "bevelCurve", "expandEdges", "hollowOutline", "outlineWidth", "spikeBuster")
+private val Bevel2ParamIds3D = listOf("bevel2Enabled", "bevel2ZOffset", "bevel2Expand", "bevel2Color", "bevel2Glow")
+private val Bevel3ParamIds3D = listOf("bevel3Enabled", "bevel3Expand", "bevel3Color")
+private val MaterialSurfaceIds3D = listOf("uvScale", "uvOffset", "bevelGloss", "sideShading")
+private val MaterialEnvIds3D = listOf("envRotation", "envSweepSpeed", "envIntensity", "glowBloom")
+private val OrientationIds3D = listOf("rotateX", "rotateY", "rotateZ")
+private val MotionParamIds3D = listOf("motionScope", "letterStagger", "motionSpeed", "multiObjectScatter", "letterSpread")
 private val SingleLetterParamIds3D = listOf("letterMoveX", "letterMoveY", "letterMoveZ", "letterTilt")
+private val MorphParamIds3D = listOf("morphAuto", "morphProgress")
+
+private object Text3DProTabs {
+    private val selected = globalState { mutableStateMapOf<String, Int>() }
+
+    fun tabFor(layerId: Long, index: Int): Int =
+        (selected["$layerId:$index"] ?: 0).coerceIn(0, 4)
+
+    fun select(layerId: Long, index: Int, tab: Int) {
+        if (selected.size > 128) selected.clear()
+        selected["$layerId:$index"] = tab.coerceIn(0, 4)
+    }
+}
 
 private data class Text3DProGroups(
     val colorParams: List<EffectParam>,
-    val geometryParams: List<EffectParam>,
-    val surfaceParams: List<EffectParam>,
-    val motionParams: List<EffectParam>,
-    val singleLetterParams: List<EffectParam>,
-    val targetLetterParam: EffectParam?,
+    val geometryDepthParams: List<EffectParam>,
+    val bevelProfileParam: EffectParam?,
+    val geometryBevelParams: List<EffectParam>,
+    val bevel2Params: List<EffectParam>,
+    val bevel3Params: List<EffectParam>,
+    val surfaceTextureParam: EffectParam?,
+    val materialSurfaceParams: List<EffectParam>,
+    val materialEnvParams: List<EffectParam>,
+    val orientationParams: List<EffectParam>,
     val motionParam: EffectParam?,
+    val motionParams: List<EffectParam>,
+    val targetLetterParam: EffectParam?,
+    val singleLetterParams: List<EffectParam>,
+    val deformModeParam: EffectParam?,
+    val deformAmountParam: EffectParam?,
+    val morphModeParam: EffectParam?,
+    val morphParams: List<EffectParam>,
 )
 
 private fun paramInt3D(definition: EffectDefinition, instance: XmlNode, layer: Layer, id: String, fallback: Int): Int {
@@ -91,11 +140,17 @@ private fun paramBool3D(definition: EffectDefinition, instance: XmlNode, layer: 
 
 private fun buildText3DProGroups(definition: EffectDefinition, instance: XmlNode, layer: Layer): Text3DProGroups {
     val byId = definition.params.associateBy { it.id }
+    val hollowOn = paramBool3D(definition, instance, layer, "hollowOutline", false)
+    val bevel2On = paramBool3D(definition, instance, layer, "bevel2Enabled", true)
+    val bevel3On = paramBool3D(definition, instance, layer, "bevel3Enabled", true)
     val motionVal = paramInt3D(definition, instance, layer, "motion", 0).coerceIn(0, 6)
     val scopeVal = paramInt3D(definition, instance, layer, "motionScope", 0).coerceIn(0, 1)
     val targetVal = paramInt3D(definition, instance, layer, "targetLetter", 0).coerceIn(0, 20)
+    val deformVal = paramInt3D(definition, instance, layer, "deformMode", 0).coerceIn(0, 4)
+    val morphVal = paramInt3D(definition, instance, layer, "morphMode", 0).coerceIn(0, 3)
 
     fun showMotionParam(id: String): Boolean = when (id) {
+        "motionScope" -> motionVal != 0
         "letterStagger" -> motionVal != 0 && scopeVal == 0
         "motionSpeed" -> motionVal != 0
         else -> true
@@ -103,13 +158,54 @@ private fun buildText3DProGroups(definition: EffectDefinition, instance: XmlNode
 
     return Text3DProGroups(
         colorParams = ColorParamIds3D.mapNotNull { byId[it] },
-        geometryParams = GeometryParamIds3D.mapNotNull { byId[it] },
-        surfaceParams = SurfaceParamIds3D.mapNotNull { byId[it] },
-        motionParams = MotionParamIds3D.mapNotNull { id -> byId[id]?.takeIf { showMotionParam(id) } },
-        singleLetterParams = if (targetVal > 0) SingleLetterParamIds3D.mapNotNull { byId[it] } else emptyList(),
-        targetLetterParam = byId["targetLetter"],
+        geometryDepthParams = GeometryDepthIds3D.mapNotNull { byId[it] },
+        bevelProfileParam = byId["bevelProfile"],
+        geometryBevelParams = GeometryBevelIds3D.mapNotNull { id ->
+            byId[id]?.takeIf { id != "outlineWidth" || hollowOn }
+        },
+        bevel2Params = Bevel2ParamIds3D.mapNotNull { id ->
+            byId[id]?.takeIf { id == "bevel2Enabled" || bevel2On }
+        },
+        bevel3Params = Bevel3ParamIds3D.mapNotNull { id ->
+            byId[id]?.takeIf { id == "bevel3Enabled" || bevel3On }
+        },
+        surfaceTextureParam = byId["surfaceTexture"],
+        materialSurfaceParams = MaterialSurfaceIds3D.mapNotNull { byId[it] },
+        materialEnvParams = MaterialEnvIds3D.mapNotNull { byId[it] },
+        orientationParams = OrientationIds3D.mapNotNull { byId[it] },
         motionParam = byId["motion"],
+        motionParams = MotionParamIds3D.mapNotNull { id -> byId[id]?.takeIf { showMotionParam(id) } },
+        targetLetterParam = byId["targetLetter"],
+        singleLetterParams = if (targetVal > 0) SingleLetterParamIds3D.mapNotNull { byId[it] } else emptyList(),
+        deformModeParam = byId["deformMode"],
+        deformAmountParam = if (deformVal != 0) byId["deformAmount"] else null,
+        morphModeParam = byId["morphMode"],
+        morphParams = if (morphVal != 0) MorphParamIds3D.mapNotNull { byId[it] } else emptyList(),
     )
+}
+
+private fun applyFloatProp3D(
+    node: XmlNode,
+    definition: EffectDefinition,
+    id: String,
+    value: Float,
+    t: Float,
+    snap: Boolean,
+): XmlNode {
+    val p = definition.params.firstOrNull { it.id == id } ?: return node
+    return node.withEffectProperty(p.id, p.type, formatFloats(floatArrayOf(value)), t, snap)
+}
+
+private fun applyTextProp3D(
+    node: XmlNode,
+    definition: EffectDefinition,
+    id: String,
+    value: String,
+    t: Float,
+    snap: Boolean,
+): XmlNode {
+    val p = definition.params.firstOrNull { it.id == id } ?: return node
+    return node.withEffectProperty(p.id, p.type, value, t, snap)
 }
 
 private fun selectText3DMaterial(
@@ -121,36 +217,20 @@ private fun selectText3DMaterial(
     item: Text3DMaterialMeta,
 ) {
     if (state.selectedId != layer.id || state.effectIndex != index || state.selected?.effects?.getOrNull(index)?.get("id") != instance["id"]) return
-    val matParam = definition.params.firstOrNull { it.id == "material" } ?: return
-    val autoParam = definition.params.firstOrNull { it.id == "autoColor" }
-    val colorParam = definition.params.firstOrNull { it.id == "mainColor" }
     state.editSelected { current ->
         current.withEffect(index) { node ->
-            var updated = node.withEffectProperty(
-                matParam.id,
-                matParam.type,
-                formatFloats(floatArrayOf(item.index.toFloat())),
-                current.t,
-                current.snap,
-            )
-            if (autoParam != null) {
-                updated = updated.withEffectProperty(
-                    autoParam.id,
-                    autoParam.type,
-                    "false",
-                    current.t,
-                    current.snap,
-                )
-            }
-            if (colorParam != null) {
-                updated = updated.withEffectProperty(
-                    colorParam.id,
-                    colorParam.type,
-                    formatColor(item.swatchArgb),
-                    current.t,
-                    current.snap,
-                )
-            }
+            var updated = applyFloatProp3D(node, definition, "material", item.index.toFloat(), current.t, current.snap)
+            updated = applyTextProp3D(updated, definition, "autoColor", "false", current.t, current.snap)
+            updated = applyTextProp3D(updated, definition, "mainColor", formatColor(item.swatchArgb), current.t, current.snap)
+            updated = applyTextProp3D(updated, definition, "bevel2Enabled", item.bevel2On.toString(), current.t, current.snap)
+            updated = applyTextProp3D(updated, definition, "bevel2Color", formatColor(item.bevel2Argb), current.t, current.snap)
+            updated = applyFloatProp3D(updated, definition, "bevel2Glow", item.bevel2Glow, current.t, current.snap)
+            updated = applyTextProp3D(updated, definition, "bevel3Enabled", item.bevel3On.toString(), current.t, current.snap)
+            updated = applyTextProp3D(updated, definition, "bevel3Color", formatColor(item.bevel3Argb), current.t, current.snap)
+            updated = applyTextProp3D(updated, definition, "hollowOutline", item.hollow.toString(), current.t, current.snap)
+            updated = applyFloatProp3D(updated, definition, "surfaceTexture", item.texture.toFloat(), current.t, current.snap)
+            updated = applyFloatProp3D(updated, definition, "bevelProfile", item.profile.toFloat(), current.t, current.snap)
+            updated = applyFloatProp3D(updated, definition, "glowBloom", item.glowBloom, current.t, current.snap)
             updated
         }
     }
@@ -170,6 +250,46 @@ private fun resetSingleLetterOffsets(
         current.withEffect(index) { node ->
             params.fold(node) { acc, param ->
                 acc.withEffectProperty(param.id, param.type, formatFloats(floatArrayOf(0f)), current.t, current.snap)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Text3DTabBar(
+    layerId: Long,
+    index: Int,
+    activeTab: Int,
+    enabled: Boolean,
+) {
+    val rail = LocalRail.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (rail) 10.dp else 6.dp, vertical = 6.dp)
+            .horizontalScroll(rememberScrollState())
+            .alpha(if (enabled) 1f else 0.35f),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text3DTabNames.forEachIndexed { idx, label ->
+            val selected = activeTab == idx
+            Box(
+                Modifier
+                    .height(if (rail) 33.dp else 29.dp)
+                    .clip(ChipShape3D)
+                    .background(if (selected) PanelDark else Am.FieldHi.copy(alpha = 0.35f))
+                    .then(if (selected) Modifier.border(1.dp, Am.Accent, ChipShape3D) else Modifier)
+                    .clickable(enabled = enabled) { Text3DProTabs.select(layerId, index, idx) }
+                    .padding(horizontal = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    color = if (selected) Am.Accent else Am.OnDark,
+                    fontSize = if (rail) 12.5.sp else 11.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -200,14 +320,14 @@ private fun Text3DMaterialGrid(
 ) {
     val index = state.effectIndex
     val rail = LocalRail.current
-    val currentMaterial = paramInt3D(definition, instance, layer, "material", 0).coerceIn(0, 7)
+    val currentMaterial = paramInt3D(definition, instance, layer, "material", 0).coerceIn(0, 9)
     val autoColorOn = paramBool3D(definition, instance, layer, "autoColor", false)
     val matOptions = remember(definition) { definition.params.firstOrNull { it.id == "material" }?.options.orEmpty() }
 
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = if (rail) 10.dp else 6.dp, vertical = 6.dp)
+            .padding(horizontal = if (rail) 10.dp else 6.dp, vertical = 4.dp)
             .alpha(if (enabled) 1f else 0.35f),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -246,55 +366,70 @@ private fun Text3DMaterialGrid(
                         )
                     }
                 }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun Text3DMotionStrip(
+private fun Text3DChoiceStrip(
     state: EditorState,
     layer: Layer,
     instance: XmlNode,
     definition: EffectDefinition,
-    motionParam: EffectParam,
+    param: EffectParam,
     enabled: Boolean,
     select: (EffectParam?) -> Unit,
 ) {
     val index = state.effectIndex
     val rail = LocalRail.current
-    val currentMotion = paramInt3D(definition, instance, layer, "motion", 0).coerceIn(0, 6)
-    val options = motionParam.options
+    val options = param.options
+    if (options.isEmpty()) return
+    val currentVal = paramInt3D(definition, instance, layer, param.id, 0).coerceIn(options.indices)
 
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = if (rail) 10.dp else 6.dp, vertical = 4.dp)
-            .horizontalScroll(rememberScrollState())
             .alpha(if (enabled) 1f else 0.35f),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        options.forEachIndexed { idx, label ->
-            val selected = currentMotion == idx
-            Box(
-                Modifier
-                    .height(if (rail) 31.dp else 27.dp)
-                    .clip(ChipShape3D)
-                    .background(if (selected) PanelDark else Am.FieldHi.copy(alpha = 0.35f))
-                    .then(if (selected) Modifier.border(1.dp, Am.Accent, ChipShape3D) else Modifier)
-                    .clickable(enabled = enabled) {
-                        applyEffectParam(state, layer, index, instance, select, motionParam, formatFloats(floatArrayOf(idx.toFloat())), false)
-                    }
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    color = if (selected) Am.Accent else Am.OnDark,
-                    fontSize = if (rail) 12.sp else 11.sp,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    maxLines = 1,
-                )
+        Text(
+            param.label,
+            Modifier.padding(horizontal = 2.dp),
+            color = Am.Caption,
+            fontSize = if (rail) 11.5.sp else 10.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            options.forEachIndexed { idx, label ->
+                val selected = currentVal == idx
+                Box(
+                    Modifier
+                        .height(if (rail) 31.dp else 27.dp)
+                        .clip(ChipShape3D)
+                        .background(if (selected) PanelDark else Am.FieldHi.copy(alpha = 0.35f))
+                        .then(if (selected) Modifier.border(1.dp, Am.Accent, ChipShape3D) else Modifier)
+                        .clickable(enabled = enabled) {
+                            applyEffectParam(state, layer, index, instance, select, param, formatFloats(floatArrayOf(idx.toFloat())), false)
+                        }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        color = if (selected) Am.Accent else Am.OnDark,
+                        fontSize = if (rail) 12.sp else 11.sp,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -397,6 +532,22 @@ private fun SingleLetterSelectorRow(
 }
 
 @Composable
+private fun MorphHelperHint(enabled: Boolean) {
+    val rail = LocalRail.current
+    Text(
+        "Separate words with | e.g. LAMBO | LAMBU",
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (rail) 12.dp else 8.dp, vertical = 4.dp)
+            .alpha(if (enabled) 0.78f else 0.30f),
+        color = Am.Caption,
+        fontSize = if (rail) 11.5.sp else 10.5.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
 private fun Text3DParamRow(
     state: EditorState,
     layer: Layer,
@@ -423,34 +574,64 @@ internal fun Text3DProSettingsColumn(
     active: EffectParam?,
     select: (EffectParam?) -> Unit,
 ) {
+    val index = state.effectIndex
+    val activeTab = Text3DProTabs.tabFor(layer.id, index)
     val groups = buildText3DProGroups(definition, instance, layer)
 
+    @Composable
+    fun emitParams(list: List<EffectParam>) {
+        list.forEach { param ->
+            key(param.id) { Text3DParamRow(state, layer, instance, definition, param, enabled, active, select) }
+        }
+    }
+
     CompositionLocalProvider(LocalRowCut provides 0.dp) {
-        Text3DMaterialGrid(state, layer, instance, definition, enabled)
-        groups.colorParams.forEach { param ->
-            key(param.id) { Text3DParamRow(state, layer, instance, definition, param, enabled, active, select) }
-        }
-        Text3DSectionHeader("3D Geometry", enabled)
-        groups.geometryParams.forEach { param ->
-            key(param.id) { Text3DParamRow(state, layer, instance, definition, param, enabled, active, select) }
-        }
-        Text3DSectionHeader("Surface & Glow", enabled)
-        groups.surfaceParams.forEach { param ->
-            key(param.id) { Text3DParamRow(state, layer, instance, definition, param, enabled, active, select) }
-        }
-        Text3DSectionHeader("3D Motion & Per-Letter", enabled)
-        groups.motionParam?.let { motionParam ->
-            Text3DMotionStrip(state, layer, instance, definition, motionParam, enabled, select)
-        }
-        groups.motionParams.forEach { param ->
-            key(param.id) { Text3DParamRow(state, layer, instance, definition, param, enabled, active, select) }
-        }
-        Text3DSectionHeader("Single Letter Move", enabled)
-        groups.targetLetterParam?.let { targetParam ->
-            SingleLetterSelectorRow(state, layer, instance, definition, targetParam, enabled, select)
-        }
-        groups.singleLetterParams.forEach { param ->
-            key(param.id) { Text3DParamRow(state, layer, instance, definition, param, enabled, active, select) }
+        Text3DTabBar(layer.id, index, activeTab, enabled)
+        when (activeTab) {
+            0 -> {
+                Text3DMaterialGrid(state, layer, instance, definition, enabled)
+                emitParams(groups.colorParams)
+            }
+            1 -> {
+                emitParams(groups.geometryDepthParams)
+                groups.bevelProfileParam?.let { p -> Text3DChoiceStrip(state, layer, instance, definition, p, enabled, select) }
+                emitParams(groups.geometryBevelParams)
+            }
+            2 -> {
+                Text3DSectionHeader("Bevel 2 (Inset / Neon Rim)", enabled)
+                emitParams(groups.bevel2Params)
+                Text3DSectionHeader("Bevel 3 (Front Chrome Rim)", enabled)
+                emitParams(groups.bevel3Params)
+            }
+            3 -> {
+                groups.surfaceTextureParam?.let { p -> Text3DChoiceStrip(state, layer, instance, definition, p, enabled, select) }
+                emitParams(groups.materialSurfaceParams)
+                Text3DSectionHeader("Environment Light Sweep", enabled)
+                emitParams(groups.materialEnvParams)
+            }
+            else -> {
+                Text3DSectionHeader("3D Orientation", enabled)
+                emitParams(groups.orientationParams)
+                Text3DSectionHeader("3D Motion & Multi-Object", enabled)
+                groups.motionParam?.let { p -> Text3DChoiceStrip(state, layer, instance, definition, p, enabled, select) }
+                emitParams(groups.motionParams)
+                Text3DSectionHeader("Single Letter Move", enabled)
+                groups.targetLetterParam?.let { targetParam ->
+                    SingleLetterSelectorRow(state, layer, instance, definition, targetParam, enabled, select)
+                }
+                emitParams(groups.singleLetterParams)
+                Text3DSectionHeader("3D Deformers", enabled)
+                groups.deformModeParam?.let { p -> Text3DChoiceStrip(state, layer, instance, definition, p, enabled, select) }
+                groups.deformAmountParam?.let { p ->
+                    key(p.id) { Text3DParamRow(state, layer, instance, definition, p, enabled, active, select) }
+                }
+                Text3DSectionHeader("Word Morph", enabled)
+                groups.morphModeParam?.let { p -> Text3DChoiceStrip(state, layer, instance, definition, p, enabled, select) }
+                emitParams(groups.morphParams)
+                if (groups.morphParams.isNotEmpty()) {
+                    MorphHelperHint(enabled)
+                }
+            }
         }
     }
 }
@@ -464,6 +645,8 @@ internal fun LazyListScope.text3DProSettingsItems(
     active: EffectParam?,
     select: (EffectParam?) -> Unit,
 ) {
+    val index = state.effectIndex
+    val activeTab = Text3DProTabs.tabFor(layer.id, index)
     val groups = buildText3DProGroups(definition, instance, layer)
 
     fun emitParam(param: EffectParam) {
@@ -474,26 +657,63 @@ internal fun LazyListScope.text3DProSettingsItems(
         }
     }
 
-    item(key = "text3dpro:materials") {
-        Text3DMaterialGrid(state, layer, instance, definition, enabled)
-    }
-    groups.colorParams.forEach(::emitParam)
-    item(key = "text3dpro:geometry-header") { Text3DSectionHeader("3D Geometry", enabled) }
-    groups.geometryParams.forEach(::emitParam)
-    item(key = "text3dpro:surface-header") { Text3DSectionHeader("Surface & Glow", enabled) }
-    groups.surfaceParams.forEach(::emitParam)
-    item(key = "text3dpro:motion-header") { Text3DSectionHeader("3D Motion & Per-Letter", enabled) }
-    groups.motionParam?.let { motionParam ->
-        item(key = "text3dpro:motion-strip") {
-            Text3DMotionStrip(state, layer, instance, definition, motionParam, enabled, select)
+    fun emitStrip(param: EffectParam?) {
+        param ?: return
+        item(key = "text3dpro:strip:${param.id}") {
+            Text3DChoiceStrip(state, layer, instance, definition, param, enabled, select)
         }
     }
-    groups.motionParams.forEach(::emitParam)
-    item(key = "text3dpro:single-header") { Text3DSectionHeader("Single Letter Move", enabled) }
-    groups.targetLetterParam?.let { targetParam ->
-        item(key = "text3dpro:single-selector") {
-            SingleLetterSelectorRow(state, layer, instance, definition, targetParam, enabled, select)
+
+    item(key = "text3dpro:tabs") {
+        Text3DTabBar(layer.id, index, activeTab, enabled)
+    }
+
+    when (activeTab) {
+        0 -> {
+            item(key = "text3dpro:materials") {
+                Text3DMaterialGrid(state, layer, instance, definition, enabled)
+            }
+            groups.colorParams.forEach(::emitParam)
+        }
+        1 -> {
+            groups.geometryDepthParams.forEach(::emitParam)
+            emitStrip(groups.bevelProfileParam)
+            groups.geometryBevelParams.forEach(::emitParam)
+        }
+        2 -> {
+            item(key = "text3dpro:bevel2-header") { Text3DSectionHeader("Bevel 2 (Inset / Neon Rim)", enabled) }
+            groups.bevel2Params.forEach(::emitParam)
+            item(key = "text3dpro:bevel3-header") { Text3DSectionHeader("Bevel 3 (Front Chrome Rim)", enabled) }
+            groups.bevel3Params.forEach(::emitParam)
+        }
+        3 -> {
+            emitStrip(groups.surfaceTextureParam)
+            groups.materialSurfaceParams.forEach(::emitParam)
+            item(key = "text3dpro:env-header") { Text3DSectionHeader("Environment Light Sweep", enabled) }
+            groups.materialEnvParams.forEach(::emitParam)
+        }
+        else -> {
+            item(key = "text3dpro:orient-header") { Text3DSectionHeader("3D Orientation", enabled) }
+            groups.orientationParams.forEach(::emitParam)
+            item(key = "text3dpro:motion-header") { Text3DSectionHeader("3D Motion & Multi-Object", enabled) }
+            emitStrip(groups.motionParam)
+            groups.motionParams.forEach(::emitParam)
+            item(key = "text3dpro:single-header") { Text3DSectionHeader("Single Letter Move", enabled) }
+            groups.targetLetterParam?.let { targetParam ->
+                item(key = "text3dpro:single-selector") {
+                    SingleLetterSelectorRow(state, layer, instance, definition, targetParam, enabled, select)
+                }
+            }
+            groups.singleLetterParams.forEach(::emitParam)
+            item(key = "text3dpro:deform-header") { Text3DSectionHeader("3D Deformers", enabled) }
+            emitStrip(groups.deformModeParam)
+            groups.deformAmountParam?.let(::emitParam)
+            item(key = "text3dpro:morph-header") { Text3DSectionHeader("Word Morph", enabled) }
+            emitStrip(groups.morphModeParam)
+            groups.morphParams.forEach(::emitParam)
+            if (groups.morphParams.isNotEmpty()) {
+                item(key = "text3dpro:morph-hint") { MorphHelperHint(enabled) }
+            }
         }
     }
-    groups.singleLetterParams.forEach(::emitParam)
 }

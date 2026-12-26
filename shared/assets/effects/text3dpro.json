@@ -4,7 +4,7 @@
  "category": "text",
  "since": "5.6.3",
  "native": true,
- "description": "Element 3D style extruded text with auto-matched materials, neon glow, per-letter 3D motion & single-letter move",
+ "description": "Element 3D style live 3D title engine with stacked multi-bevels, hollow outlines, spike buster, procedural UV textures, HDRI light sweeps, deformers, and word morphing.",
  "aliases": [
   "3d text",
   "element 3d",
@@ -13,6 +13,11 @@
   "gold neon",
   "chrome",
   "bevel",
+  "multi bevel",
+  "hollow",
+  "carbon",
+  "deformer",
+  "word morph",
   "per letter",
   "neon 3d"
  ],
@@ -29,8 +34,10 @@
     "Ruby Neon",
     "Chrome Silver",
     "Royal Gold Metal",
-    "Purple Vapor",
-    "Matte Cinema"
+    "Carbon + Neon",
+    "Hollow Neon Frame",
+    "Stepped Cinema",
+    "Purple Vapor"
    ]
   },
   {
@@ -68,6 +75,291 @@
    "slider": true
   },
   {
+   "id": "bevelProfile",
+   "label": "Bevel Profile",
+   "type": "choice",
+   "default": 1,
+   "options": [
+    "Chamfer",
+    "Round",
+    "Stepped",
+    "Concave"
+   ]
+  },
+  {
+   "id": "bevelSize",
+   "label": "Bevel Size",
+   "type": "float",
+   "default": 2.5,
+   "min": 0.0,
+   "max": 12.0,
+   "step": 0.1,
+   "pixels": true,
+   "slider": true
+  },
+  {
+   "id": "bevelDepth",
+   "label": "Bevel Depth",
+   "type": "float",
+   "default": 0.35,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "bevelCurve",
+   "label": "Bevel Curve",
+   "type": "float",
+   "default": 0.35,
+   "min": -1.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "expandEdges",
+   "label": "Expand Edges",
+   "type": "float",
+   "default": 0.0,
+   "min": -6.0,
+   "max": 18.0,
+   "step": 0.1,
+   "pixels": true,
+   "slider": true
+  },
+  {
+   "id": "hollowOutline",
+   "label": "Hollow Outlines",
+   "type": "switch",
+   "default": false
+  },
+  {
+   "id": "outlineWidth",
+   "label": "Outline Width",
+   "type": "float",
+   "default": 4.0,
+   "min": 1.0,
+   "max": 20.0,
+   "step": 0.1,
+   "pixels": true,
+   "slider": true,
+   "when": {
+    "hollowOutline": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "spikeBuster",
+   "label": "Spike Buster",
+   "type": "float",
+   "default": 0.65,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "bevel2Enabled",
+   "label": "Bevel 2 Enabled",
+   "type": "switch",
+   "default": true
+  },
+  {
+   "id": "bevel2ZOffset",
+   "label": "Bevel 2 Z Offset",
+   "type": "float",
+   "default": -6.0,
+   "min": -60.0,
+   "max": 30.0,
+   "step": 0.5,
+   "pixels": true,
+   "slider": true,
+   "when": {
+    "bevel2Enabled": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "bevel2Expand",
+   "label": "Bevel 2 Expand",
+   "type": "float",
+   "default": 3.0,
+   "min": -6.0,
+   "max": 18.0,
+   "step": 0.1,
+   "pixels": true,
+   "slider": true,
+   "when": {
+    "bevel2Enabled": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "bevel2Color",
+   "label": "Bevel 2 Color",
+   "type": "color",
+   "default": "#FFFFEA8A",
+   "when": {
+    "bevel2Enabled": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "bevel2Glow",
+   "label": "Bevel 2 Glow",
+   "type": "float",
+   "default": 0.75,
+   "min": 0.0,
+   "max": 2.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true,
+   "when": {
+    "bevel2Enabled": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "bevel3Enabled",
+   "label": "Bevel 3 Enabled",
+   "type": "switch",
+   "default": true
+  },
+  {
+   "id": "bevel3Expand",
+   "label": "Bevel 3 Rim Width",
+   "type": "float",
+   "default": 0.8,
+   "min": -4.0,
+   "max": 8.0,
+   "step": 0.1,
+   "pixels": true,
+   "slider": true,
+   "when": {
+    "bevel3Enabled": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "bevel3Color",
+   "label": "Bevel 3 Color",
+   "type": "color",
+   "default": "#FFFFFFFF",
+   "when": {
+    "bevel3Enabled": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "surfaceTexture",
+   "label": "Surface Texture",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Clean Gloss",
+    "Brushed Metal",
+    "Carbon Fiber",
+    "Grunge Scratches"
+   ]
+  },
+  {
+   "id": "uvScale",
+   "label": "UV Scale",
+   "type": "float",
+   "default": 1.0,
+   "min": 0.25,
+   "max": 4.0,
+   "step": 0.05,
+   "unit": "x",
+   "slider": true
+  },
+  {
+   "id": "uvOffset",
+   "label": "UV Offset",
+   "type": "float",
+   "default": 0.0,
+   "min": -2.0,
+   "max": 2.0,
+   "step": 0.02,
+   "slider": true
+  },
+  {
+   "id": "bevelGloss",
+   "label": "Bevel & Gloss",
+   "type": "float",
+   "default": 0.75,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "sideShading",
+   "label": "Side Shading",
+   "type": "float",
+   "default": 0.70,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "envRotation",
+   "label": "Env Rotation",
+   "type": "angle",
+   "default": 45.0,
+   "min": 0.0,
+   "max": 360.0,
+   "step": 1.0,
+   "slider": true
+  },
+  {
+   "id": "envSweepSpeed",
+   "label": "Auto Sweep Speed",
+   "type": "float",
+   "default": 0.0,
+   "min": -3.0,
+   "max": 3.0,
+   "step": 0.05,
+   "unit": "x",
+   "slider": true
+  },
+  {
+   "id": "envIntensity",
+   "label": "Env Intensity",
+   "type": "float",
+   "default": 0.85,
+   "min": 0.0,
+   "max": 2.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "glowBloom",
+   "label": "Glow Bloom",
+   "type": "float",
+   "default": 0.85,
+   "min": 0.0,
+   "max": 2.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
    "id": "rotateX",
    "label": "Rotate X",
    "type": "angle",
@@ -95,49 +387,6 @@
    "min": -180.0,
    "max": 180.0,
    "step": 0.5,
-   "slider": true
-  },
-  {
-   "id": "bevelGloss",
-   "label": "Bevel & Gloss",
-   "type": "float",
-   "default": 0.75,
-   "min": 0.0,
-   "max": 1.0,
-   "step": 0.01,
-   "percent": true,
-   "slider": true
-  },
-  {
-   "id": "sideShading",
-   "label": "Side Shading",
-   "type": "float",
-   "default": 0.70,
-   "min": 0.0,
-   "max": 1.0,
-   "step": 0.01,
-   "percent": true,
-   "slider": true
-  },
-  {
-   "id": "lightAngle",
-   "label": "Light Angle",
-   "type": "angle",
-   "default": 45.0,
-   "min": 0.0,
-   "max": 360.0,
-   "step": 1.0,
-   "slider": true
-  },
-  {
-   "id": "glowBloom",
-   "label": "Glow Bloom",
-   "type": "float",
-   "default": 0.85,
-   "min": 0.0,
-   "max": 2.0,
-   "step": 0.01,
-   "percent": true,
    "slider": true
   },
   {
@@ -211,6 +460,17 @@
    }
   },
   {
+   "id": "multiObjectScatter",
+   "label": "Multi-Object Scatter",
+   "type": "float",
+   "default": 0.0,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
    "id": "letterSpread",
    "label": "Letter Spread",
    "type": "float",
@@ -273,6 +533,80 @@
    "max": 180.0,
    "step": 0.5,
    "slider": true
+  },
+  {
+   "id": "deformMode",
+   "label": "Deformer",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "None",
+    "Bend",
+    "Twist",
+    "Taper",
+    "Noise"
+   ]
+  },
+  {
+   "id": "deformAmount",
+   "label": "Deform Amount",
+   "type": "float",
+   "default": 0.0,
+   "min": -100.0,
+   "max": 100.0,
+   "step": 0.5,
+   "slider": true,
+   "when": {
+    "deformMode": [
+     1,
+     2,
+     3,
+     4
+    ]
+   }
+  },
+  {
+   "id": "morphMode",
+   "label": "Word Morph",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Off",
+    "Scatter Morph",
+    "3D Flip Morph",
+    "Smooth Dissolve"
+   ]
+  },
+  {
+   "id": "morphAuto",
+   "label": "Auto Morph",
+   "type": "switch",
+   "default": true,
+   "when": {
+    "morphMode": [
+     1,
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "id": "morphProgress",
+   "label": "Morph Progress",
+   "type": "float",
+   "default": 0.0,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true,
+   "when": {
+    "morphMode": [
+     1,
+     2,
+     3
+    ]
+   }
   }
  ]
 }
