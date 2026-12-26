@@ -34,6 +34,7 @@
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkTypeface.h"
 #include "include/core/SkPathBuilder.h"
+#include "include/effects/SkGradient.h"
 #include "include/effects/SkImageFilters.h"
 #include "include/effects/SkRuntimeEffect.h"
 #include "include/pathops/SkPathOps.h"
@@ -649,6 +650,8 @@ SkPath TextPath(const Layer& layer, float t) {
     if (animPad.fX > 1e-3f || animPad.fY > 1e-3f) box.outset(animPad.fX, animPad.fY);
     const SkVector presetsPad = TextPresetsPad(layer, t);
     if (presetsPad.fX > 1e-3f || presetsPad.fY > 1e-3f) box.outset(presetsPad.fX, presetsPad.fY);
+    const SkVector proPad = Text3DProPad(layer, t);
+    if (proPad.fX > 1e-3f || proPad.fY > 1e-3f) box.outset(proPad.fX, proPad.fY);
     const SkVector evoPad = TextEvoPad(layer, t);
     if (evoPad.fX > 1e-3f || evoPad.fY > 1e-3f) box.outset(evoPad.fX, evoPad.fY);
     if (RansomEffect(layer)) box.join(TextInkBounds(layer));
@@ -754,7 +757,7 @@ const SkRect& InkBounds(TextLayout& text) {
 }
 }
 namespace {
-const char* const kTextIds[] = {"absent.textprogress", "absent.textpresets", "absent.texttransform", "absent.textrandomizer", "absent.countupdown",
+const char* const kTextIds[] = {"absent.textprogress", "absent.textpresets", "absent.text3dpro", "absent.texttransform", "absent.textrandomizer", "absent.countupdown",
                                 "absent.timecode", "absent.textpath", "absent.textshake", "absent.textblips", "absent.fontweight", "absent.textspacing",
                                 "absent.ransomnote", "absent.textexplosion", "nova.effect.aetextevo"};
 
@@ -781,6 +784,14 @@ const LayerEffect* RansomEffect(const Layer& l) {
     const LayerEffect* found = nullptr;
     for (const LayerEffect& e : l.effects) {
         if (!e.hidden && e.id == "absent.ransomnote") found = &e;
+    }
+    return found;
+}
+
+const LayerEffect* Text3DProEffect(const Layer& l) {
+    const LayerEffect* found = nullptr;
+    for (const LayerEffect& e : l.effects) {
+        if (!e.hidden && e.id == "absent.text3dpro") found = &e;
     }
     return found;
 }
@@ -814,6 +825,12 @@ struct Glyph {
     float glowAmount = 0.0f;
     SkColor4f glowColor = {1.0f, 1.0f, 1.0f, 1.0f};
     SkRect clipRect = SkRect::MakeEmpty();
+    bool has3dPro = false;
+    SkM44 proWorld = SkM44();
+    SkMatrix proPreMatrix = SkMatrix::I();
+    float proInvDist = 0.0f;
+    SkPoint proBlockCenter = {0.0f, 0.0f};
+    SkPoint proGlyphCenter = {0.0f, 0.0f};
 };
 
 int Choice(const LayerEffect& e, const char* name, float t, int fallback, int last) {
@@ -2576,6 +2593,295 @@ void ApplyTextPresets(const Layer& l, const LayerEffect& e, float t, float secon
     }
 }
 
+SkMatrix ProSliceMatrix(const SkM44& world, const SkMatrix& preMatrix, SkPoint blockCenter, float invDist, float sliceZ, const SkRect& localBox, bool* behindCamera) {
+    const float u0 = world.rc(0, 0);
+    const float u1 = world.rc(0, 1);
+    const float tx = world.rc(0, 3) + world.rc(0, 2) * sliceZ - blockCenter.fX;
+    const float v0 = world.rc(1, 0);
+    const float v1 = world.rc(1, 1);
+    const float ty = world.rc(1, 3) + world.rc(1, 2) * sliceZ - blockCenter.fY;
+    const float w0 = world.rc(2, 0);
+    const float w1 = world.rc(2, 1);
+    const float tz = world.rc(2, 3) + world.rc(2, 2) * sliceZ;
+
+    const float pw0 = w0 * invDist;
+    const float pw1 = w1 * invDist;
+    const float pw2 = 1.0f + tz * invDist;
+    if (pw2 <= 0.04f) {
+        if (behindCamera) *behindCamera = true;
+        return SkMatrix::I();
+    }
+    if (localBox.isFinite() && !localBox.isEmpty() && invDist > 1e-6f) {
+        const SkRect mapped = preMatrix.isIdentity() ? localBox : preMatrix.mapRect(localBox);
+        const float xs[2] = {mapped.left(), mapped.right()};
+        const float ys[2] = {mapped.top(), mapped.bottom()};
+        for (float cx : xs) {
+            for (float cy : ys) {
+                if (pw0 * cx + pw1 * cy + pw2 <= 0.03f) {
+                    if (behindCamera) *behindCamera = true;
+                    return SkMatrix::I();
+                }
+            }
+        }
+    }
+    SkMatrix m = SkMatrix::MakeAll(u0, u1, tx, v0, v1, ty, pw0, pw1, pw2);
+    m.postTranslate(blockCenter.fX, blockCenter.fY);
+    if (!preMatrix.isIdentity()) m.preConcat(preMatrix);
+    if (!m.isFinite()) {
+        if (behindCamera) *behindCamera = true;
+        return SkMatrix::I();
+    }
+    if (behindCamera) *behindCamera = false;
+    return m;
+}
+
+void ApplyText3DPro(const Layer& l, const LayerEffect& e, float t, float seconds, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
+    if (!glyphs || glyphs->empty()) return;
+
+    const float persp = std::clamp(e.value("perspective", t, 0.55f), 0.0f, 1.0f);
+    const float rotXDeg = std::clamp(e.value("rotateX", t, 8.0f), -180.0f, 180.0f);
+    const float rotYDeg = std::clamp(e.value("rotateY", t, -14.0f), -180.0f, 180.0f);
+    const float rotZDeg = std::clamp(e.value("rotateZ", t, 0.0f), -360.0f, 360.0f);
+
+    const int motion = Choice(e, "motion", t, 0, 6);
+    const int motionScope = Choice(e, "motionScope", t, 0, 1);
+    const float letterStagger = std::clamp(e.value("letterStagger", t, 0.55f), 0.0f, 1.0f);
+    const float motionSpeed = std::clamp(e.value("motionSpeed", t, 1.0f), 0.2f, 4.0f);
+    const float letterSpread = std::clamp(e.value("letterSpread", t, 0.0f), -0.5f, 2.0f);
+
+    const int targetLetter = std::clamp(static_cast<int>(std::lround(e.value("targetLetter", t, 0.0f))), 0, 20);
+    const float moveX = std::clamp(e.value("letterMoveX", t, 0.0f), -1200.0f, 1200.0f);
+    const float moveY = std::clamp(e.value("letterMoveY", t, 0.0f), -1200.0f, 1200.0f);
+    const float moveZ = std::clamp(e.value("letterMoveZ", t, 0.0f), -800.0f, 800.0f);
+    const float letterTilt = std::clamp(e.value("letterTilt", t, 0.0f), -360.0f, 360.0f);
+
+    int letterCount = 0;
+    const std::vector<int> unit = Units(*glyphs, seg, 0, true, &letterCount);
+
+    SkRect totalBox = SkRect::MakeEmpty();
+    for (const Glyph& g : *glyphs) {
+        SkRect b = g.bounds;
+        if (b.isFinite() && !b.isEmpty()) {
+            if (!g.matrix.isIdentity()) b = g.matrix.mapRect(b);
+            totalBox.join(b);
+        }
+    }
+    const float textSize = l.text ? std::max(1.0f, l.text->size) : 54.0f;
+    if (totalBox.isEmpty() || !totalBox.isFinite()) {
+        totalBox = SkRect::MakeXYWH(-textSize, -textSize * 0.5f, textSize * 2.0f, textSize);
+    }
+    const SkPoint blockCenter = totalBox.center();
+    const float totalDiag = std::max(1.0f, std::hypot(totalBox.width(), totalBox.height()));
+    const float baseDist = std::max({380.0f, textSize * 7.5f, totalDiag * 1.4f});
+    const float invDist = persp > 1e-3f ? (persp / std::max(140.0f, baseDist * (1.15f - 0.72f * persp))) : 0.0f;
+
+    std::vector<SkRect> unitBox(static_cast<size_t>(std::max(1, letterCount)), SkRect::MakeEmpty());
+    for (size_t i = 0; i < glyphs->size(); ++i) {
+        const int u = unit[i];
+        if (u < 0 || u >= letterCount) continue;
+        const Glyph& g = (*glyphs)[i];
+        if (g.bounds.isFinite() && !g.bounds.isEmpty()) {
+            const SkRect b = g.matrix.isIdentity() ? g.bounds : g.matrix.mapRect(g.bounds);
+            if (b.isFinite() && !b.isEmpty()) unitBox[static_cast<size_t>(u)].join(b);
+        }
+    }
+
+    const float layerDurSec = std::max(0.0f, static_cast<float>(l.endTime - l.startTime) * 0.001f);
+    const float elapsedSec = std::clamp(seconds, 0.0f, layerDurSec > 0.0f ? layerDurSec : 0.0f);
+    const uint64_t seed = textanim::Mix(static_cast<uint64_t>(l.id) ^ 0x3344545052ULL);
+
+    constexpr float kDegToRad = 0.017453292519943295f;
+    constexpr float kPi = 3.14159265359f;
+
+    auto easeOutCubic = [](float p) {
+        const float u = 1.0f - p;
+        return 1.0f - u * u * u;
+    };
+    auto easeOutQuart = [](float p) {
+        const float u = 1.0f - p;
+        const float u2 = u * u;
+        return 1.0f - u2 * u2;
+    };
+    auto easeOutBack = [](float p) {
+        constexpr float c1 = 1.70158f;
+        constexpr float c3 = c1 + 1.0f;
+        const float u = p - 1.0f;
+        return 1.0f + c3 * u * u * u + c1 * u * u;
+    };
+
+    float wholeLx = 0.0f, wholeLy = 0.0f, wholeLz = 0.0f;
+    float wholeRx = 0.0f, wholeRy = 0.0f, wholeRz = 0.0f;
+    float wholeScale = 1.0f, wholeAlpha = 1.0f;
+
+    auto evalMotion = [&](int u, float* lxOut, float* lyOut, float* lzOut,
+                          float* rxOut, float* ryOut, float* rzOut,
+                          float* sOut, float* aOut) {
+        float lx = 0.0f, ly = 0.0f, lz = 0.0f;
+        float lrx = 0.0f, lry = 0.0f, lrz = 0.0f;
+        float ls = 1.0f, alpha = 1.0f;
+
+        const bool perLetter = (motionScope == 0) && (letterCount > 1);
+        const float frac = perLetter ? static_cast<float>(u) / static_cast<float>(letterCount - 1) : 0.0f;
+        const float phase = perLetter ? static_cast<float>(u) * (0.35f + 0.65f * letterStagger) : 0.0f;
+        const float stag = perLetter ? letterStagger : 0.0f;
+
+        switch (motion) {
+            case 1: {
+                const float w = elapsedSec * motionSpeed * 2.4f - phase;
+                lry += std::sin(w) * 18.0f;
+                lrx += std::cos(w * 0.5f) * 8.0f;
+                lrz += std::sin(w) * 3.5f;
+                ly += std::cos(w) * textSize * 0.06f;
+                break;
+            }
+            case 2: {
+                const float p = std::clamp((elapsedSec * motionSpeed - frac * stag * 0.45f) / 0.55f, 0.0f, 1.0f);
+                const float eCub = easeOutCubic(p);
+                ls *= std::max(0.05f, 0.25f + 0.75f * easeOutBack(p));
+                lz -= (1.0f - eCub) * 180.0f;
+                lrx += (1.0f - eCub) * 28.0f;
+                lry += (1.0f - eCub) * ((u % 2 == 0) ? -22.0f : 22.0f);
+                alpha *= std::clamp(p * 4.0f, 0.0f, 1.0f);
+                break;
+            }
+            case 3: {
+                const float w = elapsedSec * motionSpeed * 1.8f - phase;
+                ly += std::sin(w) * textSize * 0.14f;
+                lx += std::cos(w * 0.7f) * textSize * 0.06f;
+                lz += std::sin(w * 0.85f + 0.8f) * 28.0f;
+                lrx += std::cos(w * 0.8f) * 9.0f;
+                lry += std::sin(w * 0.65f) * 12.0f;
+                lrz += std::sin(w * 0.5f) * 4.0f;
+                break;
+            }
+            case 4: {
+                const float p = std::clamp((elapsedSec * motionSpeed - frac * stag * 0.55f) / 0.65f, 0.0f, 1.0f);
+                const float eVal = easeOutCubic(p);
+                lrx += (1.0f - eVal) * 90.0f;
+                lry += (1.0f - eVal) * 35.0f;
+                ly += (1.0f - eVal) * textSize * 0.25f;
+                alpha *= std::clamp(p * 2.8f, 0.0f, 1.0f);
+                break;
+            }
+            case 5: {
+                const float p = std::clamp((elapsedSec * motionSpeed - frac * stag * 0.60f) / 0.65f, 0.0f, 1.0f);
+                const float eBack = easeOutBack(p);
+                const float eSmooth = easeOutCubic(p);
+                ly += (1.0f - eBack) * textSize * 0.75f;
+                lz -= std::sin(kPi * std::clamp(p, 0.0f, 1.0f)) * 75.0f;
+                lrx += (1.0f - eSmooth) * -32.0f;
+                ls *= std::max(0.05f, 0.65f + 0.35f * eSmooth);
+                alpha *= std::clamp(p * 3.5f, 0.0f, 1.0f);
+                break;
+            }
+            case 6: {
+                const float p = std::clamp((elapsedSec * motionSpeed - frac * stag * 0.55f) / 0.75f, 0.0f, 1.0f);
+                const float eVal = easeOutQuart(p);
+                const float h0 = ExplodeHash01(seed, u, 11ULL);
+                const float h1 = ExplodeHash01(seed, u, 23ULL);
+                const float h2 = ExplodeHash01(seed, u, 37ULL);
+                const float h3 = ExplodeHash01(seed, u, 53ULL);
+                const float h4 = ExplodeHash01(seed, u, 71ULL);
+                const float h5 = ExplodeHash01(seed, u, 97ULL);
+                lx += (h0 - 0.5f) * textSize * 3.2f * (1.0f - eVal);
+                ly += (h1 - 0.5f) * textSize * 2.4f * (1.0f - eVal);
+                lz -= (140.0f + h2 * 220.0f) * (1.0f - eVal);
+                lrx += (h3 - 0.5f) * 140.0f * (1.0f - eVal);
+                lry += (h4 - 0.5f) * 160.0f * (1.0f - eVal);
+                lrz += (h5 - 0.5f) * 110.0f * (1.0f - eVal);
+                alpha *= std::clamp(p * 2.6f, 0.0f, 1.0f);
+                break;
+            }
+            default:
+                break;
+        }
+        *lxOut = lx;
+        *lyOut = ly;
+        *lzOut = lz;
+        *rxOut = lrx;
+        *ryOut = lry;
+        *rzOut = lrz;
+        *sOut = ls;
+        *aOut = alpha;
+    };
+
+    if (motion > 0 && motionScope == 1) {
+        evalMotion(0, &wholeLx, &wholeLy, &wholeLz, &wholeRx, &wholeRy, &wholeRz, &wholeScale, &wholeAlpha);
+    }
+
+    const SkM44 globalRot =
+        SkM44::Translate(blockCenter.fX + wholeLx, blockCenter.fY + wholeLy, wholeLz) *
+        SkM44::Rotate({0.0f, 0.0f, 1.0f}, (rotZDeg + wholeRz) * kDegToRad) *
+        SkM44::Rotate({0.0f, 1.0f, 0.0f}, (rotYDeg + wholeRy) * kDegToRad) *
+        SkM44::Rotate({1.0f, 0.0f, 0.0f}, (rotXDeg + wholeRx) * kDegToRad) *
+        SkM44::Scale(wholeScale, wholeScale, wholeScale);
+
+    for (size_t i = 0; i < glyphs->size(); ++i) {
+        Glyph& g = (*glyphs)[i];
+        const int u = unit[i];
+        const int letterIdx = u >= 0 ? (u + 1) : 0;
+
+        SkPoint gCenter = g.at;
+        if (u >= 0 && u < letterCount && !unitBox[static_cast<size_t>(u)].isEmpty()) {
+            gCenter = unitBox[static_cast<size_t>(u)].center();
+        } else if (g.bounds.isFinite() && !g.bounds.isEmpty()) {
+            gCenter = g.bounds.center();
+        }
+
+        float lx = 0.0f, ly = 0.0f, lz = 0.0f;
+        float lrx = 0.0f, lry = 0.0f, lrz = 0.0f;
+        float ls = 1.0f, alpha = wholeAlpha;
+        if (motion > 0 && motionScope == 0 && u >= 0) {
+            evalMotion(u, &lx, &ly, &lz, &lrx, &lry, &lrz, &ls, &alpha);
+        }
+
+        if (std::fabs(letterSpread) > 1e-4f) {
+            lx += (gCenter.fX - blockCenter.fX) * letterSpread;
+            ly += (gCenter.fY - blockCenter.fY) * letterSpread * 0.35f;
+        }
+
+        if (targetLetter > 0 && letterIdx == targetLetter) {
+            lx += moveX;
+            ly += moveY;
+            lz -= moveZ;
+            lry += letterTilt;
+            lrz += letterTilt * 0.25f;
+        }
+
+        const SkM44 world =
+            globalRot *
+            SkM44::Translate(gCenter.fX - blockCenter.fX + lx, gCenter.fY - blockCenter.fY + ly, lz) *
+            SkM44::Rotate({0.0f, 0.0f, 1.0f}, lrz * kDegToRad) *
+            SkM44::Rotate({0.0f, 1.0f, 0.0f}, lry * kDegToRad) *
+            SkM44::Rotate({1.0f, 0.0f, 0.0f}, lrx * kDegToRad) *
+            SkM44::Scale(ls, ls, ls) *
+            SkM44::Translate(-gCenter.fX, -gCenter.fY, 0.0f);
+
+        bool behind = false;
+        const SkMatrix slice0 = ProSliceMatrix(world, g.matrix, blockCenter, invDist, 0.0f, g.bounds, &behind);
+        if (behind) {
+            g.alpha = 0.0f;
+            continue;
+        }
+
+        g.has3dPro = true;
+        g.proWorld = world;
+        g.proPreMatrix = g.matrix;
+        g.proInvDist = invDist;
+        g.proBlockCenter = blockCenter;
+        g.proGlyphCenter = gCenter;
+        g.matrix = slice0;
+        g.alpha *= alpha;
+
+        const SkV4 pCenter = world.map(gCenter.fX, gCenter.fY, 0.0f, 1.0f);
+        g.depth = std::isfinite(pCenter.z) ? pCenter.z : 0.0f;
+    }
+
+    std::stable_sort(glyphs->begin(), glyphs->end(), [](const Glyph& a, const Glyph& b) {
+        return a.depth > b.depth;
+    });
+}
+
 void Apply(const Layer& l, float t, float seconds, int fps, const std::string& shown, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
     const LayerEffect* blips = nullptr;
     for (const LayerEffect& e : l.effects) {
@@ -2592,6 +2898,10 @@ void Apply(const Layer& l, float t, float seconds, int fps, const std::string& s
         }
         if (!e.hidden && e.id == "absent.textpresets") {
             ApplyTextPresets(l, e, t, seconds, seg, glyphs);
+            continue;
+        }
+        if (!e.hidden && e.id == "absent.text3dpro") {
+            ApplyText3DPro(l, e, t, seconds, seg, glyphs);
             continue;
         }
         if (!e.hidden && e.id == "nova.effect.aetextevo") {
@@ -3287,6 +3597,381 @@ void DrawRansomNote(SkCanvas* canvas, const Layer& layer, const LayerEffect& ran
     if (opacity < 1.0f) canvas->restore();
 }
 
+struct ProMaterial {
+    SkColor4f faceTop;
+    SkColor4f faceMid;
+    SkColor4f faceBot;
+    SkColor4f sideFront;
+    SkColor4f sideBack;
+    SkColor4f bevelRim;
+    SkColor4f glowTint;
+    float metallic;
+};
+
+void RgbToHsl3D(SkColor4f c, float* hOut, float* sOut, float* lOut) {
+    const float r = std::clamp(c.fR, 0.0f, 1.0f);
+    const float g = std::clamp(c.fG, 0.0f, 1.0f);
+    const float b = std::clamp(c.fB, 0.0f, 1.0f);
+    const float maxC = std::max({r, g, b});
+    const float minC = std::min({r, g, b});
+    const float l = 0.5f * (maxC + minC);
+    const float d = maxC - minC;
+    float h = 0.0f, s = 0.0f;
+    if (d > 1e-5f) {
+        s = l > 0.5f ? d / std::max(1e-5f, 2.0f - maxC - minC) : d / std::max(1e-5f, maxC + minC);
+        if (maxC == r) h = (g - b) / d + (g < b ? 6.0f : 0.0f);
+        else if (maxC == g) h = (b - r) / d + 2.0f;
+        else h = (r - g) / d + 4.0f;
+        h /= 6.0f;
+    }
+    *hOut = h;
+    *sOut = std::clamp(s, 0.0f, 1.0f);
+    *lOut = std::clamp(l, 0.0f, 1.0f);
+}
+
+SkColor4f HslToRgb3D(float h, float s, float l) {
+    h = h - std::floor(h);
+    s = std::clamp(s, 0.0f, 1.0f);
+    l = std::clamp(l, 0.0f, 1.0f);
+    if (s <= 1e-5f) return {l, l, l, 1.0f};
+    const auto hue2rgb = [](float p, float q, float tVal) -> float {
+        if (tVal < 0.0f) tVal += 1.0f;
+        if (tVal > 1.0f) tVal -= 1.0f;
+        if (tVal < 1.0f / 6.0f) return p + (q - p) * 6.0f * tVal;
+        if (tVal < 0.5f) return q;
+        if (tVal < 2.0f / 3.0f) return p + (q - p) * (2.0f / 3.0f - tVal) * 6.0f;
+        return p;
+    };
+    const float q = l < 0.5f ? l * (1.0f + s) : l + s - l * s;
+    const float p = 2.0f * l - q;
+    return {
+        std::clamp(hue2rgb(p, q, h + 1.0f / 3.0f), 0.0f, 1.0f),
+        std::clamp(hue2rgb(p, q, h), 0.0f, 1.0f),
+        std::clamp(hue2rgb(p, q, h - 1.0f / 3.0f), 0.0f, 1.0f),
+        1.0f,
+    };
+}
+
+ProMaterial ResolveProMaterial(int material, bool autoColor, SkColor4f mainColor) {
+    if (autoColor) {
+        float h = 0.0f, s = 0.0f, l = 0.5f;
+        RgbToHsl3D(mainColor, &h, &s, &l);
+        const bool achromatic = s < 0.08f;
+        const float glowS = achromatic ? s : std::clamp(std::max(s, 0.65f), 0.0f, 1.0f);
+        return {
+            HslToRgb3D(h, std::clamp(s * 0.85f, 0.0f, 1.0f), std::clamp(l + (1.0f - l) * 0.55f, 0.55f, 0.97f)),
+            {mainColor.fR, mainColor.fG, mainColor.fB, 1.0f},
+            HslToRgb3D(h, std::clamp(s * 1.10f, 0.0f, 1.0f), std::clamp(l * 0.62f, 0.08f, 0.75f)),
+            HslToRgb3D(h, std::clamp(s * 1.08f, 0.0f, 1.0f), std::clamp(l * 0.42f, 0.05f, 0.50f)),
+            HslToRgb3D(h, std::clamp(s * 1.05f, 0.0f, 1.0f), std::clamp(l * 0.12f, 0.02f, 0.18f)),
+            HslToRgb3D(h, std::clamp(s * 0.55f, 0.0f, 1.0f), std::clamp(l + (1.0f - l) * 0.72f, 0.75f, 0.99f)),
+            HslToRgb3D(h, glowS, std::clamp(l, 0.45f, 0.75f)),
+            0.85f,
+        };
+    }
+
+    static constexpr ProMaterial kMaterials[8] = {
+        {
+            {1.000f, 0.953f, 0.690f, 1.0f},
+            {1.000f, 0.800f, 0.200f, 1.0f},
+            {0.851f, 0.510f, 0.039f, 1.0f},
+            {0.604f, 0.357f, 0.024f, 1.0f},
+            {0.149f, 0.071f, 0.008f, 1.0f},
+            {1.000f, 0.980f, 0.800f, 1.0f},
+            {1.000f, 0.722f, 0.110f, 1.0f},
+            0.85f,
+        },
+        {
+            {0.722f, 1.000f, 0.800f, 1.0f},
+            {0.098f, 0.941f, 0.408f, 1.0f},
+            {0.024f, 0.620f, 0.231f, 1.0f},
+            {0.020f, 0.400f, 0.145f, 1.0f},
+            {0.008f, 0.110f, 0.039f, 1.0f},
+            {0.847f, 1.000f, 0.894f, 1.0f},
+            {0.078f, 1.000f, 0.400f, 1.0f},
+            0.75f,
+        },
+        {
+            {0.839f, 1.000f, 1.000f, 1.0f},
+            {0.110f, 0.910f, 1.000f, 1.0f},
+            {0.000f, 0.533f, 0.784f, 1.0f},
+            {0.024f, 0.314f, 0.490f, 1.0f},
+            {0.008f, 0.090f, 0.169f, 1.0f},
+            {0.910f, 1.000f, 1.000f, 1.0f},
+            {0.000f, 0.898f, 1.000f, 1.0f},
+            0.80f,
+        },
+        {
+            {1.000f, 0.761f, 0.800f, 1.0f},
+            {1.000f, 0.169f, 0.290f, 1.0f},
+            {0.690f, 0.043f, 0.149f, 1.0f},
+            {0.439f, 0.031f, 0.102f, 1.0f},
+            {0.141f, 0.008f, 0.031f, 1.0f},
+            {1.000f, 0.863f, 0.886f, 1.0f},
+            {1.000f, 0.133f, 0.267f, 1.0f},
+            0.78f,
+        },
+        {
+            {1.000f, 1.000f, 1.000f, 1.0f},
+            {0.722f, 0.769f, 0.831f, 1.0f},
+            {0.416f, 0.467f, 0.533f, 1.0f},
+            {0.302f, 0.345f, 0.408f, 1.0f},
+            {0.078f, 0.094f, 0.122f, 1.0f},
+            {1.000f, 1.000f, 1.000f, 1.0f},
+            {0.714f, 0.831f, 1.000f, 1.0f},
+            1.00f,
+        },
+        {
+            {1.000f, 0.965f, 0.784f, 1.0f},
+            {0.910f, 0.706f, 0.196f, 1.0f},
+            {0.561f, 0.361f, 0.039f, 1.0f},
+            {0.431f, 0.278f, 0.039f, 1.0f},
+            {0.141f, 0.086f, 0.012f, 1.0f},
+            {1.000f, 0.976f, 0.847f, 1.0f},
+            {1.000f, 0.820f, 0.361f, 1.0f},
+            0.95f,
+        },
+        {
+            {0.965f, 0.800f, 1.000f, 1.0f},
+            {0.820f, 0.231f, 1.000f, 1.0f},
+            {0.439f, 0.078f, 0.784f, 1.0f},
+            {0.294f, 0.047f, 0.549f, 1.0f},
+            {0.094f, 0.012f, 0.200f, 1.0f},
+            {1.000f, 0.898f, 1.000f, 1.0f},
+            {0.851f, 0.275f, 0.937f, 1.0f},
+            0.80f,
+        },
+        {
+            {0.957f, 0.965f, 0.980f, 1.0f},
+            {0.824f, 0.847f, 0.886f, 1.0f},
+            {0.616f, 0.651f, 0.710f, 1.0f},
+            {0.337f, 0.369f, 0.420f, 1.0f},
+            {0.118f, 0.133f, 0.161f, 1.0f},
+            {1.000f, 1.000f, 1.000f, 1.0f},
+            {0.847f, 0.894f, 0.973f, 1.0f},
+            0.30f,
+        },
+    };
+    return kMaterials[std::clamp(material, 0, 7)];
+}
+
+void DrawText3DPro(SkCanvas* canvas, const Layer& layer, const LayerEffect& e, const std::vector<Glyph>& glyphs,
+                   float t, SkColor4f layerColor, TextPart part) {
+    if (glyphs.empty()) return;
+    const float opacity = std::clamp(layerColor.fA, 0.0f, 1.0f);
+    if (opacity <= 0.002f) return;
+
+    const int material = Choice(e, "material", t, 0, 7);
+    const bool autoColor = e.value("autoColor", t, 0.0f) >= 0.5f;
+    SkColor4f mainColor = {1.0f, 0.824f, 0.290f, 1.0f};
+    if (const Property* mp = e.prop("mainColor")) {
+        mainColor = {
+            std::clamp(mp->anim.get(1, t, 1.0f), 0.0f, 1.0f),
+            std::clamp(mp->anim.get(2, t, 0.824f), 0.0f, 1.0f),
+            std::clamp(mp->anim.get(3, t, 0.290f), 0.0f, 1.0f),
+            1.0f,
+        };
+    }
+    const ProMaterial pal = ResolveProMaterial(material, autoColor, mainColor);
+
+    const float depth = std::clamp(e.value("depth", t, 36.0f), 0.0f, 120.0f);
+    const float bevelGloss = std::clamp(e.value("bevelGloss", t, 0.75f), 0.0f, 1.0f);
+    const float sideShading = std::clamp(e.value("sideShading", t, 0.70f), 0.0f, 1.0f);
+    const float lightDeg = e.value("lightAngle", t, 45.0f);
+    const float glowBloom = std::clamp(e.value("glowBloom", t, 0.85f), 0.0f, 2.0f);
+    const float textSize = layer.text ? std::max(1.0f, layer.text->size) : 54.0f;
+
+    constexpr float kDegToRad = 0.017453292519943295f;
+    const float lightRad = lightDeg * kDegToRad;
+    const float lightDx = std::cos(lightRad);
+    const float lightDy = std::sin(lightRad);
+
+    struct ResolvedGlyph {
+        const Glyph* g = nullptr;
+        SkPath path;
+        bool hasPath = false;
+        bool colored = false;
+        SkRect localBox = SkRect::MakeEmpty();
+    };
+    std::vector<ResolvedGlyph> items;
+    items.reserve(glyphs.size());
+
+    SkRect glowDevBox = SkRect::MakeEmpty();
+    for (const Glyph& g : glyphs) {
+        if (!(g.alpha > 0.002f)) continue;
+        const bool colored = Colored(g.font, g.id);
+        if (part != TextPart::kAll && colored != (part == TextPart::kColor)) continue;
+
+        ResolvedGlyph item;
+        item.g = &g;
+        item.colored = colored;
+        if (!colored) {
+            if (g.part >= 0) {
+                item.path = g.piece;
+                item.hasPath = !item.path.isEmpty();
+            } else if (auto opt = g.font.getPath(g.id); opt && !opt->isEmpty()) {
+                item.path = std::move(*opt);
+                item.hasPath = true;
+            }
+            if (!item.hasPath) continue;
+            item.localBox = item.path.getBounds().makeOffset(g.at.fX, g.at.fY);
+        } else {
+            item.localBox = g.bounds;
+        }
+        if (item.localBox.isFinite() && !item.localBox.isEmpty()) {
+            const SkRect mapped = g.matrix.mapRect(item.localBox);
+            if (mapped.isFinite() && !mapped.isEmpty()) glowDevBox.join(mapped);
+        }
+        items.push_back(std::move(item));
+    }
+    if (items.empty()) return;
+
+    if (opacity < 1.0f) canvas->saveLayerAlphaf(nullptr, opacity);
+
+    auto drawItemShape = [&](SkCanvas* c, const ResolvedGlyph& item, const SkMatrix& m, const SkPaint& p) {
+        c->save();
+        c->concat(m);
+        if (item.hasPath) {
+            c->translate(item.g->at.fX, item.g->at.fY);
+            c->drawPath(item.path, p);
+        } else {
+            c->drawGlyphs({&item.g->id, 1}, {&item.g->at, 1}, {0, 0}, item.g->font, p);
+        }
+        c->restore();
+    };
+
+    if (glowBloom > 0.001f && glowDevBox.isFinite() && !glowDevBox.isEmpty()) {
+        const float sigma1 = std::max(3.0f, textSize * (0.18f + 0.30f * glowBloom));
+        const float sigma2 = std::max(1.5f, textSize * (0.05f + 0.09f * glowBloom));
+        const SkRect wideBounds = glowDevBox.makeOutset(std::ceil(sigma1 * 3.0f + 10.0f), std::ceil(sigma1 * 3.0f + 10.0f));
+        const SkRect innerBounds = glowDevBox.makeOutset(std::ceil(sigma2 * 3.0f + 6.0f), std::ceil(sigma2 * 3.0f + 6.0f));
+
+        SkPaint wideLayerPaint;
+        wideLayerPaint.setAlphaf(std::clamp(0.42f * glowBloom, 0.0f, 1.0f));
+        wideLayerPaint.setImageFilter(SkImageFilters::Blur(sigma1, sigma1, nullptr));
+        canvas->saveLayer(&wideBounds, &wideLayerPaint);
+        for (const ResolvedGlyph& item : items) {
+            SkPaint gp;
+            gp.setAntiAlias(true);
+            gp.setColor4f(pal.glowTint);
+            gp.setAlphaf(std::clamp(item.g->alpha, 0.0f, 1.0f));
+            drawItemShape(canvas, item, item.g->matrix, gp);
+        }
+        canvas->restore();
+
+        const SkColor4f innerTint = LerpColor4f(pal.glowTint, pal.bevelRim, 0.35f);
+        SkPaint innerLayerPaint;
+        innerLayerPaint.setAlphaf(std::clamp(0.65f * glowBloom, 0.0f, 1.0f));
+        innerLayerPaint.setImageFilter(SkImageFilters::Blur(sigma2, sigma2, nullptr));
+        canvas->saveLayer(&innerBounds, &innerLayerPaint);
+        for (const ResolvedGlyph& item : items) {
+            SkPaint gp;
+            gp.setAntiAlias(true);
+            gp.setColor4f(innerTint);
+            gp.setAlphaf(std::clamp(item.g->alpha, 0.0f, 1.0f));
+            drawItemShape(canvas, item, item.g->matrix, gp);
+        }
+        canvas->restore();
+    }
+
+    const SkColor4f shadedFront = LerpColor4f(pal.faceMid, pal.sideFront, sideShading);
+    const SkColor4f shadedBack = LerpColor4f(pal.faceBot, pal.sideBack, sideShading);
+    const int steps = depth > 0.5f ? std::clamp(static_cast<int>(std::lround(depth * 0.65f)), 8, 28) : 0;
+
+    auto drawFace = [&](const ResolvedGlyph& item, const SkMatrix& m) {
+        const float visAlpha = std::clamp(item.g->alpha, 0.0f, 1.0f);
+        if (item.colored) {
+            SkPaint cp;
+            cp.setAntiAlias(true);
+            cp.setAlphaf(visAlpha);
+            drawItemShape(canvas, item, m, cp);
+            return;
+        }
+        SkPaint facePaint;
+        facePaint.setAntiAlias(true);
+        const SkRect pb = item.path.getBounds();
+        if (bevelGloss > 0.04f && pb.isFinite() && !pb.isEmpty()) {
+            const float halfSpan = std::max(2.0f, 0.5f * (std::fabs(lightDx) * pb.width() + std::fabs(lightDy) * pb.height()));
+            const SkPoint c = pb.center();
+            const SkPoint ends[2] = {
+                {c.fX - lightDx * halfSpan, c.fY - lightDy * halfSpan},
+                {c.fX + lightDx * halfSpan, c.fY + lightDy * halfSpan},
+            };
+            const SkColor4f topC = LerpColor4f(pal.faceMid, pal.faceTop, bevelGloss);
+            const SkColor4f specC = LerpColor4f(topC, {1.0f, 1.0f, 1.0f, 1.0f}, 0.55f * bevelGloss * pal.metallic);
+            const SkColor4f midC = pal.faceMid;
+            const SkColor4f botC = LerpColor4f(pal.faceMid, pal.faceBot, bevelGloss);
+            const SkColor4f gradColors[4] = {topC, specC, midC, botC};
+            const float gradStops[4] = {0.0f, 0.30f, 0.58f, 1.0f};
+            facePaint.setShader(SkShaders::LinearGradient(
+                ends, SkGradient(SkGradient::Colors(gradColors, gradStops, SkTileMode::kClamp), {})));
+        } else {
+            facePaint.setColor4f(pal.faceMid);
+        }
+        facePaint.setAlphaf(visAlpha);
+        drawItemShape(canvas, item, m, facePaint);
+
+        if (bevelGloss > 0.02f) {
+            SkPaint rimPaint;
+            rimPaint.setAntiAlias(true);
+            rimPaint.setStyle(SkPaint::kStroke_Style);
+            rimPaint.setStrokeJoin(SkPaint::kRound_Join);
+            rimPaint.setStrokeCap(SkPaint::kRound_Cap);
+            rimPaint.setStrokeWidth(std::clamp(textSize * 0.022f * (0.5f + 0.5f * bevelGloss), 0.7f, 3.0f));
+            SkColor4f rimCol = pal.bevelRim;
+            rimCol.fA = std::clamp(bevelGloss * 0.85f * visAlpha, 0.0f, 1.0f);
+            rimPaint.setColor4f(rimCol);
+            drawItemShape(canvas, item, m, rimPaint);
+        }
+    };
+
+    for (const ResolvedGlyph& item : items) {
+        const Glyph& g = *item.g;
+        const float visAlpha = std::clamp(g.alpha, 0.0f, 1.0f);
+
+        bool frontFacesCamera = true;
+        if (g.has3dPro && steps > 0) {
+            const SkV4 pFront = g.proWorld.map(g.proGlyphCenter.fX, g.proGlyphCenter.fY, 0.0f, 1.0f);
+            const SkV4 pBack = g.proWorld.map(g.proGlyphCenter.fX, g.proGlyphCenter.fY, depth, 1.0f);
+            frontFacesCamera = pBack.z >= pFront.z;
+        }
+
+        auto drawSlice = [&](int k) {
+            if (!g.has3dPro || item.colored) return;
+            const float sliceZ = depth * static_cast<float>(k) / static_cast<float>(steps);
+            bool behind = false;
+            const SkMatrix sm = ProSliceMatrix(g.proWorld, g.proPreMatrix, g.proBlockCenter, g.proInvDist, sliceZ, g.bounds, &behind);
+            if (behind) return;
+
+            const float u = 1.0f - static_cast<float>(k) / static_cast<float>(steps);
+            const float dirProj = lightDx * g.proWorld.rc(0, 2) + lightDy * g.proWorld.rc(1, 2);
+            const float lightLift = std::clamp(0.5f + 0.5f * dirProj, 0.0f, 1.0f);
+            SkColor4f sc = LerpColor4f(shadedBack, shadedFront, std::clamp(std::pow(u, 0.85f) * (0.75f + 0.25f * lightLift), 0.0f, 1.0f));
+            if (bevelGloss > 0.2f) {
+                const float band = std::exp(-36.0f * (u - 0.72f) * (u - 0.72f));
+                sc = LerpColor4f(sc, pal.bevelRim, std::clamp(bevelGloss * pal.metallic * 0.45f * band, 0.0f, 0.65f));
+            }
+            sc.fA = visAlpha;
+            SkPaint sp;
+            sp.setAntiAlias(true);
+            sp.setColor4f(sc);
+            drawItemShape(canvas, item, sm, sp);
+        };
+
+        if (steps <= 0 || !g.has3dPro) {
+            drawFace(item, g.matrix);
+        } else if (frontFacesCamera) {
+            for (int k = steps; k >= 1; --k) drawSlice(k);
+            drawFace(item, g.matrix);
+        } else {
+            drawFace(item, g.matrix);
+            for (int k = 1; k <= steps; ++k) drawSlice(k);
+        }
+    }
+
+    if (opacity < 1.0f) canvas->restore();
+}
+
 bool OnPathBounds(const Layer& layer, float t, SkRect* bounds) {
     if (!PathEffect(layer)) return false;
     SkRect placed = SkRect::MakeEmpty();
@@ -3512,6 +4197,24 @@ SkVector TextPresetsPad(const Layer& layer, float t) {
     }
     return {std::min(1600.0f, padX + 8.0f), std::min(1600.0f, padY + 8.0f)};
 }
+SkVector Text3DProPad(const Layer& layer, float t) {
+    const LayerEffect* pro = layer.effect("absent.text3dpro");
+    if (!pro || pro->hidden || !layer.text) return {0.0f, 0.0f};
+    const float textSize = std::max(1.0f, layer.text->size);
+    const float depth = std::clamp(pro->value("depth", t, 36.0f), 0.0f, 120.0f);
+    const float glow = std::clamp(pro->value("glowBloom", t, 0.85f), 0.0f, 2.0f);
+    const float spread = std::fabs(std::clamp(pro->value("letterSpread", t, 0.0f), -0.5f, 2.0f));
+    const float moveX = std::fabs(pro->value("letterMoveX", t, 0.0f));
+    const float moveY = std::fabs(pro->value("letterMoveY", t, 0.0f));
+    const float moveZ = std::fabs(pro->value("letterMoveZ", t, 0.0f));
+    const int motion = Choice(*pro, "motion", t, 0, 6);
+    const float glowSigma = glow > 0.001f ? std::max(3.0f, textSize * (0.18f + 0.30f * glow)) : 0.0f;
+    const float motionPad = motion > 0 ? textSize * 1.6f : 0.0f;
+    const float spreadPad = spread * std::max(layer.text->width, textSize * 2.5f) * 0.65f;
+    const float padX = depth * 1.25f + glowSigma * 3.0f + moveX + moveZ * 0.65f + spreadPad + motionPad + textSize * 0.85f + 12.0f;
+    const float padY = depth * 1.25f + glowSigma * 3.0f + moveY + moveZ * 0.65f + spreadPad * 0.45f + motionPad + textSize * 0.85f + 12.0f;
+    return {std::min(1600.0f, padX), std::min(1600.0f, padY)};
+}
 SkVector TextAnimatorPad(const Layer& layer, float t) {
     if (!layer.text || !layer.textAnim) return {0.0f, 0.0f};
     const auto& cfg = *layer.textAnim;
@@ -3657,6 +4360,10 @@ void DrawText(SkCanvas* canvas, const Layer& layer, float t, const SkPaint& pain
         const std::vector<Glyph> glyphs = Animate(layer, t, fps, &shown);
         if (const LayerEffect* ransom = RansomEffect(layer)) {
             DrawRansomNote(canvas, layer, *ransom, glyphs, shown, t, paint.getColor4f(), fps, part);
+            return;
+        }
+        if (const LayerEffect* pro = Text3DProEffect(layer)) {
+            DrawText3DPro(canvas, layer, *pro, glyphs, t, paint.getColor4f(), part);
             return;
         }
         const bool alight = layer.alight && part != TextPart::kColor;

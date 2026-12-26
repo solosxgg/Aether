@@ -20,6 +20,7 @@ bool TextAnimated(const Layer& layer);
 bool TextAnimatorHandlesStroke(const Layer& layer);
 SkVector TextAnimatorPad(const Layer& layer, float t);
 SkVector TextPresetsPad(const Layer& layer, float t);
+SkVector Text3DProPad(const Layer& layer, float t);
 SkRect TextInkBounds(const Layer& layer);
 std::vector<SkRect> TextGlyphBounds(const Layer& layer, float t = 0, int fps = 30);
 sk_sp<SkTypeface> MonoFace(int32_t character);

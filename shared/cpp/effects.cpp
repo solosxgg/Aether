@@ -2844,6 +2844,10 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                     if (std::isfinite(presetsPad.fX) && std::isfinite(presetsPad.fY) && (presetsPad.fX > 0.0f || presetsPad.fY > 0.0f)) {
                         workRect.outset(presetsPad.fX, presetsPad.fY);
                     }
+                    const SkVector proPad = Text3DProPad(layer, lt);
+                    if (std::isfinite(proPad.fX) && std::isfinite(proPad.fY) && (proPad.fX > 0.0f || proPad.fY > 0.0f)) {
+                        workRect.outset(proPad.fX, proPad.fY);
+                    }
                 }
                 SkRect clipBounds;
                 const bool hasClip = canvas->getLocalClipBounds(&clipBounds) && clipBounds.isFinite() && !clipBounds.isEmpty();
@@ -3184,7 +3188,8 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                                 le.id == "absent.ransomnote" ||
                                                 le.id == "absent.drawingprogress" ||
                                                 le.id == "absent.textexplosion" ||
-                                                le.id == "absent.textpresets") {
+                                                le.id == "absent.textpresets" ||
+                                                le.id == "absent.text3dpro") {
                                                 dynamicOutline = true;
                                                 break;
                                             }

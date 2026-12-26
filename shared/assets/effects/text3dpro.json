@@ -1,0 +1,278 @@
+{
+ "id": "text3dpro",
+ "name": "3D Text Pro",
+ "category": "text",
+ "since": "5.6.3",
+ "native": true,
+ "description": "Element 3D style extruded text with auto-matched materials, neon glow, per-letter 3D motion & single-letter move",
+ "aliases": [
+  "3d text",
+  "element 3d",
+  "extrude",
+  "metallic",
+  "gold neon",
+  "chrome",
+  "bevel",
+  "per letter",
+  "neon 3d"
+ ],
+ "params": [
+  {
+   "id": "material",
+   "label": "Material",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Gold Neon",
+    "Emerald Neon",
+    "Cyber Cyan",
+    "Ruby Neon",
+    "Chrome Silver",
+    "Royal Gold Metal",
+    "Purple Vapor",
+    "Matte Cinema"
+   ]
+  },
+  {
+   "id": "autoColor",
+   "label": "Auto Color Match",
+   "type": "switch",
+   "default": false
+  },
+  {
+   "id": "mainColor",
+   "label": "Main Color",
+   "type": "color",
+   "default": "#FFFFD24A"
+  },
+  {
+   "id": "depth",
+   "label": "Depth",
+   "type": "float",
+   "default": 36.0,
+   "min": 0.0,
+   "max": 120.0,
+   "step": 0.5,
+   "pixels": true,
+   "slider": true
+  },
+  {
+   "id": "perspective",
+   "label": "Perspective",
+   "type": "float",
+   "default": 0.55,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "rotateX",
+   "label": "Rotate X",
+   "type": "angle",
+   "default": 8.0,
+   "min": -75.0,
+   "max": 75.0,
+   "step": 0.5,
+   "slider": true
+  },
+  {
+   "id": "rotateY",
+   "label": "Rotate Y",
+   "type": "angle",
+   "default": -14.0,
+   "min": -75.0,
+   "max": 75.0,
+   "step": 0.5,
+   "slider": true
+  },
+  {
+   "id": "rotateZ",
+   "label": "Rotate Z",
+   "type": "angle",
+   "default": 0.0,
+   "min": -180.0,
+   "max": 180.0,
+   "step": 0.5,
+   "slider": true
+  },
+  {
+   "id": "bevelGloss",
+   "label": "Bevel & Gloss",
+   "type": "float",
+   "default": 0.75,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "sideShading",
+   "label": "Side Shading",
+   "type": "float",
+   "default": 0.70,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "lightAngle",
+   "label": "Light Angle",
+   "type": "angle",
+   "default": 45.0,
+   "min": 0.0,
+   "max": 360.0,
+   "step": 1.0,
+   "slider": true
+  },
+  {
+   "id": "glowBloom",
+   "label": "Glow Bloom",
+   "type": "float",
+   "default": 0.85,
+   "min": 0.0,
+   "max": 2.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "motion",
+   "label": "Motion",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Static",
+    "3D Swing",
+    "Beat Punch",
+    "3D Float",
+    "3D Flip In",
+    "3D Wave Rise",
+    "3D Scatter In"
+   ]
+  },
+  {
+   "id": "motionScope",
+   "label": "Scope",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Per-Letter",
+    "Whole"
+   ]
+  },
+  {
+   "id": "letterStagger",
+   "label": "Letter Stagger",
+   "type": "float",
+   "default": 0.55,
+   "min": 0.0,
+   "max": 1.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true,
+   "when": {
+    "motionScope": [
+     0
+    ],
+    "motion": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "motionSpeed",
+   "label": "Speed",
+   "type": "float",
+   "default": 1.0,
+   "min": 0.2,
+   "max": 4.0,
+   "step": 0.05,
+   "unit": "x",
+   "slider": true,
+   "when": {
+    "motion": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "letterSpread",
+   "label": "Letter Spread",
+   "type": "float",
+   "default": 0.0,
+   "min": -0.5,
+   "max": 2.0,
+   "step": 0.01,
+   "percent": true,
+   "slider": true
+  },
+  {
+   "id": "targetLetter",
+   "label": "Target Letter",
+   "type": "float",
+   "default": 0,
+   "min": 0,
+   "max": 20,
+   "step": 1,
+   "slider": true
+  },
+  {
+   "id": "letterMoveX",
+   "label": "Letter X",
+   "type": "float",
+   "default": 0.0,
+   "min": -400.0,
+   "max": 400.0,
+   "step": 1.0,
+   "pixels": true,
+   "slider": true
+  },
+  {
+   "id": "letterMoveY",
+   "label": "Letter Y",
+   "type": "float",
+   "default": 0.0,
+   "min": -400.0,
+   "max": 400.0,
+   "step": 1.0,
+   "pixels": true,
+   "slider": true
+  },
+  {
+   "id": "letterMoveZ",
+   "label": "Letter Z",
+   "type": "float",
+   "default": 0.0,
+   "min": -200.0,
+   "max": 200.0,
+   "step": 1.0,
+   "pixels": true,
+   "slider": true
+  },
+  {
+   "id": "letterTilt",
+   "label": "Letter Tilt",
+   "type": "angle",
+   "default": 0.0,
+   "min": -180.0,
+   "max": 180.0,
+   "step": 0.5,
+   "slider": true
+  }
+ ]
+}

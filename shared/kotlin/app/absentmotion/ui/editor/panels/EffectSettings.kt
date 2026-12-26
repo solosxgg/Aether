@@ -132,6 +132,10 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
         TextPresetsSettingsColumn(state, layer, instance, definition, enabled, active, select)
         return
     }
+    if (definition.key == "text3dpro") {
+        Text3DProSettingsColumn(state, layer, instance, definition, enabled, active, select)
+        return
+    }
     val entries = settingEntries(definition, instance, layer)
     val cut = rowCut(scroll, "${layer.id}:$index:${definition.id}", entries.filterIsInstance<SettingEntry.Param>().count { it.param.tall })
     CompositionLocalProvider(LocalRowCut provides cut) {
@@ -183,6 +187,10 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.effectSettingsItems(
     }
     if (definition.key == "textpresets") {
         textPresetsSettingsItems(state, layer, instance, definition, enabled, active, select)
+        return
+    }
+    if (definition.key == "text3dpro") {
+        text3DProSettingsItems(state, layer, instance, definition, enabled, active, select)
         return
     }
     settingEntries(definition, instance, layer).forEach { entry ->
