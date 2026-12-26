@@ -38,6 +38,7 @@ import app.absentmotion.effects.EffectParam
 import app.absentmotion.model.Layer
 import app.absentmotion.model.XmlNode
 import app.absentmotion.model.effectProperty
+import app.absentmotion.model.effects
 import app.absentmotion.model.finiteFloat
 import app.absentmotion.model.formatFloats
 import app.absentmotion.model.valueAt
