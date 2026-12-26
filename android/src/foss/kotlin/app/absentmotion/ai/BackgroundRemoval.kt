@@ -115,6 +115,12 @@ internal object BackgroundRemoval {
 
     fun missingBytes(context: Context): Long = if (modelFile(context).length() == MODEL_BYTES) 0L else MODEL_BYTES
 
+    suspend fun ensureReady(context: Context, progress: (Float) -> Unit = {}): Boolean {
+        if (!AVAILABLE) return false
+        ensureModel(context, progress)
+        return modelFile(context).length() == MODEL_BYTES
+    }
+
     fun release() {
         if (users.get() > 0) return
         synchronized(this) {

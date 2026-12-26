@@ -96,6 +96,12 @@ internal object BackgroundRemoval {
 
     fun missingBytes(context: Context): Long = 0L
 
+    suspend fun ensureReady(context: Context, progress: (Float) -> Unit = {}): Boolean {
+        val ready = AVAILABLE && modelFile(context).isFile
+        if (ready) progress(1f)
+        return ready
+    }
+
     @Synchronized
     fun release() {
         if (handle != 0L) nativeRelease(handle)

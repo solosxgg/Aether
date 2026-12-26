@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "easing.h"
+#include "absent_bg/absent_bg.h"
+#include "bg_remove.h"
 #include "engine.h"
 #include "gl_xml_fx.h"
 #include "gl_yuv.h"
@@ -68,7 +70,10 @@ JNIEXPORT void JNICALL JNI_FN(nativeSetAssetManager)(JNIEnv* env, jclass, jobjec
 
 JNIEXPORT void JNICALL JNI_FN(nativeSetOptionalAssetRoot)(JNIEnv* env, jclass, jstring dir) {
     const char* chars = dir ? env->GetStringUTFChars(dir, nullptr) : nullptr;
-    am::SetOptionalAssetRoot(chars ? chars : "");
+    const std::string path = chars ? chars : "";
+    am::SetOptionalAssetRoot(path);
+    bgremove::SetOptionalAssetRoot(path);
+    bgremove::RegisterModelInfer(&absent::infer_raw_alpha);
     if (chars) env->ReleaseStringUTFChars(dir, chars);
 }
 

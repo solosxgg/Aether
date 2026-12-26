@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 #include "effects.h"
+#include "absent_bg/absent_bg.h"
+#include "bg_remove.h"
 #include "animated_image.h"
 #include "interpolation.h"
 #include "scene.h"
@@ -360,7 +362,10 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM*, void*) {
     return JNI_VERSION_1_8;
 }
 JNIEXPORT jlong JNICALL JNI(create)(JNIEnv*, jobject) { return reinterpret_cast<jlong>(new Desktop()); }
-JNIEXPORT void JNICALL JNI(setAssetRoot)(JNIEnv* e, jobject, jstring path) { am::SetAssetRoot(str(e, path)); }
+JNIEXPORT void JNICALL JNI(setAssetRoot)(JNIEnv* e, jobject, jstring path) {
+    bgremove::RegisterModelInfer(&absent::infer_raw_alpha);
+    am::SetAssetRoot(str(e, path));
+}
 JNIEXPORT jint JNICALL JNI(gpuState)(JNIEnv*, jobject) { return DesktopGpuState.load(); }
 JNIEXPORT void JNICALL JNI(useSoftware)(JNIEnv*, jobject, jboolean on) { SoftwareOnly.store(on); }
 JNIEXPORT jboolean JNICALL JNI(gpuLost)(JNIEnv*, jobject, jlong h) { return ptr(h)->lost(); }

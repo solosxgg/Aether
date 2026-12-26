@@ -10897,6 +10897,82 @@
      "label": "Intensidade"
     }
    }
+  },
+  "bgremove": {
+   "name": "Background Remove",
+   "description": "Removes video or image backgrounds with clean solid-fill edge refinement and temporal stability, or seamlessly erases and inpaints moving objects.",
+   "params": {
+    "mode": {
+     "label": "Mode",
+     "options": [
+      "Remove Background",
+      "Remove Object"
+     ]
+    },
+    "solidFill": {
+     "label": "Subject Solidness"
+    },
+    "threshold": {
+     "label": "Threshold"
+    },
+    "edgeShift": {
+     "label": "Edge Shift"
+    },
+    "edgeFeather": {
+     "label": "Edge Feather"
+    },
+    "temporalSmooth": {
+     "label": "Temporal Smooth"
+    },
+    "edgeClean": {
+     "label": "Edge Clean"
+    },
+    "invert": {
+     "label": "Invert"
+    },
+    "showMask": {
+     "label": "Show Mask"
+    },
+    "objShape": {
+     "label": "Shape",
+     "options": [
+      "Ellipse",
+      "Rounded Box",
+      "Brush Path"
+     ]
+    },
+    "objX": {
+     "label": "Position X"
+    },
+    "objY": {
+     "label": "Position Y"
+    },
+    "objWidth": {
+     "label": "Width"
+    },
+    "objHeight": {
+     "label": "Height"
+    },
+    "objRotation": {
+     "label": "Rotation"
+    },
+    "objFeather": {
+     "label": "Feather"
+    },
+    "inpaintQuality": {
+     "label": "Quality",
+     "options": [
+      "Fast",
+      "Texture Match"
+     ]
+    },
+    "objPreviewMask": {
+     "label": "Show Mask"
+    },
+    "objPath": {
+     "label": "Brush Path"
+    }
+   }
   }
  }
 }

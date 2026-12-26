@@ -252,5 +252,6 @@
  "codedisintegration",
  "pixelsort",
  "bitwisecorruption",
- "vaporize"
+ "vaporize",
+ "bgremove"
 ]

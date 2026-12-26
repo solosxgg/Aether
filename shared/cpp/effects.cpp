@@ -1,4 +1,5 @@
 #include "effects.h"
+#include "bg_remove.h"
 #include "depth.h"
 #include "gl_xml_fx.h"
 
@@ -58,7 +59,7 @@ const char* const kLift = "absent.backdrop";
 const char* const kPuppet = "absent.puppet";
 
 bool BuiltIn(const std::string& id) {
-    return id == "absent.blur" || id == "absent.boxblur" || id == "absent.gaussianblur" || id == "absent.glow" || id == "absent.smear" || id == "absent.outline" || id == "absent.volumetricclouds" || id == "absent.pixelsort" || id == kLift || id == kPuppet;
+    return id == "absent.blur" || id == "absent.boxblur" || id == "absent.gaussianblur" || id == "absent.glow" || id == "absent.smear" || id == "absent.outline" || id == "absent.volumetricclouds" || id == "absent.pixelsort" || id == "absent.bgremove" || id == kLift || id == kPuppet;
 }
 
 bool IsXmlEffectId(const std::string& id) {
@@ -249,7 +250,7 @@ bool TightEffectReach(const LayerEffect& e, const std::map<std::string, Anim>* d
         *reachOut = 3.5f * sigma + 4.0f;
         return true;
     }
-    if (e.id == "absent.volumetricclouds" || e.id == "absent.pixelsort") {
+    if (e.id == "absent.volumetricclouds" || e.id == "absent.pixelsort" || e.id == "absent.bgremove") {
         *reachOut = 0;
         return true;
     }
@@ -1987,6 +1988,15 @@ bool SortShows(const LayerEffect& e, const std::map<std::string, Anim>* defaults
     return Value(e, defaults, "amount", 0, t, 1) > 0.0001f || Value(e, defaults, "showMask", 0, t, 0) > 0.5f;
 }
 
+bool BgRemoveShows(const LayerEffect& e, const std::map<std::string, Anim>* defaults, float t) {
+    const int mode = std::clamp((int)std::lround(Value(e, defaults, "mode", 0, t, 0)), 0, 1);
+    if (mode == 0) return true;
+    const int shape = std::clamp((int)std::lround(Value(e, defaults, "objShape", 0, t, 0)), 0, 2);
+    if (shape != 2) return true;
+    const Property* p = e.prop("objPath");
+    return (p && !p->text.empty()) || Value(e, defaults, "objPreviewMask", 0, t, 0) > 0.5f;
+}
+
 int EffectRuntime::diffusing(const Layer& layer, int lift, float t) const {
     for (size_t k = (size_t)(lift + 1); k < layer.effects.size(); k++) {
         const LayerEffect& e = layer.effects[k];
@@ -1994,6 +2004,10 @@ int EffectRuntime::diffusing(const Layer& layer, int lift, float t) const {
         const Definition* d = find(e.id);
         if (e.id == "absent.pixelsort") {
             if (SortShows(e, d ? &d->defaults : nullptr, t)) return (int)k;
+            continue;
+        }
+        if (e.id == "absent.bgremove") {
+            if (BgRemoveShows(e, d ? &d->defaults : nullptr, t)) return (int)k;
             continue;
         }
         if (d && d->shader && d->palette && d->matrix && method(e, d, t) >= kDiffuse) return (int)k;
@@ -2009,6 +2023,7 @@ bool EffectRuntime::grabs(const std::vector<Layer>& layers, double timeMs) const
             if (e.hidden) return false;
             const Definition* d = find(e.id);
             if (e.id == "absent.pixelsort") return SortShows(e, d ? &d->defaults : nullptr, lt);
+            if (e.id == "absent.bgremove") return BgRemoveShows(e, d ? &d->defaults : nullptr, lt);
             return pieces3d::IsEffect(e.id) || (d && d->shader && d->palette && d->matrix && method(e, d, lt) >= kDiffuse);
         }) || grabs(l.inner(), NestedTime(l, timeMs));
     });
@@ -2085,7 +2100,7 @@ float EffectRuntime::reach(const Layer& layer, double timeMs) const {
         if (e.hidden || e.id == kLift || e.id == "absent.motionblur" || e.id == "absent.shutterblur" || MotionEffect(e.id)) continue;
         const Definition* d = find(e.id);
         if (e.id == "absent.glow") most += GlowExtent([&](const char* name, int i, float fallback) { return Value(e, d ? &d->defaults : nullptr, name, i, t, fallback); });
-        else if (e.id == "absent.volumetricclouds" || e.id == "absent.pixelsort") continue;
+        else if (e.id == "absent.volumetricclouds" || e.id == "absent.pixelsort" || e.id == "absent.bgremove") continue;
         else if (e.id == "absent.vaporize") {
             const float drift = std::max(Value(e, d ? &d->defaults : nullptr, "driftDistance", 0, t, 40), 0.0f);
             const float px = std::max(Value(e, d ? &d->defaults : nullptr, "pixelSize", 0, t, 2), 1.0f);
@@ -2320,7 +2335,7 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
                 f = OutlineFilter(value, f, SkRect::MakeXYWH(-area.left(), -area.top(), scene.width, scene.height));
             } else if (e.id == "absent.volumetricclouds") {
                 f = VolumetricCloudsFilter(value, seconds, area, kept(k), f);
-            } else if (e.id == "absent.pixelsort") {
+            } else if (e.id == "absent.pixelsort" || e.id == "absent.bgremove") {
             } else {
                 f = BuiltInFilter(e.id, value, f, SkRect::MakeXYWH(-area.left(), -area.top(), scene.width, scene.height));
             }
@@ -3901,6 +3916,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
         SkIRect taken = SkIRect::MakeEmpty();
         int done = lift;
         bool failed = false;
+        bool usedLinear = false;
         const auto bare = [&](int from, int to) {
             for (int j = std::max(from, 0); j < to; j++) {
                 const Definition* dx = layer.effects[j].hidden ? nullptr : find(layer.effects[j].id);
@@ -3944,42 +3960,45 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
             const Definition* d = find(e.id);
             const auto* defaults = d ? &d->defaults : nullptr;
             const bool isSort = e.id == "absent.pixelsort";
-            if (!isSort && !grab) break;
+            const bool isBgRemove = e.id == "absent.bgremove";
+            if (!isSort && !isBgRemove && !grab) break;
             float cell = 1.0f;
             float sortAngle = 0.0f;
             bool sortVert = false;
             bool sortDesc = false;
-            if (isSort) {
+            if (isSort || isBgRemove) {
                 const float scale = tPixel > 0 ? tPixel : 1.0f;
                 cell = 1.0f / scale;
                 const float maxSide = SmallMemory() ? 1024.0f : 2048.0f;
                 if (region.width() / cell > maxSide) cell = region.width() / maxSide;
                 if (region.height() / cell > maxSide) cell = region.height() / maxSide;
-                const int dir = std::clamp((int)std::lround(Value(e, defaults, "direction", 0, t, 0)), 0, 2);
-                sortDesc = Value(e, defaults, "order", 0, t, 0) > 0.5f;
-                if (dir == 1) {
-                    sortVert = true;
-                } else if (dir == 2) {
-                    float a = std::fmod(Value(e, defaults, "angle", 0, t, 0), 360.0f);
-                    if (a < -180.0f) a += 360.0f;
-                    if (a > 180.0f) a -= 360.0f;
-                    if (std::fabs(a) < 0.01f) {
-                    } else if (std::fabs(std::fabs(a) - 180.0f) < 0.01f) {
-                        sortDesc = !sortDesc;
-                    } else if (std::fabs(a - 90.0f) < 0.01f) {
+                if (isSort) {
+                    const int dir = std::clamp((int)std::lround(Value(e, defaults, "direction", 0, t, 0)), 0, 2);
+                    sortDesc = Value(e, defaults, "order", 0, t, 0) > 0.5f;
+                    if (dir == 1) {
                         sortVert = true;
-                    } else if (std::fabs(a + 90.0f) < 0.01f) {
-                        sortVert = true;
-                        sortDesc = !sortDesc;
-                    } else {
-                        sortAngle = a;
+                    } else if (dir == 2) {
+                        float a = std::fmod(Value(e, defaults, "angle", 0, t, 0), 360.0f);
+                        if (a < -180.0f) a += 360.0f;
+                        if (a > 180.0f) a -= 360.0f;
+                        if (std::fabs(a) < 0.01f) {
+                        } else if (std::fabs(std::fabs(a) - 180.0f) < 0.01f) {
+                            sortDesc = !sortDesc;
+                        } else if (std::fabs(a - 90.0f) < 0.01f) {
+                            sortVert = true;
+                        } else if (std::fabs(a + 90.0f) < 0.01f) {
+                            sortVert = true;
+                            sortDesc = !sortDesc;
+                        } else {
+                            sortAngle = a;
+                        }
                     }
                 }
             } else {
                 cell = std::clamp(std::round(Value(e, defaults, "pixel", 0, t, 1)), 1.0f, 256.0f);
             }
-            const float snapOriginX = isSort ? 0.0f : at.left();
-            const float snapOriginY = isSort ? 0.0f : at.top();
+            const float snapOriginX = (isSort || isBgRemove) ? 0.0f : at.left();
+            const float snapOriginY = (isSort || isBgRemove) ? 0.0f : at.top();
             const auto snap = [&](float v, float origin, bool up) { return origin + (up ? std::ceil((v - origin) / cell) : std::floor((v - origin) / cell)) * cell; };
             SkRect grid = SkRect::MakeLTRB(snap(region.left(), snapOriginX, false), snap(region.top(), snapOriginY, false),
                                            snap(region.right(), snapOriginX, true), snap(region.bottom(), snapOriginY, true));
@@ -4045,6 +4064,34 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                 const bool showMask = Value(e, defaults, "showMask", 0, t, 0) > 0.5f;
                 const float seed = Value(e, defaults, "seed", 0, t, 0);
                 PixelSort(&pixels, gw, gh, sortVert, sortBy, sortDesc, lower, upper, outside, maxSpan, jitter, amount, showMask, seed);
+            } else if (isBgRemove) {
+                usedLinear = true;
+                const int mode = std::clamp((int)std::lround(Value(e, defaults, "mode", 0, t, 0)), 0, 1);
+                if (mode == 0) {
+                    bgremove::MatteParams mp;
+                    mp.solidFill = std::clamp(Value(e, defaults, "solidFill", 0, t, 0.70f), 0.0f, 1.0f);
+                    mp.threshold = std::clamp(Value(e, defaults, "threshold", 0, t, 0.42f), 0.05f, 0.95f);
+                    mp.edgeShift = std::clamp(Value(e, defaults, "edgeShift", 0, t, 0.5f), -8.0f, 8.0f);
+                    mp.edgeFeather = std::clamp(Value(e, defaults, "edgeFeather", 0, t, 1.2f), 0.0f, 12.0f);
+                    mp.temporalSmooth = std::clamp(Value(e, defaults, "temporalSmooth", 0, t, 0.55f), 0.0f, 1.0f);
+                    mp.edgeClean = std::clamp(Value(e, defaults, "edgeClean", 0, t, 0.45f), 0.0f, 1.0f);
+                    mp.invert = Value(e, defaults, "invert", 0, t, 0.0f) > 0.5f;
+                    mp.showMask = Value(e, defaults, "showMask", 0, t, 0.0f) > 0.5f;
+                    bgremove::RunBackgroundRemove(pixels.data(), gw, gh, gw * 4, mp, layer.id, k, timeMs);
+                } else {
+                    bgremove::ObjectParams op;
+                    op.shape = std::clamp((int)std::lround(Value(e, defaults, "objShape", 0, t, 0)), 0, 2);
+                    op.x = std::clamp(Value(e, defaults, "objX", 0, t, 0.50f), 0.0f, 1.0f);
+                    op.y = std::clamp(Value(e, defaults, "objY", 0, t, 0.50f), 0.0f, 1.0f);
+                    op.width = std::clamp(Value(e, defaults, "objWidth", 0, t, 0.18f), 0.01f, 0.95f);
+                    op.height = std::clamp(Value(e, defaults, "objHeight", 0, t, 0.18f), 0.01f, 0.95f);
+                    op.rotationDeg = Value(e, defaults, "objRotation", 0, t, 0.0f);
+                    op.feather = std::clamp(Value(e, defaults, "objFeather", 0, t, 0.25f), 0.0f, 1.0f);
+                    op.quality = std::clamp((int)std::lround(Value(e, defaults, "inpaintQuality", 0, t, 1)), 0, 1);
+                    op.previewMask = Value(e, defaults, "objPreviewMask", 0, t, 0.0f) > 0.5f;
+                    if (const Property* p = e.prop("objPath")) op.path = p->text;
+                    bgremove::RunObjectRemove(pixels.data(), gw, gh, gw * 4, op);
+                }
             } else {
                 const float strength = Value(e, defaults, "dither", 0, t, 1);
                 Diffuse(&pixels, gw, gh, *palette(e, d, t), method(e, d, t), std::isfinite(strength) ? std::clamp(strength, 0.0f, 8.0f) : 0.0f,
@@ -4064,7 +4111,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
             if (lift >= 0) paint.setBlendMode(masked ? SkBlendMode::kSrcOver : SkBlendMode::kSrc);
             if (lift >= 0 && masked && spill) paint.setBlender(CopyBlender(punch));
             canvas->saveLayer(&bounds, &paint);
-            drawPrior(canvas, std::fabs(imageAngle) > 0.01f ? SkFilterMode::kLinear : SkFilterMode::kNearest);
+            drawPrior(canvas, (usedLinear || std::fabs(imageAngle) > 0.01f) ? SkFilterMode::kLinear : SkFilterMode::kNearest);
             canvas->restore();
             return true;
         }

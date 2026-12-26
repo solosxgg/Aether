@@ -522,7 +522,16 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                         startScene.hitTestRotateGizmo(downRotateLayout, startLayer, startSampleMs, downView3d, currentViewport.scale, currentViewport.offset, down.position, 22.dp.toPx())
                     } else null
                     val gizmoGrabbed = downMoveAxis != null || downRotateHit != null
-                    val handle = if (pointGrab >= 0 || gizmoGrabbed) -1 else if (startLayer != null && startQuad != null && state.livePanel == EditorPanel.EditText && !startLayer.onTextPath) {
+                    val bgGuide = startLayer?.takeIf { state.livePanel == EditorPanel.Effects && !state.playing && !state.panZoomMode }?.activeBgRemoveObject(state.effectIndex)
+                    val bgGrabbing = bgGuide != null && startQuad != null && pointGrab < 0 && !gizmoGrabbed && hitBgRemoveGuide(bgGuide, startQuad, down.position, 28.dp.toPx())
+                    val bgGrabOffset = if (bgGrabbing && bgGuide != null && bgGuide.shape != 2 && startQuad != null) boxPoint(startQuad, bgGuide.x, bgGuide.y) - down.position else Offset.Zero
+                    val bgBaseStrokes = if (bgGrabbing && bgGuide != null && bgGuide.shape == 2) parseBgRemoveStrokes(bgGuide.path) else emptyList()
+                    val bgStrokePts = if (bgGrabbing && bgGuide != null && bgGuide.shape == 2 && startQuad != null) mutableListOf<Pair<Float, Float>>().apply {
+                        val uv = boxFraction(startQuad, down.position)
+                        add(uv.x.coerceIn(0f, 1f) to uv.y.coerceIn(0f, 1f))
+                    } else null
+                    var bgStrokeStarted = false
+                    val handle = if (pointGrab >= 0 || gizmoGrabbed || bgGrabbing) -1 else if (startLayer != null && startQuad != null && state.livePanel == EditorPanel.EditText && !startLayer.onTextPath) {
                         val centre = if (startLayer.textAlign == "right") (startQuad[0] + startQuad[3]) / 2f else (startQuad[1] + startQuad[2]) / 2f
                         if ((centre - down.position).getDistance() < 24.dp.toPx()) 9 else -1
                     } else if (gradientMode) {
@@ -589,6 +598,22 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                             } else if (moved && pointGrab >= 0 && points != null && fingers == 1) {
                                 gesture = HIDDEN
                                 inLayer(position + grabOffset)?.let { points.move(pointGrab, it) }
+                            } else if (moved && bgGrabbing && bgGuide != null && startQuad != null && fingers == 1) {
+                                if (bgGuide.shape == 2 && bgStrokePts != null) {
+                                    val uv = boxFraction(startQuad, position)
+                                    val pt = uv.x.coerceIn(0f, 1f) to uv.y.coerceIn(0f, 1f)
+                                    val last = bgStrokePts.lastOrNull()
+                                    val dx = if (last != null) pt.first - last.first else 1f
+                                    val dy = if (last != null) pt.second - last.second else 1f
+                                    if (!bgStrokeStarted || dx * dx + dy * dy >= 0.00015f) {
+                                        if (bgStrokeStarted) bgStrokePts.add(pt)
+                                        bgStrokeStarted = true
+                                        state.setBgRemovePath(bgGuide.effectIndex, formatBgRemoveStrokes(bgBaseStrokes + listOf(bgStrokePts)))
+                                    }
+                                } else {
+                                    val uv = boxFraction(startQuad, position + bgGrabOffset)
+                                    state.moveBgRemoveObject(bgGuide.effectIndex, uv.x, uv.y)
+                                }
                             } else if (moved && startLayer != null && handle >= 10 && startQuad != null) {
                                 if (fingers == 1) {
                                     val (u, v) = boxFraction(startQuad, position + grab)
@@ -748,6 +773,9 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                         state.endGesture()
                     } else if (pointGrab >= 0) {
                         state.endGesture()
+                    } else if (bgGrabbing && bgGuide != null && bgGuide.shape == 2 && bgStrokePts != null && maxFingers == 1) {
+                        state.setBgRemovePath(bgGuide.effectIndex, formatBgRemoveStrokes(bgBaseStrokes + listOf(bgStrokePts)), key = null)
+                        state.endGesture()
                     } else if (tapped != null) {
                         points?.tap?.invoke(tapped)
                     } else if (!gizmoGrabbed && (handle < 0 || farFromDots) && state.livePanel != EditorPanel.EditText && state.livePanel != EditorPanel.Crop) {
@@ -783,6 +811,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         EyedropperLoupe(state, Modifier.fillMaxSize())
         val frame = quad.takeUnless { state.playing }?.takeIf { editingText || state.panel == EditorPanel.ColorFill }?.let { q -> state.selected?.let { uncroppedQuad(q, it) } ?: q }
         GradientHandles(state, frame, viewport.scale, viewport.offset)
+        BgRemoveOverlay(state, quad.takeUnless { state.playing }, viewport.scale, viewport.offset)
         CropOverlay(state, quad.takeUnless { state.playing }, viewport.scale, viewport.offset)
         CropAutoView(state, quad.takeUnless { state.playing }, size, with(LocalDensity.current) { reserveEnd.toPx() }, touching)
         val activeSelected = state.selected?.takeIf { it.kind != "camera" && it.activeAt(state.sampleMs) }
@@ -988,7 +1017,7 @@ internal fun centreKept(corners: List<Offset>, pivot: Offset, start: FloatArray,
 internal fun grownScale(scale: Float, zoom: Float) = if (scale == 0f && zoom > 1f) 0.01f * zoom else scale * zoom
 
 internal const val MULTI_KEY = "preview-multi"
-private val GestureEditKeys = listOf<Any>("preview-gesture", "preview-handle", "gradient-handle", "text-wrap", "crop-drag", "turn", MULTI_KEY, GIZMO_3D_KEY)
+private val GestureEditKeys = listOf<Any>("preview-gesture", "preview-handle", "gradient-handle", "text-wrap", "crop-drag", "turn", MULTI_KEY, GIZMO_3D_KEY, "bgremove-object", "bgremove-path")
 
 internal fun roundRectResized(layer: Layer, scaled: FloatArray, startScale: FloatArray): Layer? {
     if (layer.kind != "shape" || layer.shape != ".roundrect") return null

@@ -90,11 +90,12 @@ internal fun rgbMotion(a: Int, b: Int): Int {
 private fun temporalWeight(rgbA: Int, rgbB: Int, alphaA: Int, alphaB: Int, span: Int): Float {
     val motion = rgbMotion(rgbA, rgbB)
     if (motion >= MOTION_FAST) return 0f
-    if (span >= ALPHA_EDGE_SPREAD && abs(alphaA - alphaB) >= ALPHA_EDGE_SPREAD) return 0f
     val wMotion = if (motion <= MOTION_STATIC) 1f else {
         val t = (MOTION_FAST - motion).toFloat() / (MOTION_FAST - MOTION_STATIC)
         t * t
     }
+    if (alphaA >= 200 && alphaB in 48..220 && motion < MOTION_FAST - 8) return 0.72f * wMotion
+    if (span >= ALPHA_EDGE_SPREAD && abs(alphaA - alphaB) >= ALPHA_EDGE_SPREAD) return 0f
     return 0.5f * wMotion
 }
 

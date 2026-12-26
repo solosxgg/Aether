@@ -1,0 +1,283 @@
+{
+ "id": "bgremove",
+ "name": "Background Remove",
+ "category": "key",
+ "since": "5.6.3",
+ "native": true,
+ "description": "Removes video or image backgrounds with clean solid-fill edge refinement and temporal stability, or seamlessly erases and inpaints moving objects.",
+ "aliases": [
+  "bg remove",
+  "background removal",
+  "cutout",
+  "object remove",
+  "inpaint",
+  "eraser",
+  "matting"
+ ],
+ "params": [
+  {
+   "id": "mode",
+   "label": "Mode",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Remove Background",
+    "Remove Object"
+   ]
+  },
+  {
+   "id": "solidFill",
+   "label": "Subject Solidness",
+   "type": "float",
+   "default": 0.7,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true,
+   "when": {
+    "mode": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "threshold",
+   "label": "Threshold",
+   "type": "float",
+   "default": 0.42,
+   "min": 0.05,
+   "max": 0.95,
+   "step": 0.01,
+   "percent": true,
+   "when": {
+    "mode": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "edgeShift",
+   "label": "Edge Shift",
+   "type": "float",
+   "default": 0.5,
+   "min": -8,
+   "max": 8,
+   "step": 0.1,
+   "pixels": true,
+   "when": {
+    "mode": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "edgeFeather",
+   "label": "Edge Feather",
+   "type": "float",
+   "default": 1.2,
+   "min": 0,
+   "max": 12,
+   "step": 0.1,
+   "pixels": true,
+   "when": {
+    "mode": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "temporalSmooth",
+   "label": "Temporal Smooth",
+   "type": "float",
+   "default": 0.55,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true,
+   "when": {
+    "mode": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "edgeClean",
+   "label": "Edge Clean",
+   "type": "float",
+   "default": 0.45,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true,
+   "when": {
+    "mode": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "invert",
+   "label": "Invert",
+   "type": "switch",
+   "default": false,
+   "when": {
+    "mode": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "showMask",
+   "label": "Show Mask",
+   "type": "switch",
+   "default": false,
+   "when": {
+    "mode": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "objShape",
+   "label": "Shape",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Ellipse",
+    "Rounded Box",
+    "Brush Path"
+   ],
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "objX",
+   "label": "Position X",
+   "type": "float",
+   "default": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.005,
+   "percent": true,
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "objY",
+   "label": "Position Y",
+   "type": "float",
+   "default": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.005,
+   "percent": true,
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "objWidth",
+   "label": "Width",
+   "type": "float",
+   "default": 0.18,
+   "min": 0.01,
+   "max": 0.85,
+   "step": 0.005,
+   "percent": true,
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "objHeight",
+   "label": "Height",
+   "type": "float",
+   "default": 0.18,
+   "min": 0.01,
+   "max": 0.85,
+   "step": 0.005,
+   "percent": true,
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "objRotation",
+   "label": "Rotation",
+   "type": "angle",
+   "default": 0,
+   "min": -180,
+   "max": 180,
+   "step": 1,
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "objFeather",
+   "label": "Feather",
+   "type": "float",
+   "default": 0.25,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true,
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "inpaintQuality",
+   "label": "Quality",
+   "type": "choice",
+   "default": 1,
+   "options": [
+    "Fast",
+    "Texture Match"
+   ],
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "objPreviewMask",
+   "label": "Show Mask",
+   "type": "switch",
+   "default": false,
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "objPath",
+   "label": "Brush Path",
+   "type": "text",
+   "default": "",
+   "when": {
+    "mode": [
+     1
+    ]
+   }
+  }
+ ]
+}

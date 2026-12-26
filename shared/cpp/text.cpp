@@ -1,4 +1,5 @@
 #include "text.h"
+#include "bg_remove.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -3774,6 +3775,7 @@ bool FontOpens(const void* data, size_t size, int faces) {
 void SetAssetRoot(const std::string& dir) {
     std::lock_guard<std::mutex> lock(gRansomAssetMutex);
     gRansomAssetRoot = dir;
+    bgremove::SetAssetRoot(dir);
 }
 #ifdef __ANDROID__
 void SetAndroidAssetManager(void* mgr) {

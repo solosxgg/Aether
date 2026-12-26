@@ -1,4 +1,5 @@
 #include "absent_bg.h"
+#include "../bg_remove.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -7,6 +8,7 @@
 #include <filesystem>
 #endif
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -156,51 +158,12 @@ static float sample(const float* a,int h,int w,float y,float x) {
     int y0=int(y),x0=int(x),y1=std::min(y0+1,h-1),x1=std::min(x0+1,w-1);float fy=y-y0,fx=x-x0;
     return (a[y0*w+x0]*(1-fx)+a[y0*w+x1]*fx)*(1-fy)+(a[y1*w+x0]*(1-fx)+a[y1*w+x1]*fx)*fy;
 }
-static std::vector<float> boxmean(const std::vector<float>& a,int h,int w) {
-    std::vector<float> tmp(a.size()),out(a.size());
-    for(int y=0;y<h;++y){double sum=0;for(int j=-4;j<=4;++j)sum+=a[y*w+std::clamp(j,0,w-1)];for(int x=0;x<w;++x){tmp[y*w+x]=float(sum/9);sum+=a[y*w+std::min(x+5,w-1)]-a[y*w+std::max(x-4,0)];}}
-    for(int x=0;x<w;++x){double sum=0;for(int j=-4;j<=4;++j)sum+=tmp[std::clamp(j,0,h-1)*w+x];for(int y=0;y<h;++y){out[y*w+x]=float(sum/9);sum+=tmp[std::min(y+5,h-1)*w+x]-tmp[std::max(y-4,0)*w+x];}}
-    return out;
-}
-static void cleanMatte(std::vector<float>& alpha,int h,int w) {
-    const size_t n=alpha.size();
-    const int reach=std::max(2,int(std::lround(8.0*std::max(w,h)/1024.0)));
-    const int inner=std::max(1,reach/2);
-    const size_t small=std::max<size_t>(16,size_t(n*.0003));
-    constexpr float Ceil=.12f,Core=.6f,Faint=.3f;
-    std::vector<int> label(n,-1),queue(n);
-    std::vector<uint8_t> alive(n,0),dist(n),grown(n);
-    int found=0;
-    for(size_t seed=0;seed<n;++seed){
-        if(alpha[seed]<Ceil||label[seed]>=0)continue;
-        size_t head=0,tail=0,area=0,core=0;float peak=0;
-        queue[tail++]=int(seed);label[seed]=0;
-        while(head<tail){
-            int at=queue[head++];++area;if(alpha[at]>=Core)++core;peak=std::max(peak,alpha[at]);
-            int x=at%w,y=at/w;
-            int next[4]={x>0?at-1:-1,x+1<w?at+1:-1,y>0?at-w:-1,y+1<h?at+w:-1};
-            for(int to:next)if(to>=0&&label[to]<0&&alpha[to]>=Ceil){label[to]=0;queue[tail++]=to;}
-        }
-        bool keep=core>=small||(peak>=Faint&&area>=small*8);
-        if(keep)++found;
-        for(size_t i=0;i<tail;++i)alive[queue[i]]=keep?1:2;
-    }
-    if(found==0)return;
-    const uint8_t far=uint8_t(std::min(255,reach+1));
-    for(size_t i=0;i<n;++i)dist[i]=alive[i]==1?0:far;
-    for(int y=0;y<h;++y){size_t row=size_t(y)*w;for(int x=0;x<w;++x){uint8_t best=far;int lo=std::max(0,x-reach),hi=std::min(w-1,x+reach);for(int k=lo;k<=hi;++k)if(dist[row+k]==0)best=std::min(best,uint8_t(std::abs(k-x)));grown[row+x]=best;}}
-    for(int x=0;x<w;++x)for(int y=0;y<h;++y){uint8_t best=far;int lo=std::max(0,y-reach),hi=std::min(h-1,y+reach);for(int k=lo;k<=hi;++k){uint8_t d=grown[size_t(k)*w+x];if(d<far)best=std::min(best,std::max(d,uint8_t(std::abs(k-y))));}dist[size_t(y)*w+x]=best;}
-    for(size_t i=0;i<n;++i){
-        if(alive[i]==2)alpha[i]=0;
-        else if(alpha[i]<Ceil){if(dist[i]>=reach)alpha[i]=0;else if(dist[i]>inner){float t=float(reach-dist[i])/float(reach-inner);alpha[i]*=t*t*(3-2*t);}}
-    }
-}
-std::vector<uint8_t> Model::matte(const uint8_t* rgb,int width,int height) const {
-    if(!rgb||width<1||height<1||int64_t(width)*height>100000000)throw std::runtime_error("Invalid RGB image dimensions");
+bool Model::raw_alpha(const uint8_t* rgb,int width,int height,int* outW,int* outH,std::vector<float>* outAlpha,std::vector<float>* outGray) const {
+    if(!rgb||width<1||height<1||int64_t(width)*height>100000000||!outW||!outH||!outAlpha)return false;
     int size=impl->size;float scale=std::min(float(size)/width,float(size)/height);
     int nw=std::max(1,int(width*scale+.5f)),nh=std::max(1,int(height*scale+.5f)),left=(size-nw)/2,top=(size-nh)/2;
     Tensor input(3,size,size);std::fill(input.data.begin(),input.data.end(),.5f);
-    std::vector<float> gray(size_t(nh)*nw);
+    if(outGray)outGray->resize(size_t(nh)*nw);
     if(nw*2<=width&&nh*2<=height) {
         for(int y=0;y<nh;++y)for(int x=0;x<nw;++x) {
             int y0=int(int64_t(y)*height/nh),y1=std::max(y0+1,int(int64_t(y+1)*height/nh)),x0=int(int64_t(x)*width/nw),x1=std::max(x0+1,int(int64_t(x+1)*width/nw));
@@ -208,27 +171,59 @@ std::vector<uint8_t> Model::matte(const uint8_t* rgb,int width,int height) const
             for(int sy=y0;sy<y1;++sy)for(int sx=x0;sx<x1;++sx)for(int c=0;c<3;++c)sum[c]+=rgb[(size_t(sy)*width+sx)*3+c];
             float g=0,k=1.f/(255.f*float((y1-y0)*(x1-x0)));
             for(int c=0;c<3;++c){float v=float(sum[c])*k;input.data[(size_t(c)*size+top+y)*size+left+x]=v;g+=v*(c==0?.299f:c==1?.587f:.114f);}
-            gray[y*nw+x]=g;
+            if(outGray)(*outGray)[size_t(y)*nw+x]=g;
         }
     } else for(int y=0;y<nh;++y)for(int x=0;x<nw;++x) {
         float sy=std::max((y+.5f)*height/nh-.5f,0.f),sx=std::max((x+.5f)*width/nw-.5f,0.f);
         int y0=std::min(int(sy),height-1),x0=std::min(int(sx),width-1),y1=std::min(y0+1,height-1),x1=std::min(x0+1,width-1);float fy=sy-y0,fx=sx-x0;
         float g=0;
         for(int c=0;c<3;++c){float v=((rgb[(size_t(y0)*width+x0)*3+c]*(1-fx)+rgb[(size_t(y0)*width+x1)*3+c]*fx)*(1-fy)+(rgb[(size_t(y1)*width+x0)*3+c]*(1-fx)+rgb[(size_t(y1)*width+x1)*3+c]*fx)*fy)/255;input.data[(size_t(c)*size+top+y)*size+left+x]=v;g+=v*(c==0?.299f:c==1?.587f:.114f);}
-        gray[y*nw+x]=g;
+        if(outGray)(*outGray)[size_t(y)*nw+x]=g;
     }
     Tensor alpha=forward(input);
     if(alpha.c!=1)throw std::runtime_error("Expected one alpha channel");
     for(auto& v:alpha.data)v=1.f/(1.f+std::exp(-v));
-    std::vector<float> low(gray.size()),ip(gray.size()),ii(gray.size());
-    for(int y=0;y<nh;++y)for(int x=0;x<nw;++x){int j=y*nw+x;low[j]=sample(alpha.data.data(),alpha.h,alpha.w,(top+y+.5f)*alpha.h/size-.5f,(left+x+.5f)*alpha.w/size-.5f);}
-    cleanMatte(low,nh,nw);
-    for(size_t j=0;j<gray.size();++j){ip[j]=gray[j]*low[j];ii[j]=gray[j]*gray[j];}
-    auto mi=boxmean(gray,nh,nw),mp=boxmean(low,nh,nw),mip=boxmean(ip,nh,nw),mii=boxmean(ii,nh,nw);
-    for(size_t j=0;j<gray.size();++j){ip[j]=(mip[j]-mi[j]*mp[j])/(mii[j]-mi[j]*mi[j]+.001f);ii[j]=mp[j]-ip[j]*mi[j];}
-    auto a=boxmean(ip,nh,nw),b=boxmean(ii,nh,nw);
+    outAlpha->resize(size_t(nh)*nw);
+    for(int y=0;y<nh;++y)for(int x=0;x<nw;++x)(*outAlpha)[size_t(y)*nw+x]=sample(alpha.data.data(),alpha.h,alpha.w,(top+y+.5f)*alpha.h/size-.5f,(left+x+.5f)*alpha.w/size-.5f);
+    *outW=nw;*outH=nh;
+    return true;
+}
+std::vector<uint8_t> Model::matte(const uint8_t* rgb,int width,int height) const {
+    if(!rgb||width<1||height<1||int64_t(width)*height>100000000)throw std::runtime_error("Invalid RGB image dimensions");
+    int nw=0,nh=0;std::vector<float> low,gray;
+    if(!raw_alpha(rgb,width,height,&nw,&nh,&low,&gray))throw std::runtime_error("Failed to compute raw alpha");
+    bgremove::MatteParams params;
+    params.edgeShift=0.0f;
+    params.edgeFeather=0.0f;
+    params.temporalSmooth=0.0f;
+    params.edgeClean=0.0f;
+    bgremove::PostProcessLowMatte(low,gray,nw,nh,params);
     std::vector<uint8_t> out(size_t(width)*height);
-    for(int y=0;y<height;++y)for(int x=0;x<width;++x){size_t j=size_t(y)*width+x;float g=(rgb[j*3]*.299f+rgb[j*3+1]*.587f+rgb[j*3+2]*.114f)/255;float sy=(y+.5f)*nh/height-.5f,sx=(x+.5f)*nw/width-.5f;float v=std::clamp(sample(a.data(),nh,nw,sy,sx)*g+sample(b.data(),nh,nw,sy,sx),0.f,1.f);if(v<=.03f)v=0.f;else if(v<.08f){float t=(v-.03f)/.05f;v*=t*t*(3.f-2.f*t);}out[j]=uint8_t(std::floor(v*255+.5f));}
+    for(int y=0;y<height;++y) {
+        const float sy=(y+.5f)*nh/height-.5f;
+        for(int x=0;x<width;++x) {
+            const float sx=(x+.5f)*nw/width-.5f;
+            float v=std::clamp(sample(low.data(),nh,nw,sy,sx),0.f,1.f);
+            if(v<=.02f)v=0.f;
+            else if(v>=.985f)v=1.f;
+            out[size_t(y)*width+x]=uint8_t(std::floor(v*255+.5f));
+        }
+    }
     return out;
+}
+bool infer_raw_alpha(const std::string& path,const uint8_t* rgb,int width,int height,int* outW,int* outH,std::vector<float>* outAlpha) noexcept {
+    static std::mutex lock;
+    static std::string cachedPath;
+    static std::unique_ptr<Model> cachedModel;
+    try {
+        std::lock_guard<std::mutex> guard(lock);
+        if(!cachedModel||cachedPath!=path) {
+            cachedModel.reset(new Model(path));
+            cachedPath=path;
+        }
+        return cachedModel->raw_alpha(rgb,width,height,outW,outH,outAlpha,nullptr);
+    } catch(...) {
+        return false;
+    }
 }
 }

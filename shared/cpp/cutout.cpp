@@ -278,8 +278,50 @@ void clean(float *alpha, int w, int h) {
     }
 }
 
-int refine(uint8_t *rgba, size_t stride, int width, int height, const float *alpha, int w, int h, const std::atomic<bool> &cancel) {
+int refine(uint8_t *rgba, size_t stride, int width, int height, const float *alphaIn, int w, int h, const std::atomic<bool> &cancel) {
     const size_t low = static_cast<size_t>(w) * h;
+    Buffer<float> solidAlpha(low);
+    Buffer<uint8_t> outside(low);
+    Buffer<int> queue(low);
+    if (!solidAlpha.data || !outside.data || !queue.data) return -2;
+    std::copy(alphaIn, alphaIn + low, solidAlpha.data);
+    if (w >= 3 && h >= 3) {
+        constexpr float BgCutoff = 0.28f;
+        std::fill(outside.data, outside.data + low, 0);
+        size_t tail = 0;
+        auto seed = [&](int idx) {
+            if (!outside[idx] && solidAlpha[idx] < BgCutoff) {
+                outside[idx] = 1;
+                queue[tail++] = idx;
+            }
+        };
+        for (int x = 0; x < w; x++) {
+            seed(x);
+            seed((h - 1) * w + x);
+        }
+        for (int y = 1; y < h - 1; y++) {
+            seed(y * w);
+            seed(y * w + (w - 1));
+        }
+        size_t head = 0;
+        while (head < tail) {
+            const int at = queue[head++];
+            const int x = at % w, y = at / w;
+            const int next[4] = {x > 0 ? at - 1 : -1, x + 1 < w ? at + 1 : -1, y > 0 ? at - w : -1, y + 1 < h ? at + w : -1};
+            for (int to : next) {
+                if (to >= 0 && !outside[to] && solidAlpha[to] < BgCutoff) {
+                    outside[to] = 1;
+                    queue[tail++] = to;
+                }
+            }
+        }
+        if (tail > 0) {
+            for (size_t i = 0; i < low; i++) {
+                if (!outside[i] && solidAlpha[i] < 0.96f) solidAlpha[i] = 0.98f;
+            }
+        }
+    }
+    const float *alpha = solidAlpha.data;
     Buffer<float> fore(low * 3), back(low * 3), al(static_cast<size_t>(Band + 2 * Fine) * width);
     Taps cols(width, w, 0, width);
     if (!fore.data || !back.data || !al.data || !cols.ok()) return -2;

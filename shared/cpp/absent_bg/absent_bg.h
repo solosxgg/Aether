@@ -19,8 +19,10 @@ public:
     int input_size() const;
     Tensor forward(const Tensor& input) const;
     std::vector<uint8_t> matte(const uint8_t* rgb,int width,int height) const;
+    bool raw_alpha(const uint8_t* rgb,int width,int height,int* outW,int* outH,std::vector<float>* outAlpha,std::vector<float>* outGray) const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;
 };
+bool infer_raw_alpha(const std::string& path,const uint8_t* rgb,int width,int height,int* outW,int* outH,std::vector<float>* outAlpha) noexcept;
 }
