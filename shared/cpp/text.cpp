@@ -4292,7 +4292,7 @@ std::vector<ProContour2D> BuildProContours2D(const SkPath& path, float capHeight
     for (ProContour2D& c : out) {
         const size_t n = c.pts.size();
         SkRect box = SkRect::MakeEmpty();
-        box.setBounds(c.pts.data(), static_cast<int>(n));
+        box.setBounds({c.pts.data(), n});
         c.minDim = std::min(box.width(), box.height());
 
         float signedArea = 0.0f;
