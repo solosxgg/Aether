@@ -4,7 +4,7 @@
  "category": "text",
  "since": "5.6.3",
  "native": true,
- "description": "Element 3D style live 3D title engine with stacked multi-bevels, hollow outlines, spike buster, procedural UV textures, HDRI light sweeps, deformers, and word morphing.",
+ "description": "Element 3D style live 3D title engine with normal-lit extruded mesh, stacked multi-bevels, hollow outlines, spike buster, procedural UV textures, studio HDRI reflections, deformers, and word morphing.",
  "aliases": [
   "3d text",
   "element 3d",
@@ -28,16 +28,16 @@
    "type": "choice",
    "default": 0,
    "options": [
-    "Gold Neon",
-    "Emerald Neon",
-    "Cyber Cyan",
-    "Ruby Neon",
-    "Chrome Silver",
-    "Royal Gold Metal",
-    "Carbon + Neon",
-    "Hollow Neon Frame",
-    "Stepped Cinema",
-    "Purple Vapor"
+    "Gold Metallic",
+    "Emerald Metal",
+    "Cyber Cyan Metal",
+    "Chrome Steel",
+    "Royal Gold",
+    "Ruby Metallic",
+    "Carbon + Chrome",
+    "Matte Black 3D",
+    "Hollow Chrome Frame",
+    "Purple Chrome"
    ]
   },
   {
@@ -50,13 +50,13 @@
    "id": "mainColor",
    "label": "Main Color",
    "type": "color",
-   "default": "#FFFFD24A"
+   "default": "#FFF1B62A"
   },
   {
    "id": "depth",
    "label": "Depth",
    "type": "float",
-   "default": 36.0,
+   "default": 48.0,
    "min": 0.0,
    "max": 120.0,
    "step": 0.5,
@@ -67,7 +67,7 @@
    "id": "perspective",
    "label": "Perspective",
    "type": "float",
-   "default": 0.55,
+   "default": 0.65,
    "min": 0.0,
    "max": 1.0,
    "step": 0.01,
@@ -78,7 +78,7 @@
    "id": "bevelProfile",
    "label": "Bevel Profile",
    "type": "choice",
-   "default": 1,
+   "default": 0,
    "options": [
     "Chamfer",
     "Round",
@@ -173,7 +173,7 @@
    "id": "bevel2ZOffset",
    "label": "Bevel 2 Z Offset",
    "type": "float",
-   "default": -6.0,
+   "default": 6.0,
    "min": -60.0,
    "max": 30.0,
    "step": 0.5,
@@ -205,7 +205,7 @@
    "id": "bevel2Color",
    "label": "Bevel 2 Color",
    "type": "color",
-   "default": "#FFFFEA8A",
+   "default": "#FF4F2E05",
    "when": {
     "bevel2Enabled": [
      1
@@ -216,7 +216,7 @@
    "id": "bevel2Glow",
    "label": "Bevel 2 Glow",
    "type": "float",
-   "default": 0.75,
+   "default": 0.0,
    "min": 0.0,
    "max": 2.0,
    "step": 0.01,
@@ -254,7 +254,7 @@
    "id": "bevel3Color",
    "label": "Bevel 3 Color",
    "type": "color",
-   "default": "#FFFFFFFF",
+   "default": "#FFFFF9D1",
    "when": {
     "bevel3Enabled": [
      1
@@ -352,7 +352,7 @@
    "id": "glowBloom",
    "label": "Glow Bloom",
    "type": "float",
-   "default": 0.85,
+   "default": 0.0,
    "min": 0.0,
    "max": 2.0,
    "step": 0.01,
@@ -363,7 +363,7 @@
    "id": "rotateX",
    "label": "Rotate X",
    "type": "angle",
-   "default": 8.0,
+   "default": 6.0,
    "min": -75.0,
    "max": 75.0,
    "step": 0.5,
@@ -373,7 +373,7 @@
    "id": "rotateY",
    "label": "Rotate Y",
    "type": "angle",
-   "default": -14.0,
+   "default": -12.0,
    "min": -75.0,
    "max": 75.0,
    "step": 0.5,
@@ -401,7 +401,9 @@
     "3D Float",
     "3D Flip In",
     "3D Wave Rise",
-    "3D Scatter In"
+    "3D Scatter In",
+    "Lambo Whip In",
+    "Lambo Zoom Drift"
    ]
   },
   {
@@ -434,7 +436,9 @@
      3,
      4,
      5,
-     6
+     6,
+     7,
+     8
     ]
    }
   },
@@ -455,7 +459,9 @@
      3,
      4,
      5,
-     6
+     6,
+     7,
+     8
     ]
    }
   },
@@ -574,7 +580,8 @@
     "Off",
     "Scatter Morph",
     "3D Flip Morph",
-    "Smooth Dissolve"
+    "Smooth Dissolve",
+    "Whip Blur Morph"
    ]
   },
   {
@@ -586,7 +593,8 @@
     "morphMode": [
      1,
      2,
-     3
+     3,
+     4
     ]
    }
   },
@@ -604,7 +612,8 @@
     "morphMode": [
      1,
      2,
-     3
+     3,
+     4
     ]
    }
   }
