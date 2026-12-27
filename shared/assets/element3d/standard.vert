@@ -74,6 +74,7 @@ in vec4 inTangent;
 
 out vec4 base_worldPosition;
 out vec3 base_worldNormal;
+out vec3 base_objNormal;
 out vec4 base_worldTangent;
 out vec4 base_viewPosition;
 out vec2 base_texCoords;
@@ -90,6 +91,7 @@ void main()
 	mat3 normalTransformMatrix = mat3(normalMatrix);
 	mat3 rotationMatrix = mat3(modelMatrix);
 	
+	base_objNormal = normalize(inNormal * modelProperties.modelFlip.xyz * modelProperties.normalInvert + vec3(0.0, 0.0, 1e-6));
 	base_worldNormal = normalize(normalTransformMatrix * ((inNormal * modelProperties.modelFlip.xyz * modelProperties.normalInvert) * (renderState.flipNormals ? -1.0 : 1.0)));
 
 	base_worldScale = length(rotationMatrix * inNormal);

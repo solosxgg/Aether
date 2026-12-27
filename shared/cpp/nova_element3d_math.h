@@ -959,12 +959,12 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
             const float backRim = SmoothStepF(0.70f, 0.92f, std::cos(lon - 3.0f)) *
                                   SmoothStepF(-0.08f, 0.26f, dirY) * SmoothStepF(0.68f, 0.35f, dirY);
 
-            const float wA = ClampF(topBox * 0.92f + upperDiagonalStrip * 0.88f + sideA * 0.95f, 0.0f, 1.0f);
-            const float wB = ClampF(sideB * 0.86f, 0.0f, 1.0f);
-            const float wR = ClampF(backRim * 0.84f, 0.0f, 1.0f);
-            const float bevelRing = std::exp(-dirZ * dirZ * 7.8f) * (0.72f + 0.28f * std::cos(lon * 2.0f - 0.9f));
-            const float frontSheen = SmoothStepF(0.35f, 0.85f, dirZ) *
-                (0.05f + 0.24f * std::exp(-std::pow((dirX * 0.65f + dirY * 0.76f - 0.12f) * 3.8f, 2.0f)));
+            const float wA = ClampF(topBox * 0.45f + upperDiagonalStrip * 0.42f + sideA * 0.45f, 0.0f, 1.0f);
+            const float wB = ClampF(sideB * 0.38f, 0.0f, 1.0f);
+            const float wR = ClampF(backRim * 0.36f, 0.0f, 1.0f);
+            const float bevelRing = std::exp(-dirZ * dirZ * 6.5f) * (0.72f + 0.28f * std::cos(lon * 2.0f - 0.9f));
+            const float frontSheen = SmoothStepF(0.25f, 0.85f, dirZ) *
+                (0.03f + 0.12f * (0.5f + 0.5f * std::sin((dirX * 0.65f + dirY * 0.76f) * 3.2f + 0.35f)));
 
             float rgb[3]{};
             for (int c = 0; c < 3; ++c) {
@@ -972,7 +972,7 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
                 const float gndCol = gndHor[c] + (gndBot[c] - gndHor[c]) * gndT;
                 const float base = gndCol + (skyCol - gndCol) * upMask;
                 const float modulated = base * skyMod + horizBand * horizGlow * skyHor[c];
-                const float ringVal = (p < 2) ? (bevelRing * 0.68f + frontSheen) : 0.0f;
+                const float ringVal = (p < 2) ? (bevelRing * 0.45f + frontSheen) : 0.0f;
                 rgb[c] = ClampF(modulated + boxA[c] * wA + boxB[c] * wB + rim[c] * wR + ringVal, 0.0f, 1.0f);
             }
             const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(sw) +
@@ -1711,8 +1711,9 @@ inline void BuildExtrudedVectorMesh(
     const float refScale = std::min(spanH * 1.15f, std::max(spanH, spanW * 0.16f));
     const float halfD = ClampF(p.extrude * 0.105f * refScale, 0.004f, 1.6f * refScale);
     const float maxSafeBev = std::min(halfH * 0.18f, halfW * 0.10f);
-    const float rawBevSize = ClampF(p.bevelSize * 0.052f * refScale, 0.0f, maxSafeBev);
-    const float bevSize = (p.bevelSize > 0.02f) ? std::max(rawBevSize, std::min(0.014f * refScale, maxSafeBev)) : rawBevSize;
+    const float rawBevSize = ClampF(p.bevelSize * 0.042f * refScale, 0.0f, maxSafeBev);
+    const float stdCapBev = (p.bevelSize <= 1.5f) ? std::min(rawBevSize, 0.034f * refScale) : rawBevSize;
+    const float bevSize = (p.bevelSize > 0.02f) ? std::max(stdCapBev, std::min(0.016f * refScale, maxSafeBev)) : stdCapBev;
     const float bevDepth = ClampF(p.bevelDepth * 0.036f * refScale, -halfD * 0.60f, 0.40f * refScale);
     const float zFront = halfD + std::max(0.0f, bevDepth);
     const float zBack = -halfD - std::max(0.0f, bevDepth);
@@ -2137,6 +2138,53 @@ struct NovaMotionParams {
     float elapsedSec = 0.0f;
     float durationSec = 2.0f;
 };
+
+inline float EvalClampedCubicBezier01(float x1, float y1, float x2, float y2, float u) {
+    const double cx1 = static_cast<double>(ClampF(x1, 0.0f, 1.0f));
+    const double cy1 = static_cast<double>(ClampF(y1, 0.0f, 1.0f));
+    const double cx2 = static_cast<double>(ClampF(x2, 0.0f, 1.0f));
+    const double cy2 = static_cast<double>(ClampF(y2, 0.0f, 1.0f));
+    const double tu = static_cast<double>(ClampF(u, 0.0f, 1.0f));
+    if (tu <= 0.0) return 0.0f;
+    if (tu >= 1.0) return 1.0f;
+    auto bAt = [](double a, double b, double s) {
+        const double c1 = 3.0 * a;
+        const double c2 = 3.0 * (b - a) - c1;
+        const double c3 = 1.0 - c1 - c2;
+        return ((c3 * s + c2) * s + c1) * s;
+    };
+    auto bSlope = [](double a, double b, double s) {
+        const double c1 = 3.0 * a;
+        const double c2 = 3.0 * (b - a) - c1;
+        const double c3 = 1.0 - c1 - c2;
+        return (3.0 * c3 * s + 2.0 * c2) * s + c1;
+    };
+    double s = tu;
+    bool found = false;
+    for (int i = 0; i < 8; ++i) {
+        const double miss = bAt(cx1, cx2, s) - tu;
+        if (std::fabs(miss) < 1e-7) {
+            found = (s >= 0.0 && s <= 1.0);
+            break;
+        }
+        const double slope = bSlope(cx1, cx2, s);
+        if (std::fabs(slope) < 1e-6) break;
+        const double next = s - miss / slope;
+        if (!(next >= 0.0 && next <= 1.0)) break;
+        s = next;
+    }
+    if (!found) {
+        double lo = 0.0;
+        double hi = 1.0;
+        for (int i = 0; i < 40; ++i) {
+            s = 0.5 * (lo + hi);
+            if (bAt(cx1, cx2, s) < tu) lo = s;
+            else hi = s;
+        }
+        s = 0.5 * (lo + hi);
+    }
+    return ClampF(static_cast<float>(bAt(cy1, cy2, s)), 0.0f, 1.0f);
+}
 
 inline void ComputeNovaWholeTransform(
     const NovaMotionParams& motion,

@@ -321,14 +321,21 @@ internal object NovaImporter {
                     val content = layer.optJSONObject("content") ?: JSONObject()
                     val kind = content.optStr("kind")
 
+                    val rawEffects = layer.optJSONArray("effects")
+                    val hasElement3d = rawEffects != null && (0 until rawEffects.length()).any { ei ->
+                        val ef = rawEffects.optJSONObject(ei)
+                        val eid = ef?.optStr("manifestId")?.ifBlank { ef.optStr("id") }.orEmpty()
+                        eid == "nova.effect.aeelement"
+                    }
                     val transformNode = buildTransformNode(
                         layer.optJSONObject("transform"),
                         durUs,
                         if (hasParent) 0f else sceneW / 2f,
                         if (hasParent) 0f else sceneH / 2f,
+                        clampOvershoot = hasElement3d,
                     )
 
-                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog, layersByUuid, uuidToId, startUs) { obj -> extractLut(obj) }
+                    val convertedEffects = convertEffects(rawEffects, durUs, importer.catalog, layersByUuid, uuidToId, startUs) { obj -> extractLut(obj) }
 
                     val attrs = linkedMapOf(
                         "id" to "$layerId",
@@ -1100,32 +1107,32 @@ internal object NovaImporter {
         )
     }
 
-    private fun buildTransformNode(tr: JSONObject?, durUs: Long, offsetX: Float, offsetY: Float): XmlNode {
+    private fun buildTransformNode(tr: JSONObject?, durUs: Long, offsetX: Float, offsetY: Float, clampOvershoot: Boolean = false): XmlNode {
         val children = ArrayList<XmlNode>()
         val posObj = tr?.optJSONObject("position")
         val posZObj = tr?.optJSONObject("positionZ")
-        children += mergeLocationNode(posObj, posZObj, durUs, offsetX, offsetY)
+        children += mergeLocationNode(posObj, posZObj, durUs, offsetX, offsetY, clampOvershoot)
 
         val anchorObj = tr?.optJSONObject("anchor")
-        val anchorKeys = parseVecKeys(anchorObj, durUs, 2, floatArrayOf(0f, 0f))
+        val anchorKeys = parseVecKeys(anchorObj, durUs, 2, floatArrayOf(0f, 0f), clampOvershoot = clampOvershoot)
         val anchorVal = staticFloats(anchorObj, 2, floatArrayOf(0f, 0f))
         if (anchorKeys.isNotEmpty() || abs(anchorVal[0]) > 1e-5f || abs(anchorVal[1]) > 1e-5f) {
             children += buildAnimNode("pivot", anchorKeys, anchorVal)
         }
 
         val scaleObj = tr?.optJSONObject("scale")
-        val scaleKeys = parseVecKeys(scaleObj, durUs, 2, floatArrayOf(1f, 1f))
+        val scaleKeys = parseVecKeys(scaleObj, durUs, 2, floatArrayOf(1f, 1f), clampOvershoot = clampOvershoot)
         val scaleVal = staticFloats(scaleObj, 2, floatArrayOf(1f, 1f))
         children += buildAnimNode("scale", scaleKeys, scaleVal)
 
         val rotObj = tr?.optJSONObject("rotation")
-        val rotKeys = parseVecKeys(rotObj, durUs, 1, floatArrayOf(0f))
+        val rotKeys = parseVecKeys(rotObj, durUs, 1, floatArrayOf(0f), clampOvershoot = clampOvershoot)
         val rotVal = staticFloats(rotObj, 1, floatArrayOf(0f))
         children += buildAnimNode("rotation", rotKeys, rotVal)
 
         val rotXObj = tr?.optJSONObject("rotationX")
         val rotYObj = tr?.optJSONObject("rotationY")
-        val tiltNode = mergePairNode("tilt", rotXObj, rotYObj, durUs, 0f, 0f, 1f)
+        val tiltNode = mergePairNode("tilt", rotXObj, rotYObj, durUs, 0f, 0f, 1f, clampOvershoot)
         if (tiltNode.children.isNotEmpty() || staticFloat(rotXObj, 0, 0f) != 0f || staticFloat(rotYObj, 0, 0f) != 0f) {
             children += tiltNode
         }
@@ -1165,11 +1172,18 @@ internal object NovaImporter {
         return zNonZero(loc["value"]) || loc.children.any { it.name == "kf" && zNonZero(it["v"]) }
     }
 
-    private fun mergeLocationNode(posObj: JSONObject?, posZObj: JSONObject?, durUs: Long, offsetX: Float, offsetY: Float): XmlNode {
-        val xyKeys = parseKeys(posObj, durUs, 2) { arr ->
+    private fun mergeLocationNode(
+        posObj: JSONObject?,
+        posZObj: JSONObject?,
+        durUs: Long,
+        offsetX: Float,
+        offsetY: Float,
+        clampOvershoot: Boolean = false,
+    ): XmlNode {
+        val xyKeys = parseKeys(posObj, durUs, 2, clampOvershoot = clampOvershoot) { arr ->
             floatArrayOf(arr.optDouble(0, 0.0).toFloat() + offsetX, arr.optDouble(1, 0.0).toFloat() + offsetY)
         }
-        val zKeys = parseVecKeys(posZObj, durUs, 1, floatArrayOf(0f))
+        val zKeys = parseVecKeys(posZObj, durUs, 1, floatArrayOf(0f), clampOvershoot = clampOvershoot)
         val xyStatic = posObj?.optJSONArray("staticValue")?.let { arr ->
             floatArrayOf(arr.optDouble(0, 0.0).toFloat() + offsetX, arr.optDouble(1, 0.0).toFloat() + offsetY)
         } ?: floatArrayOf(offsetX, offsetY)
@@ -1207,9 +1221,10 @@ internal object NovaImporter {
         defX: Float,
         defY: Float,
         scale: Float,
+        clampOvershoot: Boolean = false,
     ): XmlNode {
-        val xKeys = parseVecKeys(xObj, durUs, 1, floatArrayOf(defX), scale)
-        val yKeys = parseVecKeys(yObj, durUs, 1, floatArrayOf(defY), scale)
+        val xKeys = parseVecKeys(xObj, durUs, 1, floatArrayOf(defX), scale, clampOvershoot)
+        val yKeys = parseVecKeys(yObj, durUs, 1, floatArrayOf(defY), scale, clampOvershoot)
         val xStatic = staticFloat(xObj, 0, defX) * scale
         val yStatic = staticFloat(yObj, 0, defY) * scale
         if (xKeys.isEmpty() && yKeys.isEmpty()) {
@@ -1601,7 +1616,7 @@ internal object NovaImporter {
         }
         if (!hasValKeys("bloom")) {
             val curBloom = floatVal("bloom")
-            val dampedBloom = if (curBloom != null) (curBloom * 0.42f).coerceIn(0f, 0.20f) else 0.16f
+            val dampedBloom = if (curBloom != null) (curBloom * 0.32f).coerceIn(0f, 0.14f) else 0.12f
             setProp("bloom", "float", formatFloats(floatArrayOf(dampedBloom)), overrideExisting = true)
         }
         setProp("motionPreset", "float", "0", overrideExisting = false)
@@ -1839,7 +1854,8 @@ internal object NovaImporter {
         dim: Int,
         defaults: FloatArray,
         scale: Float = 1f,
-    ): List<NovaKey> = parseKeys(paramObj, durUs, dim) { arr ->
+        clampOvershoot: Boolean = false,
+    ): List<NovaKey> = parseKeys(paramObj, durUs, dim, clampOvershoot = clampOvershoot) { arr ->
         FloatArray(dim) { idx -> arr.optDouble(idx, defaults.getOrElse(idx) { 0f }.toDouble()).toFloat() * scale }
     }
 
@@ -1885,6 +1901,11 @@ internal object NovaImporter {
                 } else {
                     x1 = 0.36f; y1 = 0.0f; x2 = 0.66f; y2 = -0.56f
                 }
+                "backinout", "elastic", "elasticout", "elasticin", "bounce", "bounceout", "spring" -> if (clampOvershoot) {
+                    x1 = 0.16f; y1 = 1.0f; x2 = 0.3f; y2 = 1.0f
+                } else {
+                    return false
+                }
                 else -> return false
             }
             return true
@@ -1895,7 +1916,7 @@ internal object NovaImporter {
                 val kind = easingRaw.optStr("kind").ifBlank { easingRaw.optStr("type") }
                 val normKind = kind.trim().lowercase(Locale.ROOT).replace("-", "").replace("_", "")
                 val isBezierKind = normKind == "bezier" || normKind == "cubicbezier" || normKind == "custom" || normKind == "curve"
-                if (isBezierKind || (normKind.isEmpty() && (easingRaw.has("x1") || easingRaw.has("p1x") || easingRaw.has("cx1") || easingRaw.has("points") || easingRaw.has("controlPoints")))) {
+                if (isBezierKind || (normKind.isEmpty() && (easingRaw.has("x1") || easingRaw.has("p1x") || easingRaw.has("cx1") || easingRaw.has("c1x") || easingRaw.has("points") || easingRaw.has("controlPoints")))) {
                     val arr = easingRaw.optJSONArray("points") ?: easingRaw.optJSONArray("controlPoints") ?: easingRaw.optJSONArray("p")
                     if (arr != null && arr.length() >= 4) {
                         x1 = arr.optDouble(0, 0.0).toFloat()
@@ -1909,10 +1930,10 @@ internal object NovaImporter {
                             }
                             return def.toFloat()
                         }
-                        x1 = pick("x1", "cx1", "p1x", def = 0.0)
-                        y1 = pick("y1", "cy1", "p1y", def = 0.0)
-                        x2 = pick("x2", "cx2", "p2x", def = 1.0)
-                        y2 = pick("y2", "cy2", "p2y", def = 1.0)
+                        x1 = pick("x1", "cx1", "p1x", "c1x", def = 0.0)
+                        y1 = pick("y1", "cy1", "p1y", "c1y", def = 0.0)
+                        x2 = pick("x2", "cx2", "p2x", "c2x", def = 1.0)
+                        y2 = pick("y2", "cy2", "p2y", "c2y", def = 1.0)
                     }
                 } else if (!applyNamed(kind)) {
                     return null

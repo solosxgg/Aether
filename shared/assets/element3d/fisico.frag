@@ -227,6 +227,7 @@ layout(std140) uniform Lights
 
 in vec4 base_worldPosition;
 in vec3 base_worldNormal;
+in vec3 base_objNormal;
 in vec4 base_worldTangent;
 in vec4 base_viewPosition;
 in vec2 base_texCoords;
@@ -986,66 +987,63 @@ vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
 	float stripTilt = dir.y * 0.78 + dir.x * 0.48 - dir.z * 0.22;
 	float stripTiltB = dir.y * 0.76 - dir.x * 0.50 - dir.z * 0.24;
 
-	// 90% neutral obsidian/gunmetal studio + crisp silver-white strips + subtle cool sapphire rim
-	vec3 darkBand = vec3(0.018, 0.020, 0.026);
-	vec3 midBand = vec3(0.056, 0.062, 0.078);
-	vec3 stripHi = vec3(4.90, 4.95, 5.10);
-	vec3 rimAccent = vec3(1.15, 1.32, 1.75);
+	// 90% sleek smoked-obsidian/gunmetal studio + controlled silver chrome bands + subtle sapphire rim
+	vec3 darkBand = vec3(0.016, 0.022, 0.036);
+	vec3 midBand = vec3(0.048, 0.062, 0.095);
+	vec3 stripHi = vec3(0.32, 0.36, 0.44);
+	vec3 rimAccent = vec3(0.18, 0.24, 0.36);
 
 	if (presetId == 1) {
-		darkBand = vec3(0.016, 0.018, 0.024);
-		midBand = vec3(0.064, 0.070, 0.084);
-		stripHi = vec3(5.20, 5.25, 5.35);
-		rimAccent = vec3(1.30, 1.40, 1.65);
+		darkBand = vec3(0.015, 0.020, 0.032);
+		midBand = vec3(0.052, 0.066, 0.096);
+		stripHi = vec3(0.35, 0.38, 0.45);
+		rimAccent = vec3(0.20, 0.25, 0.36);
 	} else if (presetId == 2) {
 		darkBand = vec3(0.012, 0.008, 0.036);
 		midBand = vec3(0.04, 0.10, 0.22);
-		stripHi = vec3(0.85, 3.40, 4.40);
-		rimAccent = vec3(3.10, 0.55, 2.40);
+		stripHi = vec3(0.32, 1.15, 1.50);
+		rimAccent = vec3(1.05, 0.22, 0.85);
 	} else if (presetId == 3) {
 		darkBand = vec3(0.020, 0.011, 0.008);
-		midBand = vec3(0.14, 0.08, 0.04);
-		stripHi = vec3(4.60, 3.10, 1.45);
-		rimAccent = vec3(0.75, 0.90, 1.55);
+		midBand = vec3(0.10, 0.06, 0.03);
+		stripHi = vec3(1.50, 1.00, 0.48);
+		rimAccent = vec3(0.28, 0.34, 0.58);
 	} else if (presetId == 4) {
 		darkBand = vec3(0.008, 0.018, 0.048);
-		midBand = vec3(0.04, 0.11, 0.28);
-		stripHi = vec3(3.60, 4.30, 5.20);
-		rimAccent = vec3(0.35, 0.88, 2.40);
+		midBand = vec3(0.04, 0.10, 0.24);
+		stripHi = vec3(1.15, 1.40, 1.75);
+		rimAccent = vec3(0.16, 0.38, 0.95);
 	}
 
-	// Narrow high-HDR studio softbox strips + 360-degree bevel rim ring + diagonal front sheen
-	float wPad = 0.10 * (1.0 - sharpness);
-	float mainStrip = smoothstep(0.42 - wPad, 0.49, stripTilt) * (1.0 - smoothstep(0.55, 0.64 + wPad, stripTilt));
-	float topStrip = smoothstep(0.70 - wPad, 0.86, y) * (0.45 + 0.55 * cos(az - 0.45));
-	float lowSweep = smoothstep(-0.62 - wPad, -0.52, stripTiltB) * (1.0 - smoothstep(-0.46, -0.36 + wPad, stripTiltB));
-	float grazingRim = pow(clamp(1.0 - abs(dir.z), 0.0, 1.0), mix(4.0, 1.8, rough));
-	float sideKeyA = pow(max(0.0, cos(az - 1.25)), mix(18.0, 4.0, rough)) * smoothstep(-0.15, 0.55, y);
-	float sideKeyB = pow(max(0.0, cos(az + 2.05)), mix(16.0, 4.0, rough)) * smoothstep(-0.20, 0.50, y);
+	// Controlled studio softbox bands + smoked gunmetal head-on gradient (never HDR blowout, never pitch-black)
+	float wPad = 0.12 * (1.0 - sharpness);
+	float mainStrip = smoothstep(0.34 - wPad, 0.46, stripTilt) * (1.0 - smoothstep(0.56, 0.70 + wPad, stripTilt));
+	float topStrip = smoothstep(0.66 - wPad, 0.86, y) * (0.45 + 0.55 * cos(az - 0.45));
+	float lowSweep = smoothstep(-0.66 - wPad, -0.52, stripTiltB) * (1.0 - smoothstep(-0.44, -0.30 + wPad, stripTiltB));
+	float grazingRim = pow(clamp(1.0 - abs(dir.z), 0.0, 1.0), mix(3.2, 1.6, rough));
+	float sideKeyA = pow(max(0.0, cos(az - 1.25)), mix(10.0, 3.5, rough)) * smoothstep(-0.20, 0.60, y);
+	float sideKeyB = pow(max(0.0, cos(az + 2.05)), mix(10.0, 3.5, rough)) * smoothstep(-0.25, 0.55, y);
 
-	float skyGrad = smoothstep(-0.20, 0.85, y);
-	vec3 col = mix(darkBand, midBand, skyGrad * 0.55);
-	col += stripHi * (mainStrip * 0.92 + topStrip * 0.82 + sideKeyA * 0.85);
-	col += rimAccent * (sideKeyB * 0.85 + lowSweep * 0.72 + grazingRim * 0.24);
+	float skyGrad = smoothstep(-0.25, 0.85, y);
+	vec3 col = mix(darkBand, midBand, skyGrad * 0.65);
+	col += stripHi * (mainStrip * 0.75 + topStrip * 0.70 + sideKeyA * 0.65);
+	col += rimAccent * (sideKeyB * 0.68 + lowSweep * 0.62 + grazingRim * 0.30);
 
 	if (presetId <= 1) {
-		float dzBand = dir.z * 2.8;
+		float dzBand = dir.z * 2.4;
 		float bevelBand = exp(-(dzBand * dzBand)) * mix(1.0, 0.45, rough);
-		float ringMod = 0.72 + 0.28 * cos(az * 2.0 - 0.9);
-		col += vec3(1.85, 1.90, 2.05) * bevelBand * ringMod;
+		float ringMod = 0.74 + 0.26 * cos(az * 2.0 - 0.9);
+		col += vec3(0.58, 0.64, 0.78) * bevelBand * ringMod;
 
-		float frontMask = smoothstep(0.35, 0.85, dir.z);
+		float frontMask = smoothstep(0.25, 0.85, dir.z);
 		float diagCoord = dir.x * 0.65 + dir.y * 0.76;
-		float diagA = (diagCoord - 0.12) * 3.8;
-		float diagB = (diagCoord + 0.42) * 5.0;
-		float diagSheenA = exp(-(diagA * diagA));
-		float diagSheenB = exp(-(diagB * diagB));
-		col += frontMask * (vec3(0.036, 0.041, 0.052) + vec3(0.32, 0.34, 0.38) * diagSheenA + vec3(0.14, 0.15, 0.19) * diagSheenB);
+		float diagWave = 0.5 + 0.5 * sin(diagCoord * 3.2 + 0.35);
+		col += frontMask * mix(vec3(0.022, 0.030, 0.052), vec3(0.130, 0.160, 0.235), diagWave);
 	}
 
 	// Crisp horizon shadow notch to separate dark base from upper softbox reflection
-	float darkSplit = exp(-abs(stripTilt - 0.16) * 20.0) * sharpness;
-	col *= (1.0 - 0.55 * darkSplit);
+	float darkSplit = exp(-abs(stripTilt - 0.16) * 14.0) * sharpness;
+	col *= (1.0 - 0.42 * darkSplit);
 
 	float envTintLuma = dot(render.environmentTint.rgb, vec3(0.2126, 0.7152, 0.0722));
 	vec3 softEnvTint = mix(vec3(envTintLuma), render.environmentTint.rgb, 0.22);
@@ -1155,9 +1153,15 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	float rawSpecR = clamp(1.0 - get_specular_texture_color().x * material.specularShininess, 0.04, 1.0);
 	float baseRough = (uStudioProcedural != 0) ? mix(roughParam, rawSpecR, 0.25) : rawSpecR;
 
+	// Separate flat front face vs slanted bevel ring using object-space normal
+	vec3 nObj = normalize(base_objNormal + vec3(0.0, 0.0, 1e-6));
+	float nObjXy = length(nObj.xy);
+	float flatFrontMask = smoothstep(0.32, 0.08, nObjXy) * smoothstep(0.70, 0.94, abs(nObj.z));
+	float bevelMask = smoothstep(0.20, 0.52, nObjXy) * smoothstep(0.06, 0.28, abs(nObj.z));
+
 	// Side walls slightly satin brushed metallic so deep extrusions never look like flat grey blocks
-	float sideMask = smoothstep(0.42, 0.08, abs(normal.z));
-	float effectiveRough = mix(baseRough, clamp(baseRough + 0.12, 0.22, 0.36), sideMask);
+	float sideMask = smoothstep(0.32, 0.06, abs(nObj.z));
+	float effectiveRough = mix(baseRough, clamp(baseRough + 0.14, 0.24, 0.38), sideMask);
 
 	float ndv = clamp(dot(normal, eyeDirection), 0.0, 1.0);
 	float fresnelPow = pow(clamp(1.0 - ndv, 0.0, 1.0), 4.0);
@@ -1178,9 +1182,9 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	}
 	vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, tintedMetalF0, metParam);
 	vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
-	vec4 metallicAmount = vec4(fresnelTerm * clamp(reflectTexture.rgb * max(material.reflectAmount, metParam * 0.92), vec3(0.0), vec3(1.25)), 1.0);
+	vec4 metallicAmount = vec4(fresnelTerm * clamp(reflectTexture.rgb * max(material.reflectAmount, metParam * 0.92), vec3(0.0), vec3(1.15)), 1.0);
 
-	// Direct lighting (tight GGX lobes; no cyan/blue hotspot blobs on metallic chrome)
+	// Direct lighting: soft-compress GGX spikes and heavily attenuate on flat front faces so tilted glyphs never blow out
 	vec4 diffuseLight, specularLight;
 	calculate_lights(normal, eyeDirection, effectiveRough, 1.0, 1.0, totalShadow, diffuseLight, specularLight);
 	float slMax = max(specularLight.r, max(specularLight.g, specularLight.b));
@@ -1189,20 +1193,19 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 		float slLuma = dot(specularLight.rgb, vec3(0.2126, 0.7152, 0.0722));
 		specularLight.rgb = mix(specularLight.rgb, vec3(slLuma), 0.78);
 	}
-	specularLight.rgb *= mix(1.0, 0.55, metParam);
+	specularLight.rgb = specularLight.rgb / (vec3(1.0) + specularLight.rgb * mix(0.40, 2.40, flatFrontMask * metParam));
+	specularLight.rgb *= mix(1.0, 0.50, metParam) * mix(1.0, 0.14, flatFrontMask * metParam);
 
-	// Grazing-only bevel rim softbox specular (strictly gated off flat front faces)
-	float bevelNz = 1.0 - abs(normal.z);
-	float bevelMask = smoothstep(0.14, 0.44, bevelNz);
-	float specPow = mix(180.0, 22.0, effectiveRough);
+	// Bevel-only studio rim softbox specular (strictly zero on flat front faces)
+	float specPow = mix(140.0, 22.0, effectiveRough);
 	vec3 rimDirA = normalize(vec3(-0.78, 0.60, 0.16));
 	vec3 rimDirB = normalize(vec3(0.76, -0.56, 0.22));
 	vec3 hA = normalize(rimDirA + eyeDirection);
 	vec3 hB = normalize(rimDirB + eyeDirection);
-	float rimSpecA = pow(max(dot(normal, hA), 0.0), specPow) * (0.45 + 1.40 * fresnelPow);
-	float rimSpecB = pow(max(dot(normal, hB), 0.0), specPow * 0.75) * (0.35 + 1.00 * fresnelPow);
-	vec3 studioRimSpec = (vec3(1.25, 1.28, 1.34) * rimSpecA + vec3(0.75, 0.85, 1.15) * rimSpecB) * bevelMask;
-	specularLight.rgb += studioRimSpec * mix(0.40, 1.10, metParam) * material.specularAmount;
+	float rimSpecA = pow(max(dot(normal, hA), 0.0), specPow) * (0.45 + 1.20 * fresnelPow);
+	float rimSpecB = pow(max(dot(normal, hB), 0.0), specPow * 0.75) * (0.35 + 0.90 * fresnelPow);
+	vec3 studioRimSpec = (vec3(1.10, 1.15, 1.25) * rimSpecA + vec3(0.65, 0.76, 1.05) * rimSpecB) * bevelMask;
+	specularLight.rgb += studioRimSpec * mix(0.40, 1.05, metParam) * material.specularAmount;
 
 	vec4 ambientLight = ambientLights * render.mixer.ambient * material.ambientAmount * nonMetal;
 
@@ -1279,18 +1282,21 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	vec3 specOut = specularLight.rgb * metallicAmount.rgb;
 	vec3 combined = mix(diffuseLight.rgb * pbrCoeff.x, refractionLight.rgb * pbrCoeff.y, refractAmount.rgb) * diffWeight + specOut;
 
-	// Razor-sharp gleaming 1-2px silver-white metallic bevel rim outline even head-on
-	float bevelCrest = smoothstep(0.16, 0.44, bevelNz) * smoothstep(0.96, 0.68, bevelNz);
-	float rimFresnel = pow(max(1.0 - ndv, 1e-4), 2.4);
+	// Soft-knee cap on flat front metallic faces so obsidian chrome never blows out to white (#182030-#4D5C7A)
+	vec3 flatSafe = min(combined, vec3(0.32)) + max(combined - vec3(0.32), vec3(0.0)) * 0.10;
+	combined = mix(combined, flatSafe, flatFrontMask * metParam);
+
+	// Razor-sharp gleaming 1-2px silver-white bevel rim outline at all angles (including 0-deg head-on)
+	float rimFresnel = pow(max(1.0 - ndv, 1e-4), 1.8);
 	float nxyLen = length(normal.xy);
 	vec2 bDir = nxyLen > 1e-4 ? (normal.xy / nxyLen) : vec2(0.0, 1.0);
 	float rimDirMod = 0.78 + 0.26 * max(dot(bDir, normalize(vec2(-0.55, 0.78))), 0.0)
 	                       + 0.18 * max(dot(bDir, normalize(vec2(0.72, -0.52))), 0.0);
 	float specLumaBevel = dot(material.specularColor.rgb, vec3(0.2126, 0.7152, 0.0722));
 	float warmBevel = clamp((material.specularColor.r - material.specularColor.b) * 1.5, 0.0, 1.0);
-	vec3 bevelTint = mix(vec3(0.95, 0.96, 0.99), material.specularColor.rgb / max(specLumaBevel, 0.25), mix(0.12, 0.65, warmBevel));
-	vec3 bevelSilver = bevelTint * mix(0.92, 1.0, metParam);
-	combined += bevelSilver * bevelCrest * (0.55 + 2.35 * rimFresnel) * rimDirMod * (0.45 + 0.80 * metParam);
+	vec3 baseSilver = mix(vec3(0.86, 0.91, 1.0), vec3(0.45, 0.62, 1.0), 0.12);
+	vec3 bevelTint = mix(baseSilver, material.specularColor.rgb / max(specLumaBevel, 0.25), warmBevel * 0.65);
+	combined += bevelTint * bevelMask * (1.85 + 2.40 * rimFresnel) * rimDirMod * mix(0.45, 1.0, metParam);
 
 	vec3 toneMapped = aces_filmic_tonemap(max(combined, vec3(0.0)));
 	return vec4(toneMapped, 1.0);

@@ -11807,9 +11807,9 @@ void main() {
     float soft = clamp(luma - uThresh + uKnee, 0.0, 2.0 * uKnee);
     float softTerm = (soft * soft) / (4.0 * uKnee + 1e-5);
     float contrib = max(luma - uThresh, softTerm) / max(luma, 1e-4);
-    vec3 hi = straight * clamp(contrib, 0.0, 2.0);
+    vec3 hi = min(straight * clamp(contrib, 0.0, 1.0), vec3(0.85));
     float peak = max(hi.r, max(hi.g, hi.b));
-    vec3 tinted = mix(hi, uTint * peak, 0.14);
+    vec3 tinted = min(mix(hi, uTint * peak, 0.14), vec3(0.85));
     fragColor = vec4(tinted, 1.0);
 }
 )";
@@ -12340,6 +12340,60 @@ void BindElement3dMeshAttribs(
     }
 }
 
+float EvalElement3dAnim(const Anim& anim, int i, float t, float fallback) {
+    if (!anim.links.empty() || anim.loopMode != 0 || anim.keys.empty() || !std::isfinite(t)) {
+        return anim.get(i, t, fallback);
+    }
+    auto at = [&](const std::vector<float>& v) {
+        return (i >= 0 && i < static_cast<int>(v.size())) ? v[static_cast<size_t>(i)] : fallback;
+    };
+    const auto& keys = anim.keys;
+    if (t <= keys.front().t) return at(keys.front().v);
+    if (t >= keys.back().t) return at(keys.back().v);
+    auto next = std::upper_bound(
+        keys.begin(), keys.end(), t,
+        [](float time, const Keyframe& k) { return time < k.t; });
+    if (next == keys.begin()) return at(keys.front().v);
+    const Keyframe& b = *next;
+    const Keyframe& a = *(next - 1);
+    const float rawU = (b.t > a.t) ? std::clamp((t - a.t) / (b.t - a.t), 0.0f, 1.0f) : 0.0f;
+    am::Easing clean = b.easing;
+    if (clean.type == am::Easing::kCubicBezier) {
+        clean.p[0] = std::clamp(clean.p[0], 0.0f, 1.0f);
+        clean.p[1] = std::clamp(clean.p[1], 0.0f, 1.0f);
+        clean.p[2] = std::clamp(clean.p[2], 0.0f, 1.0f);
+        clean.p[3] = std::clamp(clean.p[3], 0.0f, 1.0f);
+    }
+    const float u = std::clamp(am::Ease(clean, rawU), 0.0f, 1.0f);
+    const float va = at(a.v);
+    const float vb = at(b.v);
+    return va + (vb - va) * u;
+}
+
+bool HasElement3dKeyframedTransform(const LayerEffect& le, bool& outHasExplicitMotionPreset) {
+    outHasExplicitMotionPreset = false;
+    bool hasKeyed = false;
+    for (const Property& prop : le.props) {
+        if (prop.name == "motionPreset") {
+            outHasExplicitMotionPreset = true;
+        }
+        if (prop.anim.keys.size() < 2u) continue;
+        if (prop.name == "worldPosX" || prop.name == "worldPosY" || prop.name == "worldPosZ" ||
+            prop.name == "worldRotX" || prop.name == "worldRotY" || prop.name == "worldRotZ" ||
+            prop.name == "worldScale" ||
+            prop.name == "particlePosX" || prop.name == "particlePosY" || prop.name == "particlePosZ" ||
+            prop.name == "particleRotX" || prop.name == "particleRotY" || prop.name == "particleRotZ" ||
+            prop.name == "particleSize" ||
+            prop.name == "moRotX" || prop.name == "moRotY" || prop.name == "moRotZ" ||
+            prop.name == "moRotRandom" || prop.name == "moDisplace" ||
+            prop.name == "moDisplaceRandom" || prop.name == "moScatter" ||
+            prop.name == "aeAnimation") {
+            hasKeyed = true;
+        }
+    }
+    return hasKeyed;
+}
+
 template <typename EvalFn>
 TexBuffer* RunNovaElement3d(
     GlRunnerState& st,
@@ -12644,8 +12698,12 @@ TexBuffer* RunNovaElement3d(
     const float sTot = groupSize * worldScale;
 
     nova_fx::element3d::NovaMotionParams motion;
+    bool hasExplicitMotionPreset = false;
+    const bool hasKeyedMotion = item.layerEffect &&
+        HasElement3dKeyframedTransform(*item.layerEffect, hasExplicitMotionPreset);
+    const float defaultMotionPreset = (!hasExplicitMotionPreset && hasKeyedMotion) ? 0.0f : 1.0f;
     motion.preset = nova_fx::element3d::ClampI(
-        static_cast<int>(std::lround(evalNow("motionPreset", 0, 1.0f))), 0, 3);
+        static_cast<int>(std::lround(evalNow("motionPreset", 0, defaultMotionPreset))), 0, 3);
     motion.speed = nova_fx::element3d::ClampF(evalNow("motionSpeed", 0, 1.0f), 0.1f, 4.0f);
     motion.stagger = nova_fx::element3d::ClampF(evalNow("motionStagger", 0, 0.35f), 0.0f, 1.0f);
     const float elapsedMs = frame.hasElapsedMs
@@ -12734,7 +12792,7 @@ TexBuffer* RunNovaElement3d(
     const float roughness = nova_fx::element3d::ClampF(evalNow("roughness", 0, 0.14f), 0.04f, 1.0f);
     const float reflectivity = std::max(0.0f, evalNow("reflectivity", 0, 1.0f));
     const float illumination = std::max(0.0f, evalNow("illumination", 0, 0.0f));
-    const float bloomAmt = nova_fx::element3d::ClampF(evalNow("bloom", 0, 0.16f), 0.0f, 0.5f);
+    const float bloomAmt = nova_fx::element3d::ClampF(evalNow("bloom", 0, 0.12f), 0.0f, 0.35f);
     const float gamma = std::max(0.5f, evalNow("gamma", 0, 2.2f));
 
     // Lighting rig from shared/assets/element3d/luzes.bin
@@ -12804,8 +12862,8 @@ TexBuffer* RunNovaElement3d(
             // fisico.frag / standard.frag expect direction pointing TOWARD directional lights
             const nova_fx::element3d::Vec3 toLightDir = nova_fx::element3d::Vec3Scale(rDirTravel, -1.0f);
             nova_fx::element3d::Vec3 pDir = nova_fx::element3d::Vec3Normalize(rPos, toLightDir);
-            if (le.type != 1 && std::fabs(pDir.x) < 0.42f && std::fabs(pDir.y) < 0.42f && std::fabs(pDir.z) > 0.65f) {
-                pDir = nova_fx::element3d::Vec3Normalize({pDir.x >= 0.0f ? 0.60f : -0.60f, pDir.y >= 0.0f ? 0.64f : -0.58f, 0.42f});
+            if (le.type != 1 && std::fabs(pDir.z) > 0.45f) {
+                pDir = nova_fx::element3d::Vec3Normalize({pDir.x >= 0.0f ? 0.68f : -0.68f, pDir.y >= 0.0f ? 0.66f : -0.60f, 0.28f});
             }
             // Place lights at distant studio radius (42 units) so point lights create crisp bevel glints, never center blobs
             const nova_fx::element3d::Vec3 pScaled = nova_fx::element3d::Vec3Scale(pDir, 42.0f);
@@ -13255,7 +13313,7 @@ TexBuffer* RunNovaElement3d(
 
     UnbindTexUnits(9);
 
-    // 5) Ultra-tight specular-only bloom (extracts only peak bevel glints luma > 0.93, zero blue fog)
+    // 5) Ultra-tight specular-only bloom (strict luma > 1.05 threshold, 0.15 knee, energy <= 0.85, zero white/blue fog)
     if (bloomAmt > 0.005f && e.pBloomExtract && e.pBloomBlur && e.pBloomComp) {
         const int bw = std::max(1, baseW / 2);
         const int bh = std::max(1, baseH / 2);
@@ -13275,13 +13333,13 @@ TexBuffer* RunNovaElement3d(
             glUseProgram(e.pBloomExtract);
             BindTexUnit2D(0, rawOutBuf->tex);
             SetUniform1i(e.pBloomExtract, "uSrc", 0);
-            SetUniform1f(e.pBloomExtract, "uThresh", 0.93f);
-            SetUniform1f(e.pBloomExtract, "uKnee", 0.06f);
+            SetUniform1f(e.pBloomExtract, "uThresh", 1.05f);
+            SetUniform1f(e.pBloomExtract, "uKnee", 0.15f);
             SetUniform3f(e.pBloomExtract, "uTint", tintR, tintG, tintB);
             DrawFullscreen(bloomA->fbo, bw, bh, st.vao);
 
-            const float stepX = 0.85f / static_cast<float>(bw);
-            const float stepY = 0.85f / static_cast<float>(bh);
+            const float stepX = 0.47f / static_cast<float>(bw);
+            const float stepY = 0.47f / static_cast<float>(bh);
             glUseProgram(e.pBloomBlur);
             SetUniform1i(e.pBloomBlur, "uTex", 0);
             BindTexUnit2D(0, bloomA->tex);
@@ -13297,7 +13355,7 @@ TexBuffer* RunNovaElement3d(
             SetUniform1i(e.pBloomComp, "uBase", 0);
             BindTexUnit2D(1, bloomA->tex);
             SetUniform1i(e.pBloomComp, "uBloom", 1);
-            SetUniform1f(e.pBloomComp, "uStrength", std::min(bloomAmt, 0.45f) * 0.48f);
+            SetUniform1f(e.pBloomComp, "uStrength", std::min(bloomAmt, 0.35f) * 0.36f);
             DrawFullscreen(bloomOut->fbo, baseW, baseH, st.vao);
 
             UnbindTexUnits(2);
@@ -13802,6 +13860,17 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             const int x0 = std::clamp(static_cast<int>(std::lround(origX * static_cast<float>(baseW))), 0, std::max(0, baseW - cw));
             const int y0 = std::clamp(static_cast<int>(std::lround(origY * static_cast<float>(baseH))), 0, std::max(0, baseH - ch));
             auto evalNow = [&](const std::string& name, int idx, float fallback) -> float {
+                if (isElement3d) {
+                    if (auto d = def.defaults.find(name); d != def.defaults.end()) {
+                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback);
+                    }
+                    for (const Property& prop : layerEffect.props) {
+                        if (prop.name != name) continue;
+                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback);
+                        return std::isfinite(v) ? v : fallback;
+                    }
+                    return fallback;
+                }
                 return evalParamAt(name, idx, fallback, frame.localTimeMs);
             };
             auto hasParam = [&](const std::string& name) -> bool {
@@ -13929,6 +13998,17 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             const int x0 = std::clamp(static_cast<int>(std::lround(origX * static_cast<float>(baseW))), 0, std::max(0, baseW - cw));
             const int y0 = std::clamp(static_cast<int>(std::lround(origY * static_cast<float>(baseH))), 0, std::max(0, baseH - ch));
             auto evalNow = [&](const std::string& name, int idx, float fallback) -> float {
+                if (isElement3d) {
+                    if (auto d = def.defaults.find(name); d != def.defaults.end()) {
+                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback);
+                    }
+                    for (const Property& prop : layerEffect.props) {
+                        if (prop.name != name) continue;
+                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback);
+                        return std::isfinite(v) ? v : fallback;
+                    }
+                    return fallback;
+                }
                 return evalParamAt(name, idx, fallback, frame.localTimeMs);
             };
             TexBuffer* novaOut = nullptr;
