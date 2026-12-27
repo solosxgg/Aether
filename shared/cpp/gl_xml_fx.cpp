@@ -679,6 +679,9 @@ struct NovaFxState {
         GLuint pIblCubo = 0;
         GLuint pIblFiltro = 0;
         GLuint pEnvCopySwizzle = 0;
+        GLuint pBloomExtract = 0;
+        GLuint pBloomBlur = 0;
+        GLuint pBloomComp = 0;
         bool deformOk = false;
         bool sombraOk = false;
         bool ssaoOk = false;
@@ -1489,6 +1492,9 @@ void DestroyElement3dState(NovaFxState::Element3dState& e, bool purgePrograms) {
     delProg(e.pIblCubo);
     delProg(e.pIblFiltro);
     delProg(e.pEnvCopySwizzle);
+    delProg(e.pBloomExtract);
+    delProg(e.pBloomBlur);
+    delProg(e.pBloomComp);
     e.progsAttempted = false;
     e.progsOk = false;
     e.deformOk = false;
@@ -11786,6 +11792,62 @@ void main() {
 }
 )";
     e.pEnvCopySwizzle = LinkProgram(kFullscreenVert, kEnvSwizzleFrag, "element3d/env_swizzle");
+    static constexpr const char* kBloomExtractFrag = R"(#version 300 es
+precision highp float;
+in vec2 acScreenNorm;
+out vec4 fragColor;
+uniform sampler2D uSrc;
+uniform float uThresh;
+uniform float uKnee;
+uniform vec3 uTint;
+void main() {
+    vec4 c = texture(uSrc, acScreenNorm);
+    vec3 straight = c.rgb * c.a;
+    float luma = dot(straight, vec3(0.2126, 0.7152, 0.0722));
+    float soft = clamp(luma - uThresh + uKnee, 0.0, 2.0 * uKnee);
+    float softTerm = (soft * soft) / (4.0 * uKnee + 1e-5);
+    float contrib = max(luma - uThresh, softTerm) / max(luma, 1e-4);
+    vec3 hi = straight * clamp(contrib, 0.0, 2.0);
+    float peak = max(hi.r, max(hi.g, hi.b));
+    vec3 tinted = mix(hi, uTint * peak, 0.42);
+    fragColor = vec4(tinted, 1.0);
+}
+)";
+    static constexpr const char* kBloomBlurFrag = R"(#version 300 es
+precision highp float;
+in vec2 acScreenNorm;
+out vec4 fragColor;
+uniform sampler2D uTex;
+uniform vec2 uStep;
+void main() {
+    vec3 acc = texture(uTex, acScreenNorm).rgb * 0.227027;
+    acc += (texture(uTex, acScreenNorm + uStep * 1.384615).rgb +
+            texture(uTex, acScreenNorm - uStep * 1.384615).rgb) * 0.316216;
+    acc += (texture(uTex, acScreenNorm + uStep * 3.230769).rgb +
+            texture(uTex, acScreenNorm - uStep * 3.230769).rgb) * 0.070270;
+    fragColor = vec4(acc, 1.0);
+}
+)";
+    static constexpr const char* kBloomCompFrag = R"(#version 300 es
+precision highp float;
+in vec2 acScreenNorm;
+out vec4 fragColor;
+uniform sampler2D uBase;
+uniform sampler2D uBloom;
+uniform float uStrength;
+void main() {
+    vec4 base = texture(uBase, acScreenNorm);
+    vec3 bloom = texture(uBloom, acScreenNorm).rgb * uStrength;
+    float bloomA = clamp(max(bloom.r, max(bloom.g, bloom.b)) * 1.25, 0.0, 1.0);
+    float outA = max(base.a, bloomA);
+    vec3 premulOut = base.rgb * base.a + bloom * mix(1.0, 0.42, base.a);
+    vec3 straightOut = (outA > 1e-4) ? clamp(premulOut / outA, 0.0, 1.0) : vec3(0.0);
+    fragColor = vec4(straightOut, outA);
+}
+)";
+    e.pBloomExtract = LinkProgram(kFullscreenVert, kBloomExtractFrag, "element3d/bloom_extract");
+    e.pBloomBlur = LinkProgram(kFullscreenVert, kBloomBlurFrag, "element3d/bloom_blur");
+    e.pBloomComp = LinkProgram(kFullscreenVert, kBloomCompFrag, "element3d/bloom_comp");
     e.iblOk = (e.pIblCubo != 0 && e.pIblFiltro != 0);
 
     // Static quad + UBOs + VAOs
@@ -12578,6 +12640,18 @@ TexBuffer* RunNovaElement3d(
         static_cast<int>(std::lround(evalNow("particleRotOrder", 0, 0.0f))), 0, 5);
     const float sTot = groupSize * worldScale;
 
+    nova_fx::element3d::NovaMotionParams motion;
+    motion.preset = nova_fx::element3d::ClampI(
+        static_cast<int>(std::lround(evalNow("motionPreset", 0, 1.0f))), 0, 3);
+    motion.speed = nova_fx::element3d::ClampF(evalNow("motionSpeed", 0, 1.0f), 0.1f, 4.0f);
+    motion.stagger = nova_fx::element3d::ClampF(evalNow("motionStagger", 0, 0.35f), 0.0f, 1.0f);
+    motion.elapsedSec = std::max(0.0f, frame.localTimeMs * 0.001f);
+    motion.durationSec = std::max(0.5f, (frame.layerEndMs - frame.layerStartMs) * 0.001f);
+
+    nova_fx::element3d::Mat4 wholeMotionMat{};
+    float envSweepDeg = 0.0f;
+    nova_fx::element3d::ComputeNovaWholeTransform(motion, wholeMotionMat, envSweepDeg);
+
     const nova_fx::element3d::Mat4 particleMat = nova_fx::element3d::Mat4Mul(
         nova_fx::element3d::Mat4Translate(pPosX, pPosY, pPosZ),
         nova_fx::element3d::Mat4Mul(
@@ -12588,14 +12662,16 @@ TexBuffer* RunNovaElement3d(
         nova_fx::element3d::Mat4Mul(
             nova_fx::element3d::Mat4Euler(rotX, rotY, rotZ, worldRotOrder),
             nova_fx::element3d::Mat4Scale(sTot, sTot, sTot)));
-    const nova_fx::element3d::Mat4 worldMat = nova_fx::element3d::Mat4Mul(worldLocalMat, particleMat);
+    const nova_fx::element3d::Mat4 worldMat = nova_fx::element3d::Mat4Mul(
+        worldLocalMat,
+        nova_fx::element3d::Mat4Mul(wholeMotionMat, particleMat));
 
     const float aspect = static_cast<float>(baseW) / static_cast<float>(std::max(1, baseH));
-    const float fovRad = 45.0f * nova_fx::element3d::kDegToRad;
+    const float fovRad = 42.0f * nova_fx::element3d::kDegToRad;
     const float tanHalfFov = std::tan(fovRad * 0.5f);
-    // Frame the full rotated + extruded 3D text with generous headroom so top/bottom/side edges never clip
-    const float fitHalfH = std::max(1.38f, (activeMesh.halfH + activeMesh.halfD) * 1.32f);
-    const float fitHalfW = std::max(1.38f * aspect, (activeMesh.halfW + activeMesh.halfD) * 1.18f) / std::max(0.1f, aspect);
+    // Match 2D hero text scale at rest while giving safe headroom when rotated/extruded
+    const float fitHalfH = std::max(1.00f, (activeMesh.halfH + activeMesh.halfD) * 1.15f);
+    const float fitHalfW = std::max(1.00f * aspect, (activeMesh.halfW + activeMesh.halfD) * 1.08f) / std::max(0.1f, aspect);
     const float camZ = std::max(fitHalfH, fitHalfW) / tanHalfFov;
     const nova_fx::element3d::Vec3 eyePos{0.0f, 0.0f, camZ};
     const nova_fx::element3d::Mat4 viewMat = nova_fx::element3d::Mat4LookAt(eyePos, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
@@ -12630,27 +12706,29 @@ TexBuffer* RunNovaElement3d(
     ae.disconnect = evalNow("aeDisconnect", 0, 1.0f) >= 0.5f;
     ae.seed = evalNow("aeSeed", 0, 5000.0f);
 
-    // Environment & Material params
-    const int envPreset = static_cast<int>(std::lround(evalNow("envPreset", 0, 0.0f)));
+    // Environment & Material params (Studio Dark-Chrome defaults when unset)
+    const int envPreset = nova_fx::element3d::ClampI(
+        static_cast<int>(std::lround(evalNow("envPreset", 0, 0.0f))), 0, 4);
     const float envExposure = std::max(0.0f, evalNow("envExposure", 0, 1.0f));
-    const float envRotRad = evalNow("envRotation", 0, 0.0f) * nova_fx::element3d::kDegToRad;
+    const float envRotRad = (evalNow("envRotation", 0, 0.0f) + envSweepDeg) * nova_fx::element3d::kDegToRad;
     float envTint[4]{1.0f, 1.0f, 1.0f, 1.0f};
     readColor("envTint", envTint, 1.0f, 1.0f, 1.0f, 1.0f);
 
-    float diffCol[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    float diffCol[4]{0.78f, 0.82f, 0.89f, 1.0f};
     float specCol[4]{1.0f, 1.0f, 1.0f, 1.0f};
     float bevelCol[4]{0.0f, 0.0f, 0.0f, 0.0f};
-    readColor("diffuseColor", diffCol, 1.0f, 1.0f, 1.0f, 1.0f);
+    readColor("diffuseColor", diffCol, 0.78f, 0.82f, 0.89f, 1.0f);
     readColor("specularColor", specCol, 1.0f, 1.0f, 1.0f, 1.0f);
     readColor("bevelColor", bevelCol, 0.0f, 0.0f, 0.0f, 0.0f);
     const float rawSpecular = std::max(0.0f, evalNow("specular", 0, 1.0f));
     const float rawShininess = std::max(0.0f, evalNow("shininess", 0, 0.5f));
     const float specular = (rawSpecular > 2.0f) ? (rawSpecular * 0.01f) : rawSpecular;
     const float shininess = (rawShininess > 2.0f) ? (rawShininess * 0.01f) : rawShininess;
-    const float metallic = nova_fx::element3d::ClampF(evalNow("metallic", 0, 0.0f), 0.0f, 1.0f);
-    const float roughness = nova_fx::element3d::ClampF(evalNow("roughness", 0, 0.25f), 0.0f, 1.0f);
-    const float reflectivity = std::max(0.0f, evalNow("reflectivity", 0, 0.5f));
+    const float metallic = nova_fx::element3d::ClampF(evalNow("metallic", 0, 0.94f), 0.0f, 1.0f);
+    const float roughness = nova_fx::element3d::ClampF(evalNow("roughness", 0, 0.16f), 0.04f, 1.0f);
+    const float reflectivity = std::max(0.0f, evalNow("reflectivity", 0, 1.0f));
     const float illumination = std::max(0.0f, evalNow("illumination", 0, 0.0f));
+    const float bloomAmt = nova_fx::element3d::ClampF(evalNow("bloom", 0, 0.35f), 0.0f, 2.0f);
     const float gamma = std::max(0.5f, evalNow("gamma", 0, 2.2f));
 
     // Lighting rig from shared/assets/element3d/luzes.bin
@@ -12719,9 +12797,9 @@ TexBuffer* RunNovaElement3d(
                 {0.48f, -0.72f, -0.50f});
             // fisico.frag / standard.frag expect direction pointing TOWARD directional lights
             const nova_fx::element3d::Vec3 toLightDir = nova_fx::element3d::Vec3Scale(rDirTravel, -1.0f);
-            // Normalize huge AE light distances into our scene space (avoid tight center hotspots)
+            // Place lights at clean studio distance (26 units) so point lights don't form localized center blobs
             const nova_fx::element3d::Vec3 pScaled = nova_fx::element3d::Vec3Scale(
-                nova_fx::element3d::Vec3Normalize(rPos, toLightDir), 8.0f);
+                nova_fx::element3d::Vec3Normalize(rPos, toLightDir), 26.0f);
             ul.position[0] = pScaled.x;
             ul.position[1] = pScaled.y;
             ul.position[2] = pScaled.z;
@@ -12773,6 +12851,23 @@ TexBuffer* RunNovaElement3d(
         keyDir = d;
         outLightIdx = 1;
     }
+    if (outLightIdx == 1) {
+        // Add clean cool-silver studio rim fill opposite key light so bevel edges stay crisp without colored blobs
+        nova_fx::element3d::UboLight& ul = uLights.lights[1];
+        const nova_fx::element3d::Vec3 rimD = nova_fx::element3d::Vec3Normalize(
+            nova_fx::element3d::Mat4TransformDir(lightRot, {0.62f, -0.45f, 0.64f}), {0.62f, -0.45f, 0.64f});
+        ul.position[0] = rimD.x * 26.0f; ul.position[1] = rimD.y * 26.0f; ul.position[2] = rimD.z * 26.0f; ul.position[3] = 1.0f;
+        ul.direction[0] = rimD.x; ul.direction[1] = rimD.y; ul.direction[2] = rimD.z; ul.direction[3] = 0.0f;
+        ul.diffuse[0] = 0.48f * lightBright * lightTint[0];
+        ul.diffuse[1] = 0.62f * lightBright * lightTint[1];
+        ul.diffuse[2] = 0.92f * lightBright * lightTint[2];
+        ul.diffuse[3] = 1.0f;
+        ul.type = 1;
+        ul.shadowId = -1;
+        ul.darkness = 0.0f;
+        ul.shadowBias = 0.006f;
+        outLightIdx = 2;
+    }
     uLights.numLights = outLightIdx;
 
     // Shadow matrices
@@ -12810,7 +12905,7 @@ TexBuffer* RunNovaElement3d(
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uModel), &uModel);
 
     const bool useDiffuseMap = hasCustomDiff || !useVectorMesh;
-    const bool usePhysical = (e.pFisico != 0) && (hasCustomEnv || hasIbl || metallic > 0.01f || std::fabs(roughness - 0.25f) > 0.005f || !e.pStandard);
+    const bool usePhysical = (e.pFisico != 0);
     const float specShininess = usePhysical
         ? nova_fx::element3d::ClampF(1.0f - roughness, 0.0f, 1.0f)
         : nova_fx::element3d::ClampF(shininess * 0.5f, 0.05f, 1.0f);
@@ -12847,6 +12942,7 @@ TexBuffer* RunNovaElement3d(
     uMat.specularSize = roughness;
     // Note: render.environmentExposure is already applied inside fisico.frag:get_ibl_texture_color()
     uMat.environmentMultiplier = hasIbl ? envMultScale : 0.0f;
+    uMat.environmentDirection = 1.0f;
     uMat.opacity = 1.0f;
     uMat.twoSided = 1.0f;
     uMat.reflectAmount = reflAmt;
@@ -12878,7 +12974,7 @@ TexBuffer* RunNovaElement3d(
 
     // Precompute per-object matrices (or use fast single-draw when Multi-Object & AnimEngine are inactive)
     const int nObjs = static_cast<int>(activeMesh.objects.size());
-    const bool usePerObjDraw = (nObjs >= 1) && nova_fx::element3d::IsSubObjectTransformActive(mo, ae);
+    const bool usePerObjDraw = (nObjs >= 1) && nova_fx::element3d::IsSubObjectTransformActive(mo, ae, motion);
     nova_fx::element3d::Vec3 groupCenter{0.0f, 0.0f, 0.0f};
     if (usePerObjDraw) {
         for (int oi = 0; oi < nObjs; ++oi) {
@@ -12894,7 +12990,7 @@ TexBuffer* RunNovaElement3d(
         for (int oi = 0; oi < nObjs; ++oi) {
             float aScale = 1.0f;
             const nova_fx::element3d::Mat4 localM =
-                nova_fx::element3d::ComputeSubObjectTransform(activeMesh.objects[static_cast<size_t>(oi)], nObjs, mo, ae, aScale, groupCenter);
+                nova_fx::element3d::ComputeSubObjectTransform(activeMesh.objects[static_cast<size_t>(oi)], nObjs, mo, ae, aScale, groupCenter, motion);
             objMats[static_cast<size_t>(oi)] = nova_fx::element3d::Mat4Mul(worldMat, localM);
             objAlphas[static_cast<size_t>(oi)] = aScale;
         }
@@ -13131,6 +13227,10 @@ TexBuffer* RunNovaElement3d(
     SetUniform1i(mainProg, "saidaGammaCorrect", (std::fabs(gamma - 2.2f) > 0.01f) ? 1 : 0);
     SetUniform1f(mainProg, "saidaGamma", 2.2f / std::max(0.1f, gamma));
     SetUniform1f(mainProg, "saidaHighlightCompression", 0.0f);
+    SetUniform1i(mainProg, "uStudioProcedural", hasCustomEnv ? 0 : 1);
+    SetUniform1i(mainProg, "uStudioPreset", envPreset);
+    SetUniform1f(mainProg, "uMaterialMetallic", metallic);
+    SetUniform1f(mainProg, "uMaterialRoughness", roughness);
 
     BindElement3dMeshAttribs(mainProg, e.renderVao, activeVbo, activeStride, &e.renderVaoCache);
     if (usePerObjDraw) {
@@ -13145,6 +13245,63 @@ TexBuffer* RunNovaElement3d(
     }
 
     UnbindTexUnits(9);
+
+    // 5) Thresholded selective specular bloom (extracts only bright highlights luma > 0.72)
+    if (bloomAmt > 0.005f && e.pBloomExtract && e.pBloomBlur && e.pBloomComp) {
+        const int bw = std::max(1, baseW / 2);
+        const int bh = std::max(1, baseH / 2);
+        TexBuffer* bloomA = AcquireBuffer(st, bw, bh, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
+        TexBuffer* bloomB = AcquireBuffer(st, bw, bh, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
+        TexBuffer* bloomOut = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
+        if (bloomA && bloomB && bloomOut) {
+            glDisable(GL_DEPTH_TEST);
+            glDepthMask(GL_FALSE);
+            glDisable(GL_CULL_FACE);
+            glDisable(GL_BLEND);
+
+            const float tintR = 0.56f * (0.65f + 0.35f * specCol[0]);
+            const float tintG = 0.70f * (0.65f + 0.35f * specCol[1]);
+            const float tintB = 1.00f * (0.65f + 0.35f * specCol[2]);
+
+            glUseProgram(e.pBloomExtract);
+            BindTexUnit2D(0, rawOutBuf->tex);
+            SetUniform1i(e.pBloomExtract, "uSrc", 0);
+            SetUniform1f(e.pBloomExtract, "uThresh", 0.72f);
+            SetUniform1f(e.pBloomExtract, "uKnee", 0.14f);
+            SetUniform3f(e.pBloomExtract, "uTint", tintR, tintG, tintB);
+            DrawFullscreen(bloomA->fbo, bw, bh, st.vao);
+
+            const float stepX = 1.35f / static_cast<float>(bw);
+            const float stepY = 1.35f / static_cast<float>(bh);
+            glUseProgram(e.pBloomBlur);
+            SetUniform1i(e.pBloomBlur, "uTex", 0);
+            BindTexUnit2D(0, bloomA->tex);
+            SetUniform2f(e.pBloomBlur, "uStep", stepX, 0.0f);
+            DrawFullscreen(bloomB->fbo, bw, bh, st.vao);
+
+            BindTexUnit2D(0, bloomB->tex);
+            SetUniform2f(e.pBloomBlur, "uStep", 0.0f, stepY);
+            DrawFullscreen(bloomA->fbo, bw, bh, st.vao);
+
+            glUseProgram(e.pBloomComp);
+            BindTexUnit2D(0, rawOutBuf->tex);
+            SetUniform1i(e.pBloomComp, "uBase", 0);
+            BindTexUnit2D(1, bloomA->tex);
+            SetUniform1i(e.pBloomComp, "uBloom", 1);
+            SetUniform1f(e.pBloomComp, "uStrength", bloomAmt * 0.85f);
+            DrawFullscreen(bloomOut->fbo, baseW, baseH, st.vao);
+
+            UnbindTexUnits(2);
+            ReleasePoolBuffer(bloomA);
+            ReleasePoolBuffer(bloomB);
+            ReleasePoolBuffer(rawOutBuf);
+            return bloomOut;
+        }
+        ReleasePoolBuffer(bloomA);
+        ReleasePoolBuffer(bloomB);
+        ReleasePoolBuffer(bloomOut);
+    }
+
     return rawOutBuf;
 }
 
@@ -13188,6 +13345,9 @@ bool ComputeStaticChainCacheKey(
         const LayerEffect& le = *item.layerEffect;
         if (def.needsBackdrop || def.needsHistory || def.needsState ||
             def.usesTime || def.hasShutter || def.stage == "rsmb") {
+            return false;
+        }
+        if (def.stage == "element3d") {
             return false;
         }
         if (!item.layerTextures.empty()) return false;

@@ -970,6 +970,79 @@ vec4 get_occlusion_texture_color()
 
 
 uniform samplerCube iblSampler;
+uniform int uStudioProcedural;
+uniform int uStudioPreset;
+uniform float uMaterialMetallic;
+uniform float uMaterialRoughness;
+
+vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
+{
+	vec3 dir = normalize(rDir + vec3(0.0, 0.0, 1e-5));
+	float y = clamp(dir.y, -1.0, 1.0);
+	float az = atan(dir.x, abs(dir.z) > 1e-4 || abs(dir.x) > 1e-4 ? dir.z : 1.0);
+
+	// Softbox sharpness softens cleanly with roughness (low rough = razor-sharp chrome bands)
+	float sharpness = mix(1.0, 0.18, clamp(rough, 0.0, 1.0));
+	float stripTilt = dir.y * 0.86 + dir.x * 0.34 - dir.z * 0.18;
+
+	// Deep obsidian/midnight-navy studio base + horizon gradient
+	vec3 darkBand = vec3(0.018, 0.024, 0.042);
+	vec3 midBand = vec3(0.08, 0.12, 0.22);
+	vec3 stripHi = vec3(2.85, 2.95, 3.15);
+	vec3 rimAccent = vec3(0.32, 0.54, 1.18);
+
+	if (presetId == 1) {
+		darkBand = vec3(0.012, 0.015, 0.024);
+		midBand = vec3(0.14, 0.16, 0.20);
+		stripHi = vec3(3.30, 3.35, 3.45);
+		rimAccent = vec3(0.45, 0.62, 0.96);
+	} else if (presetId == 2) {
+		darkBand = vec3(0.02, 0.015, 0.06);
+		midBand = vec3(0.08, 0.20, 0.42);
+		stripHi = vec3(0.75, 2.45, 3.10);
+		rimAccent = vec3(2.20, 0.45, 1.75);
+	} else if (presetId == 3) {
+		darkBand = vec3(0.035, 0.020, 0.016);
+		midBand = vec3(0.28, 0.16, 0.08);
+		stripHi = vec3(3.10, 2.25, 1.15);
+		rimAccent = vec3(0.65, 0.72, 1.10);
+	} else if (presetId == 4) {
+		darkBand = vec3(0.014, 0.032, 0.085);
+		midBand = vec3(0.10, 0.24, 0.56);
+		stripHi = vec3(2.40, 2.85, 3.40);
+		rimAccent = vec3(0.28, 0.65, 1.45);
+	}
+
+	// Crisp multi-band studio softbox geometry
+	float horizon = exp(-abs(y - 0.06) * mix(16.0, 4.0, rough));
+	float mainStrip = smoothstep(0.16 - 0.10 * (1.0 - sharpness), 0.34 + 0.15 * (1.0 - sharpness), stripTilt) *
+	                  (1.0 - smoothstep(0.44, 0.68 + 0.16 * (1.0 - sharpness), stripTilt));
+	float topStrip = smoothstep(0.64, 0.84, y) * (0.45 + 0.55 * cos(az * 1.0 - 0.4));
+	float lowSweep = exp(-abs(stripTilt + 0.38) * mix(14.0, 3.5, rough)) * 0.55;
+	float sideKeyA = pow(max(0.0, cos(az - 0.85)), mix(14.0, 3.0, rough)) * smoothstep(-0.25, 0.45, y);
+	float sideKeyB = pow(max(0.0, cos(az + 1.95)), mix(12.0, 3.0, rough)) * smoothstep(-0.20, 0.50, y);
+
+	float skyGrad = smoothstep(-0.45, 0.75, y);
+	vec3 col = mix(darkBand, midBand, skyGrad * 0.65);
+	col += stripHi * (mainStrip * 0.95 + horizon * 0.72 + topStrip * 0.65 + sideKeyA * 0.90);
+	col += rimAccent * (sideKeyB * 0.85 + lowSweep * 0.60);
+
+	// Deep contrast dark gap right above horizon for unmistakable chrome horizon split
+	float darkSplit = exp(-abs(stripTilt - 0.04) * 18.0) * sharpness;
+	col *= (1.0 - 0.68 * darkSplit);
+
+	return max(col, vec3(0.0)) * render.environmentExposure * render.environmentTint.rgb;
+}
+
+vec3 aces_filmic_tonemap(vec3 x)
+{
+	const float a = 2.51;
+	const float b = 0.03;
+	const float c = 2.43;
+	const float d = 0.59;
+	const float e = 0.14;
+	return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3(0.0), vec3(1.0));
+}
 
 vec4 get_ibl_texture_color(vec3 direction, float lod)
 {
@@ -1059,27 +1132,44 @@ vec4 get_pbr_color(vec3 direction, float lod, bool refraction, out vec4 dynamicC
 vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float totalShadow, out vec4 dynamicReflection, vec4 pbrCoeff)
 {
 	vec4 reflectTexture = min(vec4(1.0), get_reflect_texture_color());
-	vec4 metallicTexture = min(vec4(1.0), reflectTexture * material.reflectAmount * render.mixer.reflect);
-	float originalRoughness = 1.0 - clamp(get_specular_texture_color().x * material.specularShininess, 0.0, 1.0);
+	float metParam = clamp(uMaterialMetallic, 0.0, 1.0);
+	float roughParam = clamp(uMaterialRoughness, 0.04, 1.0);
+	float rawSpecR = clamp(1.0 - get_specular_texture_color().x * material.specularShininess, 0.04, 1.0);
+	float baseRough = (uStudioProcedural != 0) ? mix(roughParam, rawSpecR, 0.25) : rawSpecR;
 
-	float eyeDotNormal = max(0.0, 1.0 - abs(dot(normal, eyeDirection)));
+	// Side walls slightly satin brushed metallic so deep extrusions never look like flat grey blocks
+	float sideMask = smoothstep(0.42, 0.08, abs(normal.z));
+	float effectiveRough = mix(baseRough, clamp(baseRough + 0.12, 0.22, 0.36), sideMask);
 
-	float specLightRoughness = mix(safe_pow(eyeDotNormal, 8.0), 1.0, originalRoughness); // increased roughness on edges
-	
-	float roughness = mix(safe_pow(eyeDotNormal, 64.0), 1.0, originalRoughness);			 // 
-	roughness = (renderState.dynamicReflection == 1) ? originalRoughness : roughness; // disable edge roughness when mirror is enabled
+	float ndv = clamp(dot(normal, eyeDirection), 0.0, 1.0);
+	float fresnelPow = pow(clamp(1.0 - ndv, 0.0, 1.0), 4.0);
 
-	const float diffuseRoughnessFresnel = 0.6;
-	vec4 roughnessFresnel = mix(vec4(1.0 - roughness * diffuseRoughnessFresnel), vec4(1.0), metallicTexture);
+	// Clean metallic F0 preserving specular/diffuse tint without yellowing or squaring
+	vec3 neutralSilver = vec3(0.84, 0.88, 0.96);
+	vec3 tintedMetalF0 = mix(neutralSilver, diffuseColor.rgb * 1.15, 0.52);
+	float specTintMax = max(material.specularColor.r, max(material.specularColor.g, material.specularColor.b));
+	float specTintMin = min(material.specularColor.r, min(material.specularColor.g, material.specularColor.b));
+	if (specTintMax - specTintMin > 0.08) {
+		tintedMetalF0 = mix(tintedMetalF0, material.specularColor.rgb, 0.72);
+	}
+	vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, tintedMetalF0, metParam);
+	vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
+	vec4 metallicAmount = vec4(fresnelTerm * clamp(reflectTexture.rgb * max(material.reflectAmount, metParam * 0.88), vec3(0.0), vec3(1.2)), 1.0);
 
-	const float minimumDiffuseReflection = 0.01;
-	vec4 metallicAmount = metallicTexture * material.reflectColor * (1.0 - minimumDiffuseReflection) + vec4(minimumDiffuseReflection);
-
-	metallicAmount = mix(vec4(safe_pow(eyeDotNormal, 5.0)) * roughnessFresnel, vec4(1.0), metallicAmount); // schlick fresnel
-
-	// direct lighting
+	// Direct lighting (clean GGX with stable effectiveRough — never blur bevels out to lod 6)
 	vec4 diffuseLight, specularLight;
-	calculate_lights(normal, eyeDirection, specLightRoughness, 1.0, 1.0, totalShadow, diffuseLight, specularLight);
+	calculate_lights(normal, eyeDirection, effectiveRough, 1.0, 1.0, totalShadow, diffuseLight, specularLight);
+
+	// Crisp studio rim & key softboxes for razor-sharp bevel edge highlights even head-on
+	float specPow = mix(220.0, 18.0, effectiveRough);
+	vec3 rimDirA = normalize(vec3(-0.62, 0.72, 0.32));
+	vec3 rimDirB = normalize(vec3(0.68, -0.42, 0.52));
+	vec3 hA = normalize(rimDirA + eyeDirection);
+	vec3 hB = normalize(rimDirB + eyeDirection);
+	float rimSpecA = pow(max(dot(normal, hA), 0.0), specPow) * (0.65 + 1.35 * fresnelPow);
+	float rimSpecB = pow(max(dot(normal, hB), 0.0), specPow * 0.75) * (0.40 + 0.95 * fresnelPow);
+	vec3 studioRimSpec = vec3(1.15, 1.20, 1.32) * rimSpecA + vec3(0.42, 0.62, 1.08) * rimSpecB;
+	specularLight.rgb += studioRimSpec * mix(0.45, 1.15, metParam) * material.specularAmount;
 
 	vec4 ambientLight = ambientLights * render.mixer.ambient * material.ambientAmount;
 
@@ -1092,43 +1182,57 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	specularLight *= render.mixer.specular * material.specularAmount * pbrCoeff.w;
 	diffuseLight += ambientLight;
 
-	// indirect lighting
-	// specular component
+	// Indirect HDRI reflection using true view reflection vector R = reflect(-V, N)
 	float metallicAmountSqrt = sqrt(clamp(length(reflectTexture.xyz), 0.0, 1.0));
-	//float ior = (1.0 - metallicAmountSqrt) / (1.0 + metallicAmountSqrt);
-
 	vec3 reflectDirection = normalize(reflect(-eyeDirection, normal));
 	vec3 refractDirection = normalize(refract(-eyeDirection, normal, material.refractDistortion * metallicAmountSqrt));
+	float pbrLod = effectiveRough * 5.2;
 
-	float pbrLod = roughness * 6.0;
-
-	specularLight += get_pbr_color(reflectDirection, pbrLod, false, dynamicReflection) * pbrCoeff.z;
+	mat3 environmentMatrix = mat3(render.environmentMatrix);
+	vec4 pbrEnvColor;
+	if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
+		vec3 rotR = reflectDirection * environmentMatrix;
+		vec3 studioCol = sample_studio_env(rotR, effectiveRough, uStudioPreset) * material.environmentMultiplier;
+		// Subtle vertical anisotropic sheen on deep side walls
+		float aniso = mix(1.0, 0.62 + 0.38 * cos(rotR.x * 9.0 + rotR.z * 5.0), sideMask);
+		pbrEnvColor = vec4(studioCol * aniso, 1.0);
+		dynamicReflection = vec4(0.0);
+	} else {
+		pbrEnvColor = get_pbr_color(reflectDirection, pbrLod, false, dynamicReflection);
+	}
+	specularLight += pbrEnvColor * pbrCoeff.z;
 
 	float reflectionInfluence = mix(1.0, totalDiffuse, render.shadow.reflectionInfluence);
 
-	// diffuse component
-	mat3 environmentMatrix = mat3(render.environmentMatrix);
-
-	diffuseLight += get_ibl_texture_color(normal * environmentMatrix, 6.0) * material.environmentMultiplier * reflectionInfluence;
-	diffuseLight *= diffuseColor;
+	// Diffuse component (strongly suppressed on metals, gentle depth shading on side walls)
+	float wallAo = mix(1.0, 0.38 + 0.62 * smoothstep(-0.25, 0.55, normal.z), sideMask);
+	if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
+		diffuseLight.rgb += sample_studio_env(normal * environmentMatrix, 0.85, uStudioPreset) * 0.22 * material.environmentMultiplier * reflectionInfluence;
+	} else {
+		diffuseLight += get_ibl_texture_color(normal * environmentMatrix, 6.0) * 0.35 * material.environmentMultiplier * reflectionInfluence;
+	}
+	diffuseLight *= diffuseColor * wallAo;
 	diffuseLight *= get_occlusion_texture_color();
 
-	// refraction component
+	// Refraction component
 	vec4 dynamicRefraction;
 	vec4 refractionLight = get_pbr_color(refractDirection, pbrLod, true, dynamicRefraction) * material.refractColor;
 	vec4 refractAmount = min(vec4(1.0), render.mixer.refract * material.refractAmount * mix(vec4(1.0), reflectTexture, material.refractSpecularInfluence));
 
-	// influences
 	refractionLight *= reflectionInfluence;
 	specularLight *= reflectionInfluence;
 	dynamicReflection *= reflectionInfluence * metallicAmount;
 
-	vec4 energyConservation = material.energyConservation ? metallicAmount : vec4(dot(metallicAmount.rgb, vec3(1.0 / 3.0)));
+	vec3 diffWeight = max(vec3(0.0), vec3(1.0) - fresnelTerm * (0.35 + 0.58 * metParam));
+	vec3 specOut = specularLight.rgb * metallicAmount.rgb;
+	vec3 combined = mix(diffuseLight.rgb * pbrCoeff.x, refractionLight.rgb * pbrCoeff.y, refractAmount.rgb) * diffWeight + specOut;
 
-	// finalColor
-	vec4 finalPbr = mix(diffuseLight * pbrCoeff.x, refractionLight * pbrCoeff.y, refractAmount) * (vec4(1.0) - energyConservation) + specularLight * metallicAmount;
+	// Crisp Fresnel bevel rim pop around edges even head-on
+	float bevelRim = smoothstep(0.18, 0.72, 1.0 - abs(normal.z)) * pow(clamp(1.0 - ndv, 0.0, 1.0), 2.2);
+	combined += mix(vec3(0.62, 0.76, 1.0), vec3(1.0), 0.55) * bevelRim * (0.32 + 0.55 * metParam) * material.specularColor.rgb;
 
-	return max(finalPbr, vec4(0.0));
+	vec3 toneMapped = aces_filmic_tonemap(max(combined, vec3(0.0)));
+	return vec4(toneMapped, 1.0);
 }
 
 

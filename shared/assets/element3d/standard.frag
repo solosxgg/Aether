@@ -970,6 +970,75 @@ vec4 get_occlusion_texture_color()
 
 
 uniform samplerCube iblSampler;
+uniform int uStudioProcedural;
+uniform int uStudioPreset;
+uniform float uMaterialMetallic;
+uniform float uMaterialRoughness;
+
+vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
+{
+	vec3 dir = normalize(rDir + vec3(0.0, 0.0, 1e-5));
+	float y = clamp(dir.y, -1.0, 1.0);
+	float az = atan(dir.x, abs(dir.z) > 1e-4 || abs(dir.x) > 1e-4 ? dir.z : 1.0);
+
+	float sharpness = mix(1.0, 0.18, clamp(rough, 0.0, 1.0));
+	float stripTilt = dir.y * 0.86 + dir.x * 0.34 - dir.z * 0.18;
+
+	vec3 darkBand = vec3(0.018, 0.024, 0.042);
+	vec3 midBand = vec3(0.08, 0.12, 0.22);
+	vec3 stripHi = vec3(2.85, 2.95, 3.15);
+	vec3 rimAccent = vec3(0.32, 0.54, 1.18);
+
+	if (presetId == 1) {
+		darkBand = vec3(0.012, 0.015, 0.024);
+		midBand = vec3(0.14, 0.16, 0.20);
+		stripHi = vec3(3.30, 3.35, 3.45);
+		rimAccent = vec3(0.45, 0.62, 0.96);
+	} else if (presetId == 2) {
+		darkBand = vec3(0.02, 0.015, 0.06);
+		midBand = vec3(0.08, 0.20, 0.42);
+		stripHi = vec3(0.75, 2.45, 3.10);
+		rimAccent = vec3(2.20, 0.45, 1.75);
+	} else if (presetId == 3) {
+		darkBand = vec3(0.035, 0.020, 0.016);
+		midBand = vec3(0.28, 0.16, 0.08);
+		stripHi = vec3(3.10, 2.25, 1.15);
+		rimAccent = vec3(0.65, 0.72, 1.10);
+	} else if (presetId == 4) {
+		darkBand = vec3(0.014, 0.032, 0.085);
+		midBand = vec3(0.10, 0.24, 0.56);
+		stripHi = vec3(2.40, 2.85, 3.40);
+		rimAccent = vec3(0.28, 0.65, 1.45);
+	}
+
+	float horizon = exp(-abs(y - 0.06) * mix(16.0, 4.0, rough));
+	float mainStrip = smoothstep(0.16 - 0.10 * (1.0 - sharpness), 0.34 + 0.15 * (1.0 - sharpness), stripTilt) *
+	                  (1.0 - smoothstep(0.44, 0.68 + 0.16 * (1.0 - sharpness), stripTilt));
+	float topStrip = smoothstep(0.64, 0.84, y) * (0.45 + 0.55 * cos(az * 1.0 - 0.4));
+	float lowSweep = exp(-abs(stripTilt + 0.38) * mix(14.0, 3.5, rough)) * 0.55;
+	float sideKeyA = pow(max(0.0, cos(az - 0.85)), mix(14.0, 3.0, rough)) * smoothstep(-0.25, 0.45, y);
+	float sideKeyB = pow(max(0.0, cos(az + 1.95)), mix(12.0, 3.0, rough)) * smoothstep(-0.20, 0.50, y);
+
+	float skyGrad = smoothstep(-0.45, 0.75, y);
+	vec3 col = mix(darkBand, midBand, skyGrad * 0.65);
+	col += stripHi * (mainStrip * 0.95 + horizon * 0.72 + topStrip * 0.65 + sideKeyA * 0.90);
+	col += rimAccent * (sideKeyB * 0.85 + lowSweep * 0.60);
+
+	float darkSplit = exp(-abs(stripTilt - 0.04) * 18.0) * sharpness;
+	col *= (1.0 - 0.68 * darkSplit);
+
+	return max(col, vec3(0.0)) * render.environmentExposure * render.environmentTint.rgb;
+}
+
+vec3 aces_filmic_tonemap(vec3 x)
+{
+	const float a = 2.51;
+	const float b = 0.03;
+	const float c = 2.43;
+	const float d = 0.59;
+	const float e = 0.14;
+	return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3(0.0), vec3(1.0));
+}
 
 vec4 get_ibl_texture_color(vec3 direction, float lod)
 {
@@ -1261,7 +1330,22 @@ void main()
 	vec4 emissiveCoeff = get_emissive_color(incident, diffuseColor);
 
 	vec4 dynamicReflection;
-	vec4 finalColor = emissiveCoeff + specularCoeff + get_reflect_refract_color(incident, normal, eyeDirection, specularTexture, diffuseLight, diffuseCoeff, vec2(1.0), dynamicReflection);
+	vec4 baseLit = emissiveCoeff + specularCoeff + get_reflect_refract_color(incident, normal, eyeDirection, specularTexture, diffuseLight, diffuseCoeff, vec2(1.0), dynamicReflection);
+	if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
+		float metParam = clamp(uMaterialMetallic, 0.0, 1.0);
+		float roughParam = clamp(uMaterialRoughness, 0.04, 1.0);
+		float sideMask = smoothstep(0.42, 0.08, abs(normal.z));
+		float effRough = mix(roughParam, clamp(roughParam + 0.12, 0.22, 0.36), sideMask);
+		float fresnelPow = pow(clamp(1.0 - incident, 0.0, 1.0), 4.0);
+		vec3 rotR = normalize(reflect(-eyeDirection, normal)) * mat3(render.environmentMatrix);
+		vec3 studioEnv = sample_studio_env(rotR, effRough, uStudioPreset) * material.environmentMultiplier;
+		vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, mix(vec3(0.84, 0.88, 0.96), diffuseColor.rgb * 1.15, 0.52), metParam);
+		vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
+		float bevelRim = smoothstep(0.18, 0.72, 1.0 - abs(normal.z)) * pow(clamp(1.0 - incident, 0.0, 1.0), 2.2);
+		vec3 rimGlow = mix(vec3(0.62, 0.76, 1.0), vec3(1.0), 0.55) * bevelRim * (0.32 + 0.55 * metParam) * material.specularColor.rgb;
+		baseLit.rgb = baseLit.rgb * (1.0 - 0.55 * metParam) + studioEnv * fresnelTerm * max(material.reflectAmount, metParam * 0.85) + rimGlow;
+	}
+	vec4 finalColor = vec4(aces_filmic_tonemap(max(baseLit.rgb, vec3(0.0))), baseLit.a);
 
 	float fogOpacity = get_fog_opacity();
 	vec4 fragmentColor = mix(finalColor, render.fog.color, fogOpacity);

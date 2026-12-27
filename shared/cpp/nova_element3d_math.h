@@ -16,8 +16,8 @@ constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTwoPi = 6.28318530717958647692f;
 constexpr float kDegToRad = kPi / 180.0f;
 
-constexpr int kIblCubeSize = 64;     // mips 0..6 (64..1) matches fisico.frag lod=roughness*6.0
-constexpr int kIblMipLevels = 7;
+constexpr int kIblCubeSize = 128;    // mips 0..7 (128..1) for crisp studio chrome reflections
+constexpr int kIblMipLevels = 8;
 constexpr int kIblSamples = 32;      // hammersley/GGX samples per roughness layer
 constexpr int kShadowMapSize = 512;
 
@@ -900,21 +900,21 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
             const float dirX = cosLat * std::sin(lon);
             const float dirZ = cosLat * std::cos(lon);
 
-            // Preset 0: strictly neutral (R=G=B) high-contrast studio softbox & skyline HDRI
-            float skyTop[3]{0.04f, 0.04f, 0.04f};
-            float skyHor[3]{0.42f, 0.42f, 0.42f};
-            float gndHor[3]{0.05f, 0.05f, 0.05f};
-            float gndBot[3]{0.02f, 0.02f, 0.02f};
+            // Preset 0: Studio Softbox (deep obsidian + crisp silver-white strips + subtle cool sapphire edge fill)
+            float skyTop[3]{0.02f, 0.03f, 0.06f};
+            float skyHor[3]{0.22f, 0.28f, 0.42f};
+            float gndHor[3]{0.02f, 0.025f, 0.045f};
+            float gndBot[3]{0.01f, 0.012f, 0.022f};
             float boxA[3]{1.00f, 1.00f, 1.00f};
-            float boxB[3]{0.86f, 0.86f, 0.86f};
-            float rim[3]{0.95f, 0.95f, 0.95f};
-            float horizGlow = 0.34f;
+            float boxB[3]{0.42f, 0.62f, 1.00f};
+            float rim[3]{0.82f, 0.90f, 1.00f};
+            float horizGlow = 0.28f;
 
-            if (p == 1) { // Chrome Horizon (neutral bright horizon band + dark studio contrast)
-                skyTop[0] = 0.02f; skyTop[1] = 0.02f; skyTop[2] = 0.03f;
-                skyHor[0] = 0.86f; skyHor[1] = 0.86f; skyHor[2] = 0.88f;
-                gndHor[0] = 0.02f; gndHor[1] = 0.02f; gndHor[2] = 0.02f;
-                gndBot[0] = 0.06f; gndBot[1] = 0.06f; gndBot[2] = 0.07f;
+            if (p == 1) { // Chrome Horizon (obsidian studio + razor-sharp neutral silver horizon band)
+                skyTop[0] = 0.015f; skyTop[1] = 0.018f; skyTop[2] = 0.028f;
+                skyHor[0] = 0.84f; skyHor[1] = 0.88f; skyHor[2] = 0.95f;
+                gndHor[0] = 0.015f; gndHor[1] = 0.018f; gndHor[2] = 0.025f;
+                gndBot[0] = 0.04f; gndBot[1] = 0.045f; gndBot[2] = 0.06f;
                 horizGlow = 0.55f;
             } else if (p == 2) { // Cyber Neon
                 skyTop[0] = 0.03f; skyTop[1] = 0.04f; skyTop[2] = 0.12f;
@@ -933,12 +933,12 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
                 boxB[0] = 0.55f; boxB[1] = 0.68f; boxB[2] = 0.92f;
                 rim[0] = 1.00f; rim[1] = 0.60f; rim[2] = 0.32f;
             } else if (p == 4) { // Clean Blue
-                skyTop[0] = 0.06f; skyTop[1] = 0.16f; skyTop[2] = 0.40f;
-                skyHor[0] = 0.40f; skyHor[1] = 0.60f; skyHor[2] = 0.84f;
-                gndHor[0] = 0.05f; gndHor[1] = 0.08f; gndHor[2] = 0.15f;
-                gndBot[0] = 0.02f; gndBot[1] = 0.04f; gndBot[2] = 0.08f;
-                boxA[0] = 0.82f; boxA[1] = 0.94f; boxA[2] = 1.00f;
-                boxB[0] = 0.48f; boxB[1] = 0.72f; boxB[2] = 1.00f;
+                skyTop[0] = 0.02f; skyTop[1] = 0.06f; skyTop[2] = 0.18f;
+                skyHor[0] = 0.24f; skyHor[1] = 0.48f; skyHor[2] = 0.88f;
+                gndHor[0] = 0.02f; gndHor[1] = 0.04f; gndHor[2] = 0.10f;
+                gndBot[0] = 0.01f; gndBot[1] = 0.02f; gndBot[2] = 0.05f;
+                boxA[0] = 0.84f; boxA[1] = 0.94f; boxA[2] = 1.00f;
+                boxB[0] = 0.36f; boxB[1] = 0.64f; boxB[2] = 1.00f;
             }
 
             const float upMask = SmoothStepF(-0.03f, 0.03f, dirY);
@@ -1128,11 +1128,17 @@ inline void BuildExtrudedSlabObject(
         ? std::max(1, ClampI(bevSegs, 0, 8))
         : 0;
     auto evalBevelProfile = [&](float t, float& outExpand, float& outZ) {
-        const float expAmt = (bevCurve >= 0.0f)
-            ? std::pow(t, 1.0f / (1.0f + bevCurve * 1.5f))
-            : std::pow(t, 1.0f - bevCurve * 1.5f);
-        outExpand = safeBev * expAmt;
-        outZ = safeBevD * (1.0f - t);
+        const float cAmt = ClampF(bevCurve, -1.0f, 1.0f);
+        if (cAmt >= 0.0f) {
+            const float arcF = std::sin(t * (kPi * 0.5f));
+            const float arcZ = std::cos(t * (kPi * 0.5f));
+            const float blend = cAmt * 0.65f;
+            outExpand = safeBev * (t * (1.0f - blend) + arcF * blend);
+            outZ = safeBevD * ((1.0f - t) * (1.0f - blend) + arcZ * blend);
+        } else {
+            outExpand = safeBev * std::pow(t, 1.0f - cAmt * 1.35f);
+            outZ = safeBevD * (1.0f - t);
+        }
     };
     auto evalBevelNormalWeights = [&](float t, float& outHorizW, float& outVertW) {
         const float dt = 0.02f;
@@ -1144,13 +1150,20 @@ inline void BuildExtrudedSlabObject(
         const float dr = eb - ea;
         const float dz = za - zb;
         const float len = std::sqrt(dr * dr + dz * dz);
+        float hw = 0.7071f;
+        float vw = 0.7071f;
         if (len > 1e-6f) {
-            outHorizW = dz / len;
-            outVertW = dr / len;
-        } else {
-            outHorizW = 0.7071f;
-            outVertW = 0.7071f;
+            hw = dz / len;
+            vw = dr / len;
         }
+        const float minTilt = (0.78f + 0.62f * t) * (kPi * 0.25f);
+        const float targetMinHw = std::sin(minTilt);
+        if (hw >= 0.0f && hw < targetMinHw) {
+            hw = targetMinHw;
+            vw = std::sqrt(std::max(0.0f, 1.0f - hw * hw));
+        }
+        outHorizW = hw;
+        outVertW = vw;
     };
 
     auto pushPerimeterBand = [&](float insetA, float zA, float hwA, float vwA,
@@ -1223,9 +1236,9 @@ inline void BuildExtrudedSlabMesh(const MeshParams& p, MeshData& out) {
     const float expandPad = ClampF(p.expand * 0.012f, -0.18f, 0.40f);
     const float halfH = std::max(0.25f, 0.9f + expandPad);
     const float halfW = std::max(0.25f, halfH * aspect);
-    const float halfD = ClampF(p.extrude * 0.18f * halfH, 0.005f, 2.5f * halfH);
-    const float bevSize = ClampF(p.bevelSize * 0.075f * halfH, 0.0f, std::min(halfW, halfH) * 0.22f);
-    const float bevDepth = ClampF(p.bevelDepth * 0.045f * halfH, -halfD * 0.65f, 0.45f * halfH);
+    const float halfD = ClampF(p.extrude * 0.105f * halfH, 0.004f, 1.6f * halfH);
+    const float bevSize = ClampF(p.bevelSize * 0.052f * halfH, 0.0f, std::min(halfW, halfH) * 0.18f);
+    const float bevDepth = ClampF(p.bevelDepth * 0.036f * halfH, -halfD * 0.60f, 0.40f * halfH);
     const int nObj = p.multiObject ? ClampI(p.objectCount, 1, 12) : 1;
 
     out.halfW = halfW;
@@ -1648,17 +1661,16 @@ inline void ComputeContourMiterNormals2D(
             outNormals[i] = n0;
         } else {
             const Vec2 miterDir{bx / bl, by / bl};
-            const float denom = std::max(0.45f, miterDir.x * n0.x + miterDir.y * n0.y);
-            float miterLen = std::min(1.6f, 1.0f / denom);
+            const float denom = std::max(0.55f, miterDir.x * n0.x + miterDir.y * n0.y);
+            float miterLen = std::min(1.35f, 1.0f / denom);
             if (maxOffset > 1e-6f) {
-                const float maxSafe = 0.45f * std::min(l0, l1) / maxOffset;
-                const float edgeClamp = ClampF(maxSafe, 0.35f, 1.6f);
-                // Only clamp concave/inner corners tightly so smooth curved holes stay open
+                const float maxSafe = 0.42f * std::min(l0, l1) / maxOffset;
+                const float edgeClamp = ClampF(maxSafe, 0.35f, 1.35f);
                 const float cross = dx0 * dy1 - dy0 * dx1;
                 if (cross < 0.0f) {
                     miterLen = std::min(miterLen, edgeClamp);
                 } else {
-                    miterLen = std::min(miterLen, std::max(0.75f, edgeClamp));
+                    miterLen = std::min(miterLen, std::max(0.65f, edgeClamp));
                 }
             }
             outNormals[i] = {miterDir.x * miterLen, miterDir.y * miterLen};
@@ -1695,18 +1707,18 @@ inline void BuildExtrudedVectorMesh(
     const float spanH = std::max(1e-4f, gMaxY - gMinY);
     const float halfH = std::max(0.05f, spanH * 0.5f);
     const float halfW = std::max(0.05f, spanW * 0.5f);
-    const float refScale = std::max(spanH, spanW * 0.25f);
-    const float halfD = ClampF(p.extrude * 0.18f * refScale, 0.005f, 2.5f * refScale);
-    const float maxSafeBev = std::min(halfH * 0.24f, halfW * 0.12f);
-    const float bevSize = ClampF(p.bevelSize * 0.075f * refScale, 0.0f, maxSafeBev);
-    const float bevDepth = ClampF(p.bevelDepth * 0.045f * refScale, -halfD * 0.65f, 0.45f * refScale);
+    const float refScale = std::min(spanH * 1.15f, std::max(spanH, spanW * 0.16f));
+    const float halfD = ClampF(p.extrude * 0.105f * refScale, 0.004f, 1.6f * refScale);
+    const float maxSafeBev = std::min(halfH * 0.18f, halfW * 0.10f);
+    const float bevSize = ClampF(p.bevelSize * 0.052f * refScale, 0.0f, maxSafeBev);
+    const float bevDepth = ClampF(p.bevelDepth * 0.036f * refScale, -halfD * 0.60f, 0.40f * refScale);
     const float zFront = halfD + std::max(0.0f, bevDepth);
     const float zBack = -halfD - std::max(0.0f, bevDepth);
     const float zWallF = halfD;
     const float zWallB = -halfD;
     const float expandOff = ClampF(p.expand * 0.008f * refScale, -0.08f * refScale, 0.18f * refScale);
-    const int rings = (bevSize > 1e-5f || std::fabs(bevDepth) > 1e-5f)
-        ? std::max(1, ClampI(p.bevelSegments, 0, 10))
+    const int rings = (p.bevelSegments > 0 && (bevSize > 1e-5f || std::fabs(bevDepth) > 1e-5f))
+        ? std::max(2, ClampI(p.bevelSegments, 1, 10))
         : 0;
 
     out.halfW = halfW;
@@ -1922,11 +1934,18 @@ inline void BuildExtrudedVectorMesh(
             }
 
             auto evalContourBevel = [&](float t, float& outFrac, float& outZ) {
-                const float expAmt = (p.bevelCurve >= 0.0f)
-                    ? std::pow(t, 1.0f / (1.0f + p.bevelCurve * 1.5f))
-                    : std::pow(t, 1.0f - p.bevelCurve * 1.5f);
-                outFrac = expAmt;
-                outZ = bevDepth * (1.0f - t);
+                const float cAmt = ClampF(p.bevelCurve, -1.0f, 1.0f);
+                if (cAmt >= 0.0f) {
+                    const float arcF = std::sin(t * (kPi * 0.5f));
+                    const float arcZ = std::cos(t * (kPi * 0.5f));
+                    const float blend = cAmt * 0.65f;
+                    outFrac = t * (1.0f - blend) + arcF * blend;
+                    outZ = bevDepth * ((1.0f - t) * (1.0f - blend) + arcZ * blend);
+                } else {
+                    const float expAmt = std::pow(t, 1.0f - cAmt * 1.35f);
+                    outFrac = expAmt;
+                    outZ = bevDepth * (1.0f - t);
+                }
             };
             auto evalContourBevelNormal = [&](float t, float& outHorizW, float& outVertW) {
                 const float dt = 0.02f;
@@ -1938,13 +1957,22 @@ inline void BuildExtrudedVectorMesh(
                 const float dr = (fb - fa) * cBevSize;
                 const float dz = za - zb;
                 const float len = std::sqrt(dr * dr + dz * dz);
+                float hw = 0.7071f;
+                float vw = 0.7071f;
                 if (len > 1e-6f) {
-                    outHorizW = dz / len;
-                    outVertW = dr / len;
-                } else {
-                    outHorizW = 0.7071f;
-                    outVertW = 0.7071f;
+                    hw = dz / len;
+                    vw = dr / len;
                 }
+                // Guarantee bevel ring vertices have genuinely slanted ~36-76 deg outward-tilted 3D normals
+                // (never flat (0,0,1) front normals) so Fresnel + studio rim lights catch bevel edges head-on.
+                const float minTilt = (0.78f + 0.62f * t) * (kPi * 0.25f);
+                const float targetMinHw = std::sin(minTilt);
+                if (hw >= 0.0f && hw < targetMinHw) {
+                    hw = targetMinHw;
+                    vw = std::sqrt(std::max(0.0f, 1.0f - hw * hw));
+                }
+                outHorizW = hw;
+                outVertW = vw;
             };
 
             for (size_t ei = 0u; ei < n; ++ei) {
@@ -2100,17 +2128,58 @@ struct AnimEngineParams {
     float seed = 5000.0f;
 };
 
+struct NovaMotionParams {
+    int preset = 0; // 0=None, 1=Nova Cluster Unfold, 2=Cinematic Push, 3=3D Flip Unfold
+    float speed = 1.0f;
+    float stagger = 0.35f;
+    float elapsedSec = 0.0f;
+    float durationSec = 2.0f;
+};
+
+inline void ComputeNovaWholeTransform(
+    const NovaMotionParams& motion,
+    Mat4& outMat,
+    float& outEnvSweepDeg) {
+    outMat = Mat4Identity();
+    outEnvSweepDeg = 0.0f;
+    if (motion.preset <= 0) return;
+
+    const float dur = std::max(0.4f, motion.durationSec);
+    const float spd = ClampF(motion.speed, 0.1f, 4.0f);
+    const float tNorm = ClampF((motion.elapsedSec * spd) / dur, 0.0f, 1.0f);
+    const float pushEase = SmoothStepF(0.0f, 1.0f, ClampF(motion.elapsedSec / dur, 0.0f, 1.0f));
+
+    // Whole-title slow continuous 3D camera push-in + ultra-gentle monotonic 3D drift + HDRI sweep
+    const float wholeScale = (motion.preset == 2)
+        ? (0.90f + 0.22f * pushEase)
+        : (0.95f + 0.14f * pushEase);
+    const float driftYDeg = (-4.8f + 9.2f * pushEase) * (motion.preset == 2 ? 0.75f : 1.0f);
+    const float driftXDeg = (2.8f - 4.8f * pushEase) * (motion.preset == 2 ? 0.75f : 1.0f);
+    outEnvSweepDeg = motion.elapsedSec * (14.0f + 6.0f * spd);
+
+    const float introWholeEase = 1.0f - std::pow(1.0f - ClampF(tNorm * 2.2f, 0.0f, 1.0f), 4.0f);
+    const float introPopScale = (motion.preset == 2) ? 1.0f : (0.92f + 0.08f * introWholeEase);
+    const float finalScale = wholeScale * introPopScale;
+
+    outMat = Mat4Mul(
+        Mat4Euler(driftXDeg * kDegToRad, -driftYDeg * kDegToRad, 0.0f, 0),
+        Mat4Scale(finalScale, finalScale, finalScale));
+}
+
 inline float EvalAeEase(float t, int ease) {
     t = ClampF(t, 0.0f, 1.0f);
     switch (ease) {
         case 1: return t * t * (3.0f - 2.0f * t);
         case 2: return t * t;
-        case 3: return 1.0f - (1.0f - t) * (1.0f - t);
+        case 3: return 1.0f - std::pow(1.0f - t, 4.0f);
         default: return t;
     }
 }
 
-inline bool IsSubObjectTransformActive(const MultiObjParams& mo, const AnimEngineParams& ae) {
+inline bool IsSubObjectTransformActive(
+    const MultiObjParams& mo,
+    const AnimEngineParams& ae,
+    const NovaMotionParams& motion = NovaMotionParams{}) {
     const bool moActive = mo.enabled && (
         std::fabs(mo.size - 1.0f) > 1e-4f ||
         std::fabs(mo.sizeRandom) > 1e-4f ||
@@ -2123,7 +2192,8 @@ inline bool IsSubObjectTransformActive(const MultiObjParams& mo, const AnimEngin
         std::fabs(mo.scatter) > 1e-4f ||
         std::fabs(mo.noise) > 1e-4f);
     const bool aeActive = ae.enabled && (std::fabs(ae.animationPct) > 1e-4f);
-    return moActive || aeActive;
+    const bool motionPerLetter = (motion.preset == 1 || motion.preset == 3);
+    return moActive || aeActive || motionPerLetter;
 }
 
 inline Mat4 ComputeSubObjectTransform(
@@ -2132,7 +2202,8 @@ inline Mat4 ComputeSubObjectTransform(
     const MultiObjParams& mo,
     const AnimEngineParams& ae,
     float& outAlphaScale,
-    Vec3 groupCenter = {0.0f, 0.0f, 0.0f}) {
+    Vec3 groupCenter = {0.0f, 0.0f, 0.0f},
+    const NovaMotionParams& motion = NovaMotionParams{}) {
     outAlphaScale = 1.0f;
     Mat4 m = Mat4Identity();
 
@@ -2157,7 +2228,8 @@ inline Mat4 ComputeSubObjectTransform(
         std::fabs(mo.scatter) > 1e-4f ||
         std::fabs(mo.noise) > 1e-4f);
     const bool aeActive = ae.enabled && (std::fabs(ae.animationPct) > 1e-4f);
-    if (!moActive && !aeActive) {
+    const bool motionPerLetter = (motion.preset == 1 || motion.preset == 3);
+    if (!moActive && !aeActive && !motionPerLetter) {
         return Mat4Identity();
     }
 
@@ -2232,6 +2304,45 @@ inline Mat4 ComputeSubObjectTransform(
         sz *= scaleAe;
         outAlphaScale = scaleAe;
         tz -= t * 0.45f;
+    }
+
+    // Nova compact-cluster exponential settle: strictly locks per-letter offsets & rotations to 0 once rawP >= 1.0
+    if (motionPerLetter) {
+        const float spd = ClampF(motion.speed, 0.1f, 4.0f);
+        const float introDur = ClampF(0.80f / spd, 0.22f, std::max(0.25f, motion.durationSec * 0.45f));
+        const float staggerSpan = ClampF(motion.stagger * 0.48f, 0.0f, 0.48f);
+        const float delay = (totalObjects > 1) ? (normIdx * staggerSpan * introDur) : 0.0f;
+        const float letterDur = std::max(0.08f, introDur * (1.0f - staggerSpan));
+        const float rawP = ClampF((motion.elapsedSec - delay) / letterDur, 0.0f, 1.0f);
+        if (rawP < 1.0f) {
+            const float settle = 1.0f - std::pow(1.0f - rawP, 4.0f);
+            const float rem = 1.0f - settle;
+            const float sIntro = 0.48f + 0.52f * settle;
+            sx *= sIntro;
+            sy *= sIntro;
+            sz *= sIntro;
+            outAlphaScale *= ClampF(rawP * 5.0f, 0.0f, 1.0f);
+
+            const float dx = obj.center.x - groupCenter.x;
+            const float dy = obj.center.y - groupCenter.y;
+            tx += -dx * 0.42f * rem;
+            ty += -dy * 0.24f * rem;
+            tz += (-0.18f + (HashObj(i, 31) * 2.0f - 1.0f) * 0.12f) * rem;
+
+            if (motion.preset == 1) {
+                const float sgnX = (HashObj(i, 13) >= 0.5f) ? 1.0f : -1.0f;
+                const float sgnY = (HashObj(i, 19) >= 0.5f) ? 1.0f : -1.0f;
+                const float sgnZ = (HashObj(i, 29) >= 0.5f) ? 1.0f : -1.0f;
+                rx += sgnX * (18.0f + 14.0f * HashObj(i, 17)) * rem * kDegToRad;
+                ry += -sgnY * (22.0f + 16.0f * HashObj(i, 23)) * rem * kDegToRad;
+                rz += -sgnZ * (12.0f + 10.0f * HashObj(i, 37)) * rem * kDegToRad;
+            } else {
+                const float sgnY = (i % 2 == 0) ? 1.0f : -1.0f;
+                rx += 34.0f * rem * kDegToRad;
+                ry += -sgnY * 38.0f * rem * kDegToRad;
+                rz += -(HashObj(i, 41) * 2.0f - 1.0f) * 16.0f * rem * kDegToRad;
+            }
+        }
     }
 
     m = Mat4Mul(m, Mat4Translate(obj.center.x + tx, obj.center.y + ty, obj.center.z + tz));

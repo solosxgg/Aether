@@ -1576,6 +1576,7 @@ internal object NovaImporter {
             else -> headerEnvTintHex ?: ambColorHex
         }
         resolvedEnvTint?.let { setProp("envTint", "color", it, overrideExisting = true) }
+        setProp("motionPreset", "float", "0", overrideExisting = false)
     }
 
     private fun convertLegacyPuddleParam(key: String, paramObj: JSONObject, durUs: Long): XmlNode? = when (key) {
