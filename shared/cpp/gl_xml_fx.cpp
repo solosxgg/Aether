@@ -11812,11 +11812,11 @@ void main() {
     float soft = clamp(luma - uThresh + uKnee, 0.0, 2.0 * uKnee);
     float softTerm = (soft * soft) / (4.0 * uKnee + 1e-5);
     float contrib = max(luma - uThresh, softTerm) / max(luma, 1e-4);
-    vec3 hi = min(straight * clamp(contrib, 0.0, 1.0), vec3(0.85));
+    vec3 hi = min(straight * clamp(contrib, 0.0, 1.0), vec3(0.45));
     float peak = max(hi.r, max(hi.g, hi.b));
     float hiLuma = dot(hi, vec3(0.2126, 0.7152, 0.0722));
     vec3 neutralHi = mix(hi, vec3(hiLuma), 0.74);
-    vec3 tinted = min(mix(neutralHi, uTint * peak, 0.16), vec3(0.75));
+    vec3 tinted = min(mix(neutralHi, uTint * peak, 0.16), vec3(0.45));
     fragColor = vec4(tinted, 1.0);
 }
 )";
@@ -11844,13 +11844,23 @@ uniform sampler2D uBloom;
 uniform float uStrength;
 void main() {
     vec4 base = texture(uBase, acScreenNorm);
-    vec3 bloom = texture(uBloom, acScreenNorm).rgb * uStrength;
-    float bloomA = clamp(max(bloom.r, max(bloom.g, bloom.b)) * 0.85, 0.0, 1.0);
+    float borderDist = min(min(acScreenNorm.x, 1.0 - acScreenNorm.x), min(acScreenNorm.y, 1.0 - acScreenNorm.y));
+    float borderFade = smoothstep(0.0, 0.10, borderDist);
+    vec3 bloom = texture(uBloom, acScreenNorm).rgb * uStrength * borderFade;
+    float bloomPeak = max(bloom.r, max(bloom.g, bloom.b));
+    if (bloomPeak < 0.004) {
+        bloom = vec3(0.0);
+        bloomPeak = 0.0;
+    }
+    float bloomA = clamp(bloomPeak * 0.85, 0.0, 1.0);
     float outA = max(base.a, bloomA);
     vec3 premulOut = base.rgb * base.a + bloom * mix(1.0, 0.35, base.a);
-    float h1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-    float h2 = fract(sin(dot(gl_FragCoord.xy + vec2(17.13, 31.71), vec2(39.346, 11.135))) * 43758.5453);
-    float dither = (h1 + h2 - 1.0) * (0.75 / 255.0);
+    float dither = 0.0;
+    if (bloomPeak >= 0.004) {
+        float h1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        float h2 = fract(sin(dot(gl_FragCoord.xy + vec2(17.13, 31.71), vec2(39.346, 11.135))) * 43758.5453);
+        dither = (h1 + h2 - 1.0) * (0.75 / 255.0);
+    }
     vec3 straightOut = (outA > 1e-4) ? clamp(premulOut / outA + dither, 0.0, 1.0) : vec3(0.0);
     fragColor = vec4(straightOut, outA);
 }
@@ -13518,7 +13528,7 @@ TexBuffer* RunNovaElement3d(
         ssBuf = nullptr;
     }
 
-    // 5) Ultra-tight specular-only bloom (strict luma > 1.05 threshold, 0.15 knee, energy <= 0.85, zero white/blue fog)
+    // 5) Ultra-tight specular-only bloom (strict luma > 1.15 threshold, 0.08 knee, energy <= 0.45, zero fog or FBO box)
     if (bloomAmt > 0.005f && e.pBloomExtract && e.pBloomBlur && e.pBloomComp) {
         const int bw = std::max(1, baseW / 2);
         const int bh = std::max(1, baseH / 2);
@@ -13538,13 +13548,13 @@ TexBuffer* RunNovaElement3d(
             glUseProgram(e.pBloomExtract);
             BindTexUnit2D(0, rawOutBuf->tex);
             SetUniform1i(e.pBloomExtract, "uSrc", 0);
-            SetUniform1f(e.pBloomExtract, "uThresh", 0.93f);
-            SetUniform1f(e.pBloomExtract, "uKnee", 0.05f);
+            SetUniform1f(e.pBloomExtract, "uThresh", 1.15f);
+            SetUniform1f(e.pBloomExtract, "uKnee", 0.08f);
             SetUniform3f(e.pBloomExtract, "uTint", tintR, tintG, tintB);
             DrawFullscreen(bloomA->fbo, bw, bh, st.vao);
 
-            const float stepX = 0.26f / static_cast<float>(bw);
-            const float stepY = 0.26f / static_cast<float>(bh);
+            const float stepX = 0.18f / static_cast<float>(bw);
+            const float stepY = 0.18f / static_cast<float>(bh);
             glUseProgram(e.pBloomBlur);
             SetUniform1i(e.pBloomBlur, "uTex", 0);
             BindTexUnit2D(0, bloomA->tex);
@@ -13560,7 +13570,7 @@ TexBuffer* RunNovaElement3d(
             SetUniform1i(e.pBloomComp, "uBase", 0);
             BindTexUnit2D(1, bloomA->tex);
             SetUniform1i(e.pBloomComp, "uBloom", 1);
-            SetUniform1f(e.pBloomComp, "uStrength", std::min(bloomAmt, 0.35f) * 0.22f);
+            SetUniform1f(e.pBloomComp, "uStrength", std::min(bloomAmt, 0.35f) * 0.06f);
             DrawFullscreen(bloomOut->fbo, baseW, baseH, st.vao);
 
             UnbindTexUnits(2);
