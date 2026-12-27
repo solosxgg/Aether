@@ -2199,7 +2199,7 @@ inline float AccelerateElement3dUnfoldU(float u, float va, float vb, bool isScal
         ? (std::fabs(va - 1.0f) > std::fabs(vb - 1.0f) + 1e-4f)
         : (std::fabs(va) > std::fabs(vb) + 1e-4f);
     if (!settling) return uc;
-    return 1.0f - std::pow(1.0f - uc, 3.2f);
+    return 1.0f - std::pow(1.0f - uc, 1.9f);
 }
 
 inline void ComputeNovaWholeTransform(

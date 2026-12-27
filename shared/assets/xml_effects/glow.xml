@@ -143,7 +143,19 @@ void main() {
     // Soma (linear dodge) e não mistura: luz se ACUMULA. Misturar deixaria a
     // imagem de baixo mais fraca, que é o oposto do que brilho faz.
     vec3 luz = clamp(light.rgb * tint.rgb * intensity, 0.0, 1.0);
-    vec3 rgb = clamp(base.rgb + light.rgb * tint.rgb * intensity, 0.0, 1.0);
+    float padL = max(0.0, acCamadaOrigem.x);
+    float padR = max(0.0, 1.0 - acCamadaOrigem.x - acCamada.x);
+    float padB = max(0.0, acCamadaOrigem.y);
+    float padT = max(0.0, 1.0 - acCamadaOrigem.y - acCamada.y);
+    float padFade = 1.0;
+    if (padL > 0.005) padFade *= smoothstep(0.0, padL * 0.40, acScreenNorm.x);
+    if (padR > 0.005) padFade *= smoothstep(0.0, padR * 0.40, 1.0 - acScreenNorm.x);
+    if (padB > 0.005) padFade *= smoothstep(0.0, padB * 0.40, acScreenNorm.y);
+    if (padT > 0.005) padFade *= smoothstep(0.0, padT * 0.40, 1.0 - acScreenNorm.y);
+    luz *= padFade;
+    float luzPeak = max(luz.r, max(luz.g, luz.b));
+    luz *= smoothstep(0.002, 0.008, luzPeak);
+    vec3 rgb = clamp(base.rgb + luz, 0.0, 1.0);
 
     // O alpha também cresce, senão o brilho não vaza para fora da silhueta da
     // camada — e vazar para fora é justamente a graça. Fora dela é SÓ a luz (não a cor escondida do pixel

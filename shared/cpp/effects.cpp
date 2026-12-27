@@ -2774,6 +2774,29 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         outwardPadY = std::max(outwardPadY, ry);
                         inwardPadX = std::max(inwardPadX, rx);
                         inwardPadY = std::max(inwardPadY, ry);
+                    } else if (e.id == "nova.effect.aeglow" || e.id == "nova.effect.glow") {
+                        const float rad = std::max(0.0f, Value(e, defDefaults, "radius", 0, ltForPad, 16.0f));
+                        const float r = std::clamp(rad + 4.0f, 0.0f, 384.0f);
+                        outwardPadX = std::max(outwardPadX, r);
+                        outwardPadY = std::max(outwardPadY, r);
+                        inwardPadX = std::max(inwardPadX, r);
+                        inwardPadY = std::max(inwardPadY, r);
+                    } else if (e.id == "nova.effect.sultraglow") {
+                        const float gw = std::max(0.0f, Value(e, defDefaults, "glowWidth", 0, ltForPad, 89.0f));
+                        const float agw = std::max(0.0f, Value(e, defDefaults, "afterGlowWidth", 0, ltForPad, 194.0f));
+                        const float wx = std::max(0.0f, Value(e, defDefaults, "widthX", 0, ltForPad, 1.0f));
+                        const float wy = std::max(0.0f, Value(e, defDefaults, "widthY", 0, ltForPad, 1.0f));
+                        const float wRgb = std::max({
+                            std::max(0.0f, Value(e, defDefaults, "widthRed", 0, ltForPad, 1.0f)),
+                            std::max(0.0f, Value(e, defDefaults, "widthGreen", 0, ltForPad, 1.0f)),
+                            std::max(0.0f, Value(e, defDefaults, "widthBlue", 0, ltForPad, 1.0f)),
+                        });
+                        const float rx = std::clamp(gw * wx * wRgb + agw * 0.69f, 0.0f, 384.0f);
+                        const float ry = std::clamp(gw * wy * wRgb + agw * 0.69f, 0.0f, 384.0f);
+                        outwardPadX = std::max(outwardPadX, rx);
+                        outwardPadY = std::max(outwardPadY, ry);
+                        inwardPadX = std::max(inwardPadX, rx);
+                        inwardPadY = std::max(inwardPadY, ry);
                     } else if (e.id == "nova.effect.sdistortrgb" ||
                                e.id == "nova.effect.aeoptics" ||
                                e.id == "nova.effect.ae.unsharpmask" ||
@@ -2840,8 +2863,8 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         allBoundedFx = false;
                     }
                 }
-                const float padX = allBoundedFx ? outwardPadX : defaultPadX;
-                const float padY = allBoundedFx ? outwardPadY : defaultPadY;
+                const float padX = allBoundedFx ? outwardPadX : std::max(defaultPadX, outwardPadX);
+                const float padY = allBoundedFx ? outwardPadY : std::max(defaultPadY, outwardPadY);
                 SkRect workRect = area.makeOutset(padX, padY);
                 if (const LayerEffect* exp = layer.text ? layer.effect("absent.textexplosion") : nullptr; exp && !exp->hidden) {
                     const float lt = layer.localTime(timeMs);

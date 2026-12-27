@@ -9424,6 +9424,21 @@ TexBuffer* UnpremulChainToOut(GlRunnerState& st, TexBuffer* premulSrc, int w, in
     return outBuf;
 }
 
+inline void ComputeWorkPadFractions(const GlXmlFrameInfo& frame, float& padL, float& padR, float& padB, float& padT) {
+    if (frame.workW <= 0.0f || frame.workH <= 0.0f || frame.areaW <= 0.0f || frame.areaH <= 0.0f) {
+        padL = padR = padB = padT = 0.0f;
+        return;
+    }
+    const float camX = std::clamp(frame.areaW / frame.workW, 0.001f, 1.0f);
+    const float camY = std::clamp(frame.areaH / frame.workH, 0.001f, 1.0f);
+    const float origX = (frame.areaLeft - frame.workLeft) / frame.workW;
+    const float origY = ((frame.workTop + frame.workH) - (frame.areaTop + frame.areaH)) / frame.workH;
+    padL = std::max(0.0f, origX);
+    padR = std::max(0.0f, 1.0f - origX - camX);
+    padB = std::max(0.0f, origY);
+    padT = std::max(0.0f, 1.0f - origY - camY);
+}
+
 // ============================================================================
 // glowae (Glow AE 2nd-order Deriche compute Gaussian on ES 3.1+)
 // Mirrors Passe / Lpf5 / Lh54; returns nullptr to fall back to XML ES 3.0.
@@ -9439,6 +9454,7 @@ uniform int basedOn;
 uniform float intensity;
 uniform int composite;
 uniform int operation;
+uniform vec4 uPadFade;
 out vec4 fragColor;
 
 void main() {
@@ -9463,6 +9479,14 @@ void main() {
     if (basedOn == 0) g.a = min(g.a * intensity, 1.0);
     g = clamp(g, 0.0, 1.0);
     g.rgb = min(g.rgb, vec3(g.a));
+    float padFade = 1.0;
+    if (uPadFade.x > 0.005) padFade *= smoothstep(0.0, uPadFade.x * 0.40, acScreenNorm.x);
+    if (uPadFade.y > 0.005) padFade *= smoothstep(0.0, uPadFade.y * 0.40, 1.0 - acScreenNorm.x);
+    if (uPadFade.z > 0.005) padFade *= smoothstep(0.0, uPadFade.z * 0.40, acScreenNorm.y);
+    if (uPadFade.w > 0.005) padFade *= smoothstep(0.0, uPadFade.w * 0.40, 1.0 - acScreenNorm.y);
+    g *= padFade;
+    float gPeak = max(g.a, max(g.r, max(g.g, g.b)));
+    g *= smoothstep(0.002, 0.008, gPeak);
 
     vec4 r;
     if (operation == 0) {
@@ -9612,6 +9636,9 @@ TexBuffer* RunNovaGlowAe(
         return nullptr;
     }
 
+    float padL = 0.0f, padR = 0.0f, padB = 0.0f, padT = 0.0f;
+    ComputeWorkPadFractions(frame, padL, padR, padB, padT);
+
     glUseProgram(g.pMistura);
     BindTexUnit2D(0, premulBuf->tex);
     SetUniform1i(g.pMistura, "uOrig", 0);
@@ -9621,6 +9648,7 @@ TexBuffer* RunNovaGlowAe(
     SetUniform1f(g.pMistura, "intensity", intensity);
     SetUniform1i(g.pMistura, "composite", composite);
     SetUniform1i(g.pMistura, "operation", operation);
+    SetUniform4f(g.pMistura, "uPadFade", padL, padR, padB, padT);
     DrawFullscreen(outBuf->fbo, baseW, baseH, st.vao);
     glUseProgram(0);
     UnbindTexUnits(4);
@@ -9726,6 +9754,11 @@ TexBuffer* RunNovaSUltraGlow(
     const int combine = static_cast<int>(std::lround(evalParam("combine", 0, 2.0f)));
     const float glowUnderSource = evalParam("glowUnderSource", 0, 0.0f);
 
+    float padL = 0.0f, padR = 0.0f, padB = 0.0f, padT = 0.0f;
+    ComputeWorkPadFractions(frame, padL, padR, padB, padT);
+    const bool isPaddedWorkRect = (padL > 0.005f || padR > 0.005f || padB > 0.005f || padT > 0.005f);
+    const int effectiveEdgeMode = isPaddedWorkRect ? 0 : edgeMode;
+
     const MbLooksState& mb = st.mblooks;
 
     auto runLimiar = [&](GLuint srcTex, bool daFonte, GLuint dstTex) {
@@ -9761,7 +9794,7 @@ TexBuffer* RunNovaSUltraGlow(
         glUseProgram(s.pCaixa);
         SetUniform2i(s.pCaixa, "uTam", baseW, baseH);
         SetUniform1i(s.pCaixa, "uSubpixel", subpx ? 1 : 0);
-        SetUniform1i(s.pCaixa, "uEdgeMode", edgeMode);
+        SetUniform1i(s.pCaixa, "uEdgeMode", effectiveEdgeMode);
         SetUniform1i(s.pCaixa, "uCortar", cortar ? 1 : 0);
         int curIn = srcSlot;
         int curOut = dstSlot;
@@ -9840,6 +9873,7 @@ TexBuffer* RunNovaSUltraGlow(
     SetUniform1f(s.pMistura, "sourceOpacity", sourceOpacity);
     SetUniform1i(s.pMistura, "combine", combine);
     SetUniform1f(s.pMistura, "glowUnderSource", glowUnderSource);
+    SetUniform4f(s.pMistura, "uPadFade", padL, padR, padB, padT);
     DrawFullscreen(outBuf->fbo, baseW, baseH, st.vao);
     glUseProgram(0);
     UnbindTexUnits(4);
@@ -10034,6 +10068,7 @@ uniform float uAffectAlpha;
 uniform int uCombine;
 uniform float uGlowUnderSource;
 uniform float uSourceOpacity;
+uniform vec4 uPadFade;
 float sgFinite(float v) {
     uint b = floatBitsToUint(v);
     if ((b & 0x7F800000u) == 0x7F800000u) return 0.0;
@@ -10051,6 +10086,14 @@ void main() {
     }
     blurRgb = vec3(sgFinite(blurRgb.r), sgFinite(blurRgb.g), sgFinite(blurRgb.b));
     vec3 luz = min(blurRgb * uLightMul, vec3(1.0));
+    float padFade = 1.0;
+    if (uPadFade.x > 0.005) padFade *= smoothstep(0.0, uPadFade.x * 0.40, acScreenNorm.x);
+    if (uPadFade.y > 0.005) padFade *= smoothstep(0.0, uPadFade.y * 0.40, 1.0 - acScreenNorm.x);
+    if (uPadFade.z > 0.005) padFade *= smoothstep(0.0, uPadFade.z * 0.40, acScreenNorm.y);
+    if (uPadFade.w > 0.005) padFade *= smoothstep(0.0, uPadFade.w * 0.40, 1.0 - acScreenNorm.y);
+    luz *= padFade;
+    float luzPeak = max(luz.r, max(luz.g, luz.b));
+    luz *= smoothstep(0.002, 0.008, luzPeak);
     float aLuz = min(max(luz.r, max(luz.g, luz.b)) * uAffectAlpha, 1.0);
     vec4 fonte = texelFetch(uInput, p, 0);
     float q = clamp(uSourceOpacity, 0.0, 1.0);
@@ -10120,6 +10163,9 @@ TexBuffer* RunNovaSGlow(
     const float glowFromAlpha = evalParam("glowFromAlpha", 0, 0.0f);
     const float glowUnderSource = evalParam("glowUnderSource", 0, 0.0f);
     const float sourceOpacity = evalParam("sourceOpacity", 0, 1.0f);
+    float padL = 0.0f, padR = 0.0f, padB = 0.0f, padT = 0.0f;
+    ComputeWorkPadFractions(frame, padL, padR, padB, padT);
+    const int effectiveEdgeMode = (padL > 0.005f || padR > 0.005f || padB > 0.005f || padT > 0.005f) ? 0 : edgeMode;
 
     if (show == 0 && brightness <= 1e-5f && combine == 2 &&
         sourceOpacity >= 0.9999f && glowUnderSource <= 1e-5f) {
@@ -10241,7 +10287,7 @@ TexBuffer* RunNovaSGlow(
         SetUniform2i(g.pBox, "uSize", gw, gh);
         SetUniform2f(g.pBox, "uInvSize", 1.0f / static_cast<float>(gw), 1.0f / static_cast<float>(gh));
         SetUniform1i(g.pBox, "uSubpixel", subpixel ? 1 : 0);
-        SetUniform1i(g.pBox, "uEdgeMode", edgeMode);
+        SetUniform1i(g.pBox, "uEdgeMode", effectiveEdgeMode);
         glActiveTexture(GL_TEXTURE0);
 
         auto runAxis = [&](bool vertical, const float widths[3]) {
@@ -10290,6 +10336,7 @@ TexBuffer* RunNovaSGlow(
     SetUniform1i(g.pCombine, "uCombine", combine);
     SetUniform1f(g.pCombine, "uGlowUnderSource", glowUnderSource);
     SetUniform1f(g.pCombine, "uSourceOpacity", sourceOpacity);
+    SetUniform4f(g.pCombine, "uPadFade", padL, padR, padB, padT);
     DrawFullscreen(outBuf->fbo, baseW, baseH, st.vao);
     glUseProgram(0);
     UnbindTexUnits(2);
@@ -11848,7 +11895,7 @@ void main() {
     float borderFade = smoothstep(0.0, 0.10, borderDist);
     vec3 bloom = texture(uBloom, acScreenNorm).rgb * uStrength * borderFade;
     float bloomPeak = max(bloom.r, max(bloom.g, bloom.b));
-    if (bloomPeak < 0.004) {
+    if (bloomPeak < 0.005) {
         bloom = vec3(0.0);
         bloomPeak = 0.0;
     }
@@ -11856,7 +11903,7 @@ void main() {
     float outA = max(base.a, bloomA);
     vec3 premulOut = base.rgb * base.a + bloom * mix(1.0, 0.35, base.a);
     float dither = 0.0;
-    if (bloomPeak >= 0.004) {
+    if (bloomPeak >= 0.005) {
         float h1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
         float h2 = fract(sin(dot(gl_FragCoord.xy + vec2(17.13, 31.71), vec2(39.346, 11.135))) * 43758.5453);
         dither = (h1 + h2 - 1.0) * (0.75 / 255.0);
@@ -12810,6 +12857,9 @@ TexBuffer* RunNovaElement3d(
     nova_fx::element3d::Mat4 wholeMotionMat{};
     float envSweepDeg = 0.0f;
     nova_fx::element3d::ComputeNovaWholeTransform(motion, wholeMotionMat, envSweepDeg);
+    if (motion.preset <= 0) {
+        envSweepDeg = motion.elapsedSec * 18.0f;
+    }
 
     const nova_fx::element3d::Mat4 particleMat = nova_fx::element3d::Mat4Mul(
         nova_fx::element3d::Mat4Translate(pPosX, pPosY, pPosZ),
@@ -12897,7 +12947,8 @@ TexBuffer* RunNovaElement3d(
     const float roughness = nova_fx::element3d::ClampF(evalNow("roughness", 0, 0.14f), 0.04f, 1.0f);
     const float reflectivity = std::max(0.0f, evalNow("reflectivity", 0, 1.0f));
     const float illumination = std::max(0.0f, evalNow("illumination", 0, 0.0f));
-    const float bloomAmt = nova_fx::element3d::ClampF(evalNow("bloom", 0, 0.12f), 0.0f, 0.35f);
+    const float rawBloom = std::max(0.0f, evalNow("bloom", 0, 0.12f));
+    const float bloomAmt = nova_fx::element3d::ClampF(rawBloom - 0.16f, 0.0f, 1.0f);
     const float gamma = std::max(0.5f, evalNow("gamma", 0, 2.2f));
 
     // Lighting rig from shared/assets/element3d/luzes.bin
@@ -13388,6 +13439,8 @@ TexBuffer* RunNovaElement3d(
     uRender.mixer.subSurface = 1.0f;
     uRender.mixer.shadows = 1.0f;
     nova_fx::element3d::InitDefaultChannel(uRender.environmentChannel, 1.0f);
+    uRender.environmentChannel.uvOffset[0] = motion.elapsedSec * 0.028f;
+    uRender.environmentChannel.uvOffset[1] = std::sin(motion.elapsedSec * 0.75f) * 0.020f;
     const nova_fx::element3d::Mat4 envRotMat = nova_fx::element3d::Mat4RotateY(envRotRad);
     std::memcpy(uRender.environmentMatrix, envRotMat.m, sizeof(envRotMat.m));
     std::memcpy(uRender.environmentTint, envTint, sizeof(envTint));
@@ -13528,7 +13581,7 @@ TexBuffer* RunNovaElement3d(
         ssBuf = nullptr;
     }
 
-    // 5) Ultra-tight specular-only bloom (strict luma > 1.15 threshold, 0.08 knee, energy <= 0.45, zero fog or FBO box)
+    // 5) Ultra-tight specular-only bloom (disabled by default; activates only when user boosts bloom > 0.16)
     if (bloomAmt > 0.005f && e.pBloomExtract && e.pBloomBlur && e.pBloomComp) {
         const int bw = std::max(1, baseW / 2);
         const int bh = std::max(1, baseH / 2);
@@ -13548,8 +13601,8 @@ TexBuffer* RunNovaElement3d(
             glUseProgram(e.pBloomExtract);
             BindTexUnit2D(0, rawOutBuf->tex);
             SetUniform1i(e.pBloomExtract, "uSrc", 0);
-            SetUniform1f(e.pBloomExtract, "uThresh", 1.15f);
-            SetUniform1f(e.pBloomExtract, "uKnee", 0.08f);
+            SetUniform1f(e.pBloomExtract, "uThresh", 1.25f);
+            SetUniform1f(e.pBloomExtract, "uKnee", 0.05f);
             SetUniform3f(e.pBloomExtract, "uTint", tintR, tintG, tintB);
             DrawFullscreen(bloomA->fbo, bw, bh, st.vao);
 
@@ -13570,7 +13623,7 @@ TexBuffer* RunNovaElement3d(
             SetUniform1i(e.pBloomComp, "uBase", 0);
             BindTexUnit2D(1, bloomA->tex);
             SetUniform1i(e.pBloomComp, "uBloom", 1);
-            SetUniform1f(e.pBloomComp, "uStrength", std::min(bloomAmt, 0.35f) * 0.06f);
+            SetUniform1f(e.pBloomComp, "uStrength", std::min(bloomAmt, 1.0f) * 0.06f);
             DrawFullscreen(bloomOut->fbo, baseW, baseH, st.vao);
 
             UnbindTexUnits(2);

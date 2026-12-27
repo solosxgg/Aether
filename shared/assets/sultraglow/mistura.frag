@@ -15,6 +15,7 @@ uniform float affectAlpha;
 uniform float sourceOpacity;
 uniform int combine;
 uniform float glowUnderSource;
+uniform vec4 uPadFade;
 
 in vec2 vTexCoord;
 layout(location = 0) out vec4 fragColor;
@@ -25,6 +26,14 @@ void main() {
     if (show == 1) { fragColor = vec4(clamp(l, 0.0, 1.0), 1.0); return; }
 
     vec3 luz = clamp(l, 0.0, 1.0);
+    float padFade = 1.0;
+    if (uPadFade.x > 0.005) padFade *= smoothstep(0.0, uPadFade.x * 0.40, vTexCoord.x);
+    if (uPadFade.y > 0.005) padFade *= smoothstep(0.0, uPadFade.y * 0.40, 1.0 - vTexCoord.x);
+    if (uPadFade.z > 0.005) padFade *= smoothstep(0.0, uPadFade.z * 0.40, vTexCoord.y);
+    if (uPadFade.w > 0.005) padFade *= smoothstep(0.0, uPadFade.w * 0.40, 1.0 - vTexCoord.y);
+    luz *= padFade;
+    float luzPeak = max(luz.r, max(luz.g, luz.b));
+    luz *= smoothstep(0.002, 0.008, luzPeak);
     float aLuz = min(max(luz.r, max(luz.g, luz.b)) * affectAlpha, 1.0);
     vec4 fonte = texelFetch(inputImg, p, 0);
     float q = clamp(sourceOpacity, 0.0, 1.0);

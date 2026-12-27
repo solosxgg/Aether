@@ -142,6 +142,18 @@ void main() {
     if (basedOn == 0) g.a = min(g.a * intensity, 1.0);
     g = clamp(g, 0.0, 1.0);
     g.rgb = min(g.rgb, vec3(g.a));
+    float padL = max(0.0, acCamadaOrigem.x);
+    float padR = max(0.0, 1.0 - acCamadaOrigem.x - acCamada.x);
+    float padB = max(0.0, acCamadaOrigem.y);
+    float padT = max(0.0, 1.0 - acCamadaOrigem.y - acCamada.y);
+    float padFade = 1.0;
+    if (padL > 0.005) padFade *= smoothstep(0.0, padL * 0.40, uv.x);
+    if (padR > 0.005) padFade *= smoothstep(0.0, padR * 0.40, 1.0 - uv.x);
+    if (padB > 0.005) padFade *= smoothstep(0.0, padB * 0.40, uv.y);
+    if (padT > 0.005) padFade *= smoothstep(0.0, padT * 0.40, 1.0 - uv.y);
+    g *= padFade;
+    float gPeak = max(g.a, max(g.r, max(g.g, g.b)));
+    g *= smoothstep(0.002, 0.008, gPeak);
 
     vec4 r;
     if (operation == OP_NONE) {
