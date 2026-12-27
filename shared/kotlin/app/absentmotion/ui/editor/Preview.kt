@@ -524,9 +524,9 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                     val gizmoGrabbed = downMoveAxis != null || downRotateHit != null
                     val bgGuide = startLayer?.takeIf { state.livePanel == EditorPanel.Effects && !state.playing && !state.panZoomMode }?.activeBgRemoveObject(state.effectIndex)
                     val bgGrabbing = bgGuide != null && startQuad != null && pointGrab < 0 && !gizmoGrabbed && hitBgRemoveGuide(bgGuide, startQuad, down.position, 28.dp.toPx())
-                    val bgGrabOffset = if (bgGrabbing && bgGuide != null && bgGuide.shape != 2 && startQuad != null) boxPoint(startQuad, bgGuide.x, bgGuide.y) - down.position else Offset.Zero
-                    val bgBaseStrokes = if (bgGrabbing && bgGuide != null && bgGuide.shape == 2) parseBgRemoveStrokes(bgGuide.path) else emptyList()
-                    val bgStrokePts = if (bgGrabbing && bgGuide != null && bgGuide.shape == 2 && startQuad != null) mutableListOf<Pair<Float, Float>>().apply {
+                    val bgGrabOffset = if (bgGrabbing && bgGuide.shape != 2) boxPoint(startQuad, bgGuide.x, bgGuide.y) - down.position else Offset.Zero
+                    val bgBaseStrokes = if (bgGrabbing && bgGuide.shape == 2) parseBgRemoveStrokes(bgGuide.path) else emptyList()
+                    val bgStrokePts = if (bgGrabbing && bgGuide.shape == 2) mutableListOf<Pair<Float, Float>>().apply {
                         val uv = boxFraction(startQuad, down.position)
                         add(uv.x.coerceIn(0f, 1f) to uv.y.coerceIn(0f, 1f))
                     } else null
@@ -598,7 +598,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                             } else if (moved && pointGrab >= 0 && points != null && fingers == 1) {
                                 gesture = HIDDEN
                                 inLayer(position + grabOffset)?.let { points.move(pointGrab, it) }
-                            } else if (moved && bgGrabbing && bgGuide != null && startQuad != null && fingers == 1) {
+                            } else if (moved && bgGrabbing && fingers == 1) {
                                 if (bgGuide.shape == 2 && bgStrokePts != null) {
                                     val uv = boxFraction(startQuad, position)
                                     val pt = uv.x.coerceIn(0f, 1f) to uv.y.coerceIn(0f, 1f)
@@ -773,7 +773,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                         state.endGesture()
                     } else if (pointGrab >= 0) {
                         state.endGesture()
-                    } else if (bgGrabbing && bgGuide != null && bgGuide.shape == 2 && bgStrokePts != null && maxFingers == 1) {
+                    } else if (bgGrabbing && bgGuide.shape == 2 && bgStrokePts != null && maxFingers == 1) {
                         state.setBgRemovePath(bgGuide.effectIndex, formatBgRemoveStrokes(bgBaseStrokes + listOf(bgStrokePts)), key = null)
                         state.endGesture()
                     } else if (tapped != null) {
