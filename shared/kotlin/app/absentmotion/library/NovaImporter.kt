@@ -328,7 +328,7 @@ internal object NovaImporter {
                         if (hasParent) 0f else sceneH / 2f,
                     )
 
-                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog, layersByUuid, uuidToId) { obj -> extractLut(obj) }
+                    val convertedEffects = convertEffects(layer.optJSONArray("effects"), durUs, importer.catalog, layersByUuid, uuidToId, startUs) { obj -> extractLut(obj) }
 
                     val attrs = linkedMapOf(
                         "id" to "$layerId",
@@ -1252,6 +1252,7 @@ internal object NovaImporter {
         catalog: app.absentmotion.effects.EffectCatalog?,
         layersByUuid: Map<String, JSONObject> = emptyMap(),
         uuidToId: Map<String, Long> = emptyMap(),
+        startUs: Long = 0L,
         extractLut: (JSONObject) -> String? = { null },
     ): List<XmlNode> {
         if (arr == null || arr.length() == 0) return emptyList()
@@ -1283,7 +1284,7 @@ internal object NovaImporter {
                     }
                     val defParam = def?.params?.firstOrNull { it.id == key }
                     if (def != null && defParam == null && (key in setOf("fxBlendMode", "fxMix") || rawId != mappedId)) continue
-                    props += convertEffectParam(key, paramObj, defParam, durUs, clampOvershoot = (mappedId == "nova.effect.aeelement"))
+                    props += convertEffectParam(key, paramObj, defParam, durUs, clampOvershoot = (mappedId == "nova.effect.aeelement"), startUs = startUs)
                 }
             }
 
@@ -1302,7 +1303,7 @@ internal object NovaImporter {
             }
 
             if (mappedId == "nova.effect.aeelement") {
-                appendElement3dSceneProps(ef, layersByUuid, uuidToId, props, durUs)
+                appendElement3dSceneProps(ef, layersByUuid, uuidToId, props, durUs, startUs)
             }
 
             out += XmlNode("effect", attrs, props)
@@ -1331,6 +1332,7 @@ internal object NovaImporter {
         uuidToId: Map<String, Long>,
         props: MutableList<XmlNode>,
         durUs: Long,
+        startUs: Long = 0L,
     ) {
         fun hasValKeys(name: String): Boolean =
             ef.optJSONObject("values")?.optJSONObject(name)?.optJSONArray("keys")?.let { it.length() > 0 } == true
@@ -1350,7 +1352,7 @@ internal object NovaImporter {
             dstNames.forEachIndexed { idx, dstName ->
                 if (props.any { it["name"] == dstName }) return@forEachIndexed
                 if (keysArr != null && keysArr.length() > 0) {
-                    val nk = parseKeys(paramObj, durUs, 1, clampOvershoot = true) { arr ->
+                    val nk = parseKeys(paramObj, durUs, 1, clampOvershoot = true, startUs = startUs) { arr ->
                         floatArrayOf(arr.optDouble(idx, 0.0).toFloat())
                     }
                     val st = floatArrayOf(staticArr?.optDouble(idx, 0.0)?.toFloat() ?: 0f)
@@ -1683,6 +1685,7 @@ internal object NovaImporter {
         defParam: EffectParam?,
         durUs: Long,
         clampOvershoot: Boolean = false,
+        startUs: Long = 0L,
     ): XmlNode {
         val novaKind = paramObj.optStr("kind").uppercase(Locale.ROOT)
         val type = defParam?.type ?: when (novaKind) {
@@ -1724,13 +1727,16 @@ internal object NovaImporter {
         }
         val ordered = (0 until rawKeys.length()).mapNotNull { rawKeys.optJSONObject(it) }
             .sortedBy { it.optLong("timeUs", 0L) }
+        val minKeyUs = ordered.firstOrNull()?.optLong("timeUs", 0L) ?: 0L
+        val maxKeyUs = ordered.lastOrNull()?.optLong("timeUs", 0L) ?: 0L
+        val timeBaseUs = if (startUs > 0L && minKeyUs >= startUs && maxKeyUs > durUs) startUs else 0L
         val converted = ArrayList<Keyframe>(ordered.size)
         var prevEase: String? = null
         for (k in ordered) {
-            val t = (k.optLong("timeUs", 0L).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
+            val t = ((k.optLong("timeUs", 0L) - timeBaseUs).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
             val v = formatValue(k.optJSONArray("value"))
             converted += Keyframe(t, v, prevEase)
-            prevEase = easingString(k.optJSONObject("easing"), clampOvershoot)
+            prevEase = easingString(k.opt("easing"), clampOvershoot)
         }
         return XmlNode("property", attrs).withKeyframes(converted)
     }
@@ -1778,7 +1784,7 @@ internal object NovaImporter {
             val t = (k.optLong("timeUs", 0L).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
             val v = novaColorHex(k.optJSONArray("value")) ?: fallbackHex
             converted += Keyframe(t, v, prevEase)
-            prevEase = easingString(k.optJSONObject("easing"))
+            prevEase = easingString(k.opt("easing"))
         }
         return XmlNode(tag).withKeyframes(converted)
     }
@@ -1806,20 +1812,25 @@ internal object NovaImporter {
         durUs: Long,
         dim: Int,
         clampOvershoot: Boolean = false,
+        startUs: Long = 0L,
         map: (JSONArray) -> FloatArray,
     ): List<NovaKey> {
         val arr = paramObj?.optJSONArray("keys") ?: return emptyList()
         if (arr.length() == 0) return emptyList()
-        val out = ArrayList<NovaKey>(arr.length())
-        for (i in 0 until arr.length()) {
-            val k = arr.optJSONObject(i) ?: continue
-            val t = (k.optLong("timeUs", 0L).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
+        val ordered = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            .sortedBy { it.optLong("timeUs", 0L) }
+        val minKeyUs = ordered.firstOrNull()?.optLong("timeUs", 0L) ?: 0L
+        val maxKeyUs = ordered.lastOrNull()?.optLong("timeUs", 0L) ?: 0L
+        val timeBaseUs = if (startUs > 0L && minKeyUs >= startUs && maxKeyUs > durUs) startUs else 0L
+        val out = ArrayList<NovaKey>(ordered.size)
+        for (k in ordered) {
+            val t = ((k.optLong("timeUs", 0L) - timeBaseUs).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
             val valArr = k.optJSONArray("value") ?: JSONArray()
             val mapped = map(valArr)
             val sized = if (mapped.size >= dim) mapped else FloatArray(dim) { mapped.getOrElse(it) { 0f } }
-            out += NovaKey(t, sized, easingString(k.optJSONObject("easing"), clampOvershoot))
+            out += NovaKey(t, sized, easingString(k.opt("easing"), clampOvershoot))
         }
-        return out.sortedBy { it.t }
+        return out
     }
 
     private fun parseVecKeys(
@@ -1846,21 +1857,94 @@ internal object NovaImporter {
         return FloatArray(min(a.v.size, b.v.size)) { i -> a.v[i] + (b.v[i] - a.v[i]) * factor }
     }
 
-    private fun easingString(easing: JSONObject?, clampOvershoot: Boolean = false): String? {
-        if (easing == null) return null
-        val kind = easing.optStr("kind")
-        if (!kind.equals("bezier", ignoreCase = true) &&
-            !kind.equals("cubicBezier", ignoreCase = true) &&
-            !kind.equals("cubic_bezier", ignoreCase = true)
-        ) return null
-        val x1 = easing.optDouble("x1", 0.0).toFloat().coerceIn(0f, 1f)
-        val rawY1 = easing.optDouble("y1", 0.0).toFloat()
-        val x2 = easing.optDouble("x2", 1.0).toFloat().coerceIn(0f, 1f)
-        val rawY2 = easing.optDouble("y2", 1.0).toFloat()
-        val y1 = if (clampOvershoot) rawY1.coerceIn(0f, 1f) else rawY1
-        val y2 = if (clampOvershoot) rawY2.coerceIn(0f, 1f) else rawY2
-        if (abs(x1) < 1e-4f && abs(y1) < 1e-4f && abs(x2 - 1f) < 1e-4f && abs(y2 - 1f) < 1e-4f) return null
-        return String.format(Locale.US, "cubicBezier %.6f %.6f %.6f %.6f", x1, y1, x2, y2)
+    private fun easingString(easingRaw: Any?, clampOvershoot: Boolean = false): String? {
+        if (easingRaw == null || easingRaw == JSONObject.NULL) return null
+        var x1 = 0f
+        var y1 = 0f
+        var x2 = 1f
+        var y2 = 1f
+
+        fun applyNamed(rawKind: String): Boolean {
+            val k = rawKind.trim().lowercase(Locale.ROOT).replace("-", "").replace("_", "")
+            when (k) {
+                "", "linear", "none" -> return false
+                "ease" -> { x1 = 0.25f; y1 = 0.1f; x2 = 0.25f; y2 = 1.0f }
+                "easeout", "cubicout", "quadout", "decelerate" -> { x1 = 0.0f; y1 = 0.0f; x2 = 0.58f; y2 = 1.0f }
+                "expoout", "quintout", "quartout", "circout", "fastout" -> { x1 = 0.05f; y1 = 0.9f; x2 = 0.1f; y2 = 1.0f }
+                "easein", "cubicin", "quadin", "accelerate" -> { x1 = 0.42f; y1 = 0.0f; x2 = 1.0f; y2 = 1.0f }
+                "expoin", "quintin", "quartin", "circin" -> { x1 = 0.7f; y1 = 0.0f; x2 = 0.84f; y2 = 0.0f }
+                "easeinout", "cubicinout", "quadinout", "fastoutslowin", "acceleratedecelerate" -> { x1 = 0.42f; y1 = 0.0f; x2 = 0.58f; y2 = 1.0f }
+                "expoinout", "quintinout", "quartinout" -> { x1 = 0.87f; y1 = 0.0f; x2 = 0.13f; y2 = 1.0f }
+                "backout", "overshoot" -> if (clampOvershoot) {
+                    x1 = 0.16f; y1 = 1.0f; x2 = 0.3f; y2 = 1.0f
+                } else {
+                    x1 = 0.34f; y1 = 1.56f; x2 = 0.64f; y2 = 1.0f
+                }
+                "backin" -> if (clampOvershoot) {
+                    x1 = 0.7f; y1 = 0.0f; x2 = 0.84f; y2 = 0.0f
+                } else {
+                    x1 = 0.36f; y1 = 0.0f; x2 = 0.66f; y2 = -0.56f
+                }
+                else -> return false
+            }
+            return true
+        }
+
+        when (easingRaw) {
+            is JSONObject -> {
+                val kind = easingRaw.optStr("kind").ifBlank { easingRaw.optStr("type") }
+                val normKind = kind.trim().lowercase(Locale.ROOT).replace("-", "").replace("_", "")
+                val isBezierKind = normKind == "bezier" || normKind == "cubicbezier" || normKind == "custom" || normKind == "curve"
+                if (isBezierKind || (normKind.isEmpty() && (easingRaw.has("x1") || easingRaw.has("p1x") || easingRaw.has("cx1") || easingRaw.has("points") || easingRaw.has("controlPoints")))) {
+                    val arr = easingRaw.optJSONArray("points") ?: easingRaw.optJSONArray("controlPoints") ?: easingRaw.optJSONArray("p")
+                    if (arr != null && arr.length() >= 4) {
+                        x1 = arr.optDouble(0, 0.0).toFloat()
+                        y1 = arr.optDouble(1, 0.0).toFloat()
+                        x2 = arr.optDouble(2, 1.0).toFloat()
+                        y2 = arr.optDouble(3, 1.0).toFloat()
+                    } else {
+                        fun pick(vararg names: String, def: Double): Float {
+                            for (n in names) {
+                                if (easingRaw.has(n)) return easingRaw.optDouble(n, def).toFloat()
+                            }
+                            return def.toFloat()
+                        }
+                        x1 = pick("x1", "cx1", "p1x", def = 0.0)
+                        y1 = pick("y1", "cy1", "p1y", def = 0.0)
+                        x2 = pick("x2", "cx2", "p2x", def = 1.0)
+                        y2 = pick("y2", "cy2", "p2y", def = 1.0)
+                    }
+                } else if (!applyNamed(kind)) {
+                    return null
+                }
+            }
+            is String -> {
+                val trimmed = easingRaw.trim()
+                if (trimmed.isEmpty()) return null
+                val openParen = trimmed.indexOf('(')
+                val closeParen = trimmed.lastIndexOf(')')
+                if (trimmed.startsWith("cubic", ignoreCase = true) && openParen >= 0 && closeParen > openParen) {
+                    val nums = trimmed.substring(openParen + 1, closeParen).split(',').mapNotNull { it.trim().toFloatOrNull() }
+                    if (nums.size < 4) return null
+                    x1 = nums[0]; y1 = nums[1]; x2 = nums[2]; y2 = nums[3]
+                } else if (trimmed.startsWith("cubicBezier ", ignoreCase = true)) {
+                    val nums = trimmed.split(' ').drop(1).mapNotNull { it.trim().toFloatOrNull() }
+                    if (nums.size < 4) return null
+                    x1 = nums[0]; y1 = nums[1]; x2 = nums[2]; y2 = nums[3]
+                } else if (!applyNamed(trimmed)) {
+                    return null
+                }
+            }
+            else -> return null
+        }
+
+        if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return null
+        val cx1 = x1.coerceIn(0f, 1f)
+        val cx2 = x2.coerceIn(0f, 1f)
+        val cy1 = if (clampOvershoot) y1.coerceIn(0f, 1f) else y1
+        val cy2 = if (clampOvershoot) y2.coerceIn(0f, 1f) else y2
+        if (abs(cx1) < 1e-4f && abs(cy1) < 1e-4f && abs(cx2 - 1f) < 1e-4f && abs(cy2 - 1f) < 1e-4f) return null
+        return String.format(Locale.US, "cubicBezier %.6f %.6f %.6f %.6f", cx1, cy1, cx2, cy2)
     }
 
     private fun staticFloats(paramObj: JSONObject?, dim: Int, defaults: FloatArray): FloatArray {

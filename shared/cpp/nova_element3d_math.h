@@ -900,15 +900,15 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
             const float dirX = cosLat * std::sin(lon);
             const float dirZ = cosLat * std::cos(lon);
 
-            // Preset 0: Studio Softbox (deep obsidian studio + crisp silver-white strips + subtle sapphire edge fill)
-            float skyTop[3]{0.010f, 0.013f, 0.025f};
-            float skyHor[3]{0.045f, 0.062f, 0.115f};
-            float gndHor[3]{0.010f, 0.013f, 0.024f};
-            float gndBot[3]{0.006f, 0.008f, 0.015f};
+            // Preset 0: Studio Softbox (deep obsidian studio + neutral silver-white strips + subtle cool rim)
+            float skyTop[3]{0.014f, 0.016f, 0.022f};
+            float skyHor[3]{0.065f, 0.072f, 0.090f};
+            float gndHor[3]{0.014f, 0.016f, 0.022f};
+            float gndBot[3]{0.008f, 0.010f, 0.014f};
             float boxA[3]{1.00f, 1.00f, 1.00f};
-            float boxB[3]{0.32f, 0.52f, 1.00f};
-            float rim[3]{0.88f, 0.94f, 1.00f};
-            float horizGlow = 0.10f;
+            float boxB[3]{0.68f, 0.76f, 0.96f};
+            float rim[3]{0.92f, 0.95f, 1.00f};
+            float horizGlow = 0.12f;
 
             if (p == 1) { // Chrome Horizon (obsidian studio + sharp neutral silver horizon band)
                 skyTop[0] = 0.008f; skyTop[1] = 0.010f; skyTop[2] = 0.018f;
@@ -962,6 +962,9 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
             const float wA = ClampF(topBox * 0.92f + upperDiagonalStrip * 0.88f + sideA * 0.95f, 0.0f, 1.0f);
             const float wB = ClampF(sideB * 0.86f, 0.0f, 1.0f);
             const float wR = ClampF(backRim * 0.84f, 0.0f, 1.0f);
+            const float bevelRing = std::exp(-dirZ * dirZ * 7.8f) * (0.72f + 0.28f * std::cos(lon * 2.0f - 0.9f));
+            const float frontSheen = SmoothStepF(0.35f, 0.85f, dirZ) *
+                (0.05f + 0.24f * std::exp(-std::pow((dirX * 0.65f + dirY * 0.76f - 0.12f) * 3.8f, 2.0f)));
 
             float rgb[3]{};
             for (int c = 0; c < 3; ++c) {
@@ -969,7 +972,8 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
                 const float gndCol = gndHor[c] + (gndBot[c] - gndHor[c]) * gndT;
                 const float base = gndCol + (skyCol - gndCol) * upMask;
                 const float modulated = base * skyMod + horizBand * horizGlow * skyHor[c];
-                rgb[c] = ClampF(modulated + boxA[c] * wA + boxB[c] * wB + rim[c] * wR, 0.0f, 1.0f);
+                const float ringVal = (p < 2) ? (bevelRing * 0.68f + frontSheen) : 0.0f;
+                rgb[c] = ClampF(modulated + boxA[c] * wA + boxB[c] * wB + rim[c] * wR + ringVal, 0.0f, 1.0f);
             }
             const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(sw) +
                                 static_cast<size_t>(x)) * 4u;
@@ -2303,8 +2307,8 @@ inline Mat4 ComputeSubObjectTransform(
     // Nova compact-cluster exponential settle: strictly locks per-letter offsets & rotations to 0 once rawP >= 1.0
     if (motionPerLetter) {
         const float spd = ClampF(motion.speed, 0.1f, 4.0f);
-        const float introDur = ClampF(0.58f / spd, 0.20f, std::min(0.62f, std::max(0.24f, motion.durationSec * 0.40f)));
-        const float staggerSpan = ClampF(motion.stagger * 0.42f, 0.0f, 0.42f);
+        const float introDur = ClampF(0.52f / spd, 0.18f, std::min(0.56f, std::max(0.22f, motion.durationSec * 0.36f)));
+        const float staggerSpan = ClampF(motion.stagger * 0.40f, 0.0f, 0.40f);
         const float delay = (totalObjects > 1) ? (normIdx * staggerSpan * introDur) : 0.0f;
         const float letterDur = std::max(0.08f, introDur * (1.0f - staggerSpan));
         const float rawP = ClampF((motion.elapsedSec - delay) / letterDur, 0.0f, 1.0f);

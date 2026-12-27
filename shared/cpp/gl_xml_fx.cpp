@@ -11841,7 +11841,10 @@ void main() {
     float bloomA = clamp(max(bloom.r, max(bloom.g, bloom.b)) * 0.85, 0.0, 1.0);
     float outA = max(base.a, bloomA);
     vec3 premulOut = base.rgb * base.a + bloom * mix(1.0, 0.35, base.a);
-    vec3 straightOut = (outA > 1e-4) ? clamp(premulOut / outA, 0.0, 1.0) : vec3(0.0);
+    float h1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    float h2 = fract(sin(dot(gl_FragCoord.xy + vec2(17.13, 31.71), vec2(39.346, 11.135))) * 43758.5453);
+    float dither = (h1 + h2 - 1.0) * (0.75 / 255.0);
+    vec3 straightOut = (outA > 1e-4) ? clamp(premulOut / outA + dither, 0.0, 1.0) : vec3(0.0);
     fragColor = vec4(straightOut, outA);
 }
 )";
@@ -12801,8 +12804,8 @@ TexBuffer* RunNovaElement3d(
             // fisico.frag / standard.frag expect direction pointing TOWARD directional lights
             const nova_fx::element3d::Vec3 toLightDir = nova_fx::element3d::Vec3Scale(rDirTravel, -1.0f);
             nova_fx::element3d::Vec3 pDir = nova_fx::element3d::Vec3Normalize(rPos, toLightDir);
-            if (le.type != 1 && std::fabs(pDir.x) < 0.38f && std::fabs(pDir.y) < 0.38f && pDir.z > 0.72f) {
-                pDir = nova_fx::element3d::Vec3Normalize({pDir.x >= 0.0f ? 0.58f : -0.58f, pDir.y >= 0.0f ? 0.62f : -0.55f, 0.45f});
+            if (le.type != 1 && std::fabs(pDir.x) < 0.42f && std::fabs(pDir.y) < 0.42f && std::fabs(pDir.z) > 0.65f) {
+                pDir = nova_fx::element3d::Vec3Normalize({pDir.x >= 0.0f ? 0.60f : -0.60f, pDir.y >= 0.0f ? 0.64f : -0.58f, 0.42f});
             }
             // Place lights at distant studio radius (42 units) so point lights create crisp bevel glints, never center blobs
             const nova_fx::element3d::Vec3 pScaled = nova_fx::element3d::Vec3Scale(pDir, 42.0f);
@@ -13265,9 +13268,9 @@ TexBuffer* RunNovaElement3d(
             glDisable(GL_CULL_FACE);
             glDisable(GL_BLEND);
 
-            const float tintR = 0.92f * (0.75f + 0.25f * specCol[0]);
-            const float tintG = 0.95f * (0.75f + 0.25f * specCol[1]);
-            const float tintB = 1.00f * (0.75f + 0.25f * specCol[2]);
+            const float tintR = 0.96f;
+            const float tintG = 0.97f;
+            const float tintB = 1.00f;
 
             glUseProgram(e.pBloomExtract);
             BindTexUnit2D(0, rawOutBuf->tex);
