@@ -2186,6 +2186,8 @@ void SetLayerEffects(const LayerEffects* effects, const Scene* scene, bool world
 
 const LayerEffects* CurrentLayerEffects() { return gEffects; }
 
+static const std::vector<Layer>* ListWith(const std::vector<Layer>& layers, int64_t id, const Layer** found);
+
 void DrawLayerForced(SkCanvas* canvas, const Scene& scene, const Layer& l, double timeMs, const MediaPictures& pictures) {
     const std::vector<Layer>* const outerList = gEffectList;
     const LayerEffects* const outerFx = gEffects;
