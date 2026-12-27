@@ -1583,9 +1583,25 @@ internal object NovaImporter {
 
         headerEnvExposure?.let { setProp("envExposure", "float", formatFloats(floatArrayOf(it))) }
 
-        val ambRefUuid = ef.optJSONObject("layerRefs")?.optStr("ambiente").orEmpty()
+        val layerRefsObj = ef.optJSONObject("layerRefs")
+        fun resolveLayerRefId(vararg keys: String): Long? {
+            if (layerRefsObj == null) return null
+            for (k in keys) {
+                val u = layerRefsObj.optStr(k)
+                if (u.isNotEmpty()) uuidToId[u]?.let { return it }
+            }
+            return null
+        }
+        val ambRefUuid = sequenceOf("ambiente", "environment", "environmentLayer", "envMap", "environmentMap")
+            .mapNotNull { k -> layerRefsObj?.optStr(k)?.takeIf { it.isNotEmpty() } }
+            .firstOrNull().orEmpty()
         val ambLayerId = ambRefUuid.takeIf { it.isNotEmpty() }?.let { uuidToId[it] }
         ambLayerId?.let { setProp("ambiente", "string", "$it", overrideExisting = true) }
+        resolveLayerRefId("diffuseMap", "customDiffuse", "diffuseLayer")?.let { setProp("diffuseMap", "string", "$it", overrideExisting = true) }
+        resolveLayerRefId("specularMap", "customSpecular")?.let { setProp("specularMap", "string", "$it", overrideExisting = true) }
+        resolveLayerRefId("reflectMap", "customReflect", "reflectivityMap")?.let { setProp("reflectMap", "string", "$it", overrideExisting = true) }
+        resolveLayerRefId("emissiveMap", "illuminationMap", "customIllumination")?.let { setProp("emissiveMap", "string", "$it", overrideExisting = true) }
+        resolveLayerRefId("normalMap", "bumpMap", "customNormal")?.let { setProp("normalMap", "string", "$it", overrideExisting = true) }
         val ambLayer = ambRefUuid.takeIf { it.isNotEmpty() }?.let { layersByUuid[it] }
         val ambColorHex = ambLayer?.optJSONObject("content")?.let { c ->
             novaColorHex(c.optJSONObject("color")?.optJSONArray("staticValue") ?: c.optJSONArray("color"))

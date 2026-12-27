@@ -3144,15 +3144,31 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                     ++gLayerRefDepth;
                                     for (GlXmlChainItem& item : xmlChain) {
                                         if (!item.def || !item.layerEffect) continue;
-                                        for (const GlXmlTexture& tex : item.def->textures) {
-                                            if (tex.srcKind != GlXmlTexSrc::Layer) continue;
-                                            const Property* refProp = item.layerEffect->prop(tex.id.c_str());
-                                            if (!refProp || refProp->text.empty()) continue;
+                                        auto resolveRefProp = [&](const std::string& propName) {
+                                            if (item.layerTextures.count(propName)) return;
+                                            const Property* refProp = item.layerEffect->prop(propName.c_str());
+                                            if (!refProp || refProp->text.empty()) return;
                                             char* end = nullptr;
                                             const int64_t targetId = std::strtoll(refProp->text.c_str(), &end, 10);
-                                            if (end == refProp->text.c_str() || targetId <= 0 || targetId == layer.id) continue;
-                                            if (sk_sp<SkImage> refImg = fx->renderLayer(targetId, timeMs, 512, 512)) {
-                                                item.layerTextures[tex.id] = std::move(refImg);
+                                            if (end == refProp->text.c_str() || targetId <= 0 || targetId == layer.id) return;
+                                            if (sk_sp<SkImage> refImg = fx->renderLayer(targetId, timeMs, 1024, 1024)) {
+                                                item.layerTextures[propName] = std::move(refImg);
+                                            }
+                                        };
+                                        for (const GlXmlTexture& tex : item.def->textures) {
+                                            if (tex.srcKind != GlXmlTexSrc::Layer) continue;
+                                            resolveRefProp(tex.id);
+                                        }
+                                        if (item.def->id == "nova.effect.aeelement" || item.def->stage == "element3d") {
+                                            static constexpr const char* kExtraElement3dSlots[] = {
+                                                "diffuseMap", "customDiffuse", "diffuseLayer",
+                                                "specularMap", "customSpecular",
+                                                "reflectMap", "customReflect", "reflectivityMap",
+                                                "emissiveMap", "illuminationMap", "customIllumination",
+                                                "normalMap", "bumpMap", "customNormal",
+                                            };
+                                            for (const char* slotName : kExtraElement3dSlots) {
+                                                resolveRefProp(slotName);
                                             }
                                         }
                                     }

@@ -2191,15 +2191,20 @@ void DrawLayerForced(SkCanvas* canvas, const Scene& scene, const Layer& l, doubl
     const LayerEffects* const outerFx = gEffects;
     const Scene* const outerScene = gScene;
     const bool outerWorld = gWorld;
-    gEffectList = &scene.layers;
+    const Layer* found = nullptr;
+    const std::vector<Layer>* siblings = ListWith(scene.layers, l.id, &found);
+    if (!siblings) siblings = &scene.layers;
+    gEffectList = siblings;
     gScene = &scene;
     gWorld = false;
     Layer copy = l;
     copy.hidden = false;
+    copy.blending = "normal";
+    copy.clippingMask = false;
     const double clampedMs = (copy.endTime > copy.startTime)
         ? std::clamp(timeMs, static_cast<double>(copy.startTime), static_cast<double>(copy.endTime) - 0.5)
         : timeMs;
-    DrawOne(canvas, scene.layers, copy, clampedMs, pictures, Override());
+    DrawOne(canvas, *siblings, copy, clampedMs, pictures, Override());
     gEffectList = outerList;
     gEffects = outerFx;
     gScene = outerScene;

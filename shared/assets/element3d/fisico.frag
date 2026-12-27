@@ -971,10 +971,27 @@ vec4 get_occlusion_texture_color()
 
 
 uniform samplerCube iblSampler;
+uniform int uHasCustomEnv;
 uniform int uStudioProcedural;
 uniform int uStudioPreset;
 uniform float uMaterialMetallic;
 uniform float uMaterialRoughness;
+
+vec3 sample_custom_env(vec3 rDir, float rough)
+{
+	vec3 dir = normalize(rDir + vec3(0.0, 0.0, 1e-5));
+	float u = atan(dir.x, dir.z) / PI2 + 0.5;
+	float v = asin(clamp(dir.y, -1.0, 1.0)) / PI + 0.5;
+	vec2 envUv = vec2(u, v) * render.environmentChannel.uvRepeat + render.environmentChannel.uvOffset;
+	ivec2 envSz = textureSize(environmentSampler, 0);
+	float maxDim = float(max(envSz.x, envSz.y));
+	float maxLod = max(0.0, log2(max(maxDim, 1.0)) - 1.0);
+	float lod = clamp(rough * 2.8, 0.0, min(maxLod, 4.5));
+	vec4 envSample = textureLod(environmentSampler, envUv, lod);
+	vec3 col = clamp(envSample.rgb, vec3(0.0), vec3(4.0));
+	col = mix(col, max(vec3(0.0), vec3(1.0) - col), render.environmentChannel.invert);
+	return max(col, vec3(0.0)) * render.environmentExposure * render.environmentTint.rgb;
+}
 
 vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
 {
@@ -1162,7 +1179,7 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	float metParam = clamp(uMaterialMetallic, 0.0, 1.0);
 	float roughParam = clamp(uMaterialRoughness, 0.04, 1.0);
 	float rawSpecR = clamp(1.0 - get_specular_texture_color().x * material.specularShininess, 0.04, 1.0);
-	float baseRough = (uStudioProcedural != 0) ? mix(roughParam, rawSpecR, 0.25) : rawSpecR;
+	float baseRough = mix(roughParam, rawSpecR, 0.25);
 
 	// Separate flat front face vs slanted bevel ring using fwidth-anti-aliased object-space normal
 	vec3 nObj = normalize(base_objNormal + vec3(0.0, 0.0, 1e-6));
@@ -1220,7 +1237,8 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	float rimSpecA = pow(max(dot(normal, hA), 0.0), specPow) * (0.45 + 1.20 * fresnelPow);
 	float rimSpecB = pow(max(dot(normal, hB), 0.0), specPow * 0.75) * (0.35 + 0.90 * fresnelPow);
 	vec3 studioRimSpec = (vec3(1.10, 1.15, 1.25) * rimSpecA + vec3(0.65, 0.76, 1.05) * rimSpecB) * bevelMask;
-	specularLight.rgb += studioRimSpec * mix(0.40, 1.05, metParam) * material.specularAmount;
+	float rimSpecScale = (uHasCustomEnv != 0) ? 0.25 : 1.0;
+	specularLight.rgb += studioRimSpec * rimSpecScale * mix(0.40, 1.05, metParam) * material.specularAmount;
 
 	vec4 ambientLight = ambientLights * render.mixer.ambient * material.ambientAmount * nonMetal;
 
@@ -1242,20 +1260,12 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 
 	mat3 environmentMatrix = mat3(render.environmentMatrix);
 	vec4 pbrEnvColor;
-	bool useStudioFallback = (uStudioProcedural != 0);
-	if (!useStudioFallback && renderState.globalEnvironment && !material.ignoreIbl) {
-		vec3 e0 = textureLod(iblSampler, vec3(1.0, 0.0, 0.0), 5.0).rgb;
-		vec3 e1 = textureLod(iblSampler, vec3(-1.0, 0.0, 0.0), 5.0).rgb;
-		vec3 e2 = textureLod(iblSampler, vec3(0.0, 1.0, 0.0), 5.0).rgb;
-		vec3 e3 = textureLod(iblSampler, vec3(0.0, -1.0, 0.0), 5.0).rgb;
-		vec3 dA = abs(e0 - e1);
-		vec3 dB = abs(e2 - e3);
-		float envSpread = max(max(dA.r, max(dA.g, dA.b)), max(dB.r, max(dB.g, dB.b)));
-		if (envSpread < 0.08) {
-			useStudioFallback = true;
-		}
-	}
-	if (useStudioFallback && renderState.globalEnvironment && !material.ignoreIbl) {
+	if (uHasCustomEnv != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
+		vec3 rotR = envReflectDir * environmentMatrix;
+		vec3 customCol = sample_custom_env(rotR, effectiveRough) * material.environmentMultiplier;
+		pbrEnvColor = vec4(customCol, 1.0);
+		dynamicReflection = vec4(0.0);
+	} else if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
 		vec3 rotR = envReflectDir * environmentMatrix;
 		vec3 studioCol = sample_studio_env(rotR, effectiveRough, uStudioPreset) * material.environmentMultiplier;
 		// Subtle anisotropic sheen on deep side walls
@@ -1264,12 +1274,6 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 		dynamicReflection = vec4(0.0);
 	} else {
 		pbrEnvColor = get_pbr_color(envReflectDir, pbrLod, false, dynamicReflection);
-		float envMax = max(pbrEnvColor.r, max(pbrEnvColor.g, pbrEnvColor.b));
-		float envMin = min(pbrEnvColor.r, min(pbrEnvColor.g, pbrEnvColor.b));
-		if (envMax - envMin > 0.10 && metParam > 0.5 && pbrEnvColor.b > pbrEnvColor.r * 1.25) {
-			float envL = dot(pbrEnvColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-			pbrEnvColor.rgb = mix(pbrEnvColor.rgb, vec3(envL), 0.85);
-		}
 	}
 	specularLight += pbrEnvColor * pbrCoeff.z;
 
@@ -1277,7 +1281,9 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 
 	// Diffuse component strictly obeys metallic energy conservation: baseColor * (1.0 - metallic)
 	float wallAo = mix(1.0, 0.34 + 0.66 * smoothstep(-0.25, 0.55, normal.z), sideMask);
-	if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
+	if (uHasCustomEnv != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
+		diffuseLight.rgb += sample_custom_env(normal * environmentMatrix, 0.85) * 0.25 * nonMetal * material.environmentMultiplier * reflectionInfluence;
+	} else if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
 		diffuseLight.rgb += sample_studio_env(normal * environmentMatrix, 0.85, uStudioPreset) * 0.12 * nonMetal * material.environmentMultiplier * reflectionInfluence;
 	} else {
 		diffuseLight += get_ibl_texture_color(normal * environmentMatrix, 6.0) * 0.25 * nonMetal * material.environmentMultiplier * reflectionInfluence;
@@ -1312,7 +1318,13 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	float warmBevel = clamp((material.specularColor.r - material.specularColor.b) * 1.5, 0.0, 1.0);
 	vec3 baseSilver = mix(vec3(0.90, 0.94, 1.0), vec3(0.48, 0.64, 1.0), 0.10);
 	vec3 bevelTint = mix(baseSilver, material.specularColor.rgb / max(specLumaBevel, 0.25), warmBevel * 0.65);
-	combined += bevelTint * bevelMask * (1.95 + 2.25 * rimFresnel) * rimDirMod * mix(0.45, 1.0, metParam);
+	if (uHasCustomEnv != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
+		vec3 rotR = envReflectDir * environmentMatrix;
+		vec3 envRim = sample_custom_env(rotR, effectiveRough * 0.45) * material.environmentMultiplier;
+		combined += envRim * bevelMask * (0.65 + 1.35 * rimFresnel) * rimDirMod * mix(0.45, 1.0, metParam);
+	} else {
+		combined += bevelTint * bevelMask * (1.95 + 2.25 * rimFresnel) * rimDirMod * mix(0.45, 1.0, metParam);
+	}
 
 	vec3 toneMapped = aces_filmic_tonemap(max(combined, vec3(0.0)));
 	return vec4(toneMapped, 1.0);

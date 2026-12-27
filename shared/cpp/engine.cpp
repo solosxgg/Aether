@@ -370,8 +370,37 @@ private:
                 }
             }
             const int64_t qTime = staticLayer ? -1 : static_cast<int64_t>(std::llround(time * 10.0));
+            uint64_t stateHash = 14695981039346656037ull;
+            auto mixBytes = [&](const void* data, size_t len) {
+                const auto* p = static_cast<const uint8_t*>(data);
+                for (size_t i = 0; i < len; ++i) {
+                    stateHash ^= static_cast<uint64_t>(p[i]);
+                    stateHash *= 1099511628211ull;
+                }
+            };
+            auto mixStr = [&](const std::string& s) {
+                const size_t n = s.size();
+                mixBytes(&n, sizeof(n));
+                if (n > 0) mixBytes(s.data(), n);
+            };
+            mixStr(target->fillType);
+            mixStr(target->mediaUri);
+            const size_t fxCount = target->effects.size();
+            mixBytes(&fxCount, sizeof(fxCount));
+            for (const LayerEffect& le : target->effects) {
+                mixStr(le.id);
+                const uint8_t hid = le.hidden ? 1u : 0u;
+                mixBytes(&hid, sizeof(hid));
+                for (const Property& prop : le.props) {
+                    mixStr(prop.name);
+                    mixStr(prop.text);
+                    const float pv = prop.anim.get(0, target->localTime(time), 0.0f);
+                    mixBytes(&pv, sizeof(pv));
+                }
+            }
             for (const auto& entry : fLayerRefCache) {
-                if (entry.layerId == layerId && entry.qTime == qTime && entry.w == w && entry.h == h && entry.image) {
+                if (entry.layerId == layerId && entry.qTime == qTime && entry.w == w && entry.h == h &&
+                    entry.stateHash == stateHash && entry.image) {
                     return entry.image;
                 }
             }
@@ -387,7 +416,7 @@ private:
                 if (fLayerRefCache.size() >= kMaxLayerRefCache) {
                     fLayerRefCache.erase(fLayerRefCache.begin());
                 }
-                fLayerRefCache.push_back({layerId, qTime, w, h, snap});
+                fLayerRefCache.push_back({layerId, qTime, w, h, stateHash, snap});
             }
             return snap;
         };
@@ -490,6 +519,7 @@ private:
         int64_t qTime = 0;
         int w = 0;
         int h = 0;
+        uint64_t stateHash = 0;
         sk_sp<SkImage> image;
     };
     std::vector<LayerRefCacheEntry> fLayerRefCache;

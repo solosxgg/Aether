@@ -971,10 +971,27 @@ vec4 get_occlusion_texture_color()
 
 
 uniform samplerCube iblSampler;
+uniform int uHasCustomEnv;
 uniform int uStudioProcedural;
 uniform int uStudioPreset;
 uniform float uMaterialMetallic;
 uniform float uMaterialRoughness;
+
+vec3 sample_custom_env(vec3 rDir, float rough)
+{
+	vec3 dir = normalize(rDir + vec3(0.0, 0.0, 1e-5));
+	float u = atan(dir.x, dir.z) / PI2 + 0.5;
+	float v = asin(clamp(dir.y, -1.0, 1.0)) / PI + 0.5;
+	vec2 envUv = vec2(u, v) * render.environmentChannel.uvRepeat + render.environmentChannel.uvOffset;
+	ivec2 envSz = textureSize(environmentSampler, 0);
+	float maxDim = float(max(envSz.x, envSz.y));
+	float maxLod = max(0.0, log2(max(maxDim, 1.0)) - 1.0);
+	float lod = clamp(rough * 2.8, 0.0, min(maxLod, 4.5));
+	vec4 envSample = textureLod(environmentSampler, envUv, lod);
+	vec3 col = clamp(envSample.rgb, vec3(0.0), vec3(4.0));
+	col = mix(col, max(vec3(0.0), vec3(1.0) - col), render.environmentChannel.invert);
+	return max(col, vec3(0.0)) * render.environmentExposure * render.environmentTint.rgb;
+}
 
 vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
 {
@@ -1360,20 +1377,9 @@ void main()
 
 	vec4 dynamicReflection;
 	vec4 baseLit = emissiveCoeff + specularCoeff + get_reflect_refract_color(incident, normal, eyeDirection, specularTexture, diffuseLight, diffuseCoeff, vec2(1.0), dynamicReflection);
-	bool useStudioChrome = (uStudioProcedural != 0);
-	if (!useStudioChrome && renderState.globalEnvironment && !material.ignoreIbl) {
-		vec3 e0 = textureLod(iblSampler, vec3(1.0, 0.0, 0.0), 5.0).rgb;
-		vec3 e1 = textureLod(iblSampler, vec3(-1.0, 0.0, 0.0), 5.0).rgb;
-		vec3 e2 = textureLod(iblSampler, vec3(0.0, 1.0, 0.0), 5.0).rgb;
-		vec3 e3 = textureLod(iblSampler, vec3(0.0, -1.0, 0.0), 5.0).rgb;
-		vec3 dA = abs(e0 - e1);
-		vec3 dB = abs(e2 - e3);
-		float envSpread = max(max(dA.r, max(dA.g, dA.b)), max(dB.r, max(dB.g, dB.b)));
-		if (envSpread < 0.08) {
-			useStudioChrome = true;
-		}
-	}
-	if (useStudioChrome && renderState.globalEnvironment && !material.ignoreIbl) {
+	bool useCustomChrome = (uHasCustomEnv != 0);
+	bool useStudioChrome = (!useCustomChrome && uStudioProcedural != 0);
+	if ((useCustomChrome || useStudioChrome) && renderState.globalEnvironment && !material.ignoreIbl) {
 		vec3 nObj = normalize(base_objNormal + vec3(0.0, 0.0, 1e-6));
 		float nObjXy = length(nObj.xy);
 		float nObjZ = abs(nObj.z);
@@ -1390,7 +1396,9 @@ void main()
 		vec3 rawR = normalize(reflect(-eyeDirection, normal));
 		vec3 envR = normalize(rawR + vec3(base_worldPosition.x * 0.22, base_worldPosition.y * 0.28, 0.0) * (0.35 + 0.65 * flatFrontMask));
 		vec3 rotR = envR * mat3(render.environmentMatrix);
-		vec3 studioEnv = sample_studio_env(rotR, effRough, uStudioPreset) * material.environmentMultiplier;
+		vec3 envCol = useCustomChrome
+			? sample_custom_env(rotR, effRough) * material.environmentMultiplier
+			: sample_studio_env(rotR, effRough, uStudioPreset) * material.environmentMultiplier;
 		vec3 neutralChrome = vec3(0.68, 0.71, 0.76);
 		float diffLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
 		vec3 softDiffuse = mix(vec3(diffLuma), diffuseColor.rgb, 0.15);
@@ -1414,7 +1422,9 @@ void main()
 		float warmBevel = clamp((material.specularColor.r - material.specularColor.b) * 1.5, 0.0, 1.0);
 		vec3 baseSilver = mix(vec3(0.90, 0.94, 1.0), vec3(0.48, 0.64, 1.0), 0.10);
 		vec3 bevelTint = mix(baseSilver, material.specularColor.rgb / max(specLumaBevel, 0.25), warmBevel * 0.65);
-		vec3 rimGlow = bevelTint * bevelMask * (1.95 + 2.25 * rimFresnel) * rimDirMod * mix(0.45, 1.0, metParam);
+		vec3 rimGlow = useCustomChrome
+			? (sample_custom_env(rotR, effRough * 0.45) * material.environmentMultiplier * bevelMask * (0.65 + 1.35 * rimFresnel) * rimDirMod * mix(0.45, 1.0, metParam))
+			: (bevelTint * bevelMask * (1.95 + 2.25 * rimFresnel) * rimDirMod * mix(0.45, 1.0, metParam));
 		float scMax = max(specularCoeff.r, max(specularCoeff.g, specularCoeff.b));
 		float scMin = min(specularCoeff.r, min(specularCoeff.g, specularCoeff.b));
 		vec3 specDirect = specularCoeff.rgb;
@@ -1424,10 +1434,13 @@ void main()
 		}
 		specDirect = specDirect / (vec3(1.0) + specDirect * mix(0.45, 2.20, flatFrontMask * metParam));
 		specDirect *= mix(1.0, 0.35, metParam) * mix(1.0, 0.16, flatFrontMask * metParam);
-		vec3 flatBody = diffuseCoeff.rgb * max(vec3(0.0), vec3(1.0) - fresnelTerm)
+		vec3 envDiffuse = useCustomChrome
+			? (sample_custom_env(normal * mat3(render.environmentMatrix), 0.85) * 0.25 * diffuseColor.rgb * nonMetal * material.environmentMultiplier)
+			: vec3(0.0);
+		vec3 flatBody = (diffuseCoeff.rgb + envDiffuse) * max(vec3(0.0), vec3(1.0) - fresnelTerm)
 		              + specDirect
 		              + emissiveCoeff.rgb
-		              + studioEnv * fresnelTerm * max(material.reflectAmount, metParam * 0.95);
+		              + envCol * fresnelTerm * max(material.reflectAmount, metParam * 0.95);
 		vec3 flatSafe = min(flatBody, vec3(0.92)) + max(flatBody - vec3(0.92), vec3(0.0)) * 0.22;
 		baseLit.rgb = mix(flatBody, flatSafe, flatFrontMask * metParam) + rimGlow;
 	}

@@ -11790,7 +11790,9 @@ uniform sampler2D uTex;
 uniform int uSwapRB;
 void main() {
     vec4 c = texture(uTex, acScreenNorm);
-    fragColor = (uSwapRB != 0) ? c.bgra : c;
+    vec4 sw = (uSwapRB != 0) ? c.bgra : c;
+    vec3 rgb = (sw.a > 1e-4) ? clamp(sw.rgb / sw.a, 0.0, 1.0) : vec3(0.0);
+    fragColor = vec4(rgb, 1.0);
 }
 )";
     e.pEnvCopySwizzle = LinkProgram(kFullscreenVert, kEnvSwizzleFrag, "element3d/env_swizzle");
@@ -12035,14 +12037,15 @@ bool EnsureElement3dIbl(
 
     if (useCustom) {
         // Safely copy Skia's borrowed `ambiente` GL texture into our owned mipmapped RGBA8 texture.
-        // If the source format is BGRA, swizzle R<->B through a GLES3 shader so blue never turns red.
-        if (!e.iblCopyReadFbo) glGenFramebuffers(1, &e.iblCopyReadFbo);
+        // Always copy & unpremultiply through e.pEnvCopySwizzle (with R<->B swap for BGRA) for crisp GL_REPEAT mipmaps.
         const bool needAlloc = (!e.iblEnvTex || !e.iblEnvIsCustom ||
                                 e.iblEnvW != customEnvW || e.iblEnvH != customEnvH);
         if (needAlloc) {
             if (!e.iblEnvTex) glGenTextures(1, &e.iblEnvTex);
             glBindTexture(GL_TEXTURE_2D, e.iblEnvTex);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, customEnvW, customEnvH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -12052,22 +12055,39 @@ bool EnsureElement3dIbl(
             e.iblEnvIsCustom = true;
         }
         const bool isBgra = (customEnvFormat == kGlBgraExt || customEnvFormat == kGlBgra8Ext);
-        if (isBgra && e.pEnvCopySwizzle != 0u) {
+        if (e.pEnvCopySwizzle != 0u) {
             glBindFramebuffer(GL_FRAMEBUFFER, e.iblFbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e.iblEnvTex, 0);
+            const GLenum att0 = GL_COLOR_ATTACHMENT0;
+            glDrawBuffers(1, &att0);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
                 return false;
             }
             glViewport(0, 0, customEnvW, customEnvH);
             glUseProgram(e.pEnvCopySwizzle);
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, customEnvTex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             SetUniform1i(e.pEnvCopySwizzle, "uTex", 0);
-            SetUniform1i(e.pEnvCopySwizzle, "uSwapRB", 1);
+            SetUniform1i(e.pEnvCopySwizzle, "uSwapRB", isBgra ? 1 : 0);
             DrawElement3dFullscreenQuad(e.pEnvCopySwizzle, e.quadVao, e.quadVbo);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
             glBindTexture(GL_TEXTURE_2D, e.iblEnvTex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             glGenerateMipmap(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, 0);
         } else {
+            if (!e.iblCopyReadFbo) glGenFramebuffers(1, &e.iblCopyReadFbo);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, e.iblCopyReadFbo);
             glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, customEnvTex, 0);
             if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
@@ -12079,6 +12099,10 @@ bool EnsureElement3dIbl(
                 return false;
             }
             glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+        }
+        if (e.iblReady && e.iblCustomActive && e.iblRawCubeTex && e.iblCubeTex) {
+            e.iblCustomKey = customEnvKey;
+            return true;
         }
     } else {
         // Upload procedural equirectangular map using core GLES 3.00 GL_RGBA8 for guaranteed GL_LINEAR sampling
@@ -12276,13 +12300,23 @@ bool EnsureElement3dNormalAndSsaoFbos(NovaFxState::Element3dState& e, int w, int
 
     glGenRenderbuffers(1, &e.normalDepthRbo);
     glBindRenderbuffer(GL_RENDERBUFFER, e.normalDepthRbo);
+    while (glGetError() != GL_NO_ERROR) {}
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+    if (glGetError() != GL_NO_ERROR) {
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, w, h);
+    }
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
 
     glGenFramebuffers(1, &e.normalFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, e.normalFbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e.normalTex, 0);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, e.normalDepthRbo);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
+    const GLenum att0 = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &att0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return false;
+    }
 
     auto mkR8Target = [w, h](GLuint& fbo, GLuint& tex) -> bool {
         glGenTextures(1, &tex);
@@ -12295,39 +12329,51 @@ bool EnsureElement3dNormalAndSsaoFbos(NovaFxState::Element3dState& e, int w, int
         glGenFramebuffers(1, &fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        const GLenum c0 = GL_COLOR_ATTACHMENT0;
+        glDrawBuffers(1, &c0);
         return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     };
     if (!mkR8Target(e.ssaoFbo, e.ssaoTex) ||
         !mkR8Target(e.ssaoBlurHFbo, e.ssaoBlurHTex) ||
         !mkR8Target(e.ssaoBlurVFbo, e.ssaoBlurVTex)) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return false;
     }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     e.normalW = w; e.normalH = h;
     e.ssaoW = w; e.ssaoH = h;
     return true;
 }
 
 bool EnsureElement3dMainFbo(NovaFxState::Element3dState& e, int w, int h, GLuint colorTex) {
+    if (w <= 0 || h <= 0 || colorTex == 0u) return false;
     if (!e.mainFbo) glGenFramebuffers(1, &e.mainFbo);
     const bool sizeChanged = (e.mainW != w || e.mainH != h || !e.mainDepthRbo);
     if (sizeChanged) {
         if (e.mainDepthRbo) glDeleteRenderbuffers(1, &e.mainDepthRbo);
         glGenRenderbuffers(1, &e.mainDepthRbo);
         glBindRenderbuffer(GL_RENDERBUFFER, e.mainDepthRbo);
+        while (glGetError() != GL_NO_ERROR) {}
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+        if (glGetError() != GL_NO_ERROR) {
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, w, h);
+        }
+        const bool rboOk = (glGetError() == GL_NO_ERROR);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
-        e.mainW = w;
-        e.mainH = h;
+        e.mainW = rboOk ? w : 0;
+        e.mainH = rboOk ? h : 0;
         e.mainLastColorTex = 0;
         e.mainLastCheckedOk = false;
+        if (!rboOk) return false;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, e.mainFbo);
-    if (colorTex != e.mainLastColorTex || !e.mainLastCheckedOk) {
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorTex, 0);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, e.mainDepthRbo);
-        e.mainLastColorTex = colorTex;
-        e.mainLastCheckedOk = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-    }
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorTex, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, e.mainDepthRbo);
+    const GLenum att0 = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &att0);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    e.mainLastColorTex = colorTex;
+    e.mainLastCheckedOk = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
     return e.mainLastCheckedOk;
 }
 
@@ -12986,28 +13032,47 @@ TexBuffer* RunNovaElement3d(
     std::memcpy(uLights.lights[0].shadowMatrix, shadowBiasMat.m, sizeof(shadowBiasMat.m));
     std::memcpy(uLights.lights[0].projectionMatrix, shadowP.m, sizeof(shadowP.m));
 
-    const int ssaoW = std::max(1, baseW / 2);
-    const int ssaoH = std::max(1, baseH / 2);
+    GLint maxTexSize = 2048;
+    GLint maxRboSize = 2048;
+    GLint maxVpDims[2]{2048, 2048};
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+    glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maxRboSize);
+    glGetIntegerv(GL_MAX_VIEWPORT_DIMS, maxVpDims);
+    const int gpuMaxDim = std::max(1, std::min({
+        static_cast<int>(maxTexSize),
+        static_cast<int>(maxRboSize),
+        static_cast<int>(maxVpDims[0]),
+        static_cast<int>(maxVpDims[1])
+    }));
+    const int ssCapDim = std::min(gpuMaxDim, 2048);
+    const int maxBaseDim = std::max(baseW, baseH);
+    const int ssaoW = std::min(gpuMaxDim, std::max(1, baseW / 2));
+    const int ssaoH = std::min(gpuMaxDim, std::max(1, baseH / 2));
     const bool hasSsao = EnsureElement3dNormalAndSsaoFbos(e, ssaoW, ssaoH);
 
-    // Supersampled main FBO target (1.33x-2.0x capped at min(GL_MAX_TEXTURE_SIZE, 2560)) to kill jagged/dotted bevels
-    GLint maxTexSize = 2048;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
-    const int capDim = std::max(1, std::min(static_cast<int>(maxTexSize), 2560));
-    const int maxBaseDim = std::max(baseW, baseH);
-    const float ssScale = (maxBaseDim > 0 && capDim > maxBaseDim)
-        ? std::min(2.0f, static_cast<float>(capDim) / static_cast<float>(maxBaseDim))
-        : 1.0f;
+    // Supersampled main FBO target (up to 2.0x capped at min(gpuMaxDim, 2048)) or fit to gpuMaxDim when Full exceeds GPU limits
     int renderW = baseW;
     int renderH = baseH;
     TexBuffer* ssBuf = nullptr;
-    if (ssScale > 1.05f && e.pDownsample != 0u) {
-        const int candW = std::clamp(static_cast<int>(std::lround(static_cast<float>(baseW) * ssScale)), baseW, capDim);
-        const int candH = std::clamp(static_cast<int>(std::lround(static_cast<float>(baseH) * ssScale)), baseH, capDim);
-        ssBuf = AcquireBuffer(st, candW, candH, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
+    if (maxBaseDim > gpuMaxDim && e.pDownsample != 0u) {
+        const float fitScale = static_cast<float>(gpuMaxDim) / static_cast<float>(maxBaseDim);
+        const int candW = std::clamp(static_cast<int>(std::floor(static_cast<float>(baseW) * fitScale)), 1, gpuMaxDim);
+        const int candH = std::clamp(static_cast<int>(std::floor(static_cast<float>(baseH) * fitScale)), 1, gpuMaxDim);
+        ssBuf = AcquireBuffer(st, candW, candH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
         if (ssBuf) {
             renderW = candW;
             renderH = candH;
+        }
+    } else if (maxBaseDim > 0 && ssCapDim > maxBaseDim && e.pDownsample != 0u) {
+        const float ssScale = std::min(2.0f, static_cast<float>(ssCapDim) / static_cast<float>(maxBaseDim));
+        if (ssScale > 1.05f) {
+            const int candW = std::clamp(static_cast<int>(std::lround(static_cast<float>(baseW) * ssScale)), baseW, ssCapDim);
+            const int candH = std::clamp(static_cast<int>(std::lround(static_cast<float>(baseH) * ssScale)), baseH, ssCapDim);
+            ssBuf = AcquireBuffer(st, candW, candH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
+            if (ssBuf) {
+                renderW = candW;
+                renderH = candH;
+            }
         }
     }
 
@@ -13162,6 +13227,9 @@ TexBuffer* RunNovaElement3d(
     glBindBufferBase(GL_UNIFORM_BUFFER, 4, e.uboRender);
     glBindBufferBase(GL_UNIFORM_BUFFER, 5, e.uboLights);
 
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
@@ -13304,12 +13372,16 @@ TexBuffer* RunNovaElement3d(
     glBindBuffer(GL_UNIFORM_BUFFER, e.uboRender);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uRender), &uRender);
 
-    // 4) Main PBR (fisico) or Standard pass into supersampled ssBuf (or rawOutBuf fallback) with GL_DEPTH_COMPONENT24 RBO
+    // 4) Main PBR (fisico) or Standard pass into supersampled ssBuf (or rawOutBuf fallback) with depth RBO
     TexBuffer* mainTargetBuf = ssBuf ? ssBuf : rawOutBuf;
     if (!EnsureElement3dMainFbo(e, renderW, renderH, mainTargetBuf->tex)) {
         if (ssBuf) {
             ReleasePoolBuffer(ssBuf);
             ssBuf = nullptr;
+            e.mainW = 0;
+            e.mainH = 0;
+            e.mainLastColorTex = 0;
+            e.mainLastCheckedOk = false;
             renderW = baseW;
             renderH = baseH;
             uXform.viewportScale[0] = static_cast<float>(ssaoW) / static_cast<float>(renderW);
@@ -13328,6 +13400,9 @@ TexBuffer* RunNovaElement3d(
     }
     GLuint mainProg = usePhysical ? e.pFisico : e.pStandard;
 
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glViewport(0, 0, renderW, renderH);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -13352,7 +13427,7 @@ TexBuffer* RunNovaElement3d(
     BindTexUnit2D(7, hasCustomEmis ? customEmisTex : e.whiteTex);
     SetUniform1i(mainProg, "emissiveSampler", 7);
     glActiveTexture(GL_TEXTURE8);
-    glBindTexture(GL_TEXTURE_2D, hasCustomEnv ? customEnvTex : (e.iblEnvTex ? e.iblEnvTex : e.blackTex));
+    glBindTexture(GL_TEXTURE_2D, e.iblEnvTex ? e.iblEnvTex : (hasCustomEnv ? customEnvTex : e.blackTex));
     SetUniform1i(mainProg, "environmentSampler", 8);
     SetUniform1i(mainProg, "dynamicReflectSampler", 8);
     BindTexUnit2D(9, e.whiteTex);
@@ -13373,6 +13448,7 @@ TexBuffer* RunNovaElement3d(
     SetUniform1i(mainProg, "saidaGammaCorrect", (std::fabs(gamma - 2.2f) > 0.01f) ? 1 : 0);
     SetUniform1f(mainProg, "saidaGamma", 2.2f / std::max(0.1f, gamma));
     SetUniform1f(mainProg, "saidaHighlightCompression", 0.0f);
+    SetUniform1i(mainProg, "uHasCustomEnv", hasCustomEnv ? 1 : 0);
     SetUniform1i(mainProg, "uStudioProcedural", hasCustomEnv ? 0 : 1);
     SetUniform1i(mainProg, "uStudioPreset", envPreset);
     SetUniform1f(mainProg, "uMaterialMetallic", metallic);
@@ -13393,14 +13469,26 @@ TexBuffer* RunNovaElement3d(
     UnbindTexUnits(9);
 
     if (ssBuf) {
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_STENCIL_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glDisable(GL_DEPTH_TEST);
         glDepthMask(GL_FALSE);
         glDisable(GL_CULL_FACE);
         glDisable(GL_BLEND);
         glUseProgram(e.pDownsample);
-        BindTexUnit2D(0, ssBuf->tex);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, ssBuf->tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        ssBuf->filter = GL_LINEAR;
         SetUniform1i(e.pDownsample, "uSrc", 0);
         SetUniform2f(e.pDownsample, "uTexelSize", 1.0f / static_cast<float>(renderW), 1.0f / static_cast<float>(renderH));
+        const GLenum rawAtt0 = GL_COLOR_ATTACHMENT0;
+        glBindFramebuffer(GL_FRAMEBUFFER, rawOutBuf->fbo);
+        glDrawBuffers(1, &rawAtt0);
         DrawFullscreen(rawOutBuf->fbo, baseW, baseH, st.vao);
         UnbindTexUnits(1);
         ReleasePoolBuffer(ssBuf);
