@@ -40,6 +40,7 @@
 #include <deque>
 #include <fstream>
 #include <mutex>
+#include <string_view>
 #include <sys/stat.h>
 #include <unordered_map>
 #include <unordered_set>
@@ -11813,7 +11814,9 @@ void main() {
     float contrib = max(luma - uThresh, softTerm) / max(luma, 1e-4);
     vec3 hi = min(straight * clamp(contrib, 0.0, 1.0), vec3(0.85));
     float peak = max(hi.r, max(hi.g, hi.b));
-    vec3 tinted = min(mix(hi, uTint * peak, 0.14), vec3(0.85));
+    float hiLuma = dot(hi, vec3(0.2126, 0.7152, 0.0722));
+    vec3 neutralHi = mix(hi, vec3(hiLuma), 0.74);
+    vec3 tinted = min(mix(neutralHi, uTint * peak, 0.16), vec3(0.75));
     fragColor = vec4(tinted, 1.0);
 }
 )";
@@ -12049,7 +12052,7 @@ bool EnsureElement3dIbl(
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
             e.iblEnvW = customEnvW;
             e.iblEnvH = customEnvH;
             e.iblEnvIsCustom = true;
@@ -12083,7 +12086,7 @@ bool EnsureElement3dIbl(
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
             glGenerateMipmap(GL_TEXTURE_2D);
             glBindTexture(GL_TEXTURE_2D, 0);
         } else {
@@ -12409,7 +12412,7 @@ void BindElement3dMeshAttribs(
     }
 }
 
-float EvalElement3dAnim(const Anim& anim, int i, float t, float fallback) {
+float EvalElement3dAnim(const Anim& anim, int i, float t, float fallback, const char* propName = nullptr) {
     if (!anim.links.empty() || anim.loopMode != 0 || anim.keys.empty() || !std::isfinite(t)) {
         return anim.get(i, t, fallback);
     }
@@ -12433,9 +12436,22 @@ float EvalElement3dAnim(const Anim& anim, int i, float t, float fallback) {
         clean.p[2] = std::clamp(clean.p[2], 0.0f, 1.0f);
         clean.p[3] = std::clamp(clean.p[3], 0.0f, 1.0f);
     }
-    const float u = std::clamp(am::Ease(clean, rawU), 0.0f, 1.0f);
+    float u = std::clamp(am::Ease(clean, rawU), 0.0f, 1.0f);
     const float va = at(a.v);
     const float vb = at(b.v);
+    if (propName != nullptr) {
+        const std::string_view p(propName);
+        const bool isScale = (p == "moSize" || p == "worldScale" || p == "particleSize");
+        const bool isUnfoldProp = isScale ||
+            p == "moDisplace" || p == "moDisplaceRandom" || p == "moScatter" ||
+            p == "moRotX" || p == "moRotY" || p == "moRotZ" || p == "moRotRandom" ||
+            p == "worldRotX" || p == "worldRotY" || p == "worldRotZ" ||
+            p == "particleRotX" || p == "particleRotY" || p == "particleRotZ" ||
+            p == "aeAnimation";
+        if (isUnfoldProp) {
+            u = nova_fx::element3d::AccelerateElement3dUnfoldU(u, va, vb, isScale);
+        }
+    }
     return va + (vb - va) * u;
 }
 
@@ -13021,6 +13037,13 @@ TexBuffer* RunNovaElement3d(
         outLightIdx = 2;
     }
     uLights.numLights = outLightIdx;
+    if (metallic > 0.5f && uLights.ambientLights[2] > uLights.ambientLights[0] * 1.12f) {
+        const float aLum = 0.2126f * uLights.ambientLights[0] + 0.7152f * uLights.ambientLights[1] + 0.0722f * uLights.ambientLights[2];
+        const float aCap = std::min(aLum, 0.09f);
+        uLights.ambientLights[0] = uLights.ambientLights[0] * 0.10f + aCap * 0.90f;
+        uLights.ambientLights[1] = uLights.ambientLights[1] * 0.10f + aCap * 0.90f;
+        uLights.ambientLights[2] = uLights.ambientLights[2] * 0.10f + aCap * 0.90f;
+    }
 
     // Shadow matrices
     nova_fx::element3d::Mat4 shadowV{}, shadowP{}, shadowBiasMat{};
@@ -13119,7 +13142,7 @@ TexBuffer* RunNovaElement3d(
     const bool diffNonBlack = (std::max({diffCol[0], diffCol[1], diffCol[2]}) > 0.02f);
     for (int ci = 0; ci < 3; ++ci) {
         if (specNonWhite) {
-            uMat.reflectColor[ci] = specCoolBlue ? (specLum * 0.85f + specCol[ci] * 0.15f) : specCol[ci];
+            uMat.reflectColor[ci] = specCoolBlue ? (specLum * 0.96f + specCol[ci] * 0.04f) : specCol[ci];
         } else if (diffNonBlack) {
             uMat.reflectColor[ci] = (1.0f - metallic) + diffCol[ci] * metallic;
         } else {
@@ -13515,13 +13538,13 @@ TexBuffer* RunNovaElement3d(
             glUseProgram(e.pBloomExtract);
             BindTexUnit2D(0, rawOutBuf->tex);
             SetUniform1i(e.pBloomExtract, "uSrc", 0);
-            SetUniform1f(e.pBloomExtract, "uThresh", 1.05f);
-            SetUniform1f(e.pBloomExtract, "uKnee", 0.15f);
+            SetUniform1f(e.pBloomExtract, "uThresh", 0.93f);
+            SetUniform1f(e.pBloomExtract, "uKnee", 0.05f);
             SetUniform3f(e.pBloomExtract, "uTint", tintR, tintG, tintB);
             DrawFullscreen(bloomA->fbo, bw, bh, st.vao);
 
-            const float stepX = 0.47f / static_cast<float>(bw);
-            const float stepY = 0.47f / static_cast<float>(bh);
+            const float stepX = 0.26f / static_cast<float>(bw);
+            const float stepY = 0.26f / static_cast<float>(bh);
             glUseProgram(e.pBloomBlur);
             SetUniform1i(e.pBloomBlur, "uTex", 0);
             BindTexUnit2D(0, bloomA->tex);
@@ -13537,7 +13560,7 @@ TexBuffer* RunNovaElement3d(
             SetUniform1i(e.pBloomComp, "uBase", 0);
             BindTexUnit2D(1, bloomA->tex);
             SetUniform1i(e.pBloomComp, "uBloom", 1);
-            SetUniform1f(e.pBloomComp, "uStrength", std::min(bloomAmt, 0.35f) * 0.36f);
+            SetUniform1f(e.pBloomComp, "uStrength", std::min(bloomAmt, 0.35f) * 0.22f);
             DrawFullscreen(bloomOut->fbo, baseW, baseH, st.vao);
 
             UnbindTexUnits(2);
@@ -14045,11 +14068,11 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             auto evalNow = [&](const std::string& name, int idx, float fallback) -> float {
                 if (isElement3d) {
                     if (auto d = def.defaults.find(name); d != def.defaults.end()) {
-                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback);
+                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback, name.c_str());
                     }
                     for (const Property& prop : layerEffect.props) {
                         if (prop.name != name) continue;
-                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback);
+                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback, name.c_str());
                         return std::isfinite(v) ? v : fallback;
                     }
                     return fallback;
@@ -14182,11 +14205,11 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             auto evalNow = [&](const std::string& name, int idx, float fallback) -> float {
                 if (isElement3d) {
                     if (auto d = def.defaults.find(name); d != def.defaults.end()) {
-                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback);
+                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback, name.c_str());
                     }
                     for (const Property& prop : layerEffect.props) {
                         if (prop.name != name) continue;
-                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback);
+                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback, name.c_str());
                         return std::isfinite(v) ? v : fallback;
                     }
                     return fallback;

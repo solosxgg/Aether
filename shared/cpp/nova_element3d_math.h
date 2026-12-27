@@ -2193,6 +2193,15 @@ inline float ClampZeroCrossingScatter(float v, float firstKeyVal, float lastKeyV
     return v;
 }
 
+inline float AccelerateElement3dUnfoldU(float u, float va, float vb, bool isScale) {
+    const float uc = ClampF(u, 0.0f, 1.0f);
+    const bool settling = isScale
+        ? (std::fabs(va - 1.0f) > std::fabs(vb - 1.0f) + 1e-4f)
+        : (std::fabs(va) > std::fabs(vb) + 1e-4f);
+    if (!settling) return uc;
+    return 1.0f - std::pow(1.0f - uc, 3.2f);
+}
+
 inline void ComputeNovaWholeTransform(
     const NovaMotionParams& motion,
     Mat4& outMat,
@@ -2292,9 +2301,9 @@ inline Mat4 ComputeSubObjectTransform(
         sx = s; sy = s; sz = s;
 
         const int rotSeed = static_cast<int>(ae.seed) + 23;
-        const float rRotX = rRotActive ? ((HashObj(i, rotSeed, 0) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
-        const float rRotY = rRotActive ? ((HashObj(i, rotSeed, 1) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
-        const float rRotZ = rRotActive ? ((HashObj(i, rotSeed, 2) * 2.0f - 1.0f) * mo.rotRandomDeg) : 0.0f;
+        const float rRotX = rRotActive ? ClampF((HashObj(i, rotSeed, 0) * 2.0f - 1.0f) * mo.rotRandomDeg, -68.0f, 68.0f) : 0.0f;
+        const float rRotY = rRotActive ? ClampF((HashObj(i, rotSeed, 1) * 2.0f - 1.0f) * mo.rotRandomDeg, -72.0f, 72.0f) : 0.0f;
+        const float rRotZ = rRotActive ? ClampF((HashObj(i, rotSeed, 2) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.22f, -34.0f, 34.0f) : 0.0f;
         rx = (mo.rotXDeg + rRotX) * kDegToRad;
         ry = -(mo.rotYDeg + rRotY) * kDegToRad;
         rz = -(mo.rotZDeg + rRotZ) * kDegToRad;

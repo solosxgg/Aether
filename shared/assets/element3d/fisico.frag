@@ -980,17 +980,26 @@ uniform float uMaterialRoughness;
 vec3 sample_custom_env(vec3 rDir, float rough)
 {
 	vec3 dir = normalize(rDir + vec3(0.0, 0.0, 1e-5));
-	float u = atan(dir.x, dir.z) / PI2 + 0.5;
-	float v = asin(clamp(dir.y, -1.0, 1.0)) / PI + 0.5;
+	float u = atan(dir.x, dir.z) / (PI * 1.10) + 0.5;
+	float v = asin(clamp(dir.y, -1.0, 1.0)) / (PI * 0.60) + 0.5;
 	vec2 envUv = vec2(u, v) * render.environmentChannel.uvRepeat + render.environmentChannel.uvOffset;
 	ivec2 envSz = textureSize(environmentSampler, 0);
 	float maxDim = float(max(envSz.x, envSz.y));
 	float maxLod = max(0.0, log2(max(maxDim, 1.0)) - 1.0);
-	float lod = clamp(rough * 2.8, 0.0, min(maxLod, 4.5));
+	float lod = clamp(rough * 1.15, 0.0, min(maxLod, 2.5));
 	vec4 envSample = textureLod(environmentSampler, envUv, lod);
 	vec3 col = clamp(envSample.rgb, vec3(0.0), vec3(4.0));
 	col = mix(col, max(vec3(0.0), vec3(1.0) - col), render.environmentChannel.invert);
-	return max(col, vec3(0.0)) * render.environmentExposure * render.environmentTint.rgb;
+	float cMax = max(col.r, max(col.g, col.b));
+	float cMin = min(col.r, min(col.g, col.b));
+	float monoMask = 1.0 - smoothstep(0.10, 0.42, cMax - cMin);
+	float colLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+	float shapedLuma = smoothstep(0.16, 0.80, colLuma);
+	vec3 chromeMono = mix(vec3(0.010, 0.012, 0.018), vec3(0.95, 0.97, 1.00) * 1.95, pow(max(shapedLuma, 1e-4), 1.25));
+	col = mix(col, chromeMono, monoMask);
+	float tintLuma = dot(render.environmentTint.rgb, vec3(0.2126, 0.7152, 0.0722));
+	vec3 cleanTint = mix(vec3(tintLuma), render.environmentTint.rgb, 0.14);
+	return max(col, vec3(0.0)) * render.environmentExposure * cleanTint;
 }
 
 vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
@@ -1189,7 +1198,7 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	float fwZ = max(fwidth(nObjZ), 0.025);
 	float flatFrontMask = smoothstep(0.32 + fwXy, 0.08 - fwXy, nObjXy) * smoothstep(0.70 - fwZ, 0.94 + fwZ, nObjZ);
 	float rawBevel = smoothstep(0.18 - fwXy, 0.48 + fwXy, nObjXy) * smoothstep(0.08 - fwZ, 0.30 + fwZ, nObjZ);
-	float bevelMask = pow(clamp(rawBevel, 0.0, 1.0), 1.25);
+	float bevelMask = pow(clamp(rawBevel, 0.0, 1.0), 1.45);
 
 	// Side walls slightly satin brushed metallic so deep extrusions never look like flat grey blocks
 	float sideMask = smoothstep(0.32, 0.06, nObjZ);
@@ -1199,34 +1208,36 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	float fresnelPow = pow(clamp(1.0 - ndv, 0.0, 1.0), 4.0);
 	float nonMetal = 1.0 - metParam;
 
-	// Neutral obsidian-silver chrome F0 (desaturates cool/blue tints while preserving warm gold/copper)
-	vec3 neutralChrome = vec3(0.68, 0.71, 0.76);
+	// Neutral obsidian-silver chrome F0 (keeps S_TextureLoops neutral monochrome when custom env is active)
+	vec3 neutralChrome = vec3(0.92, 0.94, 0.97);
 	float diffLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-	vec3 softDiffuse = mix(vec3(diffLuma), diffuseColor.rgb, 0.15);
-	vec3 tintedMetalF0 = mix(neutralChrome, max(softDiffuse, vec3(0.26)), 0.18);
+	float customMetal = (uHasCustomEnv != 0 && metParam > 0.5) ? 1.0 : 0.0;
+	vec3 softDiffuse = mix(vec3(diffLuma), diffuseColor.rgb, mix(0.15, 0.04, customMetal));
+	vec3 tintedMetalF0 = mix(neutralChrome, max(softDiffuse, vec3(0.45)), mix(0.18, 0.06, customMetal));
 	float specTintMax = max(material.specularColor.r, max(material.specularColor.g, material.specularColor.b));
 	float specTintMin = min(material.specularColor.r, min(material.specularColor.g, material.specularColor.b));
 	if (specTintMax - specTintMin > 0.08) {
 		float specLuma = dot(material.specularColor.rgb, vec3(0.2126, 0.7152, 0.0722));
 		float warmBias = clamp((material.specularColor.r - material.specularColor.b) * 1.5, 0.0, 1.0);
 		vec3 softSpec = mix(vec3(max(specLuma, 0.60)), material.specularColor.rgb, mix(0.14, 0.72, warmBias));
-		tintedMetalF0 = mix(tintedMetalF0, softSpec * 0.92, mix(0.22, 0.70, warmBias));
+		tintedMetalF0 = mix(tintedMetalF0, softSpec * 0.94, mix(0.22, 0.70, warmBias));
+		tintedMetalF0 = mix(tintedMetalF0, neutralChrome, customMetal * (1.0 - warmBias) * 0.85);
 	}
 	vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, tintedMetalF0, metParam);
 	vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
 	vec4 metallicAmount = vec4(fresnelTerm * clamp(reflectTexture.rgb * max(material.reflectAmount, metParam * 0.95), vec3(0.0), vec3(1.15)), 1.0);
 
-	// Direct lighting: desaturate cool blue light spikes and prevent flat blue flashes when tilted
+	// Direct lighting: desaturate cool blue light spikes and prevent flat blue wash over chrome
 	vec4 diffuseLight, specularLight;
 	calculate_lights(normal, eyeDirection, effectiveRough, 1.0, 1.0, totalShadow, diffuseLight, specularLight);
 	float slMax = max(specularLight.r, max(specularLight.g, specularLight.b));
 	float slMin = min(specularLight.r, min(specularLight.g, specularLight.b));
 	if (slMax - slMin > 0.06 && metParam > 0.5) {
 		float slLuma = dot(specularLight.rgb, vec3(0.2126, 0.7152, 0.0722));
-		specularLight.rgb = mix(specularLight.rgb, vec3(slLuma), 0.90);
+		specularLight.rgb = mix(specularLight.rgb, vec3(slLuma), 0.92);
 	}
 	specularLight.rgb = specularLight.rgb / (vec3(1.0) + specularLight.rgb * mix(0.45, 2.20, flatFrontMask * metParam));
-	specularLight.rgb *= mix(1.0, 0.45, metParam) * mix(1.0, 0.16, flatFrontMask * metParam);
+	specularLight.rgb *= mix(1.0, 0.45, metParam) * mix(1.0, mix(0.16, 0.06, customMetal), flatFrontMask * metParam);
 
 	// Bevel-only studio rim softbox specular (strictly zero on flat front faces)
 	float specPow = mix(140.0, 22.0, effectiveRough);
@@ -1237,7 +1248,7 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	float rimSpecA = pow(max(dot(normal, hA), 0.0), specPow) * (0.45 + 1.20 * fresnelPow);
 	float rimSpecB = pow(max(dot(normal, hB), 0.0), specPow * 0.75) * (0.35 + 0.90 * fresnelPow);
 	vec3 studioRimSpec = (vec3(1.10, 1.15, 1.25) * rimSpecA + vec3(0.65, 0.76, 1.05) * rimSpecB) * bevelMask;
-	float rimSpecScale = (uHasCustomEnv != 0) ? 0.25 : 1.0;
+	float rimSpecScale = (uHasCustomEnv != 0) ? 0.65 : 1.0;
 	specularLight.rgb += studioRimSpec * rimSpecScale * mix(0.40, 1.05, metParam) * material.specularAmount;
 
 	vec4 ambientLight = ambientLights * render.mixer.ambient * material.ambientAmount * nonMetal;
@@ -1254,7 +1265,8 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	// Indirect HDRI reflection using true view reflection + subtle studio-dome spatial curvature across front faces
 	float metallicAmountSqrt = sqrt(clamp(length(reflectTexture.xyz), 0.0, 1.0));
 	vec3 reflectDirection = normalize(reflect(-eyeDirection, normal));
-	vec3 envReflectDir = normalize(reflectDirection + vec3(base_worldPosition.x * 0.22, base_worldPosition.y * 0.28, 0.0) * (0.35 + 0.65 * flatFrontMask));
+	vec2 domeScale = (uHasCustomEnv != 0) ? vec2(1.15, 1.45) : vec2(0.22, 0.28);
+	vec3 envReflectDir = normalize(reflectDirection + vec3(base_worldPosition.x * domeScale.x, base_worldPosition.y * domeScale.y, 0.0) * (0.40 + 0.60 * flatFrontMask));
 	vec3 refractDirection = normalize(refract(-eyeDirection, normal, material.refractDistortion * metallicAmountSqrt));
 	float pbrLod = effectiveRough * 5.2;
 
@@ -1304,11 +1316,11 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	vec3 specOut = specularLight.rgb * metallicAmount.rgb;
 	vec3 combined = mix(diffuseLight.rgb * pbrCoeff.x, refractionLight.rgb * pbrCoeff.y, refractAmount.rgb) * diffWeight + specOut;
 
-	// Gentle high-end shoulder on flat front metallic faces (preserves dark-obsidian-to-silver chrome streaks)
-	vec3 flatSafe = min(combined, vec3(0.92)) + max(combined - vec3(0.92), vec3(0.0)) * 0.22;
+	// Gentle high-end shoulder on flat front metallic faces (preserves crisp gleaming silver streaks)
+	vec3 flatSafe = min(combined, vec3(1.95)) + max(combined - vec3(1.95), vec3(0.0)) * 0.25;
 	combined = mix(combined, flatSafe, flatFrontMask * metParam);
 
-	// Silky continuous silver-white bevel rim ribbon around every letter at all angles
+	// Razor-sharp silver-white bevel rim ribbon around every letter at all angles
 	float rimFresnel = pow(max(1.0 - ndv, 1e-4), 1.8);
 	float nxyLen = length(normal.xy);
 	vec2 bDir = nxyLen > 1e-4 ? (normal.xy / nxyLen) : vec2(0.0, 1.0);
@@ -1316,12 +1328,13 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	                       + 0.16 * max(dot(bDir, normalize(vec2(0.72, -0.52))), 0.0);
 	float specLumaBevel = dot(material.specularColor.rgb, vec3(0.2126, 0.7152, 0.0722));
 	float warmBevel = clamp((material.specularColor.r - material.specularColor.b) * 1.5, 0.0, 1.0);
-	vec3 baseSilver = mix(vec3(0.90, 0.94, 1.0), vec3(0.48, 0.64, 1.0), 0.10);
+	vec3 baseSilver = vec3(0.95, 0.97, 1.00);
 	vec3 bevelTint = mix(baseSilver, material.specularColor.rgb / max(specLumaBevel, 0.25), warmBevel * 0.65);
 	if (uHasCustomEnv != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
 		vec3 rotR = envReflectDir * environmentMatrix;
-		vec3 envRim = sample_custom_env(rotR, effectiveRough * 0.45) * material.environmentMultiplier;
-		combined += envRim * bevelMask * (0.65 + 1.35 * rimFresnel) * rimDirMod * mix(0.45, 1.0, metParam);
+		vec3 envRim = sample_custom_env(rotR, effectiveRough * 0.35) * material.environmentMultiplier;
+		vec3 customRim = mix(bevelTint * (1.85 + 2.15 * rimFresnel), max(envRim, bevelTint * 1.55) * (1.35 + 1.65 * rimFresnel), 0.30);
+		combined += customRim * bevelMask * rimDirMod * mix(0.45, 1.0, metParam);
 	} else {
 		combined += bevelTint * bevelMask * (1.95 + 2.25 * rimFresnel) * rimDirMod * mix(0.45, 1.0, metParam);
 	}

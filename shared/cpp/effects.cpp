@@ -2822,6 +2822,11 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                e.id == "nova.effect.sinvert" ||
                                e.id == "nova.effect.sshowbadcolors" ||
                                e.id == "nova.effect.stint" ||
+                               e.id == "nova.effect.stextureloops" ||
+                               e.id == "nova.effect.stextureplasma" ||
+                               e.id == "nova.effect.stextureflux" ||
+                               e.id == "nova.effect.stexturemoire" ||
+                               e.id == "nova.effect.stexturecells" ||
                                e.id == "nova.effect.vignette" ||
                                e.id == "nova.effect.node-color-grading" ||
                                e.id == "nv.effect.nodevideo-effect-basic-color-correction" ||
