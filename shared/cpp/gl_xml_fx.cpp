@@ -682,6 +682,7 @@ struct NovaFxState {
         GLuint pBloomExtract = 0;
         GLuint pBloomBlur = 0;
         GLuint pBloomComp = 0;
+        GLuint pDownsample = 0;
         bool deformOk = false;
         bool sombraOk = false;
         bool ssaoOk = false;
@@ -1495,6 +1496,7 @@ void DestroyElement3dState(NovaFxState::Element3dState& e, bool purgePrograms) {
     delProg(e.pBloomExtract);
     delProg(e.pBloomBlur);
     delProg(e.pBloomComp);
+    delProg(e.pDownsample);
     e.progsAttempted = false;
     e.progsOk = false;
     e.deformOk = false;
@@ -11848,9 +11850,30 @@ void main() {
     fragColor = vec4(straightOut, outA);
 }
 )";
+    static constexpr const char* kDownsampleFrag = R"(#version 300 es
+precision highp float;
+in vec2 acScreenNorm;
+out vec4 fragColor;
+uniform sampler2D uSrc;
+uniform vec2 uTexelSize;
+void main() {
+    vec2 o1 = vec2(uTexelSize.x * 0.375, uTexelSize.y * 0.125);
+    vec2 o2 = vec2(-uTexelSize.x * 0.125, uTexelSize.y * 0.375);
+    vec4 s0 = texture(uSrc, acScreenNorm + o1);
+    vec4 s1 = texture(uSrc, acScreenNorm - o1);
+    vec4 s2 = texture(uSrc, acScreenNorm + o2);
+    vec4 s3 = texture(uSrc, acScreenNorm - o2);
+    vec3 premul = s0.rgb * s0.a + s1.rgb * s1.a + s2.rgb * s2.a + s3.rgb * s3.a;
+    float aSum = s0.a + s1.a + s2.a + s3.a;
+    float avgA = aSum * 0.25;
+    vec3 straight = (aSum > 1e-4) ? clamp(premul / aSum, 0.0, 1.0) : vec3(0.0);
+    fragColor = vec4(straight, avgA);
+}
+)";
     e.pBloomExtract = LinkProgram(kFullscreenVert, kBloomExtractFrag, "element3d/bloom_extract");
     e.pBloomBlur = LinkProgram(kFullscreenVert, kBloomBlurFrag, "element3d/bloom_blur");
     e.pBloomComp = LinkProgram(kFullscreenVert, kBloomCompFrag, "element3d/bloom_comp");
+    e.pDownsample = LinkProgram(kFullscreenVert, kDownsampleFrag, "element3d/downsample");
     e.iblOk = (e.pIblCubo != 0 && e.pIblFiltro != 0);
 
     // Static quad + UBOs + VAOs
@@ -12751,6 +12774,16 @@ TexBuffer* RunNovaElement3d(
     mo.rotZDeg = evalNow("moRotZ", 0, 0.0f);
     mo.rotOrder = static_cast<int>(std::lround(evalNow("moRotOrder", 0, 0.0f)));
     mo.rotRandomDeg = evalNow("moRotRandom", 0, 0.0f);
+    if (item.layerEffect) {
+        if (const Property* rotRandProp = item.layerEffect->prop("moRotRandom")) {
+            const auto& rKeys = rotRandProp->anim.keys;
+            if (rKeys.size() >= 2u && rotRandProp->anim.links.empty() && rotRandProp->anim.loopMode == 0 &&
+                !rKeys.front().v.empty() && !rKeys.back().v.empty()) {
+                mo.rotRandomDeg = nova_fx::element3d::ClampZeroCrossingScatter(
+                    mo.rotRandomDeg, rKeys.front().v[0], rKeys.back().v[0]);
+            }
+        }
+    }
     mo.displace = evalNow("moDisplace", 0, 0.0f);
     mo.displaceRandom = evalNow("moDisplaceRandom", 0, 0.0f);
     mo.scatter = evalNow("moScatter", 0, 0.0f);
@@ -12885,6 +12918,12 @@ TexBuffer* RunNovaElement3d(
             ul.diffuse[1] = le.g * lightBright * lightTint[1];
             ul.diffuse[2] = le.b * lightBright * lightTint[2];
             ul.diffuse[3] = 1.0f;
+            if (metallic > 0.5f && ul.diffuse[2] > ul.diffuse[0] * 1.2f) {
+                const float lum = 0.2126f * ul.diffuse[0] + 0.7152f * ul.diffuse[1] + 0.0722f * ul.diffuse[2];
+                ul.diffuse[0] = ul.diffuse[0] * 0.16f + lum * 0.84f;
+                ul.diffuse[1] = ul.diffuse[1] * 0.16f + lum * 0.84f;
+                ul.diffuse[2] = ul.diffuse[2] * 0.16f + lum * 0.84f;
+            }
             // Exact shader light type mapping: 1=directional, 2=point, 3=spot (matches luzes.bin & fisico.frag)
             ul.type = nova_fx::element3d::ClampI(le.type, 1, 3);
             ul.cosCone = std::cos(nova_fx::element3d::ClampF(le.coneAngleDeg, 5.0f, 170.0f) * 0.5f * nova_fx::element3d::kDegToRad);
@@ -12925,9 +12964,9 @@ TexBuffer* RunNovaElement3d(
             nova_fx::element3d::Mat4TransformDir(lightRot, {0.78f, -0.56f, 0.22f}), {0.78f, -0.56f, 0.22f});
         ul.position[0] = rimD.x * 42.0f; ul.position[1] = rimD.y * 42.0f; ul.position[2] = rimD.z * 42.0f; ul.position[3] = 1.0f;
         ul.direction[0] = rimD.x; ul.direction[1] = rimD.y; ul.direction[2] = rimD.z; ul.direction[3] = 0.0f;
-        ul.diffuse[0] = 0.58f * lightBright * lightTint[0];
-        ul.diffuse[1] = 0.64f * lightBright * lightTint[1];
-        ul.diffuse[2] = 0.76f * lightBright * lightTint[2];
+        ul.diffuse[0] = 0.66f * lightBright * lightTint[0];
+        ul.diffuse[1] = 0.68f * lightBright * lightTint[1];
+        ul.diffuse[2] = 0.72f * lightBright * lightTint[2];
         ul.diffuse[3] = 1.0f;
         ul.type = 1;
         ul.shadowId = -1;
@@ -12951,13 +12990,34 @@ TexBuffer* RunNovaElement3d(
     const int ssaoH = std::max(1, baseH / 2);
     const bool hasSsao = EnsureElement3dNormalAndSsaoFbos(e, ssaoW, ssaoH);
 
+    // Supersampled main FBO target (1.33x-2.0x capped at min(GL_MAX_TEXTURE_SIZE, 2560)) to kill jagged/dotted bevels
+    GLint maxTexSize = 2048;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+    const int capDim = std::max(1, std::min(static_cast<int>(maxTexSize), 2560));
+    const int maxBaseDim = std::max(baseW, baseH);
+    const float ssScale = (maxBaseDim > 0 && capDim > maxBaseDim)
+        ? std::min(2.0f, static_cast<float>(capDim) / static_cast<float>(maxBaseDim))
+        : 1.0f;
+    int renderW = baseW;
+    int renderH = baseH;
+    TexBuffer* ssBuf = nullptr;
+    if (ssScale > 1.05f && e.pDownsample != 0u) {
+        const int candW = std::clamp(static_cast<int>(std::lround(static_cast<float>(baseW) * ssScale)), baseW, capDim);
+        const int candH = std::clamp(static_cast<int>(std::lround(static_cast<float>(baseH) * ssScale)), baseH, capDim);
+        ssBuf = AcquireBuffer(st, candW, candH, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA8, false);
+        if (ssBuf) {
+            renderW = candW;
+            renderH = candH;
+        }
+    }
+
     // Upload Transform, Model, Material, Render, Lights UBOs
     nova_fx::element3d::UboTransformMatrices uXform{};
     std::memcpy(uXform.viewMatrix, viewMat.m, sizeof(viewMat.m));
     std::memcpy(uXform.projectionMatrix, projMat.m, sizeof(projMat.m));
     uXform.eyePosition[0] = eyePos.x; uXform.eyePosition[1] = eyePos.y; uXform.eyePosition[2] = eyePos.z;
-    uXform.viewportScale[0] = static_cast<float>(ssaoW) / static_cast<float>(baseW);
-    uXform.viewportScale[1] = static_cast<float>(ssaoH) / static_cast<float>(baseH);
+    uXform.viewportScale[0] = static_cast<float>(ssaoW) / static_cast<float>(renderW);
+    uXform.viewportScale[1] = static_cast<float>(ssaoH) / static_cast<float>(renderH);
     uXform.viewportOffset[0] = 0.0f; uXform.viewportOffset[1] = 0.0f;
     glBindBuffer(GL_UNIFORM_BUFFER, e.uboTransform);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uXform), &uXform);
@@ -12989,10 +13049,12 @@ TexBuffer* RunNovaElement3d(
     // Never double-square (diffCol * specCol): use non-white specCol directly; when specCol is white,
     // tint reflections by mix(1.0, diffCol, metallic) unless diffCol is pure black (chrome/silver).
     const bool specNonWhite = (std::min({specCol[0], specCol[1], specCol[2]}) < 0.98f);
+    const bool specCoolBlue = (metallic > 0.5f && specCol[2] > specCol[0] * 1.2f);
+    const float specLum = 0.2126f * specCol[0] + 0.7152f * specCol[1] + 0.0722f * specCol[2];
     const bool diffNonBlack = (std::max({diffCol[0], diffCol[1], diffCol[2]}) > 0.02f);
     for (int ci = 0; ci < 3; ++ci) {
         if (specNonWhite) {
-            uMat.reflectColor[ci] = specCol[ci];
+            uMat.reflectColor[ci] = specCoolBlue ? (specLum * 0.85f + specCol[ci] * 0.15f) : specCol[ci];
         } else if (diffNonBlack) {
             uMat.reflectColor[ci] = (1.0f - metallic) + diffCol[ci] * metallic;
         } else {
@@ -13073,8 +13135,8 @@ TexBuffer* RunNovaElement3d(
         uState.renderState.globalEnvironment = useEnv ? 1 : 0;
         uState.renderState.ambientOcclusion = useAo ? 1 : 0;
         uState.renderState.shadowMaps = useShadows ? 1 : 0;
-        uState.frameBufferSize[0] = static_cast<float>(baseW);
-        uState.frameBufferSize[1] = static_cast<float>(baseH);
+        uState.frameBufferSize[0] = static_cast<float>(renderW);
+        uState.frameBufferSize[1] = static_cast<float>(renderH);
         uState.objectId = objId;
         uState.modelColor[0] = 1.0f;
         uState.modelColor[1] = 1.0f;
@@ -13242,14 +13304,31 @@ TexBuffer* RunNovaElement3d(
     glBindBuffer(GL_UNIFORM_BUFFER, e.uboRender);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uRender), &uRender);
 
-    // 4) Main PBR (fisico) or Standard pass into rawOutBuf with GL_DEPTH_COMPONENT24 RBO
-    if (!EnsureElement3dMainFbo(e, baseW, baseH, rawOutBuf->tex)) {
-        ReleasePoolBuffer(rawOutBuf);
-        return nullptr;
+    // 4) Main PBR (fisico) or Standard pass into supersampled ssBuf (or rawOutBuf fallback) with GL_DEPTH_COMPONENT24 RBO
+    TexBuffer* mainTargetBuf = ssBuf ? ssBuf : rawOutBuf;
+    if (!EnsureElement3dMainFbo(e, renderW, renderH, mainTargetBuf->tex)) {
+        if (ssBuf) {
+            ReleasePoolBuffer(ssBuf);
+            ssBuf = nullptr;
+            renderW = baseW;
+            renderH = baseH;
+            uXform.viewportScale[0] = static_cast<float>(ssaoW) / static_cast<float>(renderW);
+            uXform.viewportScale[1] = static_cast<float>(ssaoH) / static_cast<float>(renderH);
+            glBindBuffer(GL_UNIFORM_BUFFER, e.uboTransform);
+            glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(uXform), &uXform);
+            mainTargetBuf = rawOutBuf;
+            if (!EnsureElement3dMainFbo(e, renderW, renderH, mainTargetBuf->tex)) {
+                ReleasePoolBuffer(rawOutBuf);
+                return nullptr;
+            }
+        } else {
+            ReleasePoolBuffer(rawOutBuf);
+            return nullptr;
+        }
     }
     GLuint mainProg = usePhysical ? e.pFisico : e.pStandard;
 
-    glViewport(0, 0, baseW, baseH);
+    glViewport(0, 0, renderW, renderH);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
@@ -13312,6 +13391,21 @@ TexBuffer* RunNovaElement3d(
     }
 
     UnbindTexUnits(9);
+
+    if (ssBuf) {
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask(GL_FALSE);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+        glUseProgram(e.pDownsample);
+        BindTexUnit2D(0, ssBuf->tex);
+        SetUniform1i(e.pDownsample, "uSrc", 0);
+        SetUniform2f(e.pDownsample, "uTexelSize", 1.0f / static_cast<float>(renderW), 1.0f / static_cast<float>(renderH));
+        DrawFullscreen(rawOutBuf->fbo, baseW, baseH, st.vao);
+        UnbindTexUnits(1);
+        ReleasePoolBuffer(ssBuf);
+        ssBuf = nullptr;
+    }
 
     // 5) Ultra-tight specular-only bloom (strict luma > 1.05 threshold, 0.15 knee, energy <= 0.85, zero white/blue fog)
     if (bloomAmt > 0.005f && e.pBloomExtract && e.pBloomBlur && e.pBloomComp) {

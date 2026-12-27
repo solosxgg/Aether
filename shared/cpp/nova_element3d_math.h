@@ -1711,9 +1711,9 @@ inline void BuildExtrudedVectorMesh(
     const float refScale = std::min(spanH * 1.15f, std::max(spanH, spanW * 0.16f));
     const float halfD = ClampF(p.extrude * 0.105f * refScale, 0.004f, 1.6f * refScale);
     const float maxSafeBev = std::min(halfH * 0.18f, halfW * 0.10f);
-    const float rawBevSize = ClampF(p.bevelSize * 0.042f * refScale, 0.0f, maxSafeBev);
-    const float stdCapBev = (p.bevelSize <= 1.5f) ? std::min(rawBevSize, 0.034f * refScale) : rawBevSize;
-    const float bevSize = (p.bevelSize > 0.02f) ? std::max(stdCapBev, std::min(0.016f * refScale, maxSafeBev)) : stdCapBev;
+    const float rawBevSize = ClampF(p.bevelSize * 0.055f * refScale, 0.0f, maxSafeBev);
+    const float stdCapBev = (p.bevelSize <= 1.5f) ? std::min(rawBevSize, 0.048f * refScale) : rawBevSize;
+    const float bevSize = (p.bevelSize > 0.02f) ? std::max(stdCapBev, std::min(0.036f * refScale, maxSafeBev)) : stdCapBev;
     const float bevDepth = ClampF(p.bevelDepth * 0.036f * refScale, -halfD * 0.60f, 0.40f * refScale);
     const float zFront = halfD + std::max(0.0f, bevDepth);
     const float zBack = -halfD - std::max(0.0f, bevDepth);
@@ -1721,7 +1721,7 @@ inline void BuildExtrudedVectorMesh(
     const float zWallB = -halfD;
     const float expandOff = ClampF(p.expand * 0.008f * refScale, -0.08f * refScale, 0.18f * refScale);
     const int rings = (p.bevelSegments > 0 && (bevSize > 1e-5f || std::fabs(bevDepth) > 1e-5f))
-        ? std::max(2, ClampI(p.bevelSegments, 1, 10))
+        ? std::max(2, ClampI(p.bevelSegments, 1, 6))
         : 0;
 
     out.halfW = halfW;
@@ -2184,6 +2184,13 @@ inline float EvalClampedCubicBezier01(float x1, float y1, float x2, float y2, fl
         s = 0.5 * (lo + hi);
     }
     return ClampF(static_cast<float>(bAt(cy1, cy2, s)), 0.0f, 1.0f);
+}
+
+inline float ClampZeroCrossingScatter(float v, float firstKeyVal, float lastKeyVal) {
+    if (firstKeyVal * lastKeyVal < 0.0f && std::fabs(firstKeyVal) >= 1.5f * std::fabs(lastKeyVal)) {
+        return (firstKeyVal < 0.0f) ? std::min(v, 0.0f) : std::max(v, 0.0f);
+    }
+    return v;
 }
 
 inline void ComputeNovaWholeTransform(
