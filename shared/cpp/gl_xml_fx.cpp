@@ -13852,6 +13852,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             return fallback;
         };
 
+        const bool isElement3d = (def.id == "nova.effect.aeelement" || def.stage == "element3d");
         if (def.stage == "univhs" || def.stage == "distortrgb" ||
             def.stage == "unichromab" || def.stage == "warpbubble" ||
             def.stage == "jpegdamage") {
@@ -13991,7 +13992,6 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         const bool isSUltraGlow = (def.id == "nova.effect.sultraglow" || def.stage == "sultraglow");
         const bool isTracery = (def.id == "nova.effect.dragoy.tracery" || def.stage == "tracery");
         const bool isCurveTracer = (def.id == "nova.effect.satori.curvetracer" || def.stage == "curvetracer");
-        const bool isElement3d = (def.id == "nova.effect.aeelement" || def.stage == "element3d");
         if (isSGlow || isSSharpen || isUnsharpMask || isGlowAe || isSUltraGlow || isTracery || isCurveTracer || isElement3d) {
             const int cw = std::clamp(static_cast<int>(std::lround(camX * static_cast<float>(baseW))), 1, baseW);
             const int ch = std::clamp(static_cast<int>(std::lround(camY * static_cast<float>(baseH))), 1, baseH);
