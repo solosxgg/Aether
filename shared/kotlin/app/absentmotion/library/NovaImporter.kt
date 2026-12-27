@@ -1283,7 +1283,7 @@ internal object NovaImporter {
                     }
                     val defParam = def?.params?.firstOrNull { it.id == key }
                     if (def != null && defParam == null && (key in setOf("fxBlendMode", "fxMix") || rawId != mappedId)) continue
-                    props += convertEffectParam(key, paramObj, defParam, durUs)
+                    props += convertEffectParam(key, paramObj, defParam, durUs, clampOvershoot = (mappedId == "nova.effect.aeelement"))
                 }
             }
 
@@ -1314,6 +1314,7 @@ internal object NovaImporter {
         var stdDiffuseHex: String? = null,
         var stdSpecular: Float? = null,
         var stdShininess: Float? = null,
+        var stdReflectivity: Float? = null,
         var illumination: Float? = null,
         var physActive: Boolean = false,
         var physDiffuseHex: String? = null,
@@ -1349,7 +1350,7 @@ internal object NovaImporter {
             dstNames.forEachIndexed { idx, dstName ->
                 if (props.any { it["name"] == dstName }) return@forEachIndexed
                 if (keysArr != null && keysArr.length() > 0) {
-                    val nk = parseKeys(paramObj, durUs, 1) { arr ->
+                    val nk = parseKeys(paramObj, durUs, 1, clampOvershoot = true) { arr ->
                         floatArrayOf(arr.optDouble(idx, 0.0).toFloat())
                     }
                     val st = floatArrayOf(staticArr?.optDouble(idx, 0.0)?.toFloat() ?: 0f)
@@ -1372,6 +1373,7 @@ internal object NovaImporter {
         addSplitVecProps("worldRot", listOf("worldRotX", "worldRotY", "worldRotZ"))
         addSplitVecProps("particlePos", listOf("particlePosX", "particlePosY", "particlePosZ"))
         addSplitVecProps("particleRot", listOf("particleRotX", "particleRotY", "particleRotZ"))
+        addSplitVecProps("moRot", listOf("moRotX", "moRotY", "moRotZ"))
 
         fun floatVal(name: String): Float? =
             props.firstOrNull { it["name"] == name }?.get("value")?.toFloatOrNull()
@@ -1387,6 +1389,7 @@ internal object NovaImporter {
 
         var headerEnvExposure: Float? = null
         var headerEnvTintHex: String? = null
+        var resolvedEmsMat: EmsMaterial? = null
 
         val cenas = ef.optJSONObject("cenas")
         if (cenas != null) {
@@ -1445,8 +1448,9 @@ internal object NovaImporter {
                                     510 -> if (len == 4) curMat.stdDiffuseHex = rgbaBytesToHex(raw, pos)
                                     513 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdSpecular = it }
                                     514 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdShininess = it }
+                                    515 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdReflectivity = it }
                                     516 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.illumination = it }
-                                    650 -> if (len == 4) curMat.physActive = bb.getFloat(pos) > 0.5f
+                                    650 -> if (len == 4) curMat.physActive = bb.getFloat(pos) > 0.5f else if (len == 1) curMat.physActive = (raw[pos].toInt() and 0xFF) != 0
                                     652 -> if (len == 4) curMat.physDiffuseHex = rgbaBytesToHex(raw, pos)
                                     653 -> if (len == 4) curMat.physSpecHex = rgbaBytesToHex(raw, pos)
                                     654 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.physRoughness = it }
@@ -1481,6 +1485,7 @@ internal object NovaImporter {
                     }
 
                     slot0MatIdx?.let { materials.getOrNull(it) }?.let { m ->
+                        resolvedEmsMat = m
                         val resolvedDiffuse = if (m.physActive) {
                             when {
                                 m.physTintHex != null && m.physTintHex != "#ffffffff" -> m.physTintHex
@@ -1569,13 +1574,34 @@ internal object NovaImporter {
             novaColorHex(c.optJSONObject("color")?.optJSONArray("staticValue") ?: c.optJSONArray("color"))
                 ?: novaColorHex(c.optJSONObject("fill")?.optJSONArray("staticValue") ?: c.optJSONArray("fill"))
         }
-        // Attached `ambiente` layer texture already carries its own color/gradients; only apply
-        // EMS tag 63 tint on top (defaulting to white) so silver/white highlights are preserved.
         val resolvedEnvTint = when {
             ambLayerId != null -> headerEnvTintHex ?: "#ffffffff"
             else -> headerEnvTintHex ?: ambColorHex
         }
         resolvedEnvTint?.let { setProp("envTint", "color", it, overrideExisting = true) }
+
+        if (!hasValKeys("metallic")) {
+            val curMetallic = floatVal("metallic")
+            if (curMetallic == null || curMetallic <= 0.05f) {
+                val curRefl = floatVal("reflectivity") ?: resolvedEmsMat?.physReflectivity ?: resolvedEmsMat?.stdReflectivity ?: 0f
+                val curSpec = floatVal("specular") ?: resolvedEmsMat?.stdSpecular ?: 0f
+                val isReflectiveChrome = curRefl > 0.15f || curSpec > 0.25f || ambLayerId != null || resolvedEmsMat?.physActive == true
+                if (isReflectiveChrome) {
+                    setProp("metallic", "float", formatFloats(floatArrayOf(0.94f)), overrideExisting = true)
+                    if (!hasValKeys("roughness")) {
+                        val curRough = floatVal("roughness")
+                        if (curRough == null || curRough > 0.35f) {
+                            setProp("roughness", "float", formatFloats(floatArrayOf(0.14f)), overrideExisting = true)
+                        }
+                    }
+                }
+            }
+        }
+        if (!hasValKeys("bloom")) {
+            val curBloom = floatVal("bloom")
+            val dampedBloom = if (curBloom != null) (curBloom * 0.42f).coerceIn(0f, 0.20f) else 0.16f
+            setProp("bloom", "float", formatFloats(floatArrayOf(dampedBloom)), overrideExisting = true)
+        }
         setProp("motionPreset", "float", "0", overrideExisting = false)
     }
 
@@ -1656,6 +1682,7 @@ internal object NovaImporter {
         paramObj: JSONObject,
         defParam: EffectParam?,
         durUs: Long,
+        clampOvershoot: Boolean = false,
     ): XmlNode {
         val novaKind = paramObj.optStr("kind").uppercase(Locale.ROOT)
         val type = defParam?.type ?: when (novaKind) {
@@ -1703,7 +1730,7 @@ internal object NovaImporter {
             val t = (k.optLong("timeUs", 0L).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
             val v = formatValue(k.optJSONArray("value"))
             converted += Keyframe(t, v, prevEase)
-            prevEase = easingString(k.optJSONObject("easing"))
+            prevEase = easingString(k.optJSONObject("easing"), clampOvershoot)
         }
         return XmlNode("property", attrs).withKeyframes(converted)
     }
@@ -1778,6 +1805,7 @@ internal object NovaImporter {
         paramObj: JSONObject?,
         durUs: Long,
         dim: Int,
+        clampOvershoot: Boolean = false,
         map: (JSONArray) -> FloatArray,
     ): List<NovaKey> {
         val arr = paramObj?.optJSONArray("keys") ?: return emptyList()
@@ -1789,7 +1817,7 @@ internal object NovaImporter {
             val valArr = k.optJSONArray("value") ?: JSONArray()
             val mapped = map(valArr)
             val sized = if (mapped.size >= dim) mapped else FloatArray(dim) { mapped.getOrElse(it) { 0f } }
-            out += NovaKey(t, sized, easingString(k.optJSONObject("easing")))
+            out += NovaKey(t, sized, easingString(k.optJSONObject("easing"), clampOvershoot))
         }
         return out.sortedBy { it.t }
     }
@@ -1818,13 +1846,19 @@ internal object NovaImporter {
         return FloatArray(min(a.v.size, b.v.size)) { i -> a.v[i] + (b.v[i] - a.v[i]) * factor }
     }
 
-    private fun easingString(easing: JSONObject?): String? {
+    private fun easingString(easing: JSONObject?, clampOvershoot: Boolean = false): String? {
         if (easing == null) return null
-        if (!easing.optStr("kind").equals("bezier", ignoreCase = true)) return null
-        val x1 = easing.optDouble("x1", 0.0).toFloat()
-        val y1 = easing.optDouble("y1", 0.0).toFloat()
-        val x2 = easing.optDouble("x2", 1.0).toFloat()
-        val y2 = easing.optDouble("y2", 1.0).toFloat()
+        val kind = easing.optStr("kind")
+        if (!kind.equals("bezier", ignoreCase = true) &&
+            !kind.equals("cubicBezier", ignoreCase = true) &&
+            !kind.equals("cubic_bezier", ignoreCase = true)
+        ) return null
+        val x1 = easing.optDouble("x1", 0.0).toFloat().coerceIn(0f, 1f)
+        val rawY1 = easing.optDouble("y1", 0.0).toFloat()
+        val x2 = easing.optDouble("x2", 1.0).toFloat().coerceIn(0f, 1f)
+        val rawY2 = easing.optDouble("y2", 1.0).toFloat()
+        val y1 = if (clampOvershoot) rawY1.coerceIn(0f, 1f) else rawY1
+        val y2 = if (clampOvershoot) rawY2.coerceIn(0f, 1f) else rawY2
         if (abs(x1) < 1e-4f && abs(y1) < 1e-4f && abs(x2 - 1f) < 1e-4f && abs(y2 - 1f) < 1e-4f) return null
         return String.format(Locale.US, "cubicBezier %.6f %.6f %.6f %.6f", x1, y1, x2, y2)
     }

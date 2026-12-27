@@ -900,71 +900,68 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
             const float dirX = cosLat * std::sin(lon);
             const float dirZ = cosLat * std::cos(lon);
 
-            // Preset 0: Studio Softbox (deep obsidian + crisp silver-white strips + subtle cool sapphire edge fill)
-            float skyTop[3]{0.02f, 0.03f, 0.06f};
-            float skyHor[3]{0.22f, 0.28f, 0.42f};
-            float gndHor[3]{0.02f, 0.025f, 0.045f};
-            float gndBot[3]{0.01f, 0.012f, 0.022f};
+            // Preset 0: Studio Softbox (deep obsidian studio + crisp silver-white strips + subtle sapphire edge fill)
+            float skyTop[3]{0.010f, 0.013f, 0.025f};
+            float skyHor[3]{0.045f, 0.062f, 0.115f};
+            float gndHor[3]{0.010f, 0.013f, 0.024f};
+            float gndBot[3]{0.006f, 0.008f, 0.015f};
             float boxA[3]{1.00f, 1.00f, 1.00f};
-            float boxB[3]{0.42f, 0.62f, 1.00f};
-            float rim[3]{0.82f, 0.90f, 1.00f};
-            float horizGlow = 0.28f;
+            float boxB[3]{0.32f, 0.52f, 1.00f};
+            float rim[3]{0.88f, 0.94f, 1.00f};
+            float horizGlow = 0.10f;
 
-            if (p == 1) { // Chrome Horizon (obsidian studio + razor-sharp neutral silver horizon band)
-                skyTop[0] = 0.015f; skyTop[1] = 0.018f; skyTop[2] = 0.028f;
-                skyHor[0] = 0.84f; skyHor[1] = 0.88f; skyHor[2] = 0.95f;
-                gndHor[0] = 0.015f; gndHor[1] = 0.018f; gndHor[2] = 0.025f;
-                gndBot[0] = 0.04f; gndBot[1] = 0.045f; gndBot[2] = 0.06f;
-                horizGlow = 0.55f;
+            if (p == 1) { // Chrome Horizon (obsidian studio + sharp neutral silver horizon band)
+                skyTop[0] = 0.008f; skyTop[1] = 0.010f; skyTop[2] = 0.018f;
+                skyHor[0] = 0.22f; skyHor[1] = 0.24f; skyHor[2] = 0.28f;
+                gndHor[0] = 0.008f; gndHor[1] = 0.010f; gndHor[2] = 0.016f;
+                gndBot[0] = 0.02f; gndBot[1] = 0.024f; gndBot[2] = 0.032f;
+                horizGlow = 0.24f;
             } else if (p == 2) { // Cyber Neon
-                skyTop[0] = 0.03f; skyTop[1] = 0.04f; skyTop[2] = 0.12f;
-                skyHor[0] = 0.14f; skyHor[1] = 0.45f; skyHor[2] = 0.68f;
-                gndHor[0] = 0.10f; gndHor[1] = 0.03f; gndHor[2] = 0.09f;
-                gndBot[0] = 0.02f; gndBot[1] = 0.01f; gndBot[2] = 0.04f;
+                skyTop[0] = 0.02f; skyTop[1] = 0.025f; skyTop[2] = 0.08f;
+                skyHor[0] = 0.08f; skyHor[1] = 0.26f; skyHor[2] = 0.48f;
+                gndHor[0] = 0.06f; gndHor[1] = 0.02f; gndHor[2] = 0.06f;
+                gndBot[0] = 0.01f; gndBot[1] = 0.008f; gndBot[2] = 0.025f;
                 boxA[0] = 0.25f; boxA[1] = 0.92f; boxA[2] = 1.00f;
                 boxB[0] = 1.00f; boxB[1] = 0.22f; boxB[2] = 0.72f;
                 rim[0] = 0.65f; rim[1] = 0.35f; rim[2] = 1.00f;
             } else if (p == 3) { // Warm Sunset
-                skyTop[0] = 0.07f; skyTop[1] = 0.09f; skyTop[2] = 0.20f;
-                skyHor[0] = 0.72f; skyHor[1] = 0.36f; skyHor[2] = 0.15f;
-                gndHor[0] = 0.09f; gndHor[1] = 0.05f; gndHor[2] = 0.03f;
-                gndBot[0] = 0.03f; gndBot[1] = 0.02f; gndBot[2] = 0.02f;
+                skyTop[0] = 0.04f; skyTop[1] = 0.05f; skyTop[2] = 0.12f;
+                skyHor[0] = 0.48f; skyHor[1] = 0.22f; skyHor[2] = 0.10f;
+                gndHor[0] = 0.05f; gndHor[1] = 0.03f; gndHor[2] = 0.02f;
+                gndBot[0] = 0.02f; gndBot[1] = 0.012f; gndBot[2] = 0.012f;
                 boxA[0] = 1.00f; boxA[1] = 0.74f; boxA[2] = 0.40f;
                 boxB[0] = 0.55f; boxB[1] = 0.68f; boxB[2] = 0.92f;
                 rim[0] = 1.00f; rim[1] = 0.60f; rim[2] = 0.32f;
             } else if (p == 4) { // Clean Blue
-                skyTop[0] = 0.02f; skyTop[1] = 0.06f; skyTop[2] = 0.18f;
-                skyHor[0] = 0.24f; skyHor[1] = 0.48f; skyHor[2] = 0.88f;
-                gndHor[0] = 0.02f; gndHor[1] = 0.04f; gndHor[2] = 0.10f;
-                gndBot[0] = 0.01f; gndBot[1] = 0.02f; gndBot[2] = 0.05f;
+                skyTop[0] = 0.012f; skyTop[1] = 0.035f; skyTop[2] = 0.11f;
+                skyHor[0] = 0.14f; skyHor[1] = 0.30f; skyHor[2] = 0.62f;
+                gndHor[0] = 0.012f; gndHor[1] = 0.024f; gndHor[2] = 0.06f;
+                gndBot[0] = 0.008f; gndBot[1] = 0.014f; gndBot[2] = 0.032f;
                 boxA[0] = 0.84f; boxA[1] = 0.94f; boxA[2] = 1.00f;
                 boxB[0] = 0.36f; boxB[1] = 0.64f; boxB[2] = 1.00f;
             }
 
             const float upMask = SmoothStepF(-0.03f, 0.03f, dirY);
-            const float skyT = std::pow(ClampF(dirY, 0.0f, 1.0f), 0.55f);
-            const float gndT = std::pow(ClampF(-dirY, 0.0f, 1.0f), 0.60f);
+            const float skyT = std::pow(ClampF(dirY, 0.0f, 1.0f), 0.75f);
+            const float gndT = std::pow(ClampF(-dirY, 0.0f, 1.0f), 0.70f);
 
             const float skyline = 0.50f + 0.50f * std::sin(lon * 3.0f + 0.4f) * std::cos(lon * 5.0f - 0.7f);
-            const float horizBand = std::exp(-std::fabs(dirY) * 14.0f);
-            const float skyMod = 1.0f + ((0.45f + 0.80f * skyline) - 1.0f) * horizBand * 0.80f;
+            const float horizBand = std::exp(-std::fabs(dirY) * 20.0f);
+            const float skyMod = 1.0f + ((0.45f + 0.75f * skyline) - 1.0f) * horizBand * 0.70f;
 
-            const float topBox = SmoothStepF(0.56f, 0.76f, dirY) * SmoothStepF(0.55f, 0.12f, std::fabs(std::sin(lon * 0.5f)));
-            const float frontUpperBox = SmoothStepF(0.42f, 0.80f, dirZ) *
-                                        SmoothStepF(-0.08f, 0.14f, dirY) * SmoothStepF(0.68f, 0.42f, dirY) *
-                                        SmoothStepF(0.72f, 0.24f, std::fabs(dirX - 0.05f));
-            const float sideA = SmoothStepF(0.58f, 0.88f, std::cos(lon - 1.05f)) *
-                                SmoothStepF(-0.18f, 0.06f, dirY) * SmoothStepF(0.70f, 0.28f, dirY);
-            const float sideB = SmoothStepF(0.58f, 0.88f, std::cos(lon + 2.05f)) *
-                                SmoothStepF(-0.16f, 0.10f, dirY) * SmoothStepF(0.74f, 0.30f, dirY);
-            const float backRim = SmoothStepF(0.66f, 0.90f, std::cos(lon - 3.0f)) *
+            const float topBox = SmoothStepF(0.64f, 0.82f, dirY) * SmoothStepF(0.55f, 0.12f, std::fabs(std::sin(lon * 0.5f)));
+            const float upperDiagonalStrip = SmoothStepF(0.36f, 0.48f, dirY * 0.82f + dirX * 0.45f - dirZ * 0.22f) *
+                                             SmoothStepF(0.68f, 0.54f, dirY * 0.82f + dirX * 0.45f - dirZ * 0.22f);
+            const float sideA = SmoothStepF(0.68f, 0.92f, std::cos(lon - 1.15f)) *
+                                SmoothStepF(-0.14f, 0.12f, dirY) * SmoothStepF(0.68f, 0.28f, dirY);
+            const float sideB = SmoothStepF(0.68f, 0.92f, std::cos(lon + 2.05f)) *
+                                SmoothStepF(-0.16f, 0.12f, dirY) * SmoothStepF(0.70f, 0.30f, dirY);
+            const float backRim = SmoothStepF(0.70f, 0.92f, std::cos(lon - 3.0f)) *
                                   SmoothStepF(-0.08f, 0.26f, dirY) * SmoothStepF(0.68f, 0.35f, dirY);
-            const float keySpot = std::exp(-((dirX - 0.18f) * (dirX - 0.18f) + (dirY - 0.22f) * (dirY - 0.22f) + (dirZ - 0.92f) * (dirZ - 0.92f)) * 9.0f);
-            const float fillSpot = std::exp(-((dirX + 0.46f) * (dirX + 0.46f) + (dirY - 0.14f) * (dirY - 0.14f) + (dirZ - 0.78f) * (dirZ - 0.78f)) * 11.0f);
 
-            const float wA = ClampF(topBox * 0.90f + frontUpperBox * 0.82f + sideA * 0.95f + keySpot * 0.95f, 0.0f, 1.0f);
-            const float wB = ClampF(sideB * 0.88f + fillSpot * 0.78f, 0.0f, 1.0f);
-            const float wR = ClampF(backRim * 0.82f, 0.0f, 1.0f);
+            const float wA = ClampF(topBox * 0.92f + upperDiagonalStrip * 0.88f + sideA * 0.95f, 0.0f, 1.0f);
+            const float wB = ClampF(sideB * 0.86f, 0.0f, 1.0f);
+            const float wR = ClampF(backRim * 0.84f, 0.0f, 1.0f);
 
             float rgb[3]{};
             for (int c = 0; c < 3; ++c) {
@@ -1156,7 +1153,7 @@ inline void BuildExtrudedSlabObject(
             hw = dz / len;
             vw = dr / len;
         }
-        const float minTilt = (0.78f + 0.62f * t) * (kPi * 0.25f);
+        const float minTilt = (0.89f + 0.62f * t) * (kPi * 0.25f);
         const float targetMinHw = std::sin(minTilt);
         if (hw >= 0.0f && hw < targetMinHw) {
             hw = targetMinHw;
@@ -1710,7 +1707,8 @@ inline void BuildExtrudedVectorMesh(
     const float refScale = std::min(spanH * 1.15f, std::max(spanH, spanW * 0.16f));
     const float halfD = ClampF(p.extrude * 0.105f * refScale, 0.004f, 1.6f * refScale);
     const float maxSafeBev = std::min(halfH * 0.18f, halfW * 0.10f);
-    const float bevSize = ClampF(p.bevelSize * 0.052f * refScale, 0.0f, maxSafeBev);
+    const float rawBevSize = ClampF(p.bevelSize * 0.052f * refScale, 0.0f, maxSafeBev);
+    const float bevSize = (p.bevelSize > 0.02f) ? std::max(rawBevSize, std::min(0.014f * refScale, maxSafeBev)) : rawBevSize;
     const float bevDepth = ClampF(p.bevelDepth * 0.036f * refScale, -halfD * 0.60f, 0.40f * refScale);
     const float zFront = halfD + std::max(0.0f, bevDepth);
     const float zBack = -halfD - std::max(0.0f, bevDepth);
@@ -1963,9 +1961,9 @@ inline void BuildExtrudedVectorMesh(
                     hw = dz / len;
                     vw = dr / len;
                 }
-                // Guarantee bevel ring vertices have genuinely slanted ~36-76 deg outward-tilted 3D normals
+                // Guarantee bevel ring vertices have genuinely slanted ~40-68 deg outward-tilted 3D normals
                 // (never flat (0,0,1) front normals) so Fresnel + studio rim lights catch bevel edges head-on.
-                const float minTilt = (0.78f + 0.62f * t) * (kPi * 0.25f);
+                const float minTilt = (0.89f + 0.62f * t) * (kPi * 0.25f);
                 const float targetMinHw = std::sin(minTilt);
                 if (hw >= 0.0f && hw < targetMinHw) {
                     hw = targetMinHw;
@@ -2149,21 +2147,17 @@ inline void ComputeNovaWholeTransform(
     const float tNorm = ClampF((motion.elapsedSec * spd) / dur, 0.0f, 1.0f);
     const float pushEase = SmoothStepF(0.0f, 1.0f, ClampF(motion.elapsedSec / dur, 0.0f, 1.0f));
 
-    // Whole-title slow continuous 3D camera push-in + ultra-gentle monotonic 3D drift + HDRI sweep
+    // Whole-title smooth continuous zoom-in + subtle HDRI reflection glide, rock-solid level baseline
     const float wholeScale = (motion.preset == 2)
-        ? (0.90f + 0.22f * pushEase)
-        : (0.95f + 0.14f * pushEase);
-    const float driftYDeg = (-4.8f + 9.2f * pushEase) * (motion.preset == 2 ? 0.75f : 1.0f);
-    const float driftXDeg = (2.8f - 4.8f * pushEase) * (motion.preset == 2 ? 0.75f : 1.0f);
+        ? (0.90f + 0.20f * pushEase)
+        : (0.94f + 0.14f * pushEase);
     outEnvSweepDeg = motion.elapsedSec * (14.0f + 6.0f * spd);
 
-    const float introWholeEase = 1.0f - std::pow(1.0f - ClampF(tNorm * 2.2f, 0.0f, 1.0f), 4.0f);
+    const float introWholeEase = 1.0f - std::pow(1.0f - ClampF(tNorm * 2.5f, 0.0f, 1.0f), 4.0f);
     const float introPopScale = (motion.preset == 2) ? 1.0f : (0.92f + 0.08f * introWholeEase);
     const float finalScale = wholeScale * introPopScale;
 
-    outMat = Mat4Mul(
-        Mat4Euler(driftXDeg * kDegToRad, -driftYDeg * kDegToRad, 0.0f, 0),
-        Mat4Scale(finalScale, finalScale, finalScale));
+    outMat = Mat4Scale(finalScale, finalScale, finalScale);
 }
 
 inline float EvalAeEase(float t, int ease) {
@@ -2309,38 +2303,38 @@ inline Mat4 ComputeSubObjectTransform(
     // Nova compact-cluster exponential settle: strictly locks per-letter offsets & rotations to 0 once rawP >= 1.0
     if (motionPerLetter) {
         const float spd = ClampF(motion.speed, 0.1f, 4.0f);
-        const float introDur = ClampF(0.80f / spd, 0.22f, std::max(0.25f, motion.durationSec * 0.45f));
-        const float staggerSpan = ClampF(motion.stagger * 0.48f, 0.0f, 0.48f);
+        const float introDur = ClampF(0.58f / spd, 0.20f, std::min(0.62f, std::max(0.24f, motion.durationSec * 0.40f)));
+        const float staggerSpan = ClampF(motion.stagger * 0.42f, 0.0f, 0.42f);
         const float delay = (totalObjects > 1) ? (normIdx * staggerSpan * introDur) : 0.0f;
         const float letterDur = std::max(0.08f, introDur * (1.0f - staggerSpan));
         const float rawP = ClampF((motion.elapsedSec - delay) / letterDur, 0.0f, 1.0f);
         if (rawP < 1.0f) {
             const float settle = 1.0f - std::pow(1.0f - rawP, 4.0f);
             const float rem = 1.0f - settle;
-            const float sIntro = 0.48f + 0.52f * settle;
+            const float sIntro = 0.52f + 0.48f * settle;
             sx *= sIntro;
             sy *= sIntro;
             sz *= sIntro;
-            outAlphaScale *= ClampF(rawP * 5.0f, 0.0f, 1.0f);
+            outAlphaScale *= ClampF(rawP * 6.0f, 0.0f, 1.0f);
 
             const float dx = obj.center.x - groupCenter.x;
             const float dy = obj.center.y - groupCenter.y;
-            tx += -dx * 0.42f * rem;
-            ty += -dy * 0.24f * rem;
-            tz += (-0.18f + (HashObj(i, 31) * 2.0f - 1.0f) * 0.12f) * rem;
+            tx += -dx * 0.40f * rem;
+            ty += -dy * 0.22f * rem;
+            tz += (-0.16f + (HashObj(i, 31) * 2.0f - 1.0f) * 0.10f) * rem;
 
             if (motion.preset == 1) {
                 const float sgnX = (HashObj(i, 13) >= 0.5f) ? 1.0f : -1.0f;
                 const float sgnY = (HashObj(i, 19) >= 0.5f) ? 1.0f : -1.0f;
                 const float sgnZ = (HashObj(i, 29) >= 0.5f) ? 1.0f : -1.0f;
-                rx += sgnX * (18.0f + 14.0f * HashObj(i, 17)) * rem * kDegToRad;
-                ry += -sgnY * (22.0f + 16.0f * HashObj(i, 23)) * rem * kDegToRad;
-                rz += -sgnZ * (12.0f + 10.0f * HashObj(i, 37)) * rem * kDegToRad;
+                rx += sgnX * (12.0f + 10.0f * HashObj(i, 17)) * rem * kDegToRad;
+                ry += -sgnY * (16.0f + 12.0f * HashObj(i, 23)) * rem * kDegToRad;
+                rz += -sgnZ * (8.0f + 6.0f * HashObj(i, 37)) * rem * kDegToRad;
             } else {
                 const float sgnY = (i % 2 == 0) ? 1.0f : -1.0f;
-                rx += 34.0f * rem * kDegToRad;
-                ry += -sgnY * 38.0f * rem * kDegToRad;
-                rz += -(HashObj(i, 41) * 2.0f - 1.0f) * 16.0f * rem * kDegToRad;
+                rx += 24.0f * rem * kDegToRad;
+                ry += -sgnY * 28.0f * rem * kDegToRad;
+                rz += -(HashObj(i, 41) * 2.0f - 1.0f) * 12.0f * rem * kDegToRad;
             }
         }
     }
