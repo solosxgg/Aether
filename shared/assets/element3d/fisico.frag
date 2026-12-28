@@ -987,7 +987,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	ivec2 envSz = textureSize(environmentSampler, 0);
 	float maxDim = float(max(envSz.x, envSz.y));
 	float maxLod = max(0.0, log2(max(maxDim, 1.0)) - 1.0);
-	float lod = clamp(clamp(rough, 0.0, 1.0) * 5.0, 0.0, min(maxLod, 5.0));
+	float lod = clamp(clamp(rough, 0.0, 1.0) * 5.0 + 0.35, 0.0, min(maxLod, 5.0));
 
 	vec3 rawCol = clamp(textureLod(environmentSampler, envUv, lod).rgb, vec3(0.0), vec3(4.0));
 	rawCol = mix(rawCol, max(vec3(0.0), vec3(1.0) - rawCol), render.environmentChannel.invert);
@@ -1003,10 +1003,10 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	// Monochrome uEnvMap (e.g. S_TextureLoops ON): blend dark studio dome ambient with live spherical reflections
 	float envLuma = clamp(dot(rawCol, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
 	float domeGrad = clamp(0.5 + 0.5 * (dir.y * 0.75 - dir.x * 0.35), 0.0, 1.0);
-	vec3 studioDome = mix(vec3(0.058, 0.070, 0.100), vec3(0.115, 0.140, 0.192), domeGrad);
-	vec3 monoEnv = studioDome * (1.0 - 0.65 * clamp(envLuma, 0.0, 1.0)) + rawCol * 0.92;
+	vec3 studioDome = mix(vec3(0.036, 0.044, 0.066), vec3(0.072, 0.088, 0.126), domeGrad);
+	vec3 monoEnv = studioDome * (1.0 - 0.65 * clamp(envLuma, 0.0, 1.0)) + rawCol * 0.48;
 
-	// Apply envTint subtly (~15-30% on mid-reflections & grazing angles) while keeping bright peaks neutral silver-white
+	// Apply envTint subtly (~32-38% on mid-reflections & grazing angles) while keeping bright peaks neutral silver-white
 	float tintMax = max(render.environmentTint.r, max(render.environmentTint.g, render.environmentTint.b));
 	float tintMin = min(render.environmentTint.r, min(render.environmentTint.g, render.environmentTint.b));
 	float tintSat = tintMax - tintMin;
@@ -1014,7 +1014,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	float grazing = pow(clamp(1.0 - ndv, 0.0, 1.0), 1.6);
 	float midBand = smoothstep(0.04, 0.30, envLuma) * (1.0 - smoothstep(0.55, 0.92, envLuma));
 	float peakKeep = 1.0 - smoothstep(0.55, 0.92, envLuma);
-	float tintAmt = clamp(0.14 + 0.16 * max(grazing, midBand), 0.0, 0.30) * peakKeep * step(0.04, tintSat);
+	float tintAmt = clamp(0.18 + 0.20 * max(grazing, midBand), 0.0, 0.38) * peakKeep * step(0.04, tintSat);
 	vec3 monoTinted = monoEnv * mix(vec3(1.0), tintHue, tintAmt);
 
 	vec3 result = mix(coloredEnv, monoTinted, monoMask);
@@ -1202,7 +1202,7 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 
 	// True 3D spherical reflection with gentle perspective view-ray variation
 	float metallicAmountSqrt = sqrt(clamp(length(reflectTexture.xyz), 0.0, 1.0));
-	vec3 viewRay = normalize(eyeDirection + vec3(eyeDirection.xy * 0.22, 0.0));
+	vec3 viewRay = normalize(eyeDirection - vec3(eyeDirection.xy * 0.40, 0.0));
 	vec3 reflectDirection = normalize(reflect(-viewRay, normal));
 	vec3 refractDirection = normalize(refract(-eyeDirection, normal, material.refractDistortion * metallicAmountSqrt));
 	float pbrLod = effectiveRough * 5.2;
@@ -1236,7 +1236,10 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	vec4 metallicAmount = vec4(fresnelTerm * clamp(reflectTexture.rgb * max(material.reflectAmount, metParam), vec3(0.0), vec3(1.0)), 1.0);
 
 	// Smooth rolloff on analytic GGX highlights so light-facing bevels glint crisply without aliasing
+	float bevelAngle = smoothstep(0.12, 0.45, 1.0 - abs(normal.z));
+	float monoOrStudio = max(customIsMono, float(uHasCustomEnv == 0 && uStudioProcedural != 0));
 	specularLight.rgb = specularLight.rgb / (vec3(1.0) + specularLight.rgb * 0.55);
+	specularLight.rgb *= mix(1.0, mix(0.52, 1.0, bevelAngle), monoOrStudio * metParam);
 	specularLight += pbrEnvColor * pbrCoeff.z;
 
 	float reflectionInfluence = mix(1.0, totalDiffuse, render.shadow.reflectionInfluence);
