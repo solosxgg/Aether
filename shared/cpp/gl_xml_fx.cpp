@@ -13028,12 +13028,17 @@ TexBuffer* RunNovaElement3d(
                 ul.direction[2] = rDirTravel.z;
             }
             ul.direction[3] = 0.0f;
-            const float blueAccentScale = isLighting2BlueAccent ? 0.82f : 1.0f;
+            const float blueAccentScale = isLighting2BlueAccent ? 0.40f : 1.0f;
             ul.diffuse[0] = le.r * blueAccentScale * lightBright * lightTint[0];
             ul.diffuse[1] = le.g * blueAccentScale * lightBright * lightTint[1];
             ul.diffuse[2] = le.b * blueAccentScale * lightBright * lightTint[2];
             ul.diffuse[3] = 1.0f;
-            if (metallic > 0.5f && !isLighting2BlueAccent && ul.diffuse[2] > ul.diffuse[0] * 1.2f) {
+            if (isLighting2BlueAccent) {
+                const float accentPeak = std::max(ul.diffuse[0], std::max(ul.diffuse[1], ul.diffuse[2]));
+                ul.diffuse[0] = ul.diffuse[0] * 0.55f + accentPeak * 0.75f * 0.45f;
+                ul.diffuse[1] = ul.diffuse[1] * 0.55f + accentPeak * 0.84f * 0.45f;
+                ul.diffuse[2] = ul.diffuse[2] * 0.55f + accentPeak * 1.00f * 0.45f;
+            } else if (metallic > 0.5f && ul.diffuse[2] > ul.diffuse[0] * 1.2f) {
                 const float lum = 0.2126f * ul.diffuse[0] + 0.7152f * ul.diffuse[1] + 0.0722f * ul.diffuse[2];
                 ul.diffuse[0] = ul.diffuse[0] * 0.65f + lum * 0.35f;
                 ul.diffuse[1] = ul.diffuse[1] * 0.65f + lum * 0.35f;
