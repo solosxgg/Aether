@@ -12512,6 +12512,7 @@ bool EnsureElement3dMainFbo(NovaFxState::Element3dState& e, int w, int h, GLuint
                 glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, e.mainMsaaDepthRbo);
                 const GLenum msaaAtt0 = GL_COLOR_ATTACHMENT0;
                 glDrawBuffers(1, &msaaAtt0);
+                glReadBuffer(GL_COLOR_ATTACHMENT0);
                 e.mainMsaaOk = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
             }
             if (!e.mainMsaaOk) {
@@ -13644,7 +13645,7 @@ TexBuffer* RunNovaElement3d(
     if (e.mainMsaaOk) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, e.mainMsaaFbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, e.mainFbo);
-        glBlitFramebuffer(0, 0, renderW, renderH, 0, 0, renderW, renderH, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBlitFramebuffer(0, 0, renderW, renderH, 0, 0, renderW, renderH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 #if defined(GL_ES_VERSION_3_0)
         glBindFramebuffer(GL_FRAMEBUFFER, e.mainMsaaFbo);
         const GLenum inv[2] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT};

@@ -977,7 +977,7 @@ uniform int uStudioPreset;
 uniform float uMaterialMetallic;
 uniform float uMaterialRoughness;
 
-vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
+vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out float outIsMono)
 {
 	vec3 dir = normalize(rDir + vec3(0.0, 0.0, 1e-5));
 	float u = atan(dir.x, dir.z) / PI2 + 0.5;
@@ -987,9 +987,9 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	ivec2 envSz = textureSize(environmentSampler, 0);
 	float maxDim = float(max(envSz.x, envSz.y));
 	float maxLod = max(0.0, log2(max(maxDim, 1.0)) - 1.0);
-	float lod = clamp(1.55 + clamp(rough, 0.0, 1.0) * 4.2, 0.0, min(maxLod, 5.5));
+	float baseLod = clamp(1.55 + clamp(rough, 0.0, 1.0) * 4.2, 0.0, min(maxLod, 5.5));
 
-	vec3 rawCol = clamp(textureLod(environmentSampler, envUv, lod).rgb, vec3(0.0), vec3(4.0));
+	vec3 rawCol = clamp(textureLod(environmentSampler, envUv, baseLod).rgb, vec3(0.0), vec3(4.0));
 	rawCol = mix(rawCol, max(vec3(0.0), vec3(1.0) - rawCol), render.environmentChannel.invert);
 
 	float cMax = max(rawCol.r, max(rawCol.g, rawCol.b));
@@ -1000,10 +1000,18 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	// Colored uEnvMap (e.g. S_TextureLoops OFF -> solid blue): reflect live color directly
 	vec3 coloredEnv = rawCol * mix(vec3(1.0), render.environmentTint.rgb, 0.15);
 
+	// Monochrome uEnvMap (e.g. S_TextureLoops ON): push LOD higher on high-curvature bevel edges to prevent white-bead aliasing
+	vec3 monoRaw = rawCol;
+	if (monoMask > 0.01 && edgeAlias > 0.001) {
+		float edgeLod = clamp(baseLod + edgeAlias * 2.2, 0.0, min(maxLod, 7.0));
+		monoRaw = clamp(textureLod(environmentSampler, envUv, edgeLod).rgb, vec3(0.0), vec3(4.0));
+		monoRaw = mix(monoRaw, max(vec3(0.0), vec3(1.0) - monoRaw), render.environmentChannel.invert);
+	}
+
 	// Monochrome uEnvMap (e.g. S_TextureLoops ON): deep obsidian dome + silky broad curved reflection sweeps
-	float envLuma = clamp(dot(rawCol, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
+	float envLuma = clamp(dot(monoRaw, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
 	float bandCurve = safe_pow(smoothstep(0.18, 0.90, envLuma), 1.35);
-	vec3 shapedRaw = rawCol * (bandCurve / max(envLuma, 1e-4));
+	vec3 shapedRaw = monoRaw * (bandCurve / max(envLuma, 1e-4));
 	float domeGrad = clamp(0.5 + 0.5 * (dir.y * 0.75 - dir.x * 0.35), 0.0, 1.0);
 	vec3 studioDome = mix(vec3(0.014, 0.018, 0.028), vec3(0.036, 0.044, 0.066), domeGrad);
 	vec3 monoEnv = studioDome * (1.0 - 0.55 * clamp(bandCurve, 0.0, 1.0)) + shapedRaw * 0.44;
@@ -1186,8 +1194,9 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	vec3 dndu = dFdx(normal);
 	vec3 dndv = dFdy(normal);
 	float normalVar = dot(dndu, dndu) + dot(dndv, dndv);
-	float kernelRoughness2 = min(2.0 * normalVar, 0.16);
+	float kernelRoughness2 = min(3.2 * normalVar, 0.42);
 	float aaRoughness = sqrt(clamp(effectiveRough * effectiveRough + kernelRoughness2, 0.0016, 1.0));
+	float edgeAliasMask = smoothstep(0.02, 0.18, normalVar);
 
 	float ndv = clamp(dot(normal, eyeDirection), 0.0, 1.0);
 	float fresnelPow = pow(clamp(1.0 - ndv, 0.0, 1.0), 5.0);
@@ -1220,7 +1229,7 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	vec4 pbrEnvColor;
 	float customIsMono = 0.0;
 	if (uHasCustomEnv != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
-		vec3 customCol = sample_custom_env(rotR, aaRoughness, ndv, customIsMono) * material.environmentMultiplier;
+		vec3 customCol = sample_custom_env(rotR, aaRoughness, ndv, edgeAliasMask, customIsMono) * material.environmentMultiplier;
 		pbrEnvColor = vec4(customCol, 1.0);
 		dynamicReflection = vec4(0.0);
 	} else if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
@@ -1243,19 +1252,21 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
 	vec4 metallicAmount = vec4(fresnelTerm * clamp(reflectTexture.rgb * max(material.reflectAmount, metParam), vec3(0.0), vec3(1.0)), 1.0);
 
-	// Smooth rolloff on analytic GGX highlights so light-facing bevels glint crisply without aliasing
-	float bevelAngle = smoothstep(0.12, 0.45, 1.0 - abs(normal.z));
+	// Smooth consistent direct GGX specular across front faces and bevels, plus grazing silhouette edge anti-flicker
 	float monoOrStudio = max(customIsMono, float(uHasCustomEnv == 0 && uStudioProcedural != 0));
+	float specGrazingFade = mix(0.35, 1.0, smoothstep(0.02, 0.22, ndv));
+	float rimDamp = mix(1.0, 0.48, edgeAliasMask * (1.0 - smoothstep(0.08, 0.42, ndv)));
+	float monoRimDamp = mix(1.0, rimDamp, monoOrStudio * metParam);
 	specularLight.rgb = specularLight.rgb / (vec3(1.0) + specularLight.rgb * 0.55);
-	specularLight.rgb *= mix(1.0, mix(0.42, 1.0, bevelAngle), monoOrStudio * metParam);
-	specularLight += pbrEnvColor * pbrCoeff.z;
+	specularLight.rgb *= mix(1.0, 0.48 * specGrazingFade * rimDamp, monoOrStudio * metParam);
+	specularLight += pbrEnvColor * (pbrCoeff.z * monoRimDamp);
 
 	float reflectionInfluence = mix(1.0, totalDiffuse, render.shadow.reflectionInfluence);
 
 	// Diffuse component strictly obeys metallic energy conservation: baseColor * (1.0 - metallic)
 	if (uHasCustomEnv != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
 		float dummyDiffMono = 0.0;
-		diffuseLight.rgb += sample_custom_env(normal * environmentMatrix, 0.85, 1.0, dummyDiffMono) * 0.25 * nonMetal * material.environmentMultiplier * reflectionInfluence;
+		diffuseLight.rgb += sample_custom_env(normal * environmentMatrix, 0.85, 1.0, 0.0, dummyDiffMono) * 0.25 * nonMetal * material.environmentMultiplier * reflectionInfluence;
 	} else if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
 		diffuseLight.rgb += sample_studio_env(normal * environmentMatrix, 0.85, uStudioPreset) * 0.16 * nonMetal * material.environmentMultiplier * reflectionInfluence;
 	} else {
