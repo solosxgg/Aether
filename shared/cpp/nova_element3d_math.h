@@ -1050,6 +1050,53 @@ inline void PushQuad(std::vector<Vertex>& dst,
     PushTri(dst, a, c, d);
 }
 
+inline void EvalBevelProfileAndWeights(
+    float t,
+    float bevSize,
+    float bevDepth,
+    float bevCurve,
+    float& outFrac,
+    float& outZ,
+    float& outHorizW,
+    float& outVertW) {
+    auto evalProfile = [&](float u, float& f, float& z) {
+        const float cAmt = ClampF(bevCurve, -1.0f, 1.0f);
+        if (cAmt >= 0.0f) {
+            const float arcF = std::sin(u * (kPi * 0.5f));
+            const float arcZ = std::cos(u * (kPi * 0.5f));
+            const float blend = cAmt * 0.65f;
+            f = u * (1.0f - blend) + arcF * blend;
+            z = bevDepth * ((1.0f - u) * (1.0f - blend) + arcZ * blend);
+        } else {
+            f = std::pow(u, 1.0f - cAmt * 1.35f);
+            z = bevDepth * (1.0f - u);
+        }
+    };
+    evalProfile(t, outFrac, outZ);
+    const float dt = 0.02f;
+    float fa = 0.0f, za = 0.0f, fb = 0.0f, zb = 0.0f;
+    evalProfile(std::max(0.0f, t - dt), fa, za);
+    evalProfile(std::min(1.0f, t + dt), fb, zb);
+    const float dr = (fb - fa) * bevSize;
+    const float dz = za - zb;
+    const float len = std::sqrt(dr * dr + dz * dz);
+    float hw = 0.7071f;
+    float vw = 0.7071f;
+    if (len > 1e-6f) {
+        hw = std::fabs(dz) / len;
+        vw = std::fabs(dr) / len;
+    }
+    // Guarantee bevel ring vertices always have outward-tilted 3D normals even for negative bevelDepth
+    const float minTilt = (0.89f + 0.62f * t) * (kPi * 0.25f);
+    const float targetMinHw = std::sin(minTilt);
+    if (hw < targetMinHw) {
+        hw = targetMinHw;
+        vw = std::sqrt(std::max(0.0f, 1.0f - hw * hw));
+    }
+    outHorizW = hw;
+    outVertW = vw;
+}
+
 inline void BuildExtrudedSlabObject(
     std::vector<Vertex>& verts,
     float x0,
@@ -1073,8 +1120,8 @@ inline void BuildExtrudedSlabObject(
     const float h = y1 - y0;
     const float safeBev = ClampF(bevSize, 0.0f, std::min(w, h) * 0.25f);
     const float safeBevD = ClampF(bevDepth, -halfDepth * 0.8f, 0.35f);
-    const float zFront = halfDepth + std::max(0.0f, safeBevD);
-    const float zBack = -halfDepth - std::max(0.0f, safeBevD);
+    const float zFront = halfDepth + safeBevD;
+    const float zBack = -halfDepth - safeBevD;
     const float zWallF = halfDepth;
     const float zWallB = -halfDepth;
 
@@ -1128,44 +1175,6 @@ inline void BuildExtrudedSlabObject(
     const int rings = (safeBev > 1e-4f || std::fabs(safeBevD) > 1e-4f)
         ? std::max(1, ClampI(bevSegs, 0, 8))
         : 0;
-    auto evalBevelProfile = [&](float t, float& outExpand, float& outZ) {
-        const float cAmt = ClampF(bevCurve, -1.0f, 1.0f);
-        if (cAmt >= 0.0f) {
-            const float arcF = std::sin(t * (kPi * 0.5f));
-            const float arcZ = std::cos(t * (kPi * 0.5f));
-            const float blend = cAmt * 0.65f;
-            outExpand = safeBev * (t * (1.0f - blend) + arcF * blend);
-            outZ = safeBevD * ((1.0f - t) * (1.0f - blend) + arcZ * blend);
-        } else {
-            outExpand = safeBev * std::pow(t, 1.0f - cAmt * 1.35f);
-            outZ = safeBevD * (1.0f - t);
-        }
-    };
-    auto evalBevelNormalWeights = [&](float t, float& outHorizW, float& outVertW) {
-        const float dt = 0.02f;
-        const float ta = std::max(0.0f, t - dt);
-        const float tb = std::min(1.0f, t + dt);
-        float ea = 0.0f, za = 0.0f, eb = 0.0f, zb = 0.0f;
-        evalBevelProfile(ta, ea, za);
-        evalBevelProfile(tb, eb, zb);
-        const float dr = eb - ea;
-        const float dz = za - zb;
-        const float len = std::sqrt(dr * dr + dz * dz);
-        float hw = 0.7071f;
-        float vw = 0.7071f;
-        if (len > 1e-6f) {
-            hw = dz / len;
-            vw = dr / len;
-        }
-        const float minTilt = (0.89f + 0.62f * t) * (kPi * 0.25f);
-        const float targetMinHw = std::sin(minTilt);
-        if (hw >= 0.0f && hw < targetMinHw) {
-            hw = targetMinHw;
-            vw = std::sqrt(std::max(0.0f, 1.0f - hw * hw));
-        }
-        outHorizW = hw;
-        outVertW = vw;
-    };
 
     auto pushPerimeterBand = [&](float insetA, float zA, float hwA, float vwA,
                                  float insetB, float zB, float hwB, float vwB,
@@ -1212,14 +1221,12 @@ inline void BuildExtrudedSlabObject(
         for (int r = 0; r < rings; ++r) {
             const float t0 = static_cast<float>(r) / static_cast<float>(rings);
             const float t1 = static_cast<float>(r + 1) / static_cast<float>(rings);
-            float e0 = 0.0f, z0Off = 0.0f, e1 = 0.0f, z1Off = 0.0f;
+            float f0 = 0.0f, z0Off = 0.0f, f1 = 0.0f, z1Off = 0.0f;
             float hw0 = 0.7071f, vw0 = 0.7071f, hw1 = 0.7071f, vw1 = 0.7071f;
-            evalBevelProfile(t0, e0, z0Off);
-            evalBevelProfile(t1, e1, z1Off);
-            evalBevelNormalWeights(t0, hw0, vw0);
-            evalBevelNormalWeights(t1, hw1, vw1);
-            pushPerimeterBand(e0, zWallF + z0Off, hw0, vw0, e1, zWallF + z1Off, hw1, vw1, 1.0f);
-            pushPerimeterBand(e1, zWallB - z1Off, hw1, vw1, e0, zWallB - z0Off, hw0, vw0, -1.0f);
+            EvalBevelProfileAndWeights(t0, safeBev, safeBevD, bevCurve, f0, z0Off, hw0, vw0);
+            EvalBevelProfileAndWeights(t1, safeBev, safeBevD, bevCurve, f1, z1Off, hw1, vw1);
+            pushPerimeterBand(safeBev * f0, zWallF + z0Off, hw0, vw0, safeBev * f1, zWallF + z1Off, hw1, vw1, 1.0f);
+            pushPerimeterBand(safeBev * f1, zWallB - z1Off, hw1, vw1, safeBev * f0, zWallB - z0Off, hw0, vw0, -1.0f);
         }
     } else {
         outerExpand = 0.0f;
@@ -1715,8 +1722,8 @@ inline void BuildExtrudedVectorMesh(
     const float stdCapBev = (p.bevelSize <= 1.5f) ? std::min(rawBevSize, 0.032f * refScale) : rawBevSize;
     const float bevSize = (p.bevelSize > 0.02f) ? std::max(stdCapBev, std::min(0.026f * refScale, maxSafeBev)) : stdCapBev;
     const float bevDepth = ClampF(p.bevelDepth * 0.040f * refScale, -halfD * 0.60f, 0.45f * refScale);
-    const float zFront = halfD + std::max(0.0f, bevDepth);
-    const float zBack = -halfD - std::max(0.0f, bevDepth);
+    const float zFront = halfD + bevDepth;
+    const float zBack = -halfD - bevDepth;
     const float zWallF = halfD;
     const float zWallB = -halfD;
     const float expandOff = ClampF(p.expand * 0.008f * refScale, -0.08f * refScale, 0.18f * refScale);
@@ -1936,48 +1943,6 @@ inline void BuildExtrudedVectorMesh(
                 safeOff[vi] = {ox, oy};
             }
 
-            auto evalContourBevel = [&](float t, float& outFrac, float& outZ) {
-                const float cAmt = ClampF(p.bevelCurve, -1.0f, 1.0f);
-                if (cAmt >= 0.0f) {
-                    const float arcF = std::sin(t * (kPi * 0.5f));
-                    const float arcZ = std::cos(t * (kPi * 0.5f));
-                    const float blend = cAmt * 0.65f;
-                    outFrac = t * (1.0f - blend) + arcF * blend;
-                    outZ = bevDepth * ((1.0f - t) * (1.0f - blend) + arcZ * blend);
-                } else {
-                    const float expAmt = std::pow(t, 1.0f - cAmt * 1.35f);
-                    outFrac = expAmt;
-                    outZ = bevDepth * (1.0f - t);
-                }
-            };
-            auto evalContourBevelNormal = [&](float t, float& outHorizW, float& outVertW) {
-                const float dt = 0.02f;
-                const float ta = std::max(0.0f, t - dt);
-                const float tb = std::min(1.0f, t + dt);
-                float fa = 0.0f, za = 0.0f, fb = 0.0f, zb = 0.0f;
-                evalContourBevel(ta, fa, za);
-                evalContourBevel(tb, fb, zb);
-                const float dr = (fb - fa) * cBevSize;
-                const float dz = za - zb;
-                const float len = std::sqrt(dr * dr + dz * dz);
-                float hw = 0.7071f;
-                float vw = 0.7071f;
-                if (len > 1e-6f) {
-                    hw = dz / len;
-                    vw = dr / len;
-                }
-                // Guarantee bevel ring vertices have genuinely slanted ~40-68 deg outward-tilted 3D normals
-                // (never flat (0,0,1) front normals) so Fresnel + studio rim lights catch bevel edges head-on.
-                const float minTilt = (0.89f + 0.62f * t) * (kPi * 0.25f);
-                const float targetMinHw = std::sin(minTilt);
-                if (hw >= 0.0f && hw < targetMinHw) {
-                    hw = targetMinHw;
-                    vw = std::sqrt(std::max(0.0f, 1.0f - hw * hw));
-                }
-                outHorizW = hw;
-                outVertW = vw;
-            };
-
             for (size_t ei = 0u; ei < n; ++ei) {
                 const size_t ej = (ei + 1u) % n;
                 const Vec2& p0 = pts[ei];
@@ -1995,10 +1960,8 @@ inline void BuildExtrudedVectorMesh(
                         const float t1 = static_cast<float>(r + 1) / static_cast<float>(rings);
                         float f0 = 0.0f, zOff0 = 0.0f, f1 = 0.0f, zOff1 = 0.0f;
                         float hw0 = 0.7071f, vw0 = 0.7071f, hw1 = 0.7071f, vw1 = 0.7071f;
-                        evalContourBevel(t0, f0, zOff0);
-                        evalContourBevel(t1, f1, zOff1);
-                        evalContourBevelNormal(t0, hw0, vw0);
-                        evalContourBevelNormal(t1, hw1, vw1);
+                        EvalBevelProfileAndWeights(t0, cBevSize, bevDepth, p.bevelCurve, f0, zOff0, hw0, vw0);
+                        EvalBevelProfileAndWeights(t1, cBevSize, bevDepth, p.bevelCurve, f1, zOff1, hw1, vw1);
 
                         // Smoothly interpolated profile normals across bevel rings, separate from flat caps
                         const Vec3 nF0_a = Vec3Normalize({nDir0.x * hw0, nDir0.y * hw0, vw0});
@@ -2193,12 +2156,9 @@ inline float ClampZeroCrossingScatter(float v, float firstKeyVal, float lastKeyV
     return v;
 }
 
-inline float AccelerateElement3dUnfoldU(float u, float va, float vb, bool isScale) {
+inline float AccelerateElement3dUnfoldU(float u, float va, float vb) {
     const float uc = ClampF(u, 0.0f, 1.0f);
-    const bool settling = isScale
-        ? (std::fabs(va - 1.0f) > std::fabs(vb - 1.0f) + 1e-4f)
-        : (std::fabs(va) > std::fabs(vb) + 1e-4f);
-    if (!settling) return uc;
+    if (std::fabs(va) <= std::fabs(vb) + 1e-4f) return uc;
     return 1.0f - std::pow(1.0f - uc, 1.45f);
 }
 

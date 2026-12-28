@@ -2774,9 +2774,12 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         outwardPadY = std::max(outwardPadY, ry);
                         inwardPadX = std::max(inwardPadX, rx);
                         inwardPadY = std::max(inwardPadY, ry);
-                    } else if (e.id == "nova.effect.aeglow" || e.id == "nova.effect.glow") {
-                        const float rad = std::max(0.0f, Value(e, defDefaults, "radius", 0, ltForPad, 16.0f));
-                        const float r = std::clamp(rad + 4.0f, 0.0f, 384.0f);
+                    } else if (e.id == "nova.effect.aeglow" || e.id == "nova.effect.glow" || e.id == "nova.effect.pedg") {
+                        const float defRad = (e.id == "nova.effect.pedg") ? 250.0f : 16.0f;
+                        const float rad = std::max(0.0f, Value(e, defDefaults, "radius", 0, ltForPad, defRad));
+                        const float r = (e.id == "nova.effect.pedg")
+                            ? std::clamp(rad * 0.48f + 16.0f, 32.0f, 384.0f)
+                            : std::clamp(rad + 4.0f, 0.0f, 384.0f);
                         outwardPadX = std::max(outwardPadX, r);
                         outwardPadY = std::max(outwardPadY, r);
                         inwardPadX = std::max(inwardPadX, r);

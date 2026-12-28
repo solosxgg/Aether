@@ -12498,13 +12498,12 @@ float EvalElement3dAnim(const Anim& anim, int i, float t, float fallback, const 
     const float vb = at(b.v);
     if (propName != nullptr) {
         const std::string_view p(propName);
-        const bool isScale = (p == "moSize");
-        const bool isUnfoldProp = isScale ||
+        const bool isUnfoldProp =
             p == "moDisplace" || p == "moDisplaceRandom" || p == "moScatter" ||
             p == "moRotX" || p == "moRotY" || p == "moRotZ" || p == "moRotRandom" ||
             p == "aeAnimation";
         if (isUnfoldProp) {
-            u = nova_fx::element3d::AccelerateElement3dUnfoldU(u, va, vb, isScale);
+            u = nova_fx::element3d::AccelerateElement3dUnfoldU(u, va, vb);
         }
     }
     return va + (vb - va) * u;
@@ -12524,6 +12523,7 @@ bool HasElement3dKeyframedTransform(const LayerEffect& le, bool& outHasExplicitM
             prop.name == "particlePosX" || prop.name == "particlePosY" || prop.name == "particlePosZ" ||
             prop.name == "particleRotX" || prop.name == "particleRotY" || prop.name == "particleRotZ" ||
             prop.name == "particleSize" ||
+            prop.name == "moSize" ||
             prop.name == "moRotX" || prop.name == "moRotY" || prop.name == "moRotZ" ||
             prop.name == "moRotRandom" || prop.name == "moDisplace" ||
             prop.name == "moDisplaceRandom" || prop.name == "moScatter" ||
@@ -13222,8 +13222,9 @@ TexBuffer* RunNovaElement3d(
     uMat.opacity = 1.0f;
     uMat.twoSided = 1.0f;
     uMat.reflectAmount = reflAmt;
-    if (bevelCol[3] > 0.01f) {
-        const float bw = bevelCol[3] * 0.35f;
+    const float bevelMax = std::max({bevelCol[0], bevelCol[1], bevelCol[2]});
+    if (bevelCol[3] > 0.01f && bevelMax > 0.05f) {
+        const float bw = bevelCol[3] * 0.25f;
         for (int ci = 0; ci < 3; ++ci) {
             uMat.specularColor[ci] = uMat.specularColor[ci] * (1.0f - bw) + bevelCol[ci] * bw;
         }

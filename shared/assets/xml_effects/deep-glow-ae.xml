@@ -191,9 +191,17 @@ vec3 entrada(ivec2 p) {
 /** A luz da fonte guardada pelo passe `lz`. */
 vec3 luzDaFonte(ivec2 p) { return decodificar(texelFetch(lz, p, 0)); }
 
-/** Espelha o índice na borda (medido: a borda do plugin é espelhada). */
+/** Peso de oitava 1/r^2 para os 6 níveis (k=5 é o núcleo mais fino, k=0 é a cauda mais larga). */
+float pesoNivel(int k) {
+    return 0.62 * pow(0.42, float(NIVEIS - 1 - k));
+}
+
+bool bordaTransparente() {
+    return (acCamada.x < 0.999 || acCamada.y < 0.999);
+}
+
+/** Espelha o índice na borda quando a camada enche o quadro; caso contrário trata fora como transparente. */
 int espelhar(int i, int n) {
-    // Dentro do quadro o espelho é o próprio índice: sem a divisão inteira, que em todo tap custava caro (0.569.0)
     if (i >= 0 && i < n) return i;
     int p = 2 * n;
     i = i - (i / p) * p; if (i < 0) i += p;
@@ -212,6 +220,7 @@ ivec2 tamanhoDe(int d) {
 /** Um ponto do degrau `d` da pirâmide (0 = a própria entrada), em luz. */
 vec3 degrau(int d, ivec2 p) {
     ivec2 T = tamanhoDe(d);
+    if (bordaTransparente() && (p.x < 0 || p.x >= T.x || p.y < 0 || p.y >= T.y)) return vec3(0.0);
     p = ivec2(espelhar(p.x, T.x), espelhar(p.y, T.y));
     if (d == 0) return luzDaFonte(p);
     if (d == 1) return decodificar(texelFetch(p1, p, 0));
@@ -234,6 +243,7 @@ ivec2 tamanhoDoH(int d) {
 vec3 horizontal(int d, ivec2 p) {
     // No passe vertical o alvo é o próprio degrau (o motor não o entrega como textura): o tamanho vem do buffer do horizontal.
     ivec2 T = tamanhoDoH(d);
+    if (bordaTransparente() && (p.x < 0 || p.x >= T.x || p.y < 0 || p.y >= T.y)) return vec3(0.0);
     p = ivec2(espelhar(p.x, T.x), espelhar(p.y, T.y));
     if (d == 0) return decodificar(texelFetch(tf, p, 0));
     if (d == 1) return decodificar(texelFetch(h1, p, 0));
@@ -330,7 +340,7 @@ vec3 juntaNoPixel(ivec2 p, int m0) {
     vec3 falta = 1.0 - decodificar(texelFetch(jb, p, 0));          // os níveis finos desfocados
     vec3 e = luzDaFonte(p);
     for (int k = m0; k < NIVEIS; k++) {
-        if (sigmaMaior(k) < 0.25) falta *= 1.0 - e;                // nível fino demais: é a própria entrada
+        if (sigmaMaior(k) < 0.25) falta *= 1.0 - e * pesoNivel(k); // nível fino demais: é a própria entrada
     }
     if (m0 >= 1) falta *= 1.0 - bilinearEm(h1, acScreenNorm);      // os níveis largos, já juntos (passes 16–19)
     return 1.0 - falta;
@@ -341,7 +351,7 @@ vec3 juntaEm(vec2 uv, int m0) {
     vec3 falta = 1.0 - bilinearEm(jb, uv);
     vec3 e = bilinearEm(lz, uv);
     for (int k = m0; k < NIVEIS; k++) {
-        if (sigmaMaior(k) < 0.25) falta *= 1.0 - e;
+        if (sigmaMaior(k) < 0.25) falta *= 1.0 - e * pesoNivel(k);
     }
     if (m0 >= 1) falta *= 1.0 - bilinearEm(h1, uv);
     return 1.0 - falta;
@@ -399,7 +409,9 @@ void main() {
         if (d > m0) { fragColor = vec4(0.0); return; }
         ivec2 T = vertical ? tamanhoDoH(d) : tamanhoDe(d);
         ivec2 p = ivec2(min(floor(acScreenNorm * vec2(T)), vec2(T) - 1.0));
-        fragColor = codificar(desfocar(d, p, sigmaNoDegrau(m0 - d, d, T, vertical), vertical));
+        vec3 res = desfocar(d, p, sigmaNoDegrau(m0 - d, d, T, vertical), vertical);
+        if (vertical) res *= pesoNivel(m0 - d);
+        fragColor = codificar(res);
         return;
     }
 
@@ -431,7 +443,7 @@ void main() {
         }
         // a junção até aqui (screen): quem escreve em `ja` lê `jb`, e vice-versa; a primeira começa do zero
         vec3 antes = vaga == 0 ? vec3(0.0) : decodificar((vaga & 1) == 1 ? texelFetch(ja, p, 0) : texelFetch(jb, p, 0));
-        if (usa) antes = 1.0 - (1.0 - antes) * (1.0 - desfocar(0, p, sigmaNoEixo(k, true), true));
+        if (usa) antes = 1.0 - (1.0 - antes) * (1.0 - desfocar(0, p, sigmaNoEixo(k, true), true) * pesoNivel(k));
         fragColor = codificar(antes);
         return;
     }
@@ -451,7 +463,18 @@ void main() {
     }
     // medido: a exposição vem depois da junção, e o resultado volta do gama preso em 1
     vec3 luz = min(paraGama(junta * exposure), vec3(1.0));
+    float padL = max(0.0, acCamadaOrigem.x);
+    float padR = max(0.0, 1.0 - acCamadaOrigem.x - acCamada.x);
+    float padB = max(0.0, acCamadaOrigem.y);
+    float padT = max(0.0, 1.0 - acCamadaOrigem.y - acCamada.y);
+    if (padL > 0.005) luz *= smoothstep(0.0, padL * 0.40, acScreenNorm.x);
+    if (padR > 0.005) luz *= smoothstep(0.0, padR * 0.40, 1.0 - acScreenNorm.x);
+    if (padB > 0.005) luz *= smoothstep(0.0, padB * 0.40, acScreenNorm.y);
+    if (padT > 0.005) luz *= smoothstep(0.0, padT * 0.40, 1.0 - acScreenNorm.y);
     float maiorLuz = max(luz.r, max(luz.g, luz.b));
+    float floorFade = smoothstep(0.004, 0.014, maiorLuz);
+    luz *= floorFade;
+    maiorLuz *= floorFade;
 
     vec4 fonte = texelFetch(inputImg, p, 0);
     float a = fonte.a * clamp(sourceOpacity / 100.0, 0.0, 1.0);
@@ -462,10 +485,11 @@ void main() {
     float alfa = unmult ? (soma ? min(a + maiorLuz, 1.0) : 1.0 - (1.0 - a) * (1.0 - maiorLuz)) : 1.0;
     if (alfa <= 0.0) { fragColor = vec4(0.0); return; }
     vec3 rgb = min(cor / alfa, vec3(1.0));
-    if (dither) {
-        // triangular, de -1 a +1 nível de 255
+    if (dither || maiorLuz > 0.006) {
         vec2 q = vec2(p);
-        rgb = clamp(rgb + (ruido(q) - ruido(q + vec2(57.0, 113.0))) / 255.0, 0.0, 1.0);
+        float amp = dither ? (1.0 / 255.0) : ((0.75 / 255.0) * smoothstep(0.006, 0.020, maiorLuz));
+        float tri = (ruido(q) - ruido(q + vec2(57.0, 113.0))) * amp;
+        rgb = clamp(rgb + tri, 0.0, 1.0);
     }
     fragColor = vec4(rgb, alfa);
 }
