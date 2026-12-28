@@ -912,7 +912,7 @@ void calculate_lights(vec3 normal, vec3 eyeDirection, float roughness, float spe
 			vec3 halfVector = normalize(lightDirection + eyeDirection);
 			float ndoth = max(0.0, dot(normal, halfVector));
 
-			float roughnessAdjusted = max(roughness, 0.04) * 0.72 + 0.04;
+			float roughnessAdjusted = clamp(max(roughness, 0.04) * 0.68 + 0.16, 0.18, 0.92);
 		
 			float alpha = roughnessAdjusted * roughnessAdjusted;
 			float alphaSqr = alpha * alpha;
@@ -977,69 +977,48 @@ uniform int uStudioPreset;
 uniform float uMaterialMetallic;
 uniform float uMaterialRoughness;
 
-vec3 sample_custom_env_lod(vec3 rDir, float targetLod, float flatWeight, out float outIsMono)
+vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 {
 	vec3 dir = normalize(rDir + vec3(0.0, 0.0, 1e-5));
-	float rawU = atan(dir.x, dir.z) / (PI * 1.35);
-	float rawV = asin(clamp(dir.y, -1.0, 1.0)) / (PI * 0.90);
-	float cTilt = 0.857;
-	float sTilt = 0.515;
-	vec2 diagUv = vec2(rawU * cTilt - rawV * sTilt, (rawU * sTilt + rawV * cTilt) * 0.62);
-	vec2 envUv = (diagUv + 0.5) * render.environmentChannel.uvRepeat + render.environmentChannel.uvOffset;
+	float u = atan(dir.x, dir.z) / PI2 + 0.5;
+	float v = asin(clamp(dir.y, -1.0, 1.0)) / PI + 0.5;
+	vec2 envUv = vec2(u, v) * render.environmentChannel.uvRepeat + render.environmentChannel.uvOffset;
+
 	ivec2 envSz = textureSize(environmentSampler, 0);
 	float maxDim = float(max(envSz.x, envSz.y));
 	float maxLod = max(0.0, log2(max(maxDim, 1.0)) - 1.0);
-	float lod = clamp(targetLod, 0.0, min(maxLod, 4.5));
-	vec4 envSample = textureLod(environmentSampler, envUv, lod);
-	vec3 col = clamp(envSample.rgb, vec3(0.0), vec3(4.0));
-	col = mix(col, max(vec3(0.0), vec3(1.0) - col), render.environmentChannel.invert);
-	float cMax = max(col.r, max(col.g, col.b));
-	float cMin = min(col.r, min(col.g, col.b));
+	float lod = clamp(clamp(rough, 0.0, 1.0) * 5.0, 0.0, min(maxLod, 5.0));
+
+	vec3 rawCol = clamp(textureLod(environmentSampler, envUv, lod).rgb, vec3(0.0), vec3(4.0));
+	rawCol = mix(rawCol, max(vec3(0.0), vec3(1.0) - rawCol), render.environmentChannel.invert);
+
+	float cMax = max(rawCol.r, max(rawCol.g, rawCol.b));
+	float cMin = min(rawCol.r, min(rawCol.g, rawCol.b));
 	float monoMask = 1.0 - smoothstep(0.04, 0.16, cMax - cMin);
 	outIsMono = monoMask;
-	float shapedLuma = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-	if (monoMask > 0.01) {
-		float radU = atan(dir.x, dir.z);
-		float radV = asin(clamp(dir.y, -1.0, 1.0));
-		vec2 zoomDiag = vec2(radU * cTilt - radV * sTilt, radU * sTilt + radV * cTilt) * vec2(0.24, 0.20);
-		vec2 zoomUv = (zoomDiag + 0.5) * render.environmentChannel.uvRepeat + render.environmentChannel.uvOffset;
-		vec3 zoomCol = clamp(textureLod(environmentSampler, zoomUv, lod).rgb, vec3(0.0), vec3(4.0));
-		zoomCol = mix(zoomCol, max(vec3(0.0), vec3(1.0) - zoomCol), render.environmentChannel.invert);
-		float envLuma = dot(zoomCol, vec3(0.2126, 0.7152, 0.0722));
-		float softCurve = smoothstep(0.08, 0.94, envLuma);
-		shapedLuma = pow(clamp(mix(envLuma, softCurve, 0.35), 0.0, 1.0), 1.15);
-		float hemiGrad = clamp(0.5 + 0.5 * (-dir.x * 0.45 + dir.y * 0.65), 0.0, 1.0);
-		vec3 obsidianBase = mix(vec3(0.104, 0.108, 0.120), vec3(0.138, 0.144, 0.160), hemiGrad);
-		vec3 midNavySteel = mix(vec3(0.19, 0.22, 0.29), vec3(0.17, 0.20, 0.26), clamp(flatWeight, 0.0, 1.0));
-		vec3 silverChromePeak = mix(vec3(0.92, 0.94, 0.97), vec3(0.45, 0.47, 0.51), clamp(flatWeight, 0.0, 1.0));
-		vec3 chromeMono = mix(obsidianBase, midNavySteel, smoothstep(0.04, 0.44, shapedLuma));
-		chromeMono = mix(chromeMono, silverChromePeak, smoothstep(0.46, 0.88, shapedLuma));
-		col = mix(col, chromeMono, monoMask);
-	}
 
-	float metalChrome = smoothstep(0.65, 0.85, clamp(uMaterialMetallic, 0.0, 1.0));
+	// Colored uEnvMap (e.g. S_TextureLoops OFF -> solid blue): reflect live color directly
+	vec3 coloredEnv = rawCol * mix(vec3(1.0), render.environmentTint.rgb, 0.15);
+
+	// Monochrome uEnvMap (e.g. S_TextureLoops ON): blend dark studio dome ambient with live spherical reflections
+	float envLuma = clamp(dot(rawCol, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
+	float domeGrad = clamp(0.5 + 0.5 * (dir.y * 0.75 - dir.x * 0.35), 0.0, 1.0);
+	vec3 studioDome = mix(vec3(0.058, 0.070, 0.100), vec3(0.115, 0.140, 0.192), domeGrad);
+	vec3 monoEnv = studioDome * (1.0 - 0.65 * clamp(envLuma, 0.0, 1.0)) + rawCol * 0.92;
+
+	// Apply envTint subtly (~15-30% on mid-reflections & grazing angles) while keeping bright peaks neutral silver-white
 	float tintMax = max(render.environmentTint.r, max(render.environmentTint.g, render.environmentTint.b));
 	float tintMin = min(render.environmentTint.r, min(render.environmentTint.g, render.environmentTint.b));
-	float tintLuma = dot(render.environmentTint.rgb, vec3(0.2126, 0.7152, 0.0722));
 	float tintSat = tintMax - tintMin;
-	vec3 tintHue = tintMax > 1e-3 ? (render.environmentTint.rgb / tintMax) : vec3(1.0);
-	float shoulder = 4.0 * shapedLuma * (1.0 - shapedLuma);
-	float highlightFade = 1.0 - smoothstep(0.45, 0.82, shapedLuma);
-	float midShadowTint = shoulder * highlightFade * mix(0.22, 0.16, clamp(flatWeight, 0.0, 1.0));
-	float selectiveAmt = clamp(midShadowTint, 0.0, 0.22) * step(0.04, tintSat);
-	vec3 selectiveTint = mix(vec3(1.0), tintHue, selectiveAmt);
-	vec3 fullTint = mix(vec3(max(tintLuma, tintMax * 0.45)), render.environmentTint.rgb, 0.72);
-	vec3 finalTint = mix(fullTint, selectiveTint, monoMask * metalChrome);
-	return max(col, vec3(0.0)) * render.environmentExposure * finalTint;
-}
+	vec3 tintHue = (tintMax > 1e-3) ? (render.environmentTint.rgb / tintMax) : vec3(1.0);
+	float grazing = pow(clamp(1.0 - ndv, 0.0, 1.0), 1.6);
+	float midBand = smoothstep(0.04, 0.30, envLuma) * (1.0 - smoothstep(0.55, 0.92, envLuma));
+	float peakKeep = 1.0 - smoothstep(0.55, 0.92, envLuma);
+	float tintAmt = clamp(0.14 + 0.16 * max(grazing, midBand), 0.0, 0.30) * peakKeep * step(0.04, tintSat);
+	vec3 monoTinted = monoEnv * mix(vec3(1.0), tintHue, tintAmt);
 
-vec3 sample_custom_env(vec3 rDir, float rough, float flatWeight, out float outIsMono)
-{
-	float rClamped = clamp(rough, 0.0, 1.0);
-	float edgeLod = mix(rClamped * 0.9 + 0.12, rClamped * 1.4 + 0.45, smoothstep(0.05, 0.35, rClamped));
-	float flatLod = mix(rClamped * 1.0 + 0.18, rClamped * 1.5 + 0.55, smoothstep(0.05, 0.35, rClamped));
-	float targetLod = mix(edgeLod, flatLod, clamp(flatWeight, 0.0, 1.0));
-	return sample_custom_env_lod(rDir, targetLod, flatWeight, outIsMono);
+	vec3 result = mix(coloredEnv, monoTinted, monoMask);
+	return max(result, vec3(0.0)) * render.environmentExposure;
 }
 
 vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
@@ -1052,73 +1031,50 @@ vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
 	float stripTilt = dir.y * 0.78 + dir.x * 0.48 - dir.z * 0.22;
 	float stripTiltB = dir.y * 0.76 - dir.x * 0.50 - dir.z * 0.24;
 
-	vec3 darkBand = vec3(0.018, 0.022, 0.032);
-	vec3 midBand = vec3(0.075, 0.090, 0.125);
-	vec3 stripHi = vec3(0.72, 0.78, 0.88);
-	vec3 rimAccent = vec3(0.08, 0.14, 0.28);
+	vec3 darkBand = vec3(0.055, 0.068, 0.098);
+	vec3 midBand = vec3(0.115, 0.140, 0.192);
+	vec3 stripHi = vec3(0.84, 0.88, 0.94);
+	vec3 rimAccent = vec3(0.14, 0.24, 0.48);
 
 	if (presetId == 1) {
-		darkBand = vec3(0.016, 0.020, 0.030);
-		midBand = vec3(0.080, 0.094, 0.128);
-		stripHi = vec3(0.76, 0.82, 0.90);
-		rimAccent = vec3(0.09, 0.15, 0.28);
+		darkBand = vec3(0.050, 0.062, 0.090);
+		midBand = vec3(0.120, 0.144, 0.196);
+		stripHi = vec3(0.88, 0.91, 0.96);
+		rimAccent = vec3(0.16, 0.25, 0.48);
 	} else if (presetId == 2) {
-		darkBand = vec3(0.012, 0.008, 0.036);
-		midBand = vec3(0.04, 0.10, 0.22);
+		darkBand = vec3(0.024, 0.018, 0.065);
+		midBand = vec3(0.06, 0.14, 0.30);
 		stripHi = vec3(0.32, 1.15, 1.50);
 		rimAccent = vec3(1.05, 0.22, 0.85);
 	} else if (presetId == 3) {
-		darkBand = vec3(0.020, 0.011, 0.008);
-		midBand = vec3(0.10, 0.06, 0.03);
+		darkBand = vec3(0.045, 0.025, 0.018);
+		midBand = vec3(0.15, 0.09, 0.05);
 		stripHi = vec3(1.50, 1.00, 0.48);
 		rimAccent = vec3(0.28, 0.34, 0.58);
 	} else if (presetId == 4) {
-		darkBand = vec3(0.008, 0.018, 0.048);
-		midBand = vec3(0.04, 0.10, 0.24);
+		darkBand = vec3(0.020, 0.040, 0.095);
+		midBand = vec3(0.07, 0.16, 0.36);
 		stripHi = vec3(1.15, 1.40, 1.75);
 		rimAccent = vec3(0.16, 0.38, 0.95);
 	}
 
 	float wPad = 0.12 * (1.0 - sharpness);
-	float mainStrip = smoothstep(0.30 - wPad, 0.42, stripTilt) * (1.0 - smoothstep(0.54, 0.68 + wPad, stripTilt));
-	float topStrip = smoothstep(0.60 - wPad, 0.82, y) * (0.45 + 0.55 * cos(az - 0.45));
+	float mainStrip = smoothstep(0.28 - wPad, 0.42, stripTilt) * (1.0 - smoothstep(0.56, 0.72 + wPad, stripTilt));
+	float topStrip = smoothstep(0.58 - wPad, 0.82, y) * (0.45 + 0.55 * cos(az - 0.45));
 	float lowSweep = smoothstep(-0.66 - wPad, -0.52, stripTiltB) * (1.0 - smoothstep(-0.44, -0.30 + wPad, stripTiltB));
 	float grazingRim = pow(clamp(1.0 - abs(dir.z), 0.0, 1.0), mix(3.2, 1.6, rough));
 	float sideKeyA = pow(max(0.0, cos(az - 1.25)), mix(10.0, 3.5, rough)) * smoothstep(-0.20, 0.60, y);
 	float sideKeyB = pow(max(0.0, cos(az + 2.05)), mix(10.0, 3.5, rough)) * smoothstep(-0.25, 0.55, y);
 
-	float skyGrad = smoothstep(-0.25, 0.85, y);
-	vec3 col = mix(darkBand, midBand, skyGrad * 0.65);
-	col += stripHi * (mainStrip * 0.88 + topStrip * 0.82 + sideKeyA * 0.72);
-	col += rimAccent * (sideKeyB * 0.45 + lowSweep * 0.42 + grazingRim * 0.28);
+	float skyGrad = smoothstep(-0.35, 0.85, y);
+	vec3 col = mix(darkBand, midBand, skyGrad);
+	col += stripHi * (mainStrip * 0.85 + topStrip * 0.78 + sideKeyA * 0.68);
+	col += rimAccent * (sideKeyB * 0.40 + lowSweep * 0.38 + grazingRim * 0.25);
 
-	if (presetId <= 1) {
-		float dzBand = dir.z * 2.4;
-		float bevelBand = exp(-(dzBand * dzBand)) * mix(1.0, 0.45, rough);
-		float ringMod = 0.78 + 0.22 * cos(az * 2.0 - 0.9);
-		col += vec3(0.70, 0.75, 0.86) * bevelBand * ringMod;
-
-		float frontMask = smoothstep(0.18, 0.78, dir.z);
-		float diagCoord = dir.x * 0.64 + dir.y * 0.77;
-		float bandBlur = 0.055 * (1.0 - sharpness * 0.55);
-		float silverBandA = smoothstep(0.04 - bandBlur, 0.10, diagCoord) * (1.0 - smoothstep(0.16, 0.24 + bandBlur, diagCoord));
-		float silverBandB = smoothstep(-0.26 - bandBlur, -0.19, diagCoord) * (1.0 - smoothstep(-0.12, -0.05 + bandBlur, diagCoord));
-		float steelGrad = smoothstep(-0.34, 0.34, diagCoord * 0.85 + dir.y * 0.25);
-		vec3 obsidianTrough = vec3(0.032, 0.038, 0.054);
-		vec3 midSteel = vec3(0.12, 0.15, 0.21);
-		vec3 silverStreakA = vec3(0.32, 0.38, 0.48);
-		vec3 silverStreakB = vec3(0.20, 0.26, 0.40) * 0.65;
-		vec3 sapphireEdge = vec3(0.12, 0.30, 0.85) * smoothstep(-0.08, -0.28, dir.x - dir.y * 0.5);
-		vec3 frontChrome = mix(obsidianTrough, midSteel, steelGrad * 0.62);
-		frontChrome += silverStreakA * silverBandA + silverStreakB * silverBandB + sapphireEdge * 0.45;
-		col = mix(col, frontChrome, frontMask * 0.88);
-	}
-
-	float darkSplit = exp(-abs(stripTilt - 0.16) * 14.0) * sharpness;
-	col *= (1.0 - 0.38 * darkSplit);
-
-	float envTintLuma = dot(render.environmentTint.rgb, vec3(0.2126, 0.7152, 0.0722));
-	vec3 softEnvTint = mix(vec3(envTintLuma), render.environmentTint.rgb, 0.14);
+	float tintMax = max(render.environmentTint.r, max(render.environmentTint.g, render.environmentTint.b));
+	float tintMin = min(render.environmentTint.r, min(render.environmentTint.g, render.environmentTint.b));
+	vec3 tintHue = (tintMax > 1e-3) ? (render.environmentTint.rgb / tintMax) : vec3(1.0);
+	vec3 softEnvTint = mix(vec3(1.0), tintHue, 0.22 * step(0.04, tintMax - tintMin));
 	return max(col, vec3(0.0)) * render.environmentExposure * softEnvTint;
 }
 
@@ -1429,166 +1385,44 @@ void main()
 	bool useCustomChrome = (uHasCustomEnv != 0);
 	bool useStudioChrome = (!useCustomChrome && uStudioProcedural != 0);
 	if ((useCustomChrome || useStudioChrome) && renderState.globalEnvironment && !material.ignoreIbl) {
-		vec3 nObj = normalize(base_objNormal + vec3(0.0, 0.0, 1e-6));
-		float nObjXy = length(nObj.xy);
-		float nObjZ = abs(nObj.z);
-		float fwXy = max(fwidth(nObjXy), 0.025);
-		float fwZ = max(fwidth(nObjZ), 0.025);
-		float flatFrontMask = smoothstep(0.30 + fwXy, 0.08 - fwXy, nObjXy) * smoothstep(0.72 - fwZ, 0.94 + fwZ, nObjZ);
-		float rawBevel = smoothstep(0.28 - fwXy, 0.54 + fwXy, nObjXy) * smoothstep(0.14 - fwZ, 0.34 + fwZ, nObjZ);
-		float bevelMask = pow(clamp(rawBevel, 0.0, 1.0), 2.3);
-
 		float roughParam = clamp(uMaterialRoughness, 0.04, 1.0);
-		float sideMask = smoothstep(0.30, 0.06, nObjZ);
-		float effRough = mix(roughParam, clamp(roughParam + 0.24, 0.30, 0.48), sideMask);
-		float fresnelPow = pow(clamp(1.0 - incident, 0.0, 1.0), 4.0);
-		float tiltAmount = smoothstep(0.10, 0.32, 1.0 - abs(normal.z));
-		vec3 studioKeyDir = normalize(vec3(-0.55, 0.65, 0.52));
-		vec3 studioRimDir = normalize(vec3(0.45, -0.72, 0.52));
-		vec3 studioFillDir = normalize(vec3(0.65, 0.40, 0.64));
-		vec3 cobaltKeyDir = normalize(vec3(-0.56, 0.50, 0.66));
+		float rawSpecR = clamp(1.0 - specularTexture.x * material.specularShininess, 0.04, 1.0);
+		float effRough = mix(roughParam, rawSpecR, 0.25);
+		float fresnelPow = pow(clamp(1.0 - incident, 0.0, 1.0), 5.0);
 
-		vec3 rawR = normalize(reflect(-eyeDirection, normal));
-		vec2 domeScale = useCustomChrome ? vec2(0.26, 0.22) : vec2(0.14, 0.16);
-		vec3 envR = normalize(rawR + vec3(base_worldPosition.x * domeScale.x, base_worldPosition.y * domeScale.y, 0.0) * (0.08 + 0.92 * flatFrontMask));
+		float pbrShadow = 0.0;
+		vec4 pbrDiffLight, pbrSpecLight;
+		calculate_lights(normal, eyeDirection, effRough, 1.0, 1.0, pbrShadow, pbrDiffLight, pbrSpecLight);
+		pbrSpecLight *= render.mixer.specular * material.specularAmount;
+		pbrSpecLight.rgb = pbrSpecLight.rgb / (vec3(1.0) + pbrSpecLight.rgb * 0.55);
+
+		vec3 viewRay = normalize(eyeDirection + vec3(eyeDirection.xy * 0.22, 0.0));
+		vec3 reflectDirection = normalize(reflect(-viewRay, normal));
 		mat3 environmentMatrix = mat3(render.environmentMatrix);
-		vec3 rotR = envR * environmentMatrix;
+		vec3 rotR = reflectDirection * environmentMatrix;
 		float customIsMono = 0.0;
-		float cobaltAlign = pow(max(dot(rawR, cobaltKeyDir), 0.0), 3.2);
-		float cobaltCatch = smoothstep(0.24, 0.86, cobaltAlign);
-		float tiltedFront = tiltAmount * (1.0 - sideMask * 0.55);
-		vec3 cobaltLobe = mix(vec3(0.12, 0.20, 0.38), vec3(0.18, 0.30, 0.58), smoothstep(0.45, 0.92, cobaltCatch));
-		vec3 envCol;
-		if (useCustomChrome) {
-			float crispMono = 0.0;
-			float glossBlend = smoothstep(0.15, 0.35, effRough);
-			float crispLod = mix(min(effRough * 1.4 + 0.28, 0.55), clamp(effRough * 1.4 + 0.28, 0.28, 2.2), glossBlend);
-			vec3 crispCol = sample_custom_env_lod(rotR, crispLod, flatFrontMask, crispMono) * material.environmentMultiplier;
-			customIsMono = crispMono;
-			envCol = crispCol;
-			if (glossBlend > 0.01 && crispMono > 0.01) {
-				vec3 broadEnvR = normalize(rawR + vec3(base_worldPosition.x * 0.26, base_worldPosition.y * 0.22, 0.0) * (0.15 + 0.85 * flatFrontMask));
-				vec3 rotBroadR = broadEnvR * environmentMatrix;
-				float broadMono = 0.0;
-				float broadLod = clamp(1.8 + effRough * 1.1, 1.2, 3.2);
-				vec3 broadCol = sample_custom_env_lod(rotBroadR, broadLod, flatFrontMask, broadMono) * material.environmentMultiplier;
-				customIsMono = clamp(max(broadMono, crispMono), 0.0, 1.0);
-				float crispLuma = dot(crispCol, vec3(0.2126, 0.7152, 0.0722));
-				float crispSheen = smoothstep(0.22, 0.78, crispLuma);
-				vec3 monoCoat = broadCol * mix(0.46, 0.68, flatFrontMask) + crispCol * (0.36 + 0.36 * crispSheen);
-				envCol = mix(crispCol, monoCoat, customIsMono * glossBlend);
-			}
-			float tiltedShadow = tiltedFront * (1.0 - cobaltCatch) * customIsMono;
-			vec3 gunmetalShadow = vec3(0.105, 0.110, 0.124);
-			envCol = mix(envCol, max(envCol * 0.65, gunmetalShadow), tiltedShadow * 0.65);
-			float cobaltMixAmt = tiltedFront * cobaltCatch * customIsMono * mix(0.14, 0.22, metParam);
-			envCol = mix(envCol, cobaltLobe * (0.65 + 0.35 * cobaltCatch), cobaltMixAmt);
-		} else {
-			envCol = sample_studio_env(rotR, effRough, uStudioPreset) * material.environmentMultiplier;
-			float cobaltMixAmt = tiltedFront * cobaltCatch * mix(0.20, 0.34, metParam);
-			envCol = mix(envCol, max(envCol * vec3(0.80, 0.88, 1.05), cobaltLobe * (0.55 + 0.45 * cobaltCatch)), cobaltMixAmt);
-		}
-		if (sideMask > 0.01 && metParam > 0.5) {
-			vec3 wallObsidian = mix(vec3(0.048, 0.058, 0.088), vec3(0.098, 0.104, 0.118), customIsMono);
-			float wallSpecKey = pow(max(dot(normal, studioKeyDir), 0.0), 5.0);
-			float wallSpecRim = pow(max(dot(normal, studioRimDir), 0.0), 6.0);
-			float wallFresnel = pow(clamp(1.0 - incident, 0.0, 1.0), 2.2);
-			vec3 wallRimCol = mix(vec3(0.141, 0.345, 0.941), vec3(0.72, 0.76, 0.84), customIsMono);
-			vec3 wallChrome = vec3(0.48, 0.52, 0.60) * wallSpecKey + wallRimCol * wallSpecRim * (0.45 + 0.55 * wallFresnel);
-			vec3 wallTarget = max(envCol * 0.58, wallObsidian) + wallChrome * 0.42;
-			envCol = mix(envCol, wallTarget, sideMask * mix(0.20, 0.76, max(customIsMono, float(useStudioChrome))));
-		}
-		float customMetal = (useCustomChrome && metParam > 0.5) ? 1.0 : 0.0;
-		float monoMetal = customMetal * customIsMono * smoothstep(0.65, 0.85, metParam);
-		vec3 neutralChrome = vec3(0.78, 0.81, 0.86);
+		vec3 envCol = useCustomChrome
+			? (sample_custom_env(rotR, effRough, incident, customIsMono) * material.environmentMultiplier)
+			: (sample_studio_env(rotR, effRough, uStudioPreset) * material.environmentMultiplier);
+
+		float customColored = (useCustomChrome && customIsMono < 0.5 && metParam > 0.5) ? 1.0 : 0.0;
+		vec3 neutralChrome = vec3(0.88, 0.90, 0.93);
 		float diffLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-		vec3 softDiffuse = mix(vec3(diffLuma), diffuseColor.rgb, mix(0.25, 0.14, customMetal));
-		vec3 tintedMetalF0 = mix(neutralChrome, max(softDiffuse, vec3(0.55)), mix(0.22, 0.14, customMetal));
-		float specTintMax = max(material.specularColor.r, max(material.specularColor.g, material.specularColor.b));
-		float specTintMin = min(material.specularColor.r, min(material.specularColor.g, material.specularColor.b));
-		if (specTintMax - specTintMin > 0.08) {
-			float specLuma = dot(material.specularColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-			float warmBias = clamp((material.specularColor.r - material.specularColor.b) * 1.5, 0.0, 1.0);
-			vec3 softSpec = mix(vec3(max(specLuma, 0.65)), material.specularColor.rgb, mix(0.32, 0.76, warmBias));
-			float coolWeight = mix(0.12, 0.24, 1.0 - flatFrontMask);
-			float specBlend = mix(coolWeight, mix(0.32, 0.70, warmBias), warmBias);
-			tintedMetalF0 = mix(tintedMetalF0, softSpec * 0.94, specBlend);
-			tintedMetalF0 = mix(tintedMetalF0, neutralChrome, monoMetal * (1.0 - warmBias) * 0.82);
-		} else {
-			tintedMetalF0 = mix(tintedMetalF0, neutralChrome, monoMetal * 0.82);
-		}
-		vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, tintedMetalF0, metParam);
+		vec3 balancedDiff = mix(vec3(diffLuma), diffuseColor.rgb, 0.22);
+		float warmMat = clamp((max(diffuseColor.r, material.specularColor.r) - min(diffuseColor.b, material.specularColor.b)) * 1.2, 0.0, 1.0);
+		vec3 metalF0 = mix(neutralChrome, max(balancedDiff, vec3(0.68)), mix(0.18, 0.55, warmMat));
+		metalF0 = mix(metalF0, vec3(0.95), customColored);
+		vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, metalF0, metParam);
 		vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
+		vec3 metallicAmt = fresnelTerm * clamp(get_reflect_texture_color().rgb * max(material.reflectAmount, metParam), vec3(0.0), vec3(1.0));
 
-		// True directional bevel specular & reflection catch (neutral cool platinum-silver on monochrome chrome)
-		float edgeMask = bevelMask;
-		float rimFresnel = pow(max(1.0 - incident, 1e-4), 2.1);
-		vec3 hKey = normalize(studioKeyDir + eyeDirection);
-		vec3 hRim = normalize(studioRimDir + eyeDirection);
-		vec3 hFill = normalize(studioFillDir + eyeDirection);
-		float ndotlKey = dot(normal, studioKeyDir);
-		float ndotlRim = dot(normal, studioRimDir);
-		float ndotlFill = dot(normal, studioFillDir);
-		float keyWrap = smoothstep(0.42, 0.92, ndotlKey);
-		float rimWrap = smoothstep(0.42, 0.92, ndotlRim);
-		float fillWrap = smoothstep(0.48, 0.94, ndotlFill);
-		float specExp = mix(50.0, 16.0, effRough);
-		float bevelSpecKey = pow(max(dot(normal, hKey), 0.0), specExp) * smoothstep(0.10, 0.55, ndotlKey);
-		float bevelSpecRim = pow(max(dot(normal, hRim), 0.0), specExp * 0.78) * smoothstep(0.10, 0.55, ndotlRim);
-		float bevelSpecFill = pow(max(dot(normal, hFill), 0.0), specExp * 0.85) * smoothstep(0.15, 0.60, ndotlFill);
-		float dirBevelCatch = clamp(keyWrap * 0.95 + rimWrap * 0.85 + fillWrap * 0.32, 0.0, 1.0);
-
-		float specLumaBevel = dot(material.specularColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-		float warmBevel = clamp((material.specularColor.r - material.specularColor.b) * 1.5, 0.0, 1.0);
-		float rimPeak = clamp(bevelSpecRim + rimFresnel * 0.45, 0.0, 1.0);
-		vec3 silverGlintCol = mix(vec3(0.88, 0.90, 0.94), vec3(0.96, 0.97, 0.99), clamp(bevelSpecKey + rimFresnel * 0.35, 0.0, 1.0));
-		vec3 cobaltGlintCol = mix(vec3(0.84, 0.86, 0.91), vec3(0.95, 0.97, 0.99), rimPeak);
-		vec3 warmTintCol = material.specularColor.rgb / max(specLumaBevel, 0.25);
-		silverGlintCol = mix(silverGlintCol, warmTintCol, warmBevel * 0.65);
-		cobaltGlintCol = mix(cobaltGlintCol, warmTintCol, warmBevel * 0.65);
-
-		vec3 dirBevelLight = silverGlintCol * (keyWrap * 0.48 + bevelSpecKey * 1.15 + bevelSpecFill * 0.38)
-		                   + cobaltGlintCol * (rimWrap * 0.44 + bevelSpecRim * 1.05);
-		vec3 rimGlow;
-		if (useCustomChrome) {
-			float dummyRimMono = 0.0;
-			vec3 envRim = sample_custom_env_lod(rotR, clamp(effRough * 0.45 + 0.18, 0.18, 1.2), 0.0, dummyRimMono) * material.environmentMultiplier;
-			float envRimLuma = dot(envRim, vec3(0.2126, 0.7152, 0.0722));
-			float envBandCatch = smoothstep(0.18, 0.64, envRimLuma) * (0.28 + 0.72 * dirBevelCatch);
-			vec3 monoBevel = dirBevelLight * (0.85 + 0.45 * rimFresnel) + max(envRim, silverGlintCol * 0.78) * envBandCatch * 0.95;
-			vec3 blueLayerBevel = envRim * (0.35 + 0.65 * dirBevelCatch) + silverGlintCol * (bevelSpecKey * 0.42 + bevelSpecFill * 0.20);
-			rimGlow = min(mix(blueLayerBevel, monoBevel, customIsMono), vec3(2.20)) * edgeMask * mix(0.45, 0.96, metParam);
-		} else {
-			rimGlow = min(dirBevelLight * (0.85 + 0.46 * rimFresnel), vec3(2.20)) * edgeMask * mix(0.45, 0.96, metParam);
-		}
-
-		float scMax = max(specularCoeff.r, max(specularCoeff.g, specularCoeff.b));
-		float scMin = min(specularCoeff.r, min(specularCoeff.g, specularCoeff.b));
-		vec3 specDirect = specularCoeff.rgb;
-		if (scMax - scMin > 0.06 && metParam > 0.5) {
-			float scLuma = dot(specDirect, vec3(0.2126, 0.7152, 0.0722));
-			specDirect = mix(specDirect, vec3(scLuma), mix(0.25, 0.78, monoMetal));
-		}
-		float uprightFlat = flatFrontMask * (1.0 - tiltAmount * 0.75);
-		specDirect = specDirect / (vec3(1.0) + specDirect * mix(0.28, 1.15, uprightFlat * metParam));
-		specDirect *= mix(1.0, mix(0.82, 0.65, customMetal), metParam) * mix(1.0, mix(0.42, 0.28, customMetal), uprightFlat * metParam);
 		float dummyDiffMono = 0.0;
 		vec3 envDiffuse = useCustomChrome
 			? (sample_custom_env(normal * environmentMatrix, 0.85, 1.0, dummyDiffMono) * 0.25 * diffuseColor.rgb * nonMetal * material.environmentMultiplier)
-			: vec3(0.0);
-		vec3 flatBody = (diffuseCoeff.rgb + envDiffuse) * max(vec3(0.0), vec3(1.0) - fresnelTerm)
-		              + specDirect
-		              + emissiveCoeff.rgb
-		              + envCol * fresnelTerm * max(material.reflectAmount, metParam * 0.95);
-		float monoStudioActive = max(customIsMono, float(useStudioChrome));
-		float domeSweep = clamp(0.5 + 0.5 * (-rawR.x * 0.45 + rawR.y * 0.65 - base_worldPosition.x * 0.22 + base_worldPosition.y * 0.28), 0.0, 1.0);
-		float softboxCurve = smoothstep(0.15, 0.85, domeSweep);
-		vec3 solidTitaniumFloor = mix(vec3(0.104, 0.108, 0.120), vec3(0.132, 0.138, 0.154), softboxCurve);
-		flatBody = max(flatBody, solidTitaniumFloor * flatFrontMask * metParam * monoStudioActive);
-		float flatClampMask = flatFrontMask * (1.0 - tiltAmount * 0.45) * metParam * monoStudioActive;
-		vec3 flatSafe = min(flatBody, vec3(0.38)) + max(flatBody - vec3(0.38), vec3(0.0)) * 0.22;
-		flatSafe = min(flatSafe, vec3(0.46));
-		baseLit.rgb = mix(flatBody, flatSafe, flatClampMask) + rimGlow;
+			: (sample_studio_env(normal * environmentMatrix, 0.85, uStudioPreset) * 0.16 * diffuseColor.rgb * nonMetal * material.environmentMultiplier);
+		baseLit.rgb = (diffuseCoeff.rgb + envDiffuse * occlusionTexture.rgb) * max(vec3(0.0), vec3(1.0) - fresnelTerm)
+		            + (pbrSpecLight.rgb + envCol) * metallicAmt * occlusionTexture.rgb
+		            + emissiveCoeff.rgb;
 	}
 	vec3 preTone = min(max(baseLit.rgb, vec3(0.0)), vec3(1.15)) + max(baseLit.rgb - vec3(1.15), vec3(0.0)) * 0.55;
 	preTone = min(preTone, vec3(2.40));
