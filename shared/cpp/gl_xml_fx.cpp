@@ -12469,7 +12469,7 @@ void BindElement3dMeshAttribs(
     }
 }
 
-float EvalElement3dAnim(const Anim& anim, int i, float t, float fallback, const char* propName = nullptr) {
+float EvalElement3dAnim(const Anim& anim, int i, float t, float fallback) {
     if (!anim.links.empty() || anim.loopMode != 0 || anim.keys.empty() || !std::isfinite(t)) {
         return anim.get(i, t, fallback);
     }
@@ -12493,19 +12493,9 @@ float EvalElement3dAnim(const Anim& anim, int i, float t, float fallback, const 
         clean.p[2] = std::clamp(clean.p[2], 0.0f, 1.0f);
         clean.p[3] = std::clamp(clean.p[3], 0.0f, 1.0f);
     }
-    float u = std::clamp(am::Ease(clean, rawU), 0.0f, 1.0f);
+    const float u = std::clamp(am::Ease(clean, rawU), 0.0f, 1.0f);
     const float va = at(a.v);
     const float vb = at(b.v);
-    if (propName != nullptr) {
-        const std::string_view p(propName);
-        const bool isUnfoldProp =
-            p == "moDisplace" || p == "moDisplaceRandom" || p == "moScatter" ||
-            p == "moRotX" || p == "moRotY" || p == "moRotZ" || p == "moRotRandom" ||
-            p == "aeAnimation";
-        if (isUnfoldProp) {
-            u = nova_fx::element3d::AccelerateElement3dUnfoldU(u, va, vb);
-        }
-    }
     return va + (vb - va) * u;
 }
 
@@ -12856,7 +12846,7 @@ TexBuffer* RunNovaElement3d(
     float envSweepDeg = 0.0f;
     nova_fx::element3d::ComputeNovaWholeTransform(motion, wholeMotionMat, envSweepDeg);
     if (motion.preset <= 0) {
-        envSweepDeg = motion.elapsedSec * 18.0f;
+        envSweepDeg = motion.elapsedSec * 7.5f;
     }
 
     const nova_fx::element3d::Mat4 particleMat = nova_fx::element3d::Mat4Mul(
@@ -12894,16 +12884,6 @@ TexBuffer* RunNovaElement3d(
     mo.rotZDeg = evalNow("moRotZ", 0, 0.0f);
     mo.rotOrder = static_cast<int>(std::lround(evalNow("moRotOrder", 0, 0.0f)));
     mo.rotRandomDeg = evalNow("moRotRandom", 0, 0.0f);
-    if (item.layerEffect) {
-        if (const Property* rotRandProp = item.layerEffect->prop("moRotRandom")) {
-            const auto& rKeys = rotRandProp->anim.keys;
-            if (rKeys.size() >= 2u && rotRandProp->anim.links.empty() && rotRandProp->anim.loopMode == 0 &&
-                !rKeys.front().v.empty() && !rKeys.back().v.empty()) {
-                mo.rotRandomDeg = nova_fx::element3d::ClampZeroCrossingScatter(
-                    mo.rotRandomDeg, rKeys.front().v[0], rKeys.back().v[0]);
-            }
-        }
-    }
     mo.displace = evalNow("moDisplace", 0, 0.0f);
     mo.displaceRandom = evalNow("moDisplaceRandom", 0, 0.0f);
     mo.scatter = evalNow("moScatter", 0, 0.0f);
@@ -13438,8 +13418,8 @@ TexBuffer* RunNovaElement3d(
     uRender.mixer.subSurface = 1.0f;
     uRender.mixer.shadows = 1.0f;
     nova_fx::element3d::InitDefaultChannel(uRender.environmentChannel, 1.0f);
-    uRender.environmentChannel.uvOffset[0] = motion.elapsedSec * 0.028f;
-    uRender.environmentChannel.uvOffset[1] = std::sin(motion.elapsedSec * 0.75f) * 0.020f;
+    uRender.environmentChannel.uvOffset[0] = motion.elapsedSec * 0.012f;
+    uRender.environmentChannel.uvOffset[1] = std::sin(motion.elapsedSec * 0.65f) * 0.014f;
     const nova_fx::element3d::Mat4 envRotMat = nova_fx::element3d::Mat4RotateY(envRotRad);
     std::memcpy(uRender.environmentMatrix, envRotMat.m, sizeof(envRotMat.m));
     std::memcpy(uRender.environmentTint, envTint, sizeof(envTint));
@@ -14130,11 +14110,11 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             auto evalNow = [&](const std::string& name, int idx, float fallback) -> float {
                 if (isElement3d) {
                     if (auto d = def.defaults.find(name); d != def.defaults.end()) {
-                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback, name.c_str());
+                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback);
                     }
                     for (const Property& prop : layerEffect.props) {
                         if (prop.name != name) continue;
-                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback, name.c_str());
+                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback);
                         return std::isfinite(v) ? v : fallback;
                     }
                     return fallback;
@@ -14267,11 +14247,11 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             auto evalNow = [&](const std::string& name, int idx, float fallback) -> float {
                 if (isElement3d) {
                     if (auto d = def.defaults.find(name); d != def.defaults.end()) {
-                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback, name.c_str());
+                        fallback = EvalElement3dAnim(d->second, idx, frame.localTimeMs, fallback);
                     }
                     for (const Property& prop : layerEffect.props) {
                         if (prop.name != name) continue;
-                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback, name.c_str());
+                        const float v = EvalElement3dAnim(prop.anim, idx, frame.localTimeMs, fallback);
                         return std::isfinite(v) ? v : fallback;
                     }
                     return fallback;

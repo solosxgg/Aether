@@ -1716,12 +1716,12 @@ inline void BuildExtrudedVectorMesh(
     const float halfH = std::max(0.05f, spanH * 0.5f);
     const float halfW = std::max(0.05f, spanW * 0.5f);
     const float refScale = std::min(spanH * 1.15f, std::max(spanH, spanW * 0.16f));
-    const float halfD = ClampF(p.extrude * 0.22f * refScale, 0.008f, 1.8f * refScale);
+    const float halfD = ClampF(p.extrude * 0.15f * refScale, 0.006f, 1.5f * refScale);
     const float maxSafeBev = std::min(halfH * 0.16f, halfW * 0.09f);
-    const float rawBevSize = ClampF(p.bevelSize * 0.042f * refScale, 0.0f, maxSafeBev);
-    const float stdCapBev = (p.bevelSize <= 1.5f) ? std::min(rawBevSize, 0.032f * refScale) : rawBevSize;
-    const float bevSize = (p.bevelSize > 0.02f) ? std::max(stdCapBev, std::min(0.026f * refScale, maxSafeBev)) : stdCapBev;
-    const float bevDepth = ClampF(p.bevelDepth * 0.040f * refScale, -halfD * 0.60f, 0.45f * refScale);
+    const float rawBevSize = ClampF(p.bevelSize * 0.036f * refScale, 0.0f, maxSafeBev);
+    const float stdCapBev = (p.bevelSize <= 1.5f) ? std::min(rawBevSize, 0.026f * refScale) : rawBevSize;
+    const float bevSize = (p.bevelSize > 0.02f) ? std::max(stdCapBev, std::min(0.020f * refScale, maxSafeBev)) : stdCapBev;
+    const float bevDepth = ClampF(p.bevelDepth * 0.034f * refScale, -halfD * 0.60f, 0.40f * refScale);
     const float zFront = halfD + bevDepth;
     const float zBack = -halfD - bevDepth;
     const float zWallF = halfD;
@@ -1908,7 +1908,7 @@ inline void BuildExtrudedVectorMesh(
                 const Vec2 n0{dy0 / l0, -dx0 / l0};
                 const Vec2 n1{dy1 / l1, -dx1 / l1};
                 const float dotN = n0.x * n1.x + n0.y * n1.y;
-                if (dotN > 0.35f) {
+                if (dotN > 0.20f) {
                     const float sx = n0.x + n1.x, sy = n0.y + n1.y;
                     const float sl = std::sqrt(sx * sx + sy * sy);
                     smoothDir[vi] = (sl > 1e-5f) ? Vec2{sx / sl, sy / sl} : n0;
@@ -1951,8 +1951,8 @@ inline void BuildExtrudedVectorMesh(
                 const float dy = p1.y - p0.y;
                 const float elen = std::max(1e-6f, std::sqrt(dx * dx + dy * dy));
                 const Vec2 edgeOut{dy / elen, -dx / elen};
-                const Vec2 nDir0 = (edgeOut.x * smoothDir[ei].x + edgeOut.y * smoothDir[ei].y > 0.35f) ? smoothDir[ei] : edgeOut;
-                const Vec2 nDir1 = (edgeOut.x * smoothDir[ej].x + edgeOut.y * smoothDir[ej].y > 0.35f) ? smoothDir[ej] : edgeOut;
+                const Vec2 nDir0 = (edgeOut.x * smoothDir[ei].x + edgeOut.y * smoothDir[ei].y > 0.20f) ? smoothDir[ei] : edgeOut;
+                const Vec2 nDir1 = (edgeOut.x * smoothDir[ej].x + edgeOut.y * smoothDir[ej].y > 0.20f) ? smoothDir[ej] : edgeOut;
 
                 if (rings > 0 && (cBevSize > 1e-6f || std::fabs(bevDepth) > 1e-6f)) {
                     for (int r = 0; r < rings; ++r) {
@@ -2149,19 +2149,6 @@ inline float EvalClampedCubicBezier01(float x1, float y1, float x2, float y2, fl
     return ClampF(static_cast<float>(bAt(cy1, cy2, s)), 0.0f, 1.0f);
 }
 
-inline float ClampZeroCrossingScatter(float v, float firstKeyVal, float lastKeyVal) {
-    if (firstKeyVal * lastKeyVal < 0.0f && std::fabs(firstKeyVal) >= 1.5f * std::fabs(lastKeyVal)) {
-        return (firstKeyVal < 0.0f) ? std::min(v, 0.0f) : std::max(v, 0.0f);
-    }
-    return v;
-}
-
-inline float AccelerateElement3dUnfoldU(float u, float va, float vb) {
-    const float uc = ClampF(u, 0.0f, 1.0f);
-    if (std::fabs(va) <= std::fabs(vb) + 1e-4f) return uc;
-    return 1.0f - std::pow(1.0f - uc, 1.45f);
-}
-
 inline void ComputeNovaWholeTransform(
     const NovaMotionParams& motion,
     Mat4& outMat,
@@ -2179,7 +2166,7 @@ inline void ComputeNovaWholeTransform(
     const float wholeScale = (motion.preset == 2)
         ? (0.90f + 0.20f * pushEase)
         : (0.94f + 0.14f * pushEase);
-    outEnvSweepDeg = motion.elapsedSec * (14.0f + 6.0f * spd);
+    outEnvSweepDeg = motion.elapsedSec * (7.5f + 2.5f * spd);
 
     const float introWholeEase = 1.0f - std::pow(1.0f - ClampF(tNorm * 2.5f, 0.0f, 1.0f), 4.0f);
     const float introPopScale = (motion.preset == 2) ? 1.0f : (0.92f + 0.08f * introWholeEase);
@@ -2261,9 +2248,9 @@ inline Mat4 ComputeSubObjectTransform(
         sx = s; sy = s; sz = s;
 
         const int rotSeed = static_cast<int>(ae.seed) + 23;
-        const float rRotX = rRotActive ? ClampF((HashObj(i, rotSeed, 0) * 2.0f - 1.0f) * mo.rotRandomDeg, -68.0f, 68.0f) : 0.0f;
-        const float rRotY = rRotActive ? ClampF((HashObj(i, rotSeed, 1) * 2.0f - 1.0f) * mo.rotRandomDeg, -72.0f, 72.0f) : 0.0f;
-        const float rRotZ = rRotActive ? ClampF((HashObj(i, rotSeed, 2) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.22f, -34.0f, 34.0f) : 0.0f;
+        const float rRotX = rRotActive ? ClampF((HashObj(i, rotSeed, 0) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.135f, -45.0f, 45.0f) : 0.0f;
+        const float rRotY = rRotActive ? ClampF((HashObj(i, rotSeed, 1) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.145f, -48.0f, 48.0f) : 0.0f;
+        const float rRotZ = rRotActive ? ClampF((HashObj(i, rotSeed, 2) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.095f, -30.0f, 30.0f) : 0.0f;
         rx = (mo.rotXDeg + rRotX) * kDegToRad;
         ry = -(mo.rotYDeg + rRotY) * kDegToRad;
         rz = -(mo.rotZDeg + rRotZ) * kDegToRad;
