@@ -193,7 +193,7 @@ vec3 luzDaFonte(ivec2 p) { return decodificar(texelFetch(lz, p, 0)); }
 
 /** Peso de oitava 1/r^2 para os 6 níveis (k=5 é o núcleo mais fino, k=0 é a cauda mais larga). */
 float pesoNivel(int k) {
-    return 0.36 * pow(0.30, float(NIVEIS - 1 - k));
+    return 0.68 * pow(0.62, float(NIVEIS - 1 - k));
 }
 
 bool bordaTransparente() {
@@ -472,7 +472,7 @@ void main() {
     if (padB > 0.005) luz *= smoothstep(0.0, padB * 0.40, acScreenNorm.y);
     if (padT > 0.005) luz *= smoothstep(0.0, padT * 0.40, 1.0 - acScreenNorm.y);
     float maiorLuz = max(luz.r, max(luz.g, luz.b));
-    float floorFade = smoothstep(0.004, 0.014, maiorLuz);
+    float floorFade = smoothstep(0.0008, 0.004, maiorLuz);
     luz *= floorFade;
     maiorLuz *= floorFade;
 

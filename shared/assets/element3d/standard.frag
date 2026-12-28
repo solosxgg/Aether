@@ -1422,7 +1422,7 @@ void main()
 		float fwZ = max(fwidth(nObjZ), 0.025);
 		float flatFrontMask = smoothstep(0.30 + fwXy, 0.08 - fwXy, nObjXy) * smoothstep(0.72 - fwZ, 0.94 + fwZ, nObjZ);
 		float rawBevel = smoothstep(0.28 - fwXy, 0.54 + fwXy, nObjXy) * smoothstep(0.14 - fwZ, 0.34 + fwZ, nObjZ);
-		float bevelMask = pow(clamp(rawBevel, 0.0, 1.0), 3.8);
+		float bevelMask = pow(clamp(rawBevel, 0.0, 1.0), 2.3);
 
 		float roughParam = clamp(uMaterialRoughness, 0.04, 1.0);
 		float sideMask = smoothstep(0.30, 0.06, nObjZ);
@@ -1471,9 +1471,9 @@ void main()
 		}
 		vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, tintedMetalF0, metParam);
 		vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
-		float rimFresnel = pow(max(1.0 - incident, 1e-4), 3.2);
-		float outerEdgeRim = sideMask * pow(clamp(1.0 - incident, 0.0, 1.0), 3.8) * smoothstep(0.0, 0.45, nObjXy);
-		float edgeMask = clamp(bevelMask + outerEdgeRim * 0.24, 0.0, 1.0);
+		float rimFresnel = pow(max(1.0 - incident, 1e-4), 2.3);
+		float outerEdgeRim = sideMask * pow(clamp(1.0 - incident, 0.0, 1.0), 2.4) * smoothstep(0.0, 0.45, nObjXy);
+		float edgeMask = clamp(bevelMask + outerEdgeRim * 0.44, 0.0, 1.0);
 		float nxyLen = length(normal.xy);
 		vec2 bDir = nxyLen > 1e-4 ? (normal.xy / nxyLen) : vec2(0.0, 1.0);
 		float rimDirMod = 0.78 + 0.22 * max(dot(bDir, normalize(vec2(-0.55, 0.78))), 0.0)
@@ -1481,19 +1481,19 @@ void main()
 		float specLumaBevel = dot(material.specularColor.rgb, vec3(0.2126, 0.7152, 0.0722));
 		float warmBevel = clamp((material.specularColor.r - material.specularColor.b) * 1.5, 0.0, 1.0);
 		float lowerEdge = smoothstep(0.15, -0.65, normal.y) * smoothstep(0.85, 0.25, abs(normal.z));
-		vec3 rimFloorBase = mix(vec3(0.16, 0.20, 0.30), vec3(0.10, 0.22, 0.56), lowerEdge * 0.65);
-		vec3 rimPeakBase = vec3(0.56, 0.64, 0.78);
-		float rimCatch = clamp(0.35 * rimFresnel + 0.65 * max(rimDirMod - 0.78, 0.0) * 2.5, 0.0, 1.0);
+		vec3 rimFloorBase = mix(vec3(0.24, 0.30, 0.44), vec3(0.118, 0.337, 0.984), lowerEdge * 0.65);
+		vec3 rimPeakBase = vec3(0.78, 0.86, 1.02);
+		float rimCatch = clamp(0.40 * rimFresnel + 0.60 * max(rimDirMod - 0.78, 0.0) * 2.5, 0.0, 1.0);
 		vec3 bevelTint = mix(rimFloorBase, rimPeakBase, rimCatch);
 		bevelTint = mix(bevelTint, material.specularColor.rgb / max(specLumaBevel, 0.25), warmBevel * 0.65);
 		float dummyRimMono = 0.0;
 		vec3 envRim = useCustomChrome ? (sample_custom_env(rotR, effRough * 0.35, 0.0, dummyRimMono) * material.environmentMultiplier) : vec3(0.0);
-		vec3 rimFloor = bevelTint * (0.28 + 0.42 * rimFresnel) * mix(0.45, 1.0, customIsMono);
+		vec3 rimFloor = bevelTint * (0.42 + 0.56 * rimFresnel) * mix(0.55, 1.0, customIsMono);
 		float envRimLuma = dot(envRim, vec3(0.2126, 0.7152, 0.0722));
-		float cornerGlint = smoothstep(0.32, 0.72, envRimLuma) * pow(clamp(rimDirMod - 0.58, 0.0, 1.0) * 1.65, 1.8);
-		vec3 envCatch = max(envRim * 0.72, rimFloor) + vec3(0.85, 0.90, 0.98) * cornerGlint * customIsMono;
-		vec3 customRimBase = min(mix(rimFloor, envCatch, 0.72), vec3(0.92));
-		vec3 rimGlow = (useCustomChrome ? customRimBase : min(bevelTint * (0.60 + 0.55 * rimFresnel), vec3(0.72))) * edgeMask * rimDirMod * mix(0.24, 0.50, metParam);
+		float cornerGlint = smoothstep(0.24, 0.66, envRimLuma) * pow(clamp(rimDirMod - 0.55, 0.0, 1.0) * 1.65, 1.5);
+		vec3 envCatch = max(envRim * 0.92, rimFloor) + vec3(0.92, 0.96, 1.05) * cornerGlint * customIsMono;
+		vec3 customRimBase = min(mix(rimFloor, envCatch, 0.75), vec3(1.35));
+		vec3 rimGlow = (useCustomChrome ? customRimBase : min(bevelTint * (0.78 + 0.68 * rimFresnel), vec3(1.15))) * edgeMask * rimDirMod * mix(0.42, 0.86, metParam);
 		float scMax = max(specularCoeff.r, max(specularCoeff.g, specularCoeff.b));
 		float scMin = min(specularCoeff.r, min(specularCoeff.g, specularCoeff.b));
 		vec3 specDirect = specularCoeff.rgb;
