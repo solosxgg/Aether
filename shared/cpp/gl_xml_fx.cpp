@@ -12999,6 +12999,15 @@ TexBuffer* RunNovaElement3d(
             if (le.type != 1 && std::fabs(pDir.z) > 0.45f) {
                 pDir = nova_fx::element3d::Vec3Normalize({pDir.x >= 0.0f ? 0.68f : -0.68f, pDir.y >= 0.0f ? 0.66f : -0.60f, 0.28f});
             }
+            const bool isLighting2BlueAccent = (lightingIdx == 2 && le.type == 2 && le.b > le.r * 2.0f);
+            if (lightingIdx == 2 && le.type == 2) {
+                if (isLighting2BlueAccent) {
+                    const nova_fx::element3d::Vec3 accentDir = nova_fx::element3d::Mat4TransformDir(lightRot, {-0.58f, -0.46f, 0.67f});
+                    pDir = nova_fx::element3d::Vec3Normalize(accentDir, pDir);
+                } else if (pDir.z < 0.38f) {
+                    pDir = nova_fx::element3d::Vec3Normalize({pDir.x, pDir.y, 0.56f}, pDir);
+                }
+            }
             // Place lights at distant studio radius (42 units) so point lights create crisp bevel glints, never center blobs
             const nova_fx::element3d::Vec3 pScaled = nova_fx::element3d::Vec3Scale(pDir, 42.0f);
             ul.position[0] = pScaled.x;
@@ -13015,11 +13024,12 @@ TexBuffer* RunNovaElement3d(
                 ul.direction[2] = rDirTravel.z;
             }
             ul.direction[3] = 0.0f;
-            ul.diffuse[0] = le.r * lightBright * lightTint[0];
-            ul.diffuse[1] = le.g * lightBright * lightTint[1];
-            ul.diffuse[2] = le.b * lightBright * lightTint[2];
+            const float blueAccentScale = isLighting2BlueAccent ? 1.45f : 1.0f;
+            ul.diffuse[0] = le.r * blueAccentScale * lightBright * lightTint[0];
+            ul.diffuse[1] = le.g * blueAccentScale * lightBright * lightTint[1];
+            ul.diffuse[2] = le.b * blueAccentScale * lightBright * lightTint[2];
             ul.diffuse[3] = 1.0f;
-            if (metallic > 0.5f && ul.diffuse[2] > ul.diffuse[0] * 1.2f) {
+            if (metallic > 0.5f && !isLighting2BlueAccent && ul.diffuse[2] > ul.diffuse[0] * 1.2f) {
                 const float lum = 0.2126f * ul.diffuse[0] + 0.7152f * ul.diffuse[1] + 0.0722f * ul.diffuse[2];
                 ul.diffuse[0] = ul.diffuse[0] * 0.65f + lum * 0.35f;
                 ul.diffuse[1] = ul.diffuse[1] * 0.65f + lum * 0.35f;
