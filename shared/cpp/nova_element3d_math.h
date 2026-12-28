@@ -1709,12 +1709,12 @@ inline void BuildExtrudedVectorMesh(
     const float halfH = std::max(0.05f, spanH * 0.5f);
     const float halfW = std::max(0.05f, spanW * 0.5f);
     const float refScale = std::min(spanH * 1.15f, std::max(spanH, spanW * 0.16f));
-    const float halfD = ClampF(p.extrude * 0.105f * refScale, 0.004f, 1.6f * refScale);
-    const float maxSafeBev = std::min(halfH * 0.18f, halfW * 0.10f);
-    const float rawBevSize = ClampF(p.bevelSize * 0.055f * refScale, 0.0f, maxSafeBev);
-    const float stdCapBev = (p.bevelSize <= 1.5f) ? std::min(rawBevSize, 0.048f * refScale) : rawBevSize;
-    const float bevSize = (p.bevelSize > 0.02f) ? std::max(stdCapBev, std::min(0.036f * refScale, maxSafeBev)) : stdCapBev;
-    const float bevDepth = ClampF(p.bevelDepth * 0.036f * refScale, -halfD * 0.60f, 0.40f * refScale);
+    const float halfD = ClampF(p.extrude * 0.22f * refScale, 0.008f, 1.8f * refScale);
+    const float maxSafeBev = std::min(halfH * 0.16f, halfW * 0.09f);
+    const float rawBevSize = ClampF(p.bevelSize * 0.042f * refScale, 0.0f, maxSafeBev);
+    const float stdCapBev = (p.bevelSize <= 1.5f) ? std::min(rawBevSize, 0.032f * refScale) : rawBevSize;
+    const float bevSize = (p.bevelSize > 0.02f) ? std::max(stdCapBev, std::min(0.026f * refScale, maxSafeBev)) : stdCapBev;
+    const float bevDepth = ClampF(p.bevelDepth * 0.040f * refScale, -halfD * 0.60f, 0.45f * refScale);
     const float zFront = halfD + std::max(0.0f, bevDepth);
     const float zBack = -halfD - std::max(0.0f, bevDepth);
     const float zWallF = halfD;
@@ -2199,7 +2199,7 @@ inline float AccelerateElement3dUnfoldU(float u, float va, float vb, bool isScal
         ? (std::fabs(va - 1.0f) > std::fabs(vb - 1.0f) + 1e-4f)
         : (std::fabs(va) > std::fabs(vb) + 1e-4f);
     if (!settling) return uc;
-    return 1.0f - std::pow(1.0f - uc, 1.9f);
+    return 1.0f - std::pow(1.0f - uc, 1.45f);
 }
 
 inline void ComputeNovaWholeTransform(

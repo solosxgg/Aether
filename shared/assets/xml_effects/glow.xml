@@ -153,8 +153,8 @@ void main() {
     if (padB > 0.005) padFade *= smoothstep(0.0, padB * 0.40, acScreenNorm.y);
     if (padT > 0.005) padFade *= smoothstep(0.0, padT * 0.40, 1.0 - acScreenNorm.y);
     luz *= padFade;
-    float luzPeak = max(luz.r, max(luz.g, luz.b));
-    luz *= smoothstep(0.002, 0.008, luzPeak);
+    float glowPeak = max(luz.r, max(luz.g, luz.b));
+    luz *= smoothstep(0.002, 0.008, glowPeak);
     vec3 rgb = clamp(base.rgb + luz, 0.0, 1.0);
 
     // O alpha também cresce, senão o brilho não vaza para fora da silhueta da
@@ -163,6 +163,17 @@ void main() {
     // Sobre a camada opaca, nada muda.
     float alpha = 1.0 - (1.0 - base.a) * (1.0 - max(luz.r, max(luz.g, luz.b)));
     vec3 pre = rgb * base.a + luz * (1.0 - base.a);
+    if (glowPeak > 0.006) {
+        float h1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        float h2 = fract(sin(dot(gl_FragCoord.xy + vec2(17.13, 31.71), vec2(39.346, 11.135))) * 43758.5453);
+        float tri = (h1 + h2 - 1.0) * (0.85 / 255.0) * smoothstep(0.006, 0.020, glowPeak);
+        float pPeak = max(pre.r, max(pre.g, pre.b));
+        vec3 hueDir = pPeak > 1e-4 ? (pre / pPeak) : vec3(1.0);
+        pre = clamp(pre + hueDir * tri, 0.0, 1.0);
+        if (alpha < 0.999) {
+            alpha = clamp(alpha + tri * (1.0 - base.a), 0.0, 1.0);
+        }
+    }
 
     fragColor = alpha > 0.0 ? vec4(min(pre / alpha, vec3(1.0)), alpha) : vec4(0.0);
 }

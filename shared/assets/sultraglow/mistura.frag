@@ -52,6 +52,19 @@ void main() {
     cor = mix(cor, s + luz * (1.0 - aF), sob);
     alfa = mix(alfa, aF + aLuz * (1.0 - aF), sob);
 
+    float glowPeak = max(luz.r, max(luz.g, luz.b));
+    if (glowPeak > 0.006) {
+        float h1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        float h2 = fract(sin(dot(gl_FragCoord.xy + vec2(17.13, 31.71), vec2(39.346, 11.135))) * 43758.5453);
+        float tri = (h1 + h2 - 1.0) * (0.85 / 255.0) * smoothstep(0.006, 0.020, glowPeak);
+        float cPeak = max(cor.r, max(cor.g, cor.b));
+        vec3 hueDir = cPeak > 1e-4 ? (cor / cPeak) : vec3(1.0);
+        cor = clamp(cor + hueDir * tri, 0.0, 1.0);
+        if (alfa < 0.999) {
+            alfa = clamp(alfa + tri * (1.0 - aF), 0.0, 1.0);
+        }
+    }
+
     cor = clamp(cor, 0.0, 1.0);
     fragColor = alfa > 0.0 ? vec4(min(cor / alfa, vec3(1.0)), alfa) : vec4(0.0);
 }

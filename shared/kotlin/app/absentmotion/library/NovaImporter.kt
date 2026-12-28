@@ -1097,12 +1097,20 @@ internal object NovaImporter {
             tChildren += buildAnimNode("tilt", tiltKeys, tiltStatic)
         }
 
+        val fovSrcObj = if (hasKeys(focalObj)) focalObj else if (hasKeys(zoomObj)) zoomObj else null
+        val fovKeys = if (fovSrcObj != null) {
+            parseKeys(fovSrcObj, durUs, 1) { arr ->
+                val v = arr.optDouble(0, 0.0).toFloat()
+                floatArrayOf(if (v > 0f) cameraFovOf(v, maxSide).coerceIn(1f, 175f) else fov)
+            }
+        } else emptyList()
+
         return XmlNode(
             "camera",
             linkedMapOf("id" to "$camId", "label" to "Camera", "startTime" to "0", "endTime" to "$totalTime", "type" to "perspective"),
             listOf(
                 XmlNode("transform", children = tChildren),
-                XmlNode("fov", linkedMapOf("value" to formatFloats(floatArrayOf(fov)))),
+                buildAnimNode("fov", fovKeys, floatArrayOf(fov)),
             ),
         )
     }

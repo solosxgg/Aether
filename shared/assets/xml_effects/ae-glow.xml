@@ -152,8 +152,8 @@ void main() {
     if (padB > 0.005) padFade *= smoothstep(0.0, padB * 0.40, uv.y);
     if (padT > 0.005) padFade *= smoothstep(0.0, padT * 0.40, 1.0 - uv.y);
     g *= padFade;
-    float gPeak = max(g.a, max(g.r, max(g.g, g.b)));
-    g *= smoothstep(0.002, 0.008, gPeak);
+    float glowPeak = max(g.a, max(g.r, max(g.g, g.b)));
+    g *= smoothstep(0.002, 0.008, glowPeak);
 
     vec4 r;
     if (operation == OP_NONE) {
@@ -170,6 +170,17 @@ void main() {
         r = o + r * (1.0 - o.a);
     } else if (composite == COMP_BEHIND) {
         r = r + o * (1.0 - r.a);
+    }
+    if (glowPeak > 0.006) {
+        float h1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        float h2 = fract(sin(dot(gl_FragCoord.xy + vec2(17.13, 31.71), vec2(39.346, 11.135))) * 43758.5453);
+        float tri = (h1 + h2 - 1.0) * (0.85 / 255.0) * smoothstep(0.006, 0.020, glowPeak);
+        float rPeak = max(r.r, max(r.g, r.b));
+        vec3 hueDir = rPeak > 1e-4 ? (r.rgb / rPeak) : vec3(1.0);
+        r.rgb = clamp(r.rgb + hueDir * tri, 0.0, 1.0);
+        if (r.a < 0.999) {
+            r.a = clamp(r.a + tri * (1.0 - o.a), 0.0, 1.0);
+        }
     }
     r = clamp(r, 0.0, 1.0);
     fragColor = r.a > 1e-5 ? vec4(clamp(r.rgb / r.a, 0.0, 1.0), r.a) : vec4(0.0);

@@ -3315,8 +3315,8 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                         const float cx = totalBounds.centerX();
                                         const float cy = totalBounds.centerY();
                                         const float naturalScale = 2.0f / std::max(1.0f, workRect.height());
-                                        const float fitX = (aspect * 1.85f) / totalBounds.width();
-                                        const float fitY = 1.65f / totalBounds.height();
+                                        const float fitX = (aspect * 2.40f) / totalBounds.width();
+                                        const float fitY = 2.40f / totalBounds.height();
                                         const float scale = std::min(naturalScale, std::min(fitX, fitY));
                                         const float flatTol = std::clamp(std::min(totalBounds.height() * 0.008f, 1.5f), 0.25f, 3.0f);
                                         const float flatTol2 = flatTol * flatTol;

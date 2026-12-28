@@ -11895,7 +11895,7 @@ void main() {
     float borderFade = smoothstep(0.0, 0.10, borderDist);
     vec3 bloom = texture(uBloom, acScreenNorm).rgb * uStrength * borderFade;
     float bloomPeak = max(bloom.r, max(bloom.g, bloom.b));
-    if (bloomPeak < 0.005) {
+    if (bloomPeak <= 0.006) {
         bloom = vec3(0.0);
         bloomPeak = 0.0;
     }
@@ -11903,10 +11903,10 @@ void main() {
     float outA = max(base.a, bloomA);
     vec3 premulOut = base.rgb * base.a + bloom * mix(1.0, 0.35, base.a);
     float dither = 0.0;
-    if (bloomPeak >= 0.005) {
+    if (bloomPeak > 0.006) {
         float h1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
         float h2 = fract(sin(dot(gl_FragCoord.xy + vec2(17.13, 31.71), vec2(39.346, 11.135))) * 43758.5453);
-        dither = (h1 + h2 - 1.0) * (0.75 / 255.0);
+        dither = (h1 + h2 - 1.0) * (0.75 / 255.0) * smoothstep(0.006, 0.020, bloomPeak);
     }
     vec3 straightOut = (outA > 1e-4) ? clamp(premulOut / outA + dither, 0.0, 1.0) : vec3(0.0);
     fragColor = vec4(straightOut, outA);
@@ -12498,12 +12498,10 @@ float EvalElement3dAnim(const Anim& anim, int i, float t, float fallback, const 
     const float vb = at(b.v);
     if (propName != nullptr) {
         const std::string_view p(propName);
-        const bool isScale = (p == "moSize" || p == "worldScale" || p == "particleSize");
+        const bool isScale = (p == "moSize");
         const bool isUnfoldProp = isScale ||
             p == "moDisplace" || p == "moDisplaceRandom" || p == "moScatter" ||
             p == "moRotX" || p == "moRotY" || p == "moRotZ" || p == "moRotRandom" ||
-            p == "worldRotX" || p == "worldRotY" || p == "worldRotZ" ||
-            p == "particleRotX" || p == "particleRotY" || p == "particleRotZ" ||
             p == "aeAnimation";
         if (isUnfoldProp) {
             u = nova_fx::element3d::AccelerateElement3dUnfoldU(u, va, vb, isScale);
@@ -12876,11 +12874,11 @@ TexBuffer* RunNovaElement3d(
         nova_fx::element3d::Mat4Mul(wholeMotionMat, particleMat));
 
     const float aspect = static_cast<float>(baseW) / static_cast<float>(std::max(1, baseH));
-    const float fovRad = 42.0f * nova_fx::element3d::kDegToRad;
+    const float fovRad = 54.0f * nova_fx::element3d::kDegToRad;
     const float tanHalfFov = std::tan(fovRad * 0.5f);
-    // Match 2D hero text scale at rest while giving safe headroom when rotated/extruded
-    const float fitHalfH = std::max(1.00f, (activeMesh.halfH + activeMesh.halfD) * 1.15f);
-    const float fitHalfW = std::max(1.00f * aspect, (activeMesh.halfW + activeMesh.halfD) * 1.08f) / std::max(0.1f, aspect);
+    // Match 2D placed scale 1:1 so layer/camera Z push-ins never get canceled by auto-fit
+    const float fitHalfH = std::max(1.00f, (activeMesh.halfH + activeMesh.halfD * 0.25f) * 0.85f);
+    const float fitHalfW = std::max(1.00f * aspect, (activeMesh.halfW + activeMesh.halfD * 0.25f) * 0.82f) / std::max(0.1f, aspect);
     const float camZ = std::max(fitHalfH, fitHalfW) / tanHalfFov;
     const nova_fx::element3d::Vec3 eyePos{0.0f, 0.0f, camZ};
     const nova_fx::element3d::Mat4 viewMat = nova_fx::element3d::Mat4LookAt(eyePos, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
@@ -13043,9 +13041,9 @@ TexBuffer* RunNovaElement3d(
             ul.diffuse[3] = 1.0f;
             if (metallic > 0.5f && ul.diffuse[2] > ul.diffuse[0] * 1.2f) {
                 const float lum = 0.2126f * ul.diffuse[0] + 0.7152f * ul.diffuse[1] + 0.0722f * ul.diffuse[2];
-                ul.diffuse[0] = ul.diffuse[0] * 0.16f + lum * 0.84f;
-                ul.diffuse[1] = ul.diffuse[1] * 0.16f + lum * 0.84f;
-                ul.diffuse[2] = ul.diffuse[2] * 0.16f + lum * 0.84f;
+                ul.diffuse[0] = ul.diffuse[0] * 0.65f + lum * 0.35f;
+                ul.diffuse[1] = ul.diffuse[1] * 0.65f + lum * 0.35f;
+                ul.diffuse[2] = ul.diffuse[2] * 0.65f + lum * 0.35f;
             }
             // Exact shader light type mapping: 1=directional, 2=point, 3=spot (matches luzes.bin & fisico.frag)
             ul.type = nova_fx::element3d::ClampI(le.type, 1, 3);
@@ -13100,10 +13098,10 @@ TexBuffer* RunNovaElement3d(
     uLights.numLights = outLightIdx;
     if (metallic > 0.5f && uLights.ambientLights[2] > uLights.ambientLights[0] * 1.12f) {
         const float aLum = 0.2126f * uLights.ambientLights[0] + 0.7152f * uLights.ambientLights[1] + 0.0722f * uLights.ambientLights[2];
-        const float aCap = std::min(aLum, 0.09f);
-        uLights.ambientLights[0] = uLights.ambientLights[0] * 0.10f + aCap * 0.90f;
-        uLights.ambientLights[1] = uLights.ambientLights[1] * 0.10f + aCap * 0.90f;
-        uLights.ambientLights[2] = uLights.ambientLights[2] * 0.10f + aCap * 0.90f;
+        const float aCap = std::min(aLum, 0.12f);
+        uLights.ambientLights[0] = uLights.ambientLights[0] * 0.55f + aCap * 0.45f;
+        uLights.ambientLights[1] = uLights.ambientLights[1] * 0.55f + aCap * 0.45f;
+        uLights.ambientLights[2] = uLights.ambientLights[2] * 0.55f + aCap * 0.45f;
     }
 
     // Shadow matrices
@@ -13203,7 +13201,7 @@ TexBuffer* RunNovaElement3d(
     const bool diffNonBlack = (std::max({diffCol[0], diffCol[1], diffCol[2]}) > 0.02f);
     for (int ci = 0; ci < 3; ++ci) {
         if (specNonWhite) {
-            uMat.reflectColor[ci] = specCoolBlue ? (specLum * 0.96f + specCol[ci] * 0.04f) : specCol[ci];
+            uMat.reflectColor[ci] = specCoolBlue ? (specLum * 0.35f + specCol[ci] * 0.65f) : specCol[ci];
         } else if (diffNonBlack) {
             uMat.reflectColor[ci] = (1.0f - metallic) + diffCol[ci] * metallic;
         } else {
