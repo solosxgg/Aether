@@ -987,7 +987,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	ivec2 envSz = textureSize(environmentSampler, 0);
 	float maxDim = float(max(envSz.x, envSz.y));
 	float maxLod = max(0.0, log2(max(maxDim, 1.0)) - 1.0);
-	float lod = clamp(clamp(rough, 0.0, 1.0) * 5.0 + 0.65, 0.0, min(maxLod, 5.0));
+	float lod = clamp(1.55 + clamp(rough, 0.0, 1.0) * 4.2, 0.0, min(maxLod, 5.5));
 
 	vec3 rawCol = clamp(textureLod(environmentSampler, envUv, lod).rgb, vec3(0.0), vec3(4.0));
 	rawCol = mix(rawCol, max(vec3(0.0), vec3(1.0) - rawCol), render.environmentChannel.invert);
@@ -1000,20 +1000,22 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	// Colored uEnvMap (e.g. S_TextureLoops OFF -> solid blue): reflect live color directly
 	vec3 coloredEnv = rawCol * mix(vec3(1.0), render.environmentTint.rgb, 0.15);
 
-	// Monochrome uEnvMap (e.g. S_TextureLoops ON): blend dark studio dome ambient with live spherical reflections
+	// Monochrome uEnvMap (e.g. S_TextureLoops ON): deep obsidian dome + silky broad curved reflection sweeps
 	float envLuma = clamp(dot(rawCol, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
+	float bandCurve = safe_pow(smoothstep(0.18, 0.90, envLuma), 1.35);
+	vec3 shapedRaw = rawCol * (bandCurve / max(envLuma, 1e-4));
 	float domeGrad = clamp(0.5 + 0.5 * (dir.y * 0.75 - dir.x * 0.35), 0.0, 1.0);
-	vec3 studioDome = mix(vec3(0.036, 0.044, 0.066), vec3(0.072, 0.088, 0.126), domeGrad);
-	vec3 monoEnv = studioDome * (1.0 - 0.65 * clamp(envLuma, 0.0, 1.0)) + rawCol * 0.39;
+	vec3 studioDome = mix(vec3(0.014, 0.018, 0.028), vec3(0.036, 0.044, 0.066), domeGrad);
+	vec3 monoEnv = studioDome * (1.0 - 0.55 * clamp(bandCurve, 0.0, 1.0)) + shapedRaw * 0.44;
 
-	// Apply envTint subtly (~32-38% on mid-reflections & grazing angles) while keeping bright peaks neutral silver-white
+	// Apply envTint subtly (~22-42% on mid-reflections & grazing angles) while keeping bright peaks neutral silver-white
 	float tintMax = max(render.environmentTint.r, max(render.environmentTint.g, render.environmentTint.b));
 	float tintMin = min(render.environmentTint.r, min(render.environmentTint.g, render.environmentTint.b));
 	float tintSat = tintMax - tintMin;
 	vec3 tintHue = (tintMax > 1e-3) ? (render.environmentTint.rgb / tintMax) : vec3(1.0);
 	float grazing = pow(clamp(1.0 - ndv, 0.0, 1.0), 1.6);
-	float midBand = smoothstep(0.04, 0.30, envLuma) * (1.0 - smoothstep(0.55, 0.92, envLuma));
-	float peakKeep = 1.0 - smoothstep(0.55, 0.92, envLuma);
+	float midBand = smoothstep(0.03, 0.28, bandCurve) * (1.0 - smoothstep(0.55, 0.92, bandCurve));
+	float peakKeep = 1.0 - smoothstep(0.55, 0.92, bandCurve);
 	float tintAmt = clamp(0.22 + 0.20 * max(grazing, midBand), 0.0, 0.42) * peakKeep * step(0.04, tintSat);
 	vec3 monoTinted = monoEnv * mix(vec3(1.0), tintHue, tintAmt);
 
@@ -1388,11 +1390,18 @@ void main()
 		float roughParam = clamp(uMaterialRoughness, 0.04, 1.0);
 		float rawSpecR = clamp(1.0 - specularTexture.x * material.specularShininess, 0.04, 1.0);
 		float effRough = mix(roughParam, rawSpecR, 0.25);
+
+		vec3 dndu = dFdx(normal);
+		vec3 dndv = dFdy(normal);
+		float normalVar = dot(dndu, dndu) + dot(dndv, dndv);
+		float kernelRoughness2 = min(2.0 * normalVar, 0.16);
+		float aaRoughness = sqrt(clamp(effRough * effRough + kernelRoughness2, 0.0016, 1.0));
+
 		float fresnelPow = pow(clamp(1.0 - incident, 0.0, 1.0), 5.0);
 
 		float pbrShadow = 0.0;
 		vec4 pbrDiffLight, pbrSpecLight;
-		calculate_lights(normal, eyeDirection, effRough, 1.0, 1.0, pbrShadow, pbrDiffLight, pbrSpecLight);
+		calculate_lights(normal, eyeDirection, aaRoughness, 1.0, 1.0, pbrShadow, pbrDiffLight, pbrSpecLight);
 		pbrSpecLight *= render.mixer.specular * material.specularAmount;
 		pbrSpecLight.rgb = pbrSpecLight.rgb / (vec3(1.0) + pbrSpecLight.rgb * 0.55);
 
@@ -1402,8 +1411,8 @@ void main()
 		vec3 rotR = reflectDirection * environmentMatrix;
 		float customIsMono = 0.0;
 		vec3 envCol = useCustomChrome
-			? (sample_custom_env(rotR, effRough, incident, customIsMono) * material.environmentMultiplier)
-			: (sample_studio_env(rotR, effRough, uStudioPreset) * material.environmentMultiplier);
+			? (sample_custom_env(rotR, aaRoughness, incident, customIsMono) * material.environmentMultiplier)
+			: (sample_studio_env(rotR, aaRoughness, uStudioPreset) * material.environmentMultiplier);
 
 		float customColored = (useCustomChrome && customIsMono < 0.5 && metParam > 0.5) ? 1.0 : 0.0;
 		vec3 neutralChrome = vec3(0.88, 0.90, 0.93);

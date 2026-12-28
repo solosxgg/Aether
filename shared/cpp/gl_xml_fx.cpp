@@ -747,6 +747,12 @@ struct NovaFxState {
         bool mainLastCheckedOk = false;
         int mainW = 0;
         int mainH = 0;
+        GLuint mainMsaaFbo = 0;
+        GLuint mainMsaaColorRbo = 0;
+        GLuint mainMsaaDepthRbo = 0;
+        int mainMsaaW = 0;
+        int mainMsaaH = 0;
+        bool mainMsaaOk = false;
 
         GLuint iblFbo = 0;
         GLuint iblCopyReadFbo = 0;
@@ -1438,6 +1444,12 @@ void DestroyElement3dState(NovaFxState::Element3dState& e, bool purgePrograms) {
     e.mainLastCheckedOk = false;
     e.mainW = 0;
     e.mainH = 0;
+    delFbo(e.mainMsaaFbo);
+    delRbo(e.mainMsaaColorRbo);
+    delRbo(e.mainMsaaDepthRbo);
+    e.mainMsaaW = 0;
+    e.mainMsaaH = 0;
+    e.mainMsaaOk = false;
 
     delFbo(e.iblFbo);
     delFbo(e.iblCopyReadFbo);
@@ -12053,8 +12065,8 @@ bool EnsureElement3dIbl(
     int customEnvH,
     GLenum customEnvFormat,
     uint64_t customEnvKey) {
-    if (!e.iblOk) return false;
     const bool useCustom = (customEnvTex != 0u && customEnvW > 0 && customEnvH > 0);
+    if (!useCustom && !e.iblOk) return false;
     const int p = nova_fx::element3d::ClampI(envPreset, 0, 4);
     if (!useCustom && e.iblReady && !e.iblCustomActive && e.iblCachedPreset == p) return true;
     // Skip rebuilding the 48-face GGX cubemap when the attached `ambiente` layer image hasn't changed
@@ -12081,7 +12093,7 @@ bool EnsureElement3dIbl(
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_FALSE);
 
-    if (!e.iblSamplesTex) {
+    if (e.iblOk && !e.iblSamplesTex) {
         std::vector<float> sampData;
         nova_fx::element3d::BuildIblSamplesTable(kSamples, kMips, sampData);
         glGenTextures(1, &e.iblSamplesTex);
@@ -12098,18 +12110,24 @@ bool EnsureElement3dIbl(
     if (useCustom) {
         // Safely copy Skia's borrowed `ambiente` GL texture into our owned mipmapped RGBA8 texture.
         // Always copy & unpremultiply through e.pEnvCopySwizzle (with R<->B swap for BGRA) for crisp GL_REPEAT mipmaps.
+        const int maxEnvDim = std::max(1, std::max(customEnvW, customEnvH));
+        int envMaxLevel = 0;
+        while ((maxEnvDim >> (envMaxLevel + 1)) >= 1) ++envMaxLevel;
+        auto applyCustomEnvTexParams = [envMaxLevel]() {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, envMaxLevel);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+        };
         const bool needAlloc = (!e.iblEnvTex || !e.iblEnvIsCustom ||
                                 e.iblEnvW != customEnvW || e.iblEnvH != customEnvH);
         if (needAlloc) {
             if (!e.iblEnvTex) glGenTextures(1, &e.iblEnvTex);
             glBindTexture(GL_TEXTURE_2D, e.iblEnvTex);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, customEnvW, customEnvH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+            applyCustomEnvTexParams();
             e.iblEnvW = customEnvW;
             e.iblEnvH = customEnvH;
             e.iblEnvIsCustom = true;
@@ -12122,6 +12140,7 @@ bool EnsureElement3dIbl(
             glDrawBuffers(1, &att0);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 return false;
             }
             glViewport(0, 0, customEnvW, customEnvH);
@@ -12137,13 +12156,9 @@ bool EnsureElement3dIbl(
             DrawElement3dFullscreenQuad(e.pEnvCopySwizzle, e.quadVao, e.quadVbo);
             glBindTexture(GL_TEXTURE_2D, 0);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glBindTexture(GL_TEXTURE_2D, e.iblEnvTex);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+            applyCustomEnvTexParams();
             glGenerateMipmap(GL_TEXTURE_2D);
             glBindTexture(GL_TEXTURE_2D, 0);
         } else {
@@ -12151,14 +12166,26 @@ bool EnsureElement3dIbl(
             glBindFramebuffer(GL_READ_FRAMEBUFFER, e.iblCopyReadFbo);
             glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, customEnvTex, 0);
             if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, e.iblEnvTex);
+                applyCustomEnvTexParams();
                 glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, customEnvW, customEnvH);
                 glGenerateMipmap(GL_TEXTURE_2D);
+                glBindTexture(GL_TEXTURE_2D, 0);
             } else {
                 glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
                 return false;
             }
             glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        }
+        if (!e.iblOk) {
+            e.iblCustomActive = true;
+            e.iblCustomKey = customEnvKey;
+            e.iblCachedPreset = -1;
+            e.iblReady = false;
+            return true;
         }
         if (e.iblReady && e.iblCustomActive && e.iblRawCubeTex && e.iblCubeTex) {
             e.iblCustomKey = customEnvKey;
@@ -12405,6 +12432,24 @@ bool EnsureElement3dNormalAndSsaoFbos(NovaFxState::Element3dState& e, int w, int
     return true;
 }
 
+void ReleaseElement3dMainMsaa(NovaFxState::Element3dState& e) {
+    if (e.mainMsaaFbo != 0) {
+        glDeleteFramebuffers(1, &e.mainMsaaFbo);
+        e.mainMsaaFbo = 0;
+    }
+    if (e.mainMsaaColorRbo != 0) {
+        glDeleteRenderbuffers(1, &e.mainMsaaColorRbo);
+        e.mainMsaaColorRbo = 0;
+    }
+    if (e.mainMsaaDepthRbo != 0) {
+        glDeleteRenderbuffers(1, &e.mainMsaaDepthRbo);
+        e.mainMsaaDepthRbo = 0;
+    }
+    e.mainMsaaW = 0;
+    e.mainMsaaH = 0;
+    e.mainMsaaOk = false;
+}
+
 bool EnsureElement3dMainFbo(NovaFxState::Element3dState& e, int w, int h, GLuint colorTex) {
     if (w <= 0 || h <= 0 || colorTex == 0u) return false;
     if (!e.mainFbo) glGenFramebuffers(1, &e.mainFbo);
@@ -12434,7 +12479,50 @@ bool EnsureElement3dMainFbo(NovaFxState::Element3dState& e, int w, int h, GLuint
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     e.mainLastColorTex = colorTex;
     e.mainLastCheckedOk = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-    return e.mainLastCheckedOk;
+    if (!e.mainLastCheckedOk) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return false;
+    }
+
+    if (e.mainMsaaW != w || e.mainMsaaH != h) {
+        ReleaseElement3dMainMsaa(e);
+        e.mainMsaaW = w;
+        e.mainMsaaH = h;
+        GLint maxSamples = 0;
+        glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+        const GLsizei samples = std::min<GLsizei>(4, maxSamples);
+        if (samples >= 2) {
+            while (glGetError() != GL_NO_ERROR) {}
+            glGenRenderbuffers(1, &e.mainMsaaColorRbo);
+            glBindRenderbuffer(GL_RENDERBUFFER, e.mainMsaaColorRbo);
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, w, h);
+            const bool colorOk = (glGetError() == GL_NO_ERROR);
+            glGenRenderbuffers(1, &e.mainMsaaDepthRbo);
+            glBindRenderbuffer(GL_RENDERBUFFER, e.mainMsaaDepthRbo);
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, w, h);
+            if (glGetError() != GL_NO_ERROR) {
+                glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT16, w, h);
+            }
+            const bool depthOk = (glGetError() == GL_NO_ERROR);
+            glBindRenderbuffer(GL_RENDERBUFFER, 0);
+            if (colorOk && depthOk) {
+                glGenFramebuffers(1, &e.mainMsaaFbo);
+                glBindFramebuffer(GL_FRAMEBUFFER, e.mainMsaaFbo);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, e.mainMsaaColorRbo);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, e.mainMsaaDepthRbo);
+                const GLenum msaaAtt0 = GL_COLOR_ATTACHMENT0;
+                glDrawBuffers(1, &msaaAtt0);
+                e.mainMsaaOk = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+            }
+            if (!e.mainMsaaOk) {
+                ReleaseElement3dMainMsaa(e);
+                e.mainMsaaW = w;
+                e.mainMsaaH = h;
+            }
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, e.mainMsaaOk ? e.mainMsaaFbo : e.mainFbo);
+    return true;
 }
 
 void BindElement3dMeshAttribs(
@@ -13483,6 +13571,7 @@ TexBuffer* RunNovaElement3d(
         }
     }
     GLuint mainProg = usePhysical ? e.pFisico : e.pStandard;
+    glBindFramebuffer(GL_FRAMEBUFFER, e.mainMsaaOk ? e.mainMsaaFbo : e.mainFbo);
 
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_STENCIL_TEST);
@@ -13551,6 +13640,19 @@ TexBuffer* RunNovaElement3d(
     }
 
     UnbindTexUnits(9);
+
+    if (e.mainMsaaOk) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, e.mainMsaaFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, e.mainFbo);
+        glBlitFramebuffer(0, 0, renderW, renderH, 0, 0, renderW, renderH, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+#if defined(GL_ES_VERSION_3_0)
+        glBindFramebuffer(GL_FRAMEBUFFER, e.mainMsaaFbo);
+        const GLenum inv[2] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT};
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, inv);
+#endif
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    }
 
     if (ssBuf) {
         glDisable(GL_SCISSOR_TEST);

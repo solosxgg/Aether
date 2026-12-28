@@ -2248,9 +2248,9 @@ inline Mat4 ComputeSubObjectTransform(
         sx = s; sy = s; sz = s;
 
         const int rotSeed = static_cast<int>(ae.seed) + 23;
-        const float rRotX = rRotActive ? ClampF((HashObj(i, rotSeed, 0) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.135f, -45.0f, 45.0f) : 0.0f;
-        const float rRotY = rRotActive ? ClampF((HashObj(i, rotSeed, 1) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.145f, -48.0f, 48.0f) : 0.0f;
-        const float rRotZ = rRotActive ? ClampF((HashObj(i, rotSeed, 2) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.095f, -30.0f, 30.0f) : 0.0f;
+        const float rRotX = rRotActive ? ClampF((HashObj(i, rotSeed, 0) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.38f, -75.0f, 75.0f) : 0.0f;
+        const float rRotY = rRotActive ? ClampF((HashObj(i, rotSeed, 1) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.40f, -78.0f, 78.0f) : 0.0f;
+        const float rRotZ = rRotActive ? ClampF((HashObj(i, rotSeed, 2) * 2.0f - 1.0f) * mo.rotRandomDeg * 0.26f, -55.0f, 55.0f) : 0.0f;
         rx = (mo.rotXDeg + rRotX) * kDegToRad;
         ry = -(mo.rotYDeg + rRotY) * kDegToRad;
         rz = -(mo.rotZDeg + rRotZ) * kDegToRad;

@@ -1073,7 +1073,7 @@ internal object NovaImporter {
             val zRaw = arr.optDouble(2, 0.0).toFloat()
             floatArrayOf(x, y, if (abs(zRaw) < 1e-4f) defaultZ else zRaw)
         }
-        val posStatic = posObj?.optJSONArray("staticValue")?.let { arr ->
+        val posStatic = (posObj?.optJSONArray("staticValue") ?: posObj?.optJSONArray("value"))?.let { arr ->
             val zRaw = arr.optDouble(2, 0.0).toFloat()
             floatArrayOf(
                 arr.optDouble(0, 0.0).toFloat() + sceneW / 2f,
@@ -1192,7 +1192,7 @@ internal object NovaImporter {
             floatArrayOf(arr.optDouble(0, 0.0).toFloat() + offsetX, arr.optDouble(1, 0.0).toFloat() + offsetY)
         }
         val zKeys = parseVecKeys(posZObj, durUs, 1, floatArrayOf(0f), clampOvershoot = clampOvershoot)
-        val xyStatic = posObj?.optJSONArray("staticValue")?.let { arr ->
+        val xyStatic = (posObj?.optJSONArray("staticValue") ?: posObj?.optJSONArray("value"))?.let { arr ->
             floatArrayOf(arr.optDouble(0, 0.0).toFloat() + offsetX, arr.optDouble(1, 0.0).toFloat() + offsetY)
         } ?: floatArrayOf(offsetX, offsetY)
         val zStatic = staticFloat(posZObj, 0, 0f)
