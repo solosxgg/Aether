@@ -987,7 +987,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	ivec2 envSz = textureSize(environmentSampler, 0);
 	float maxDim = float(max(envSz.x, envSz.y));
 	float maxLod = max(0.0, log2(max(maxDim, 1.0)) - 1.0);
-	float lod = clamp(clamp(rough, 0.0, 1.0) * 5.0 + 0.35, 0.0, min(maxLod, 5.0));
+	float lod = clamp(clamp(rough, 0.0, 1.0) * 5.0 + 0.65, 0.0, min(maxLod, 5.0));
 
 	vec3 rawCol = clamp(textureLod(environmentSampler, envUv, lod).rgb, vec3(0.0), vec3(4.0));
 	rawCol = mix(rawCol, max(vec3(0.0), vec3(1.0) - rawCol), render.environmentChannel.invert);
@@ -1004,7 +1004,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	float envLuma = clamp(dot(rawCol, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
 	float domeGrad = clamp(0.5 + 0.5 * (dir.y * 0.75 - dir.x * 0.35), 0.0, 1.0);
 	vec3 studioDome = mix(vec3(0.036, 0.044, 0.066), vec3(0.072, 0.088, 0.126), domeGrad);
-	vec3 monoEnv = studioDome * (1.0 - 0.65 * clamp(envLuma, 0.0, 1.0)) + rawCol * 0.48;
+	vec3 monoEnv = studioDome * (1.0 - 0.65 * clamp(envLuma, 0.0, 1.0)) + rawCol * 0.39;
 
 	// Apply envTint subtly (~32-38% on mid-reflections & grazing angles) while keeping bright peaks neutral silver-white
 	float tintMax = max(render.environmentTint.r, max(render.environmentTint.g, render.environmentTint.b));
@@ -1014,7 +1014,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, out float outIsMono)
 	float grazing = pow(clamp(1.0 - ndv, 0.0, 1.0), 1.6);
 	float midBand = smoothstep(0.04, 0.30, envLuma) * (1.0 - smoothstep(0.55, 0.92, envLuma));
 	float peakKeep = 1.0 - smoothstep(0.55, 0.92, envLuma);
-	float tintAmt = clamp(0.18 + 0.20 * max(grazing, midBand), 0.0, 0.38) * peakKeep * step(0.04, tintSat);
+	float tintAmt = clamp(0.22 + 0.20 * max(grazing, midBand), 0.0, 0.42) * peakKeep * step(0.04, tintSat);
 	vec3 monoTinted = monoEnv * mix(vec3(1.0), tintHue, tintAmt);
 
 	vec3 result = mix(coloredEnv, monoTinted, monoMask);
@@ -1396,7 +1396,7 @@ void main()
 		pbrSpecLight *= render.mixer.specular * material.specularAmount;
 		pbrSpecLight.rgb = pbrSpecLight.rgb / (vec3(1.0) + pbrSpecLight.rgb * 0.55);
 
-		vec3 viewRay = normalize(eyeDirection - vec3(eyeDirection.xy * 0.40, 0.0));
+		vec3 viewRay = normalize(eyeDirection - vec3(eyeDirection.xy * 0.32, 0.0));
 		vec3 reflectDirection = normalize(reflect(-viewRay, normal));
 		mat3 environmentMatrix = mat3(render.environmentMatrix);
 		vec3 rotR = reflectDirection * environmentMatrix;
@@ -1418,7 +1418,7 @@ void main()
 
 		float bevelAngle = smoothstep(0.12, 0.45, 1.0 - abs(normal.z));
 		float monoOrStudio = max(customIsMono, float(useStudioChrome));
-		pbrSpecLight.rgb *= mix(1.0, mix(0.52, 1.0, bevelAngle), monoOrStudio * metParam);
+		pbrSpecLight.rgb *= mix(1.0, mix(0.42, 1.0, bevelAngle), monoOrStudio * metParam);
 		float dummyDiffMono = 0.0;
 		vec3 envDiffuse = useCustomChrome
 			? (sample_custom_env(normal * environmentMatrix, 0.85, 1.0, dummyDiffMono) * 0.25 * diffuseColor.rgb * nonMetal * material.environmentMultiplier)
