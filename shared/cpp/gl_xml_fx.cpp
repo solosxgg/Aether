@@ -13592,8 +13592,8 @@ TexBuffer* RunNovaElement3d(
             glDisable(GL_CULL_FACE);
             glDisable(GL_BLEND);
 
-            const float tintR = 0.96f;
-            const float tintG = 0.97f;
+            const float tintR = 0.98f;
+            const float tintG = 0.99f;
             const float tintB = 1.00f;
 
             glUseProgram(e.pBloomExtract);

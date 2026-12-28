@@ -1672,13 +1672,15 @@ inline void ComputeContourMiterNormals2D(
             const float denom = std::max(0.55f, miterDir.x * n0.x + miterDir.y * n0.y);
             float miterLen = std::min(1.35f, 1.0f / denom);
             if (maxOffset > 1e-6f) {
-                const float maxSafe = 0.42f * std::min(l0, l1) / maxOffset;
-                const float edgeClamp = ClampF(maxSafe, 0.35f, 1.35f);
+                const float sinTurn = std::fabs(dx0 * dy1 - dy0 * dx1) / (l0 * l1);
+                const float turnWeight = std::max(0.15f, sinTurn);
+                const float maxSafe = 0.45f * std::min(l0, l1) / (maxOffset * turnWeight);
+                const float edgeClamp = ClampF(maxSafe, 0.40f, 1.35f);
                 const float cross = dx0 * dy1 - dy0 * dx1;
                 if (cross < 0.0f) {
                     miterLen = std::min(miterLen, edgeClamp);
                 } else {
-                    miterLen = std::min(miterLen, std::max(0.65f, edgeClamp));
+                    miterLen = std::min(miterLen, std::max(0.75f, edgeClamp));
                 }
             }
             outNormals[i] = {miterDir.x * miterLen, miterDir.y * miterLen};
@@ -1717,11 +1719,9 @@ inline void BuildExtrudedVectorMesh(
     const float halfW = std::max(0.05f, spanW * 0.5f);
     const float refScale = std::min(spanH * 1.15f, std::max(spanH, spanW * 0.16f));
     const float halfD = ClampF(p.extrude * 0.15f * refScale, 0.006f, 1.5f * refScale);
-    const float maxSafeBev = std::min(halfH * 0.16f, halfW * 0.09f);
-    const float rawBevSize = ClampF(p.bevelSize * 0.036f * refScale, 0.0f, maxSafeBev);
-    const float stdCapBev = (p.bevelSize <= 1.5f) ? std::min(rawBevSize, 0.026f * refScale) : rawBevSize;
-    const float bevSize = (p.bevelSize > 0.02f) ? std::max(stdCapBev, std::min(0.020f * refScale, maxSafeBev)) : stdCapBev;
-    const float bevDepth = ClampF(p.bevelDepth * 0.034f * refScale, -halfD * 0.60f, 0.40f * refScale);
+    const float maxSafeBev = std::min(halfH * 0.20f, halfW * 0.11f);
+    const float bevSize = ClampF(p.bevelSize * 0.165f * refScale, 0.0f, maxSafeBev);
+    const float bevDepth = ClampF(p.bevelDepth * 0.040f * refScale, -halfD * 0.60f, 0.40f * refScale);
     const float zFront = halfD + bevDepth;
     const float zBack = -halfD - bevDepth;
     const float zWallF = halfD;
@@ -1824,8 +1824,8 @@ inline void BuildExtrudedVectorMesh(
                     hMaxY = std::max(hMaxY, q.y);
                 }
                 const float hMinSpan = std::min(hMaxX - hMinX, hMaxY - hMinY);
-                // Keep hole bevel strictly below 35% of the hole's minimum radius so 'e'/'a'/'o' holes never pinch closed
-                const float holeLimit = std::max(0.0f, hMinSpan * 0.17f);
+                // Keep hole bevel strictly below ~40% of the hole's minimum radius so 'e'/'a'/'o' holes visibly tighten without pinching closed
+                const float holeLimit = std::max(0.0f, hMinSpan * 0.20f);
                 contourBevSize[i] = std::min(bevSize, holeLimit);
             }
             ComputeContourMiterNormals2D(contours[i].pts, miters[i], contourBevSize[i]);
@@ -1933,7 +1933,7 @@ inline void BuildExtrudedVectorMesh(
                     const float ry = hCy - pts[vi].y;
                     const float distC = std::sqrt(rx * rx + ry * ry);
                     const float oLen = std::sqrt(ox * ox + oy * oy);
-                    const float maxR = distC * 0.35f;
+                    const float maxR = distC * 0.38f;
                     if (oLen > maxR && oLen > 1e-6f) {
                         const float k = maxR / oLen;
                         ox *= k;
