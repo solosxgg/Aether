@@ -193,7 +193,7 @@ vec3 luzDaFonte(ivec2 p) { return decodificar(texelFetch(lz, p, 0)); }
 
 /** Peso de oitava 1/r^2 para os 6 níveis (k=5 é o núcleo mais fino, k=0 é a cauda mais larga). */
 float pesoNivel(int k) {
-    return 0.48 * pow(0.34, float(NIVEIS - 1 - k));
+    return 0.36 * pow(0.30, float(NIVEIS - 1 - k));
 }
 
 bool bordaTransparente() {

@@ -1005,9 +1005,9 @@ vec3 sample_custom_env(vec3 rDir, float rough, float flatWeight, out float outIs
 	float softCurve = smoothstep(0.08, 0.92, colLuma);
 	float shapedLuma = pow(clamp(mix(colLuma, softCurve, 0.45), 0.0, 1.0), 1.08);
 	float hemiGrad = clamp(0.5 + 0.5 * (-dir.x * 0.45 + dir.y * 0.65), 0.0, 1.0);
-	vec3 gunmetalBase = mix(vec3(0.048, 0.056, 0.078), vec3(0.105, 0.122, 0.162), hemiGrad);
-	vec3 gunmetalMid = vec3(0.20, 0.24, 0.33);
-	vec3 silverChromePeak = mix(vec3(0.76, 0.82, 0.92), vec3(0.46, 0.50, 0.58), clamp(flatWeight, 0.0, 1.0));
+	vec3 gunmetalBase = mix(vec3(0.042, 0.046, 0.056), vec3(0.092, 0.098, 0.115), hemiGrad);
+	vec3 gunmetalMid = vec3(0.165, 0.180, 0.215);
+	vec3 silverChromePeak = mix(vec3(0.74, 0.78, 0.86), vec3(0.39, 0.42, 0.48), clamp(flatWeight, 0.0, 1.0));
 	vec3 chromeMono = mix(gunmetalBase, gunmetalMid, smoothstep(0.0, 0.46, shapedLuma));
 	chromeMono = mix(chromeMono, silverChromePeak, smoothstep(0.42, 0.96, shapedLuma));
 	col = mix(col, chromeMono, monoMask);
@@ -1020,7 +1020,8 @@ vec3 sample_custom_env(vec3 rDir, float rough, float flatWeight, out float outIs
 	vec3 tintHue = tintMax > 1e-3 ? (render.environmentTint.rgb / tintMax) : vec3(1.0);
 	float shoulder = 4.0 * shapedLuma * (1.0 - shapedLuma);
 	float angleWeight = (1.0 - clamp(flatWeight, 0.0, 1.0)) * (0.25 + 0.75 * smoothstep(0.05, 0.55, shapedLuma));
-	float selectiveAmt = clamp(shoulder * 0.38 + angleWeight * 0.48, 0.0, 0.55) * step(0.04, tintSat);
+	float frontTintScale = mix(0.36, 0.22, clamp(flatWeight, 0.0, 1.0));
+	float selectiveAmt = clamp(shoulder * frontTintScale + angleWeight * 0.46, 0.0, 0.52) * step(0.04, tintSat);
 	vec3 selectiveTint = mix(vec3(1.0), tintHue, selectiveAmt) * mix(1.0, tintMax, 0.35);
 	vec3 fullTint = mix(vec3(max(tintLuma, tintMax * 0.45)), render.environmentTint.rgb, 0.72);
 	vec3 finalTint = mix(fullTint, selectiveTint, monoMask * metalChrome);
@@ -1303,11 +1304,12 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	if (uHasCustomEnv != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
 		vec3 rotR = envReflectDir * environmentMatrix;
 		vec3 customCol = sample_custom_env(rotR, effectiveRough, flatFrontMask, customIsMono) * material.environmentMultiplier;
-		float tiltAngleMask = smoothstep(0.965, 0.72, abs(normal.z));
-		float cobaltAngleWeight = clamp(max(bevelMask * 0.65 + sideMask * 0.80, tiltAngleMask * 0.85), 0.0, 1.0);
+		float tiltAngleMask = smoothstep(0.88, 0.52, abs(normal.z)) * (1.0 - flatFrontMask * 0.45);
+		float cobaltAngleWeight = clamp(max(bevelMask * 0.65 + sideMask * 0.82, tiltAngleMask * 0.75), 0.0, 1.0);
 		vec3 targetCobalt = mix(vec3(0.09, 0.22, 0.72), render.environmentTint.rgb * 0.65, 0.45);
 		vec3 cobaltRefl = targetCobalt * (0.28 + 0.42 * smoothstep(-0.35, 0.65, -normal.x * 0.45 + normal.y * 0.55 + normal.z * 0.25));
-		customCol = mix(customCol, max(customCol * vec3(0.55, 0.68, 1.02), cobaltRefl), cobaltAngleWeight * customIsMono * 0.38);
+		float cobaltMixAmt = cobaltAngleWeight * customIsMono * mix(0.38, 0.24, flatFrontMask);
+		customCol = mix(customCol, max(customCol * vec3(0.55, 0.68, 1.02), cobaltRefl), cobaltMixAmt);
 		pbrEnvColor = vec4(customCol, 1.0);
 		dynamicReflection = vec4(0.0);
 	} else if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
@@ -1360,10 +1362,10 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 
 	// Solid heavy dark-gunmetal floor on front metallic faces (top-left cooler sheen, never royal blue)
 	float hemiFront = clamp(0.5 + 0.5 * (-base_worldPosition.x * 0.35 + base_worldPosition.y * 0.45 + normal.y * 0.25), 0.0, 1.0);
-	vec3 solidMetalFloor = mix(vec3(0.048, 0.056, 0.078), vec3(0.105, 0.122, 0.162), hemiFront);
+	vec3 solidMetalFloor = mix(vec3(0.042, 0.046, 0.056), vec3(0.092, 0.098, 0.115), hemiFront);
 	combined = max(combined, solidMetalFloor * flatFrontMask * metParam * max(customIsMono, float(uStudioProcedural != 0)));
-	vec3 flatSafe = min(combined, vec3(0.46)) + max(combined - vec3(0.46), vec3(0.0)) * 0.25;
-	flatSafe = min(flatSafe, vec3(0.56));
+	vec3 flatSafe = min(combined, vec3(0.39)) + max(combined - vec3(0.39), vec3(0.0)) * 0.22;
+	flatSafe = min(flatSafe, vec3(0.48));
 	combined = mix(combined, flatSafe, flatFrontMask * metParam * max(customIsMono, float(uStudioProcedural != 0)));
 
 	// Razor-thin crisp dark-steel bevel silhouette with selective corner glints
