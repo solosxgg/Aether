@@ -13002,10 +13002,14 @@ TexBuffer* RunNovaElement3d(
             const bool isLighting2BlueAccent = (lightingIdx == 2 && le.type == 2 && le.b > le.r * 2.0f);
             if (lightingIdx == 2 && le.type == 2) {
                 if (isLighting2BlueAccent) {
-                    const nova_fx::element3d::Vec3 accentDir = nova_fx::element3d::Mat4TransformDir(lightRot, {-0.58f, -0.46f, 0.67f});
+                    const nova_fx::element3d::Vec3 accentDir = nova_fx::element3d::Mat4TransformDir(lightRot, {-0.76f, -0.62f, 0.19f});
                     pDir = nova_fx::element3d::Vec3Normalize(accentDir, pDir);
-                } else if (pDir.z < 0.38f) {
-                    pDir = nova_fx::element3d::Vec3Normalize({pDir.x, pDir.y, 0.56f}, pDir);
+                } else {
+                    const float xyLenSq = pDir.x * pDir.x + pDir.y * pDir.y;
+                    if (xyLenSq > 1e-4f && (pDir.z < 0.14f || pDir.z > 0.20f)) {
+                        const float xyScale = std::sqrt((1.0f - 0.17f * 0.17f) / xyLenSq);
+                        pDir = nova_fx::element3d::Vec3Normalize({pDir.x * xyScale, pDir.y * xyScale, 0.17f}, pDir);
+                    }
                 }
             }
             // Place lights at distant studio radius (42 units) so point lights create crisp bevel glints, never center blobs
@@ -13024,7 +13028,7 @@ TexBuffer* RunNovaElement3d(
                 ul.direction[2] = rDirTravel.z;
             }
             ul.direction[3] = 0.0f;
-            const float blueAccentScale = isLighting2BlueAccent ? 1.45f : 1.0f;
+            const float blueAccentScale = isLighting2BlueAccent ? 0.82f : 1.0f;
             ul.diffuse[0] = le.r * blueAccentScale * lightBright * lightTint[0];
             ul.diffuse[1] = le.g * blueAccentScale * lightBright * lightTint[1];
             ul.diffuse[2] = le.b * blueAccentScale * lightBright * lightTint[2];
