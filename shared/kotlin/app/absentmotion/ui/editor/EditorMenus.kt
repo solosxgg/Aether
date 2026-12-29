@@ -249,7 +249,7 @@ internal fun LayerMenu(state: EditorState, position: PopupPositionProvider = Rig
                 state.extractAudio()
                 onDismiss()
             }
-            if (!MultiSelect.active) MenuRow(stringResource(R.string.layer_tool_motion_track)) {
+            if (!MultiSelect.active) MenuRow(stringResource(R.string.draw_title_track_motion)) {
                 onDismiss()
                 state.startTracking()
             }

@@ -245,7 +245,7 @@ private fun DrawingBar(state: EditorState, mode: DrawingMode, modifier: Modifier
 @Composable
 private fun DrawingTimeBar(state: EditorState, mode: DrawingMode, modifier: Modifier) {
     val layer = state.scene.layer(mode.layerId)
-    val locked = (mode as? TrackMode)?.running == true || (mode as? FaceMode)?.running == true
+    val locked = (mode as? TrackMode)?.let { it.running || it.lostFrame != null } == true || (mode as? FaceMode)?.running == true
     val first = layer?.let { state.scene.firstShownFrame(it.startTime) } ?: 0
     val last = layer?.let { state.scene.lastShownFrame(it.endTime) } ?: 0
     val cell = Modifier.width(48.dp).fillMaxHeight()

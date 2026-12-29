@@ -2,17 +2,11 @@ package app.absentmotion.editor
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.absentmotion.media.CachedLumaFrame
 import app.absentmotion.media.LumaFrame
-import app.absentmotion.media.MotionTrackerSessionHandle
 import app.absentmotion.media.PointTracker
-import app.absentmotion.media.TrackBoxConfig
-import app.absentmotion.media.TrackedSample
 import app.absentmotion.media.ptsAt
 import app.absentmotion.model.Keyframe
 import app.absentmotion.model.Layer
@@ -26,7 +20,6 @@ import app.absentmotion.model.keyframes
 import app.absentmotion.model.videoTimeUs
 import app.absentmotion.model.withKeyframes
 import kotlinx.coroutines.Job
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -320,37 +313,17 @@ internal class TrackRun(val frames: List<Int>, val points: List<Pt>, val base: S
 
 class TrackMode(layerId: Long) : DrawingMode(layerId, created = false) {
     val points = mutableStateListOf<Pt>()
-    var pointCount by mutableIntStateOf(1)
-    internal var boxA by mutableStateOf(TrackBoxConfig(x = 0.5f, y = 0.5f))
-    internal var boxB by mutableStateOf(TrackBoxConfig(x = 0.65f, y = 0.5f))
-    var confidenceA by mutableFloatStateOf(1f)
-    var confidenceB by mutableFloatStateOf(1f)
-    var smoothPath by mutableStateOf(false)
     var range by mutableStateOf(TrackRange.Forward)
     var target by mutableStateOf<Long?>(null)
     var running by mutableStateOf(false)
     var progress by mutableFloatStateOf(0f)
-    var doneFrames by mutableIntStateOf(0)
-    var totalFrames by mutableIntStateOf(0)
     var message by mutableStateOf("")
     var live by mutableStateOf<List<Pt>?>(null)
     var lostFrame by mutableStateOf<Int?>(null)
-    internal val samples = mutableStateMapOf<Int, TrackedSample>()
-    internal val cancelFlag = AtomicBoolean(false)
     internal var job: Job? = null
     internal val motion = HashMap<Int, Sim>()
     internal var apply: TrackApply? = null
     internal var pending: List<TrackRun> = emptyList()
-    internal var sessionHandle: MotionTrackerSessionHandle? = null
-    internal var sessionCache: CachedLumaFrame? = null
-    internal var dirtyAnchor = false
-
-    internal fun releaseSession() {
-        sessionHandle?.close()
-        sessionHandle = null
-        sessionCache = null
-        dirtyAnchor = false
-    }
 
     override val handlesCode: Int get() = -11
 }
