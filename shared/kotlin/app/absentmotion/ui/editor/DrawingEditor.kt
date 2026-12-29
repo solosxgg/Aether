@@ -53,7 +53,6 @@ import app.absentmotion.editor.FreehandMode
 import app.absentmotion.editor.PointMode
 import app.absentmotion.editor.TrackMode
 import app.absentmotion.editor.FaceMode
-import app.absentmotion.editor.HeadTrackMode
 import app.absentmotion.editor.leaveDrawing
 import app.absentmotion.editor.openEasing
 import app.absentmotion.editor.shapeKeyFrames
@@ -144,21 +143,19 @@ internal fun DrawingEditor(state: EditorState) {
                 is PointMode -> PointOverlay(state, mode, Modifier.fillMaxSize())
                 is TrackMode -> TrackOverlay(state, mode, Modifier.fillMaxSize())
                 is FaceMode -> if (mode.objects) ObjectOverlay(state, mode, Modifier.fillMaxSize()) else FaceOverlay(state, mode, Modifier.fillMaxSize())
-                is HeadTrackMode -> HeadTrackOverlay(state, mode, Modifier.fillMaxSize())
             }
             if (mode is FreehandMode && deskLayout) ZoomGroup(state, Modifier.align(Alignment.BottomEnd).padding(12.dp))
             if (mode is FreehandMode && mode.eyedropper) Text(stringResource(R.string.draw_eyedropper_hint), Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
                 .clip(RoundedCornerShape(14.dp)).background(Am.Panel.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 6.dp), color = Am.OnDark, fontSize = 13.sp, maxLines = 1)
         }
         if (mode !is FreehandMode || mode.target != StrokeTarget.Drawing) DrawingTimeBar(state, mode, Modifier.fillMaxWidth().height(40.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth().height(when (mode) { is FreehandMode -> FreehandPanelHeight; is HeadTrackMode -> 244.dp; else -> 200.dp })
+        BoxWithConstraints(Modifier.fillMaxWidth().height(if (mode is FreehandMode) FreehandPanelHeight else 200.dp)
             .graphicsLayer { translationY = (1f - slide.value) * size.height }.background(Am.Panel).pointerInput(Unit) {}) {
             when (mode) {
                 is FreehandMode -> FreehandPanel(state, mode, wide = maxWidth >= 700.dp)
                 is PointMode -> PointPanel(state, mode)
                 is TrackMode -> TrackPanel(state, mode)
                 is FaceMode -> FacePanel(state, mode)
-                is HeadTrackMode -> HeadTrackPanel(state, mode)
             }
         }
     }
@@ -231,7 +228,7 @@ private fun DrawingBar(state: EditorState, mode: DrawingMode, modifier: Modifier
         Text(
             if (mode is FaceMode) catalog.find(if (mode.objects) app.absentmotion.editor.OBJECT_EFFECT else app.absentmotion.editor.FACE_EFFECT)?.name.orEmpty() else stringResource(
                 when {
-                    mode is TrackMode -> R.string.draw_title_track_motion; mode is HeadTrackMode -> R.string.head_track_title; mode is PointMode && mode.vector -> R.string.add_quick_pen_tool; mode is PointMode -> R.string.draw_title_edit_points
+                    mode is TrackMode -> R.string.draw_title_track_motion; mode is PointMode && mode.vector -> R.string.add_quick_pen_tool; mode is PointMode -> R.string.draw_title_edit_points
                     mode is FreehandMode && mode.target == StrokeTarget.Paint -> R.string.layer_tool_draw_on_layer
                     mode is FreehandMode && mode.target == StrokeTarget.Mask -> R.string.mask_brush
                     else -> R.string.add_quick_freehand_brush
@@ -239,7 +236,7 @@ private fun DrawingBar(state: EditorState, mode: DrawingMode, modifier: Modifier
             ),
             Modifier.weight(1f), color = Am.OnDark, fontSize = 15.sp, maxLines = 1,
         )
-        val busy = (mode as? TrackMode)?.running == true || (mode as? FaceMode)?.running == true || (mode as? HeadTrackMode)?.running == true
+        val busy = (mode as? TrackMode)?.running == true || (mode as? FaceMode)?.running == true
         BarButton(ChromeIcons.Undo, stringResource(R.string.draw_undo), cell, enabled = state.canUndo && !busy) { state.undo() }
         BarButton(ChromeIcons.Redo, stringResource(R.string.draw_redo), cell, enabled = state.canRedo && !busy) { state.redo() }
     }
@@ -248,7 +245,7 @@ private fun DrawingBar(state: EditorState, mode: DrawingMode, modifier: Modifier
 @Composable
 private fun DrawingTimeBar(state: EditorState, mode: DrawingMode, modifier: Modifier) {
     val layer = state.scene.layer(mode.layerId)
-    val locked = (mode as? TrackMode)?.let { it.running || it.lostFrame != null } == true || (mode as? FaceMode)?.running == true || (mode as? HeadTrackMode)?.running == true
+    val locked = (mode as? TrackMode)?.let { it.running || it.lostFrame != null } == true || (mode as? FaceMode)?.running == true
     val first = layer?.let { state.scene.firstShownFrame(it.startTime) } ?: 0
     val last = layer?.let { state.scene.lastShownFrame(it.endTime) } ?: 0
     val cell = Modifier.width(48.dp).fillMaxHeight()
