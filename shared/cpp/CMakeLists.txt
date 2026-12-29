@@ -45,6 +45,10 @@ add_library(face_detector OBJECT faces/yunet.cpp faces/nanotrack.cpp faces_jni.c
 set_target_properties(face_detector PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(face_detector PRIVATE -O3 -fvisibility=hidden)
 
+add_library(head_tracker OBJECT head_tracker.cpp head_tracker_jni.cpp)
+set_target_properties(head_tracker PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_options(head_tracker PRIVATE -O3 -fno-rtti -fno-exceptions -fvisibility=hidden -Wall -Wextra -Werror)
+
 add_library(deep_filter OBJECT deepfilter/deepfilter.cpp)
 set_target_properties(deep_filter PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(deep_filter PRIVATE -O3 -fvisibility=hidden)
@@ -65,7 +69,7 @@ list(TRANSFORM SKIA_LIBS APPEND .a)
 target_link_libraries(amengine PRIVATE
     -Wl,--start-group ${SKIA_LIBS} -Wl,--end-group
     -Wl,--gc-sections
-    rnnoise absent_bg motion_tracker face_detector deep_filter m vulkan android nativewindow jnigraphics mediandk EGL GLESv3 z log)
+    rnnoise absent_bg motion_tracker face_detector head_tracker deep_filter m vulkan android nativewindow jnigraphics mediandk EGL GLESv3 z log)
 
 set(LAME_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/lame)
 set(LAME_SOURCES bitstream encoder fft gain_analysis id3tag lame mpglib_interface newmdct presets psymodel quantize

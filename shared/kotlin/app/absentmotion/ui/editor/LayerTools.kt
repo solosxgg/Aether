@@ -94,6 +94,7 @@ import app.absentmotion.editor.canCrop
 import android.widget.Toast
 import kotlinx.coroutines.launch
 import app.absentmotion.editor.screenshotFrame
+import app.absentmotion.editor.startHeadTracking
 import app.absentmotion.editor.canScreenshot
 import app.absentmotion.editor.openCrop
 import app.absentmotion.editor.moveClipEdges
@@ -276,6 +277,7 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
             if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(ReverseTool, enabled = ai.running == null, active = still.reverseMark != null) { state.playing = false; ai.apply(AiAction.Reverse) } else null,
             if (video) Tile(BeatMarkersTool) { state.playing = false; state.beatMarkersOpen = true } else null,
             if (video) Tile(BeatLinkTool, active = still.beatLinks.isNotEmpty()) { state.playing = false; state.beatLinkOpen = true } else null,
+            if (video) Tile(HeadTrackTool) { state.startHeadTracking() } else null,
             if (video) Tile(ScreenshotTool, enabled = !shooting) {
                 state.playing = false
                 fun shoot() {
@@ -448,6 +450,7 @@ private val PoseTool = Tool(R.string.model_pose, PanelIcons.Bone, 19.4f)
 private val TextAnimatorTool = Tool(R.string.text_animator_title, TextIcons.AnimateText, 19.4f)
 private val LyricsFinderTool = Tool(R.string.lyrics_finder_title, TextIcons.Lyrics, 18.1f)
 private val SaveClipTool = Tool(R.string.clip_library_save_tile, PanelIcons.SaveClip, 19.4f)
+private val HeadTrackTool = Tool(R.string.head_track_title, PanelIcons.HeadTrack, 19.4f)
 
 @Composable
 private fun SmallTool(icon: ImageVector, description: String, modifier: Modifier, shape: RoundedCornerShape, enabled: Boolean = true, iconSize: Dp = 24.dp, onClick: () -> Unit = {}) {
