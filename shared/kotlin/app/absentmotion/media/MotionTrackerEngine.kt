@@ -187,7 +187,7 @@ internal class MotionTrackerRunner(
                     )
                 }
 
-                val activeSession = session ?: return null to null
+                val activeSession = session
                 val stepFrames = frames.drop(1)
                 val stepPts = pts.drop(1)
                 val ptsOrder = sourceOrder(stepPts, reader.timestamps)
