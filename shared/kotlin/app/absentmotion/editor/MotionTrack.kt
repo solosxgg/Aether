@@ -321,8 +321,8 @@ internal class TrackRun(val frames: List<Int>, val points: List<Pt>, val base: S
 class TrackMode(layerId: Long) : DrawingMode(layerId, created = false) {
     val points = mutableStateListOf<Pt>()
     var pointCount by mutableIntStateOf(1)
-    var boxA by mutableStateOf(TrackBoxConfig(x = 0.5f, y = 0.5f))
-    var boxB by mutableStateOf(TrackBoxConfig(x = 0.65f, y = 0.5f))
+    internal var boxA by mutableStateOf(TrackBoxConfig(x = 0.5f, y = 0.5f))
+    internal var boxB by mutableStateOf(TrackBoxConfig(x = 0.65f, y = 0.5f))
     var confidenceA by mutableFloatStateOf(1f)
     var confidenceB by mutableFloatStateOf(1f)
     var smoothPath by mutableStateOf(false)
