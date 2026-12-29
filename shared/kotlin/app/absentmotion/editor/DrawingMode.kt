@@ -291,7 +291,9 @@ fun EditorState.leaveDrawing() {
         if (selectedId == mode.layerId) selectedId = null
     }
     if (mode is TrackMode) {
+        mode.cancelFlag.set(true)
         mode.job?.cancel()
+        mode.releaseSession()
         mode.apply?.targetId?.takeIf { scene.layer(it) != null }?.let { selectedId = it }
     }
     if (mode is FaceMode) {

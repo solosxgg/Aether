@@ -96,6 +96,7 @@ import kotlinx.coroutines.launch
 import app.absentmotion.editor.screenshotFrame
 import app.absentmotion.editor.canScreenshot
 import app.absentmotion.editor.openCrop
+import app.absentmotion.editor.startTracking
 import app.absentmotion.editor.moveClipEdges
 import app.absentmotion.editor.split
 import app.absentmotion.editor.stepBack
@@ -274,6 +275,7 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
             if (app.absentmotion.platform.PlatformFeatures.ai && still?.mediaFill != null) Tile(AiTools) { openEffectBrowser(state, "ai") } else null,
             if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(CaptionTools) { state.playing = false; captions = true } else null,
             if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(ReverseTool, enabled = ai.running == null, active = still.reverseMark != null) { state.playing = false; ai.apply(AiAction.Reverse) } else null,
+            if (video) Tile(MotionTrackTool) { state.playing = false; state.startTracking() } else null,
             if (video) Tile(BeatMarkersTool) { state.playing = false; state.beatMarkersOpen = true } else null,
             if (video) Tile(BeatLinkTool, active = still.beatLinks.isNotEmpty()) { state.playing = false; state.beatLinkOpen = true } else null,
             if (video) Tile(ScreenshotTool, enabled = !shooting) {
@@ -435,6 +437,7 @@ private val Crop = Tool(R.string.layer_tool_crop, PanelIcons.Crop, 18.1f)
 private val CaptionTools = Tool(R.string.auto_captions, ChromeIcons.Captions, 19.4f)
 private val AiTools = Tool(R.string.ai, PanelIcons.Bot, 19.4f)
 private val BeatMarkersTool = Tool(R.string.beat_markers_title, AudioIcons.BeatMarker, 19.4f)
+private val MotionTrackTool = Tool(R.string.layer_tool_motion_track, DrawingIcons.Contours, 19.4f)
 private val BeatLinkTool = Tool(R.string.beat_link, AudioIcons.Beat, 19.4f)
 private val LoopTool = Tool(R.string.loop, PanelIcons.Animate, 19.4f)
 private const val ToolPageSnapMs = 120
