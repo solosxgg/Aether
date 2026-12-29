@@ -35,7 +35,7 @@ import kotlin.math.hypot
 
 enum class HeadTrackModeKind { HeadLock, BakeToNull }
 
-enum class HeadLockStatus { Idle, FaceLocked, FlowBridge, Lost }
+enum class HeadLockStatus { Idle, FaceLocked, FlowBridge, Coasting, Lost }
 
 class HeadTrackMode(layerId: Long) : DrawingMode(layerId, created = false) {
     var kind by mutableStateOf(HeadTrackModeKind.HeadLock)
@@ -132,6 +132,7 @@ internal fun EditorState.stopHeadTracking(mode: HeadTrackMode) {
 private fun statusFor(source: HeadTrackSource): HeadLockStatus = when (source) {
     HeadTrackSource.FaceLocked -> HeadLockStatus.FaceLocked
     HeadTrackSource.FlowBridge -> HeadLockStatus.FlowBridge
+    HeadTrackSource.Coasting -> HeadLockStatus.Coasting
     HeadTrackSource.Lost -> HeadLockStatus.Lost
 }
 
@@ -224,11 +225,7 @@ internal fun EditorState.runHeadTracking(
                                     val sample = opened.stepSession(session, f, p, yuv, turn)
                                     collected += sample
                                     done++
-                                    publishProgress(sample, done == total || sample.source == HeadTrackSource.Lost)
-                                    if (sample.source == HeadTrackSource.Lost) {
-                                        mode.cancelFlag.set(true)
-                                        break
-                                    }
+                                    publishProgress(sample, done == total)
                                 }
                             }
                         } else {
@@ -246,15 +243,15 @@ internal fun EditorState.runHeadTracking(
                                 if (mode.cancelFlag.get()) break
                                 val f = frames[i]
                                 val p = allPts[i]
-                                val slot = slotByPts[p] ?: continue
+                                val slot = slotByPts[p]
+                                if (slot == null) {
+                                    done++
+                                    continue
+                                }
                                 val sample = opened.stepCaptured(session, f, p, slot, turn)
                                 collected += sample
                                 done++
-                                publishProgress(sample, done == total || sample.source == HeadTrackSource.Lost)
-                                if (sample.source == HeadTrackSource.Lost) {
-                                    mode.cancelFlag.set(true)
-                                    break
-                                }
+                                publishProgress(sample, done == total)
                             }
                         }
                         if (mode.cancelFlag.get()) break
@@ -268,9 +265,6 @@ internal fun EditorState.runHeadTracking(
                 mode.status = statusFor(lastSample.source)
                 mode.selectedBox = lastSample.box
                 frame = lastSample.frameIndex
-            }
-            if (mode.cancelFlag.get() && lastSample?.source == HeadTrackSource.Lost) {
-                mode.message = AppText.get(R.string.head_track_status_lost)
             }
         } catch (_: CancellationException) {
             for (sample in collected) mode.samples[sample.frameIndex] = sample
@@ -294,9 +288,10 @@ internal fun EditorState.applyHeadTracking(context: Context, mode: HeadTrackMode
     val video = document.layer(mode.layerId) ?: return
     val uri = video.mediaFill?.takeIf { it.video }?.uri ?: return
     val media = document.media(uri)?.takeIf { it.width > 0 && it.height > 0 } ?: return
-    val valid = mode.samples.values
-        .filter { it.source != HeadTrackSource.Lost && document.frameStart(it.frameIndex) in video.startTime..video.endTime }
+    val ordered = mode.samples.values
+        .filter { document.frameStart(it.frameIndex) in video.startTime..video.endTime }
         .sortedBy { it.frameIndex }
+    val valid = if (ordered.any { it.source != HeadTrackSource.Lost }) ordered else emptyList()
     if (valid.isEmpty()) {
         mode.message = AppText.get(R.string.head_track_no_samples)
         return

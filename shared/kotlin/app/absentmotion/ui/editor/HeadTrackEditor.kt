@@ -72,11 +72,13 @@ import kotlin.math.sqrt
 
 private val ColorLocked = Color(0xFF2EE58A)
 private val ColorBridge = Color(0xFF22D3EE)
+private val ColorCoasting = Color(0xFFF59E0B)
 private val ColorLost = Color(0xFFEF4444)
 
 private fun statusColor(status: HeadLockStatus): Color = when (status) {
     HeadLockStatus.FaceLocked -> ColorLocked
     HeadLockStatus.FlowBridge -> ColorBridge
+    HeadLockStatus.Coasting -> ColorCoasting
     HeadLockStatus.Lost -> ColorLost
     HeadLockStatus.Idle -> Color.White
 }
@@ -185,6 +187,7 @@ internal fun HeadTrackOverlay(state: EditorState, mode: HeadTrackMode, modifier:
             activeSample != null -> when (activeSample.source) {
                 app.absentmotion.media.HeadTrackSource.FaceLocked -> HeadLockStatus.FaceLocked
                 app.absentmotion.media.HeadTrackSource.FlowBridge -> HeadLockStatus.FlowBridge
+                app.absentmotion.media.HeadTrackSource.Coasting -> HeadLockStatus.Coasting
                 app.absentmotion.media.HeadTrackSource.Lost -> HeadLockStatus.Lost
             }
             mode.selectedBox != null -> mode.status
@@ -342,7 +345,12 @@ internal fun HeadTrackPanel(state: EditorState, mode: HeadTrackMode) {
                 mode.faces.isEmpty() && mode.facesFrame == state.frame -> stringResource(R.string.head_track_hint_none)
                 else -> stringResource(R.string.head_track_hint_tap)
             }
-            Text(statusText, color = if (mode.status == HeadLockStatus.Lost) ColorLost else Am.Caption, fontSize = 11.sp, maxLines = 2, lineHeight = 14.sp)
+            val statusColorText = when (mode.status) {
+                HeadLockStatus.Lost -> ColorLost
+                HeadLockStatus.Coasting -> ColorCoasting
+                else -> Am.Caption
+            }
+            Text(statusText, color = statusColorText, fontSize = 11.sp, maxLines = 2, lineHeight = 14.sp)
         }
     }
 }
@@ -411,6 +419,7 @@ private fun StatusDot(status: HeadLockStatus) {
 private fun statusLabel(status: HeadLockStatus): String = when (status) {
     HeadLockStatus.FaceLocked -> stringResource(R.string.head_track_status_locked)
     HeadLockStatus.FlowBridge -> stringResource(R.string.head_track_status_bridge)
+    HeadLockStatus.Coasting -> stringResource(R.string.head_track_status_coasting)
     HeadLockStatus.Lost -> stringResource(R.string.head_track_status_lost)
     HeadLockStatus.Idle -> stringResource(R.string.head_track_title)
 }

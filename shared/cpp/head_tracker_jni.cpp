@@ -14,6 +14,15 @@ am::headtrack::HeadTrackerSession* sessionOf(jlong handle) {
     return reinterpret_cast<am::headtrack::HeadTrackerSession*>(static_cast<intptr_t>(handle));
 }
 
+am::headtrack::TrackSource sourceOf(jint code) {
+    switch (code) {
+        case 1: return am::headtrack::TrackSource::FaceLocked;
+        case 2: return am::headtrack::TrackSource::FlowBridge;
+        case 3: return am::headtrack::TrackSource::Coasting;
+        default: return am::headtrack::TrackSource::Lost;
+    }
+}
+
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
@@ -221,20 +230,23 @@ Java_app_absentmotion_media_HeadTrackerEngine_nativeHeadTrackStep(
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_app_absentmotion_media_HeadTrackerEngine_nativeHeadSmoothSamples(
     JNIEnv* env, jclass,
-    jintArray frameIndices, jlongArray ptsUs, jfloatArray samplesFlat,
+    jintArray frameIndices, jlongArray ptsUs, jfloatArray samplesFlat, jintArray sources,
     jfloat smoothness, jfloat fps) {
-    if (!frameIndices || !ptsUs || !samplesFlat) return env->NewFloatArray(0);
+    if (!frameIndices || !ptsUs || !samplesFlat || !sources) return env->NewFloatArray(0);
     const jsize count = env->GetArrayLength(frameIndices);
     if (count <= 0 || env->GetArrayLength(ptsUs) != count ||
-        env->GetArrayLength(samplesFlat) != count * 5) {
+        env->GetArrayLength(samplesFlat) != count * 5 ||
+        env->GetArrayLength(sources) != count) {
         return env->NewFloatArray(0);
     }
     std::vector<jint> fIdx(static_cast<std::size_t>(count));
     std::vector<jlong> pts(static_cast<std::size_t>(count));
     std::vector<jfloat> raw(static_cast<std::size_t>(count) * 5);
+    std::vector<jint> src(static_cast<std::size_t>(count));
     env->GetIntArrayRegion(frameIndices, 0, count, fIdx.data());
     env->GetLongArrayRegion(ptsUs, 0, count, pts.data());
     env->GetFloatArrayRegion(samplesFlat, 0, count * 5, raw.data());
+    env->GetIntArrayRegion(sources, 0, count, src.data());
 
     std::vector<am::headtrack::HeadTrackSample> samples(static_cast<std::size_t>(count));
     for (jsize i = 0; i < count; ++i) {
@@ -246,7 +258,7 @@ Java_app_absentmotion_media_HeadTrackerEngine_nativeHeadSmoothSamples(
         s.headSize = p[2];
         s.rollDeg = p[3];
         s.confidence = p[4];
-        s.source = am::headtrack::TrackSource::FaceLocked;
+        s.source = sourceOf(src[static_cast<std::size_t>(i)]);
     }
 
     const auto smoothed = am::headtrack::smoothHeadSamples(samples, smoothness, fps);
@@ -267,24 +279,27 @@ Java_app_absentmotion_media_HeadTrackerEngine_nativeHeadSmoothSamples(
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_app_absentmotion_media_HeadTrackerEngine_nativeHeadSolveLock(
     JNIEnv* env, jclass,
-    jintArray frameIndices, jlongArray ptsUs, jfloatArray samplesFlat,
+    jintArray frameIndices, jlongArray ptsUs, jfloatArray samplesFlat, jintArray sources,
     jfloat anchorX, jfloat anchorY, jfloat smoothness,
     jboolean lockPos, jboolean lockScale, jboolean lockRot, jboolean autoZoom,
     jfloat videoFitW, jfloat videoFitH, jfloat compW, jfloat compH,
     jfloat baseLocX, jfloat baseLocY, jfloat basePivotX, jfloat basePivotY,
     jfloat baseScaleX, jfloat baseScaleY, jfloat baseRotDeg, jfloat fps) {
-    if (!frameIndices || !ptsUs || !samplesFlat) return env->NewFloatArray(0);
+    if (!frameIndices || !ptsUs || !samplesFlat || !sources) return env->NewFloatArray(0);
     const jsize count = env->GetArrayLength(frameIndices);
     if (count <= 0 || env->GetArrayLength(ptsUs) != count ||
-        env->GetArrayLength(samplesFlat) != count * 5) {
+        env->GetArrayLength(samplesFlat) != count * 5 ||
+        env->GetArrayLength(sources) != count) {
         return env->NewFloatArray(0);
     }
     std::vector<jint> fIdx(static_cast<std::size_t>(count));
     std::vector<jlong> pts(static_cast<std::size_t>(count));
     std::vector<jfloat> raw(static_cast<std::size_t>(count) * 5);
+    std::vector<jint> src(static_cast<std::size_t>(count));
     env->GetIntArrayRegion(frameIndices, 0, count, fIdx.data());
     env->GetLongArrayRegion(ptsUs, 0, count, pts.data());
     env->GetFloatArrayRegion(samplesFlat, 0, count * 5, raw.data());
+    env->GetIntArrayRegion(sources, 0, count, src.data());
 
     std::vector<am::headtrack::HeadTrackSample> samples(static_cast<std::size_t>(count));
     for (jsize i = 0; i < count; ++i) {
@@ -296,7 +311,7 @@ Java_app_absentmotion_media_HeadTrackerEngine_nativeHeadSolveLock(
         s.headSize = p[2];
         s.rollDeg = p[3];
         s.confidence = p[4];
-        s.source = am::headtrack::TrackSource::FaceLocked;
+        s.source = sourceOf(src[static_cast<std::size_t>(i)]);
     }
 
     am::headtrack::HeadLockOptions opt;

@@ -25,10 +25,13 @@ constexpr float kRadToDeg = 180.0f / kPi;
 constexpr std::int64_t kMaxTensorElements = 1 << 23;
 constexpr int kMaxDetectSide = 2048;
 constexpr int kMaxFaces = 32;
-constexpr int kPyramidLevels = 4;
-constexpr int kLkRadius = 4;
-constexpr int kLkIterations = 6;
+constexpr int kPyramidLevels = 5;
+constexpr int kLkRadius = 5;
+constexpr int kLkIterations = 8;
 constexpr int kPatchRadius = 8;  // 17x17 ZNCC patch
+constexpr int kMaxConstellation = 32;
+constexpr int kReplenishThreshold = 14;
+constexpr int kMinLkInliers = 5;
 
 float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -434,13 +437,24 @@ void buildDetectRgb(const std::uint8_t* srcRgb, int srcW, int srcH, int turnDeg,
             float rxn = 0.0f;
             float ryn = 0.0f;
             uprightToRawNorm(uxn, uyn, turnDeg, rxn, ryn);
-            const int sx = std::clamp(static_cast<int>(rxn * srcW), 0, srcW - 1);
-            const int sy = std::clamp(static_cast<int>(ryn * srcH), 0, srcH - 1);
-            const std::uint8_t* s = srcRgb + (static_cast<std::size_t>(sy) * srcW + sx) * 3;
+            const float fx = clampf(rxn * srcW - 0.5f, 0.0f, static_cast<float>(srcW - 1));
+            const float fy = clampf(ryn * srcH - 0.5f, 0.0f, static_cast<float>(srcH - 1));
+            const int x0 = std::min(static_cast<int>(fx), std::max(0, srcW - 2));
+            const int y0 = std::min(static_cast<int>(fy), std::max(0, srcH - 2));
+            const int x1 = std::min(srcW - 1, x0 + 1);
+            const int y1 = std::min(srcH - 1, y0 + 1);
+            const float wx = fx - x0;
+            const float wy = fy - y0;
+            const std::uint8_t* p00 = srcRgb + (static_cast<std::size_t>(y0) * srcW + x0) * 3;
+            const std::uint8_t* p10 = srcRgb + (static_cast<std::size_t>(y0) * srcW + x1) * 3;
+            const std::uint8_t* p01 = srcRgb + (static_cast<std::size_t>(y1) * srcW + x0) * 3;
+            const std::uint8_t* p11 = srcRgb + (static_cast<std::size_t>(y1) * srcW + x1) * 3;
             std::uint8_t* d = outRgb.data() + (static_cast<std::size_t>(uy) * outW + ux) * 3;
-            d[0] = s[0];
-            d[1] = s[1];
-            d[2] = s[2];
+            for (int c = 0; c < 3; ++c) {
+                const float top = p00[c] + wx * (p10[c] - p00[c]);
+                const float bot = p01[c] + wx * (p11[c] - p01[c]);
+                d[c] = static_cast<std::uint8_t>(clampf(std::round(top + wy * (bot - top)), 0.0f, 255.0f));
+            }
         }
     }
 }
@@ -643,7 +657,7 @@ std::vector<FaceDetection> runYunetOnnx(const OnnxGraph& graph, const std::uint8
 }
 
 // ============================================================================
-// Self-Contained 4-Level Pyramidal Lucas-Kanade Flow + ZNCC Verification
+// Self-Contained 5-Level Pyramidal Lucas-Kanade Flow + Shi-Tomasi + ZNCC
 // ============================================================================
 
 struct GrayLevel {
@@ -657,6 +671,11 @@ struct GrayPyramid {
     int sourceWidth = 0;
     int sourceHeight = 0;
     std::array<GrayLevel, kPyramidLevels> img;
+};
+
+struct TrackPoint {
+    Vec2 pos{};
+    float weight = 1.0f;
 };
 
 float sampleBilinear(const GrayLevel& img, float x, float y) {
@@ -673,12 +692,49 @@ float sampleBilinear(const GrayLevel& img, float x, float y) {
     return a + fy * (b - a);
 }
 
-void sampleGrad(const GrayLevel& img, float x, float y, float& val, float& gx, float& gy) {
+void sampleScharr(const GrayLevel& img, float x, float y, float& val, float& gx, float& gy) {
     const float cx = clampf(x, 1.0f, static_cast<float>(img.width - 2));
     const float cy = clampf(y, 1.0f, static_cast<float>(img.height - 2));
-    val = sampleBilinear(img, cx, cy);
-    gx = 0.5f * (sampleBilinear(img, cx + 1.0f, cy) - sampleBilinear(img, cx - 1.0f, cy));
-    gy = 0.5f * (sampleBilinear(img, cx, cy + 1.0f) - sampleBilinear(img, cx, cy - 1.0f));
+    const float p00 = sampleBilinear(img, cx - 1.0f, cy - 1.0f);
+    const float p01 = sampleBilinear(img, cx, cy - 1.0f);
+    const float p02 = sampleBilinear(img, cx + 1.0f, cy - 1.0f);
+    const float p10 = sampleBilinear(img, cx - 1.0f, cy);
+    const float p11 = sampleBilinear(img, cx, cy);
+    const float p12 = sampleBilinear(img, cx + 1.0f, cy);
+    const float p20 = sampleBilinear(img, cx - 1.0f, cy + 1.0f);
+    const float p21 = sampleBilinear(img, cx, cy + 1.0f);
+    const float p22 = sampleBilinear(img, cx + 1.0f, cy + 1.0f);
+    val = p11;
+    gx = (3.0f * (p02 - p00) + 10.0f * (p12 - p10) + 3.0f * (p22 - p20)) * (1.0f / 32.0f);
+    gy = (3.0f * (p20 - p00) + 10.0f * (p21 - p01) + 3.0f * (p22 - p02)) * (1.0f / 32.0f);
+}
+
+void blurSeparable5Tap(GrayLevel& img) {
+    if (img.width < 4 || img.height < 4) return;
+    std::vector<float> tmp(img.pixels.size());
+    for (int y = 0; y < img.height; ++y) {
+        const float* row = img.pixels.data() + static_cast<std::size_t>(y) * img.width;
+        float* out = tmp.data() + static_cast<std::size_t>(y) * img.width;
+        for (int x = 0; x < img.width; ++x) {
+            const float p0 = row[std::max(0, x - 2)];
+            const float p1 = row[std::max(0, x - 1)];
+            const float p2 = row[x];
+            const float p3 = row[std::min(img.width - 1, x + 1)];
+            const float p4 = row[std::min(img.width - 1, x + 2)];
+            out[x] = (p0 + 4.0f * p1 + 6.0f * p2 + 4.0f * p3 + p4) * 0.0625f;
+        }
+    }
+    for (int y = 0; y < img.height; ++y) {
+        const float* r0 = tmp.data() + static_cast<std::size_t>(std::max(0, y - 2)) * img.width;
+        const float* r1 = tmp.data() + static_cast<std::size_t>(std::max(0, y - 1)) * img.width;
+        const float* r2 = tmp.data() + static_cast<std::size_t>(y) * img.width;
+        const float* r3 = tmp.data() + static_cast<std::size_t>(std::min(img.height - 1, y + 1)) * img.width;
+        const float* r4 = tmp.data() + static_cast<std::size_t>(std::min(img.height - 1, y + 2)) * img.width;
+        float* dst = img.pixels.data() + static_cast<std::size_t>(y) * img.width;
+        for (int x = 0; x < img.width; ++x) {
+            dst[x] = (r0[x] + 4.0f * r1[x] + 6.0f * r2[x] + 4.0f * r3[x] + r4[x]) * 0.0625f;
+        }
+    }
 }
 
 bool buildPyramid(const std::uint8_t* luma, int width, int height, int maxWorkingSide, GrayPyramid& pyr) {
@@ -718,13 +774,15 @@ bool buildPyramid(const std::uint8_t* luma, int width, int height, int maxWorkin
             }
         }
     }
+    // Suppress heavy film grain on base level before computing Scharr gradients, Shi-Tomasi corners, and ZNCC
+    blurSeparable5Tap(pyr.img[0]);
     pyr.levels = 1;
     std::vector<float> tmp;
     for (int lvl = 1; lvl < kPyramidLevels; ++lvl) {
         const GrayLevel& prev = pyr.img[lvl - 1];
         const int nw = prev.width / 2;
         const int nh = prev.height / 2;
-        if (nw < 16 || nh < 16) break;
+        if (nw < 12 || nh < 12) break;
         tmp.resize(prev.pixels.size());
         // Separable 5-tap Gaussian blur [1, 4, 6, 4, 1] / 16
         for (int y = 0; y < prev.height; ++y) {
@@ -762,10 +820,13 @@ bool buildPyramid(const std::uint8_t* luma, int width, int height, int maxWorkin
 }
 
 bool trackPointLkSingleDirection(const GrayPyramid& prevPyr, const GrayPyramid& currPyr,
-                                 Vec2 pPrev, Vec2& pCurr) {
+                                 Vec2 pPrev, Vec2 velGuessPx, Vec2& pCurr) {
     const int levels = std::min(prevPyr.levels, currPyr.levels);
     if (levels <= 0) return false;
-    Vec2 guess{pPrev.x, pPrev.y};
+    Vec2 guess{
+        clampf(pPrev.x + velGuessPx.x, 1.0f, static_cast<float>(currPyr.img[0].width - 2)),
+        clampf(pPrev.y + velGuessPx.y, 1.0f, static_cast<float>(currPyr.img[0].height - 2)),
+    };
     for (int lvl = levels - 1; lvl >= 0; --lvl) {
         const float scale = 1.0f / static_cast<float>(1 << lvl);
         const GrayLevel& imgA = prevPyr.img[lvl];
@@ -775,8 +836,8 @@ bool trackPointLkSingleDirection(const GrayPyramid& prevPyr, const GrayPyramid& 
         if (ax < 2.0f || ay < 2.0f || ax > imgA.width - 3.0f || ay > imgA.height - 3.0f) {
             return false;
         }
-        float bx = guess.x * scale;
-        float by = guess.y * scale;
+        float bx = clampf(guess.x * scale, 1.0f, static_cast<float>(imgB.width - 2));
+        float by = clampf(guess.y * scale, 1.0f, static_cast<float>(imgB.height - 2));
 
         float gxx = 0.0f, gxy = 0.0f, gyy = 0.0f;
         constexpr int N = (2 * kLkRadius + 1) * (2 * kLkRadius + 1);
@@ -787,7 +848,7 @@ bool trackPointLkSingleDirection(const GrayPyramid& prevPyr, const GrayPyramid& 
         for (int dy = -kLkRadius; dy <= kLkRadius; ++dy) {
             for (int dx = -kLkRadius; dx <= kLkRadius; ++dx) {
                 float v = 0.0f, gx = 0.0f, gy = 0.0f;
-                sampleGrad(imgA, ax + dx, ay + dy, v, gx, gy);
+                sampleScharr(imgA, ax + dx, ay + dy, v, gx, gy);
                 patchA[idx] = v;
                 gxA[idx] = gx;
                 gyA[idx] = gy;
@@ -798,7 +859,11 @@ bool trackPointLkSingleDirection(const GrayPyramid& prevPyr, const GrayPyramid& 
             }
         }
         const float det = gxx * gyy - gxy * gxy;
-        if (det < 1e-3f) return false;
+        if (det < 1e-4f) {
+            // Skip ill-conditioned coarsest level rather than aborting finer levels if guess is still valid
+            if (lvl == 0) return false;
+            continue;
+        }
         const float invDet = 1.0f / det;
 
         for (int it = 0; it < kLkIterations; ++it) {
@@ -838,17 +903,35 @@ struct ZPatch {
     bool valid = false;
 };
 
-void extractZPatch(const GrayLevel& img, Vec2 centerPx, float stepPx, ZPatch& out) {
+void extractZPatch(const GrayLevel& img, Vec2 centerPx, float stepPx, ZPatch& out, ZPatch* gradOut = nullptr) {
     out.valid = false;
     out.norm = 0.0f;
+    if (gradOut) {
+        gradOut->valid = false;
+        gradOut->norm = 0.0f;
+    }
     if (img.width < 8 || img.height < 8 || !(stepPx > 0.25f)) return;
     double sum = 0.0;
+    double gSum = 0.0;
     int idx = 0;
     for (int y = -kPatchRadius; y <= kPatchRadius; ++y) {
         for (int x = -kPatchRadius; x <= kPatchRadius; ++x) {
-            const float v = sampleBilinear(img, centerPx.x + x * stepPx, centerPx.y + y * stepPx);
-            out.values[static_cast<std::size_t>(idx++)] = v;
-            sum += v;
+            const float sx = centerPx.x + x * stepPx;
+            const float sy = centerPx.y + y * stepPx;
+            if (gradOut) {
+                float v = 0.0f, gx = 0.0f, gy = 0.0f;
+                sampleScharr(img, sx, sy, v, gx, gy);
+                const float gMag = std::hypot(gx, gy);
+                out.values[static_cast<std::size_t>(idx)] = v;
+                gradOut->values[static_cast<std::size_t>(idx)] = gMag;
+                sum += v;
+                gSum += gMag;
+            } else {
+                const float v = sampleBilinear(img, sx, sy);
+                out.values[static_cast<std::size_t>(idx)] = v;
+                sum += v;
+            }
+            ++idx;
         }
     }
     const float mean = static_cast<float>(sum / out.values.size());
@@ -857,9 +940,22 @@ void extractZPatch(const GrayLevel& img, Vec2 centerPx, float stepPx, ZPatch& ou
         v -= mean;
         energy += static_cast<double>(v) * v;
     }
-    if (energy < 1e-3) return;
-    out.norm = static_cast<float>(std::sqrt(energy));
-    out.valid = true;
+    if (energy >= 1e-3) {
+        out.norm = static_cast<float>(std::sqrt(energy));
+        out.valid = true;
+    }
+    if (gradOut) {
+        const float gMean = static_cast<float>(gSum / gradOut->values.size());
+        double gEnergy = 0.0;
+        for (float& g : gradOut->values) {
+            g -= gMean;
+            gEnergy += static_cast<double>(g) * g;
+        }
+        if (gEnergy >= 1e-4) {
+            gradOut->norm = static_cast<float>(std::sqrt(gEnergy));
+            gradOut->valid = true;
+        }
+    }
 }
 
 float computeZncc(const ZPatch& a, const ZPatch& b) {
@@ -871,129 +967,336 @@ float computeZncc(const ZPatch& a, const ZPatch& b) {
     return static_cast<float>(dot / (static_cast<double>(a.norm) * b.norm));
 }
 
+float medianOf(std::vector<float> v) {
+    if (v.empty()) return 0.0f;
+    const std::size_t mid = v.size() / 2;
+    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(mid), v.end());
+    float m = v[mid];
+    if ((v.size() & 1u) == 0u && mid > 0) {
+        auto it = std::max_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(mid));
+        m = 0.5f * (m + *it);
+    }
+    return m;
+}
+
+float pointMouthZoneWeight(const FaceDetection& box, float px, float py, int workW, int workH) {
+    const float bx = box.x * workW;
+    const float by = box.y * workH;
+    const float bw = std::max(8.0f, box.w * workW);
+    const float bh = std::max(8.0f, box.h * workH);
+    const float relX = (px - bx) / bw;
+    const float relY = (py - by) / bh;
+    if (relX >= 0.25f && relX <= 0.75f && relY >= 0.58f && relY <= 0.96f) {
+        return 0.15f;
+    }
+    if (relY < 0.45f || relX < 0.15f || relX > 0.85f) {
+        return 1.25f;
+    }
+    return 1.0f;
+}
+
+void detectShiTomasiContourCorners(const GrayLevel& img, const FaceDetection& box,
+                                  int workW, int workH,
+                                  std::vector<TrackPoint>& constellation) {
+    const float bx = box.x * workW;
+    const float by = box.y * workH;
+    const float bw = std::max(12.0f, box.w * workW);
+    const float bh = std::max(12.0f, box.h * workH);
+
+    // +22% sideways, +24% upward, +16% downward padding to capture outer headwear/turban/jaw silhouette
+    const int rx0 = std::max(6, static_cast<int>(std::floor(bx - 0.22f * bw)));
+    const int ry0 = std::max(6, static_cast<int>(std::floor(by - 0.24f * bh)));
+    const int rx1 = std::min(workW - 7, static_cast<int>(std::ceil(bx + 1.22f * bw)));
+    const int ry1 = std::min(workH - 7, static_cast<int>(std::ceil(by + 1.16f * bh)));
+    if (rx1 <= rx0 + 4 || ry1 <= ry0 + 4) return;
+
+    const int roiW = rx1 - rx0 + 1;
+    const int roiH = ry1 - ry0 + 1;
+    const int padW = roiW + 2;
+    const int padH = roiH + 2;
+    std::vector<float> gxMap(static_cast<std::size_t>(padW) * padH, 0.0f);
+    std::vector<float> gyMap(static_cast<std::size_t>(padW) * padH, 0.0f);
+
+    for (int j = 0; j < padH; ++j) {
+        const int y = std::clamp(ry0 - 1 + j, 1, workH - 2);
+        const float* rPrev = img.pixels.data() + static_cast<std::size_t>(y - 1) * workW;
+        const float* rCurr = img.pixels.data() + static_cast<std::size_t>(y) * workW;
+        const float* rNext = img.pixels.data() + static_cast<std::size_t>(y + 1) * workW;
+        for (int i = 0; i < padW; ++i) {
+            const int x = std::clamp(rx0 - 1 + i, 1, workW - 2);
+            const float gx = (3.0f * (rPrev[x + 1] - rPrev[x - 1]) +
+                              10.0f * (rCurr[x + 1] - rCurr[x - 1]) +
+                              3.0f * (rNext[x + 1] - rNext[x - 1])) * (1.0f / 32.0f);
+            const float gy = (3.0f * (rNext[x - 1] - rPrev[x - 1]) +
+                              10.0f * (rNext[x] - rPrev[x]) +
+                              3.0f * (rNext[x + 1] - rPrev[x + 1])) * (1.0f / 32.0f);
+            const std::size_t k = static_cast<std::size_t>(j) * padW + i;
+            gxMap[k] = gx;
+            gyMap[k] = gy;
+        }
+    }
+
+    struct CornerCand {
+        float x = 0.0f;
+        float y = 0.0f;
+        float score = 0.0f;
+        float weight = 1.0f;
+    };
+    std::vector<CornerCand> candidates;
+    candidates.reserve(static_cast<std::size_t>(roiW) * roiH / 2 + 16);
+
+    float maxScore = 0.0f;
+    const int step = (roiW * roiH > 16000) ? 2 : 1;
+    for (int y = ry0; y <= ry1; y += step) {
+        const int cy = y - (ry0 - 1);
+        for (int x = rx0; x <= rx1; x += step) {
+            const int cx = x - (rx0 - 1);
+            float gxx = 0.0f, gxy = 0.0f, gyy = 0.0f;
+            for (int dy = -1; dy <= 1; ++dy) {
+                const std::size_t rowOff = static_cast<std::size_t>(cy + dy) * padW + cx;
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const float gx = gxMap[rowOff + dx];
+                    const float gy = gyMap[rowOff + dx];
+                    gxx += gx * gx;
+                    gxy += gx * gy;
+                    gyy += gy * gy;
+                }
+            }
+            const float trace = gxx + gyy;
+            const float diff = gxx - gyy;
+            const float disc = std::sqrt(std::max(0.0f, diff * diff + 4.0f * gxy * gxy));
+            const float lambdaMin = 0.5f * (trace - disc);
+            if (lambdaMin <= 1.5f) continue;
+
+            const float zW = pointMouthZoneWeight(box, static_cast<float>(x), static_cast<float>(y), workW, workH);
+            const float score = lambdaMin * zW;
+            maxScore = std::max(maxScore, score);
+            const float ptWeight = (zW < 0.5f) ? 0.25f : 1.0f;
+            candidates.push_back({static_cast<float>(x), static_cast<float>(y), score, ptWeight});
+        }
+    }
+
+    const float minDist = std::max(4.0f, 0.07f * std::min(bw, bh));
+    const float minDistSq = minDist * minDist;
+    auto farEnough = [&](float px, float py) -> bool {
+        for (const TrackPoint& tp : constellation) {
+            const float dx = tp.pos.x - px;
+            const float dy = tp.pos.y - py;
+            if (dx * dx + dy * dy < minDistSq) return false;
+        }
+        return true;
+    };
+
+    if (maxScore > 1.5f && !candidates.empty()) {
+        const float qualityFloor = std::max(1.5f, 0.03f * maxScore);
+        // Phase 1: Pick best corner per 6x6 spatial grid cell to guarantee outer contour coverage
+        constexpr int kGrid = 6;
+        std::array<int, kGrid * kGrid> bestCellIdx;
+        bestCellIdx.fill(-1);
+        for (int i = 0; i < static_cast<int>(candidates.size()); ++i) {
+            const CornerCand& c = candidates[static_cast<std::size_t>(i)];
+            if (c.score < qualityFloor) continue;
+            const int gx = std::clamp(static_cast<int>((c.x - rx0) * kGrid / std::max(1, roiW)), 0, kGrid - 1);
+            const int gy = std::clamp(static_cast<int>((c.y - ry0) * kGrid / std::max(1, roiH)), 0, kGrid - 1);
+            const int cell = gy * kGrid + gx;
+            if (bestCellIdx[static_cast<std::size_t>(cell)] < 0 ||
+                c.score > candidates[static_cast<std::size_t>(bestCellIdx[static_cast<std::size_t>(cell)])].score) {
+                bestCellIdx[static_cast<std::size_t>(cell)] = i;
+            }
+        }
+        std::vector<CornerCand> cellWinners;
+        cellWinners.reserve(kGrid * kGrid);
+        for (int idx : bestCellIdx) {
+            if (idx >= 0) cellWinners.push_back(candidates[static_cast<std::size_t>(idx)]);
+        }
+        std::sort(cellWinners.begin(), cellWinners.end(), [](const CornerCand& a, const CornerCand& b) {
+            return a.score > b.score;
+        });
+        for (const CornerCand& c : cellWinners) {
+            if (static_cast<int>(constellation.size()) >= kMaxConstellation) break;
+            if (farEnough(c.x, c.y)) {
+                constellation.push_back({{c.x, c.y}, c.weight});
+            }
+        }
+        // Phase 2: Fill remaining slots up to kMaxConstellation from global strongest corners
+        if (static_cast<int>(constellation.size()) < kMaxConstellation) {
+            std::sort(candidates.begin(), candidates.end(), [](const CornerCand& a, const CornerCand& b) {
+                return a.score > b.score;
+            });
+            for (const CornerCand& c : candidates) {
+                if (static_cast<int>(constellation.size()) >= kMaxConstellation) break;
+                if (c.score < qualityFloor) break;
+                if (farEnough(c.x, c.y)) {
+                    constellation.push_back({{c.x, c.y}, c.weight});
+                }
+            }
+        }
+    }
+
+    // Fallback: ensure at least 12 perimeter/grid points if region was very low contrast
+    if (static_cast<int>(constellation.size()) < 12) {
+        for (int gy = 0; gy < 4 && static_cast<int>(constellation.size()) < 16; ++gy) {
+            for (int gx = 0; gx < 4 && static_cast<int>(constellation.size()) < 16; ++gx) {
+                const float px = clampf(rx0 + (gx + 0.5f) * (roiW / 4.0f), 6.0f, static_cast<float>(workW - 7));
+                const float py = clampf(ry0 + (gy + 0.5f) * (roiH / 4.0f), 6.0f, static_cast<float>(workH - 7));
+                if (farEnough(px, py)) {
+                    const float zW = pointMouthZoneWeight(box, px, py, workW, workH);
+                    constellation.push_back({{px, py}, (zW < 0.5f) ? 0.25f : 1.0f});
+                }
+            }
+        }
+    }
+}
+
 struct SimilarityStep {
     float dx = 0.0f;
     float dy = 0.0f;
     float scale = 1.0f;
     float dRollDeg = 0.0f;
     int validPoints = 0;
+    float meanFbErr = 0.0f;
     bool ok = false;
 };
 
-bool fitSimilarity(const std::vector<Vec2>& src, const std::vector<Vec2>& dst,
-                   Vec2 origin, SimilarityStep& out) {
+bool fitRobustContourMotion(const std::vector<Vec2>& src, const std::vector<Vec2>& dst,
+                            const std::vector<float>& weights, const std::vector<float>& fbErrors,
+                            Vec2 origin, float headPx,
+                            SimilarityStep& out, std::vector<std::size_t>& inlierIndices) {
+    inlierIndices.clear();
     const std::size_t n = src.size();
-    if (n == 0 || n != dst.size()) return false;
-    if (n == 1) {
-        out.dx = dst[0].x - src[0].x;
-        out.dy = dst[0].y - src[0].y;
-        out.scale = 1.0f;
-        out.dRollDeg = 0.0f;
-        out.validPoints = 1;
-        out.ok = true;
-        return true;
-    }
-    if (n == 2) {
-        const float px = src[1].x - src[0].x;
-        const float py = src[1].y - src[0].y;
-        const float qx = dst[1].x - dst[0].x;
-        const float qy = dst[1].y - dst[0].y;
-        const float d = px * px + py * py;
-        if (d < 1e-4f) {
-            out.dx = 0.5f * ((dst[0].x - src[0].x) + (dst[1].x - src[1].x));
-            out.dy = 0.5f * ((dst[0].y - src[0].y) + (dst[1].y - src[1].y));
-            out.scale = 1.0f;
-            out.dRollDeg = 0.0f;
-        } else {
-            const float a = (qx * px + qy * py) / d;
-            const float b = (qy * px - qx * py) / d;
-            const float cx = 0.5f * (src[0].x + src[1].x) - origin.x;
-            const float cy = 0.5f * (src[0].y + src[1].y) - origin.y;
-            const float dcx = 0.5f * (dst[0].x + dst[1].x) - origin.x;
-            const float dcy = 0.5f * (dst[0].y + dst[1].y) - origin.y;
-            out.dx = dcx - (a * cx - b * cy);
-            out.dy = dcy - (b * cx + a * cy);
-            out.scale = clampf(std::hypot(a, b), 0.85f, 1.15f);
-            out.dRollDeg = clampf(std::atan2(b, a) * kRadToDeg, -20.0f, 20.0f);
-        }
-        out.validPoints = 2;
-        out.ok = true;
-        return true;
+    if (n < static_cast<std::size_t>(kMinLkInliers) || n != dst.size() || n != weights.size()) {
+        return false;
     }
 
-    auto solveSubset = [&](const std::vector<bool>& mask, float& a, float& b, float& tx, float& ty) -> bool {
-        double sx = 0.0, sy = 0.0, dxm = 0.0, dym = 0.0;
-        int cnt = 0;
-        for (std::size_t i = 0; i < n; ++i) {
-            if (!mask[i]) continue;
-            sx += src[i].x - origin.x;
-            sy += src[i].y - origin.y;
-            dxm += dst[i].x - origin.x;
-            dym += dst[i].y - origin.y;
-            cnt++;
-        }
-        if (cnt < 2) return false;
-        sx /= cnt;
-        sy /= cnt;
-        dxm /= cnt;
-        dym /= cnt;
-        double numA = 0.0, numB = 0.0, den = 0.0;
-        for (std::size_t i = 0; i < n; ++i) {
-            if (!mask[i]) continue;
-            const double px = (src[i].x - origin.x) - sx;
-            const double py = (src[i].y - origin.y) - sy;
-            const double qx = (dst[i].x - origin.x) - dxm;
-            const double qy = (dst[i].y - origin.y) - dym;
-            numA += px * qx + py * qy;
-            numB += px * qy - py * qx;
-            den += px * px + py * py;
-        }
-        if (den < 1e-4) {
-            a = 1.0f;
-            b = 0.0f;
-            tx = static_cast<float>(dxm - sx);
-            ty = static_cast<float>(dym - sy);
-            return true;
-        }
-        a = static_cast<float>(numA / den);
-        b = static_cast<float>(numB / den);
-        tx = static_cast<float>(dxm - (a * sx - b * sy));
-        ty = static_cast<float>(dym - (b * sx + a * sy));
-        return true;
-    };
-
-    std::vector<bool> mask(n, true);
-    float a = 1.0f, b = 0.0f, tx = 0.0f, ty = 0.0f;
-    if (!solveSubset(mask, a, b, tx, ty)) return false;
-
-    // 1-pass MAD outlier rejection
-    std::vector<float> res(n, 0.0f);
+    std::vector<float> dxs(n);
+    std::vector<float> dys(n);
     for (std::size_t i = 0; i < n; ++i) {
-        const float px = src[i].x - origin.x;
-        const float py = src[i].y - origin.y;
-        const float predX = origin.x + (a * px - b * py + tx);
-        const float predY = origin.y + (b * px + a * py + ty);
-        res[i] = std::hypot(dst[i].x - predX, dst[i].y - predY);
+        dxs[i] = dst[i].x - src[i].x;
+        dys[i] = dst[i].y - src[i].y;
+    }
+    const float medDx = medianOf(dxs);
+    const float medDy = medianOf(dys);
+
+    std::vector<float> res(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        res[i] = std::hypot(dxs[i] - medDx, dys[i] - medDy);
     }
     std::vector<float> sortedRes = res;
     std::sort(sortedRes.begin(), sortedRes.end());
-    const float med = sortedRes[sortedRes.size() / 2];
-    const float gate = std::max(2.0f, 2.5f * med);
-    int keptCount = 0;
+    const float medR = sortedRes[n / 2];
+    const float q25 = sortedRes[n / 4];
+    const float q75 = sortedRes[(3 * n) / 4];
+    const float iqr = std::max(0.0f, q75 - q25);
+    const float gate = std::max(2.8f, std::max(2.8f * medR, medR + 2.0f * iqr));
+
     for (std::size_t i = 0; i < n; ++i) {
-        mask[i] = res[i] <= gate;
-        if (mask[i]) keptCount++;
+        if (res[i] <= gate) inlierIndices.push_back(i);
     }
-    if (keptCount >= 3) {
-        solveSubset(mask, a, b, tx, ty);
-        out.validPoints = keptCount;
-    } else {
-        out.validPoints = static_cast<int>(n);
+    if (static_cast<int>(inlierIndices.size()) < kMinLkInliers) {
+        return false;
     }
-    out.dx = tx;
-    out.dy = ty;
-    out.scale = clampf(std::hypot(a, b), 0.85f, 1.15f);
-    out.dRollDeg = clampf(std::atan2(b, a) * kRadToDeg, -20.0f, 20.0f);
+
+    // Huber-weighted IRLS for centroid translation
+    float tx = medDx;
+    float ty = medDy;
+    const float huberDelta = std::max(1.5f, 1.5f * medR);
+    std::vector<float> irlsW(inlierIndices.size(), 1.0f);
+    for (int it = 0; it < 3; ++it) {
+        double sumW = 0.0, sumDx = 0.0, sumDy = 0.0;
+        for (std::size_t k = 0; k < inlierIndices.size(); ++k) {
+            const std::size_t i = inlierIndices[k];
+            const float err = std::hypot(dxs[i] - tx, dys[i] - ty);
+            const float hW = (err > huberDelta ? huberDelta / err : 1.0f) * weights[i];
+            irlsW[k] = hW;
+            sumW += hW;
+            sumDx += hW * dxs[i];
+            sumDy += hW * dys[i];
+        }
+        if (sumW > 1e-6) {
+            tx = static_cast<float>(sumDx / sumW);
+            ty = static_cast<float>(sumDy / sumW);
+        }
+    }
+
+    // Weighted centroids of src and dst inliers
+    double wSum = 0.0, cSrcX = 0.0, cSrcY = 0.0, cDstX = 0.0, cDstY = 0.0;
+    double fbSum = 0.0;
+    for (std::size_t k = 0; k < inlierIndices.size(); ++k) {
+        const std::size_t i = inlierIndices[k];
+        const double w = irlsW[k];
+        wSum += w;
+        cSrcX += w * src[i].x;
+        cSrcY += w * src[i].y;
+        cDstX += w * dst[i].x;
+        cDstY += w * dst[i].y;
+        if (i < fbErrors.size()) fbSum += fbErrors[i];
+    }
+    if (wSum <= 1e-6) return false;
+    cSrcX /= wSum;
+    cSrcY /= wSum;
+    cDstX /= wSum;
+    cDstY /= wSum;
+
+    // Trimmed pairwise scale estimate across well-separated inlier pairs
+    float scaleEst = 1.0f;
+    const float minPairDist = std::max(6.0f, 0.12f * headPx);
+    std::vector<float> pairScales;
+    pairScales.reserve((inlierIndices.size() * inlierIndices.size()) / 2);
+    for (std::size_t aIdx = 0; aIdx < inlierIndices.size(); ++aIdx) {
+        const Vec2& sA = src[inlierIndices[aIdx]];
+        const Vec2& dA = dst[inlierIndices[aIdx]];
+        for (std::size_t bIdx = aIdx + 1; bIdx < inlierIndices.size(); ++bIdx) {
+            const Vec2& sB = src[inlierIndices[bIdx]];
+            const Vec2& dB = dst[inlierIndices[bIdx]];
+            const float d0 = std::hypot(sB.x - sA.x, sB.y - sA.y);
+            if (d0 <= minPairDist) continue;
+            const float d1 = std::hypot(dB.x - dA.x, dB.y - dA.y);
+            const float r = d1 / d0;
+            if (r >= 0.70f && r <= 1.40f) pairScales.push_back(r);
+        }
+    }
+    if (!pairScales.empty()) {
+        std::sort(pairScales.begin(), pairScales.end());
+        if (pairScales.size() >= 4) {
+            const std::size_t lo = pairScales.size() / 4;
+            const std::size_t hi = (3 * pairScales.size() + 3) / 4;
+            double acc = 0.0;
+            for (std::size_t k = lo; k < hi; ++k) acc += pairScales[k];
+            scaleEst = clampf(static_cast<float>(acc / std::max<std::size_t>(1, hi - lo)), 0.85f, 1.15f);
+        } else {
+            scaleEst = clampf(pairScales[pairScales.size() / 2], 0.85f, 1.15f);
+        }
+    }
+
+    // Huber-weighted rotation around weighted centroid
+    double crossSum = 0.0, dotSum = 0.0;
+    for (std::size_t k = 0; k < inlierIndices.size(); ++k) {
+        const std::size_t i = inlierIndices[k];
+        const double px = src[i].x - cSrcX;
+        const double py = src[i].y - cSrcY;
+        const double qx = dst[i].x - cDstX;
+        const double qy = dst[i].y - cDstY;
+        const double w = irlsW[k];
+        dotSum += w * (px * qx + py * qy);
+        crossSum += w * (px * qy - py * qx);
+    }
+    float dRoll = 0.0f;
+    if (dotSum > 1.0) {
+        dRoll = clampf(static_cast<float>(std::atan2(crossSum, dotSum) * kRadToDeg), -15.0f, 15.0f);
+    }
+
+    // Map weighted centroid motion back to head origin so off-center points don't bias scale shifts
+    const float rad = dRoll * kDegToRad;
+    const float a = scaleEst * std::cos(rad);
+    const float b = scaleEst * std::sin(rad);
+    const float ox = static_cast<float>(cSrcX) - origin.x;
+    const float oy = static_cast<float>(cSrcY) - origin.y;
+    out.dx = static_cast<float>(cDstX) - origin.x - (a * ox - b * oy);
+    out.dy = static_cast<float>(cDstY) - origin.y - (b * ox + a * oy);
+    out.scale = scaleEst;
+    out.dRollDeg = dRoll;
+    out.validPoints = static_cast<int>(inlierIndices.size());
+    out.meanFbErr = static_cast<float>(fbSum / inlierIndices.size());
     out.ok = std::isfinite(out.dx) && std::isfinite(out.dy) &&
              std::isfinite(out.scale) && std::isfinite(out.dRollDeg);
     return out.ok;
@@ -1139,27 +1442,31 @@ struct HeadTrackerSession::Impl {
     bool hasRawRoll = false;
     float prevRawRollDeg = 0.0f;
     int missedAiFrames = 0;
+    int coastFrames = 0;
+    TrackSource prevSource = TrackSource::FaceLocked;
+    Vec2 handoffOffset{};
+    float handoffSizeOffset = 0.0f;
+    float handoffRollOffset = 0.0f;
     std::int64_t prevPtsUs = 0;
     bool hasPrevPts = false;
 
     GrayPyramid prevPyr;
     bool hasPrevPyr = false;
     ZPatch anchorPatch;
+    ZPatch anchorGradPatch;
     ZPatch prevPatch;
-    std::vector<Vec2> constellation;
+    ZPatch prevGradPatch;
+    std::vector<TrackPoint> constellation;
 
-    void seedConstellation(const FaceDetection& box, int workW, int workH) {
-        constellation.clear();
-        const float cx = box.headCenter.x * workW;
-        const float cy = box.headCenter.y * workH;
-        const float rx = std::max(6.0f, box.w * workW * 0.28f);
-        const float ry = std::max(6.0f, box.h * workH * 0.28f);
-        for (int iy = -1; iy <= 1; ++iy) {
-            for (int ix = -1; ix <= 1; ++ix) {
-                const float px = clampf(cx + ix * rx, 4.0f, static_cast<float>(workW - 5));
-                const float py = clampf(cy + iy * ry, 4.0f, static_cast<float>(workH - 5));
-                constellation.push_back({px, py});
-            }
+    void seedConstellation(const FaceDetection& box, const GrayLevel& img, int workW, int workH, bool append) {
+        if (!append) constellation.clear();
+        detectShiTomasiContourCorners(img, box, workW, workH, constellation);
+    }
+
+    void refreshWeights(const FaceDetection& box, int workW, int workH) {
+        for (TrackPoint& tp : constellation) {
+            const float zW = pointMouthZoneWeight(box, tp.pos.x, tp.pos.y, workW, workH);
+            tp.weight = (zW < 0.5f) ? 0.25f : 1.0f;
         }
     }
 };
@@ -1191,10 +1498,17 @@ void HeadTrackerSession::start(const FaceDetection& target, const std::uint8_t* 
     impl_->prevRawRollDeg = target.rollDeg;
     impl_->hasRawRoll = true;
     impl_->missedAiFrames = 0;
+    impl_->coastFrames = 0;
+    impl_->prevSource = target.hasLandmarks ? TrackSource::FaceLocked : TrackSource::FlowBridge;
+    impl_->handoffOffset = {0.0f, 0.0f};
+    impl_->handoffSizeOffset = 0.0f;
+    impl_->handoffRollOffset = 0.0f;
     impl_->hasPrevPts = false;
     impl_->hasPrevPyr = false;
     impl_->anchorPatch.valid = false;
+    impl_->anchorGradPatch.valid = false;
     impl_->prevPatch.valid = false;
+    impl_->prevGradPatch.valid = false;
     impl_->constellation.clear();
 
     if (luma && width >= 8 && height >= 8) {
@@ -1204,9 +1518,10 @@ void HeadTrackerSession::start(const FaceDetection& target, const std::uint8_t* 
             const int workH = impl_->prevPyr.img[0].height;
             const Vec2 centerPx{target.headCenter.x * workW, target.headCenter.y * workH};
             const float step = std::max(0.6f, (impl_->lastSize * std::min(workW, workH) * 0.6f) / ZPatch::Side);
-            extractZPatch(impl_->prevPyr.img[0], centerPx, step, impl_->anchorPatch);
+            extractZPatch(impl_->prevPyr.img[0], centerPx, step, impl_->anchorPatch, &impl_->anchorGradPatch);
             impl_->prevPatch = impl_->anchorPatch;
-            impl_->seedConstellation(target, workW, workH);
+            impl_->prevGradPatch = impl_->anchorGradPatch;
+            impl_->seedConstellation(target, impl_->prevPyr.img[0], workW, workH, false);
         }
     }
 }
@@ -1220,12 +1535,20 @@ HeadTrackSample HeadTrackerSession::step(int frameIndex, std::int64_t ptsUs,
     out.frameIndex = frameIndex;
     out.ptsUs = ptsUs;
     if (!impl_->initialized || !luma || width < 8 || height < 8) {
+        out.headCenter = impl_->initialized ? impl_->lastCenter : Vec2{0.5f, 0.5f};
+        out.headSize = impl_->initialized ? impl_->lastSize : 0.1f;
+        out.rollDeg = impl_->initialized ? impl_->unwrappedRollDeg : 0.0f;
+        out.box = impl_->lastBox;
         out.source = TrackSource::Lost;
         return out;
     }
 
     GrayPyramid currPyr;
     if (!buildPyramid(luma, width, height, impl_->config.maxWorkingSide, currPyr)) {
+        out.headCenter = impl_->lastCenter;
+        out.headSize = impl_->lastSize;
+        out.rollDeg = impl_->unwrappedRollDeg;
+        out.box = impl_->lastBox;
         out.source = TrackSource::Lost;
         impl_->lost = true;
         return out;
@@ -1238,9 +1561,10 @@ HeadTrackSample HeadTrackerSession::step(int frameIndex, std::int64_t ptsUs,
         impl_->hasPrevPyr = true;
         const Vec2 centerPx{impl_->lastCenter.x * workW, impl_->lastCenter.y * workH};
         const float step = std::max(0.6f, (impl_->lastSize * std::min(workW, workH) * 0.6f) / ZPatch::Side);
-        extractZPatch(currPyr.img[0], centerPx, step, impl_->anchorPatch);
+        extractZPatch(currPyr.img[0], centerPx, step, impl_->anchorPatch, &impl_->anchorGradPatch);
         impl_->prevPatch = impl_->anchorPatch;
-        impl_->seedConstellation(impl_->lastBox, workW, workH);
+        impl_->prevGradPatch = impl_->anchorGradPatch;
+        impl_->seedConstellation(impl_->lastBox, currPyr.img[0], workW, workH, false);
     }
 
     float dt = 1.0f / 30.0f;
@@ -1250,54 +1574,105 @@ HeadTrackSample HeadTrackerSession::step(int frameIndex, std::int64_t ptsUs,
     impl_->prevPtsUs = ptsUs;
     impl_->hasPrevPts = true;
 
-    // 1. Run internal pyramidal LK flow bridge from previous frame
+    // 1. Run velocity-seeded 5-level Pyramidal LK flow bridge with Shi-Tomasi contour points
     SimilarityStep lkStep{};
+    std::vector<TrackPoint> survivingPoints;
+    const float headPx = std::max(14.0f, impl_->lastSize * std::min(workW, workH));
+    const float fbThresh = std::max(2.5f, 0.025f * headPx);
+
+    // Damped frame-to-frame velocity seed so fast pitch-down drops stay inside LK pyramid basin
+    Vec2 velGuessPx{
+        impl_->velocity.x * dt * 0.85f * workW,
+        impl_->velocity.y * dt * 0.85f * workH,
+    };
+    const float maxSeedPx = 0.25f * std::max(workW, workH);
+    const float seedLen = std::hypot(velGuessPx.x, velGuessPx.y);
+    if (seedLen > maxSeedPx && seedLen > 1e-5f) {
+        velGuessPx.x *= maxSeedPx / seedLen;
+        velGuessPx.y *= maxSeedPx / seedLen;
+    }
+
     if (!impl_->constellation.empty()) {
         std::vector<Vec2> srcPts;
         std::vector<Vec2> dstPts;
-        for (const Vec2& pt : impl_->constellation) {
+        std::vector<float> ptWeights;
+        std::vector<float> fbErrors;
+        srcPts.reserve(impl_->constellation.size());
+        dstPts.reserve(impl_->constellation.size());
+        ptWeights.reserve(impl_->constellation.size());
+        fbErrors.reserve(impl_->constellation.size());
+
+        for (const TrackPoint& pt : impl_->constellation) {
             Vec2 fwd{};
-            if (!trackPointLkSingleDirection(impl_->prevPyr, currPyr, pt, fwd)) continue;
+            if (!trackPointLkSingleDirection(impl_->prevPyr, currPyr, pt.pos, velGuessPx, fwd)) continue;
             Vec2 bwd{};
-            if (!trackPointLkSingleDirection(currPyr, impl_->prevPyr, fwd, bwd)) continue;
-            if (std::hypot(bwd.x - pt.x, bwd.y - pt.y) <= 2.5f) {
-                srcPts.push_back(pt);
+            if (!trackPointLkSingleDirection(currPyr, impl_->prevPyr, fwd, {-velGuessPx.x, -velGuessPx.y}, bwd)) continue;
+            const float fbErr = std::hypot(bwd.x - pt.pos.x, bwd.y - pt.pos.y);
+            if (fbErr <= fbThresh) {
+                srcPts.push_back(pt.pos);
                 dstPts.push_back(fwd);
+                ptWeights.push_back(pt.weight);
+                fbErrors.push_back(fbErr);
             }
         }
         const Vec2 originPx{impl_->lastCenter.x * workW, impl_->lastCenter.y * workH};
-        fitSimilarity(srcPts, dstPts, originPx, lkStep);
+        std::vector<std::size_t> inliers;
+        if (fitRobustContourMotion(srcPts, dstPts, ptWeights, fbErrors, originPx, headPx, lkStep, inliers)) {
+            survivingPoints.reserve(inliers.size());
+            for (std::size_t idx : inliers) {
+                survivingPoints.push_back({dstPts[idx], ptWeights[idx]});
+            }
+        }
     }
 
     Vec2 flowCenter{
-        clampf(impl_->lastCenter.x + (lkStep.ok ? lkStep.dx / workW : impl_->velocity.x * dt), 0.0f, 1.0f),
-        clampf(impl_->lastCenter.y + (lkStep.ok ? lkStep.dy / workH : impl_->velocity.y * dt), 0.0f, 1.0f),
+        clampf(impl_->lastCenter.x + (lkStep.ok ? lkStep.dx / workW : impl_->velocity.x * dt * 0.85f), 0.0f, 1.0f),
+        clampf(impl_->lastCenter.y + (lkStep.ok ? lkStep.dy / workH : impl_->velocity.y * dt * 0.85f), 0.0f, 1.0f),
     };
-    float flowSize = impl_->lastSize * (lkStep.ok ? lkStep.scale : 1.0f);
+    float flowSize = clampf(impl_->lastSize * (lkStep.ok ? lkStep.scale : 1.0f), 0.02f, 1.5f);
     float flowRoll = impl_->unwrappedRollDeg + (lkStep.ok ? lkStep.dRollDeg : 0.0f);
 
-    // Check ZNCC reliability at flow-predicted pose
+    // Multi-stage appearance verification: intensity ZNCC + gradient-magnitude ZNCC
     ZPatch flowPatch;
+    ZPatch flowGradPatch;
     const float patchStep = std::max(0.6f, (flowSize * std::min(workW, workH) * 0.6f) / ZPatch::Side);
-    extractZPatch(currPyr.img[0], {flowCenter.x * workW, flowCenter.y * workH}, patchStep, flowPatch);
+    extractZPatch(currPyr.img[0], {flowCenter.x * workW, flowCenter.y * workH}, patchStep, flowPatch, &flowGradPatch);
     const float anchorZncc = impl_->anchorPatch.valid ? computeZncc(impl_->anchorPatch, flowPatch) : 1.0f;
     const float prevZncc = impl_->prevPatch.valid ? computeZncc(impl_->prevPatch, flowPatch) : 1.0f;
-    const bool lkReliable = lkStep.ok && lkStep.validPoints >= 2 &&
-                            (anchorZncc >= impl_->config.minZncc || prevZncc >= 0.45f);
+    const float anchorGradZncc = impl_->anchorGradPatch.valid ? computeZncc(impl_->anchorGradPatch, flowGradPatch) : 1.0f;
+    const float prevGradZncc = impl_->prevGradPatch.valid ? computeZncc(impl_->prevGradPatch, flowGradPatch) : 1.0f;
+    const float inlierFrac = static_cast<float>(lkStep.validPoints) /
+                             static_cast<float>(std::max<std::size_t>(1, impl_->constellation.size()));
+    const float bestAppear = std::max(std::max(anchorZncc, prevZncc), std::max(anchorGradZncc, prevGradZncc));
 
-    // 2. Gather AI face detections (external or internal YuNet)
+    const bool texturePresent = flowPatch.valid || flowGradPatch.valid;
+    bool lkReliable = false;
+    if (lkStep.ok && lkStep.validPoints >= kMinLkInliers && texturePresent) {
+        if (impl_->coastFrames > 0) {
+            // While coasting, require stronger anchor match before re-locking purely on flow
+            lkReliable = (anchorZncc >= impl_->config.minZncc || anchorGradZncc >= 0.35f) &&
+                         (prevZncc >= 0.25f || prevGradZncc >= 0.25f);
+        } else {
+            lkReliable = (prevZncc >= 0.30f || prevGradZncc >= 0.30f ||
+                          anchorZncc >= impl_->config.minZncc || anchorGradZncc >= 0.32f ||
+                          (inlierFrac >= 0.35f && lkStep.meanFbErr <= 2.2f && bestAppear >= 0.16f));
+        }
+    }
+
+    // 2. Gather AI face detections (external or internal YuNet at ROI continuation sensitivity)
+    const float runThresh = std::min(impl_->config.detectConfidence, impl_->config.roiDetectConfidence);
     std::vector<FaceDetection> detections;
     if (externalDetections != nullptr) {
         detections = *externalDetections;
     } else if (detector && detector->ready() && rgb) {
-        detections = detector->detectRgb(rgb, width, height, turnDeg, impl_->config.detectConfidence);
+        detections = detector->detectRgb(rgb, width, height, turnDeg, runThresh);
     }
 
     // 3. Multi-Face ID Lock: match best candidate against predicted head + appearance ZNCC
     const Vec2 predCenter = lkReliable
         ? flowCenter
-        : Vec2{clampf(impl_->lastCenter.x + impl_->velocity.x * dt, 0.0f, 1.0f),
-               clampf(impl_->lastCenter.y + impl_->velocity.y * dt, 0.0f, 1.0f)};
+        : Vec2{clampf(impl_->lastCenter.x + impl_->velocity.x * dt * 0.85f, 0.0f, 1.0f),
+               clampf(impl_->lastCenter.y + impl_->velocity.y * dt * 0.85f, 0.0f, 1.0f)};
     const float predHalfW = std::max(0.02f, impl_->lastBox.w * 0.5f);
     const float predHalfH = std::max(0.02f, impl_->lastBox.h * 0.5f);
     const float predBoxX = predCenter.x - predHalfW;
@@ -1305,23 +1680,30 @@ HeadTrackSample HeadTrackerSession::step(int frameIndex, std::int64_t ptsUs,
 
     int bestIdx = -1;
     float bestCost = 1e9f;
-    const float maxDist = std::min(2.8f, 1.35f + 0.25f * static_cast<float>(impl_->missedAiFrames));
+    const float maxDist = std::min(3.0f, 1.35f + 0.25f * static_cast<float>(impl_->missedAiFrames));
     for (int i = 0; i < static_cast<int>(detections.size()); ++i) {
         const FaceDetection& d = detections[static_cast<std::size_t>(i)];
-        if (d.confidence < impl_->config.detectConfidence) continue;
+        if (d.confidence < runThresh) continue;
         const float candSize = d.headSize > 1e-4f ? d.headSize : std::sqrt(std::max(1e-6f, d.w * d.h));
         const float distNorm = std::hypot(d.headCenter.x - predCenter.x, d.headCenter.y - predCenter.y) /
                                std::max(impl_->lastSize, 0.04f);
         const float sizeRatio = std::max(candSize / std::max(impl_->lastSize, 1e-4f),
                                          impl_->lastSize / std::max(candSize, 1e-4f));
+        // Lower-confidence detections (< detectConfidence) are only accepted inside tight predicted ROI
+        if (d.confidence < impl_->config.detectConfidence && (distNorm > 0.85f || sizeRatio > 1.55f)) {
+            continue;
+        }
         if (distNorm > maxDist || sizeRatio > 2.2f) continue;
 
         float candZncc = 0.5f;
         if (impl_->anchorPatch.valid) {
             ZPatch candPatch;
+            ZPatch candGradPatch;
             const float cStep = std::max(0.6f, (candSize * std::min(workW, workH) * 0.6f) / ZPatch::Side);
-            extractZPatch(currPyr.img[0], {d.headCenter.x * workW, d.headCenter.y * workH}, cStep, candPatch);
-            candZncc = computeZncc(impl_->anchorPatch, candPatch);
+            extractZPatch(currPyr.img[0], {d.headCenter.x * workW, d.headCenter.y * workH}, cStep, candPatch, &candGradPatch);
+            const float iZncc = computeZncc(impl_->anchorPatch, candPatch);
+            const float gZncc = impl_->anchorGradPatch.valid ? computeZncc(impl_->anchorGradPatch, candGradPatch) : iZncc;
+            candZncc = std::max(iZncc, gZncc);
             if ((detections.size() > 1 || distNorm > 0.65f) && candZncc < 0.15f) {
                 continue;
             }
@@ -1341,6 +1723,7 @@ HeadTrackSample HeadTrackerSession::step(int frameIndex, std::int64_t ptsUs,
         const float candSize = matched.headSize > 1e-4f
             ? matched.headSize
             : std::sqrt(std::max(1e-6f, matched.w * matched.h));
+        const float prevRoll = impl_->unwrappedRollDeg;
         if (matched.hasLandmarks) {
             impl_->unwrappedRollDeg = unwrapAngleDeg(impl_->unwrappedRollDeg, matched.rollDeg);
             impl_->prevRawRollDeg = matched.rollDeg;
@@ -1348,6 +1731,23 @@ HeadTrackSample HeadTrackerSession::step(int frameIndex, std::int64_t ptsUs,
         } else if (lkReliable) {
             impl_->unwrappedRollDeg = flowRoll;
         }
+
+        // Smooth handoff when re-acquiring from FlowBridge / Coasting to prevent single-frame snap/pop
+        if (impl_->prevSource != TrackSource::FaceLocked && impl_->missedAiFrames > 0) {
+            const float blendCap = 0.5f;
+            impl_->handoffOffset = {
+                blendCap * (predCenter.x - matched.headCenter.x),
+                blendCap * (predCenter.y - matched.headCenter.y),
+            };
+            impl_->handoffSizeOffset = blendCap * (impl_->lastSize - candSize);
+            impl_->handoffRollOffset = blendCap * (prevRoll - impl_->unwrappedRollDeg);
+        } else {
+            impl_->handoffOffset.x *= 0.35f;
+            impl_->handoffOffset.y *= 0.35f;
+            impl_->handoffSizeOffset *= 0.35f;
+            impl_->handoffRollOffset *= 0.35f;
+        }
+
         const Vec2 newVel{
             (matched.headCenter.x - impl_->lastCenter.x) / dt,
             (matched.headCenter.y - impl_->lastCenter.y) / dt,
@@ -1360,26 +1760,44 @@ HeadTrackSample HeadTrackerSession::step(int frameIndex, std::int64_t ptsUs,
         impl_->lastSize = candSize;
         impl_->lastBox = matched;
         impl_->missedAiFrames = 0;
+        impl_->coastFrames = 0;
         impl_->lost = false;
+        impl_->prevSource = TrackSource::FaceLocked;
 
         extractZPatch(currPyr.img[0], {matched.headCenter.x * workW, matched.headCenter.y * workH},
                       std::max(0.6f, (candSize * std::min(workW, workH) * 0.6f) / ZPatch::Side),
-                      impl_->prevPatch);
-        if (!impl_->anchorPatch.valid) impl_->anchorPatch = impl_->prevPatch;
-        impl_->seedConstellation(matched, workW, workH);
+                      impl_->prevPatch, &impl_->prevGradPatch);
+        if (!impl_->anchorPatch.valid || matched.confidence >= 0.55f) {
+            impl_->anchorPatch = impl_->prevPatch;
+            impl_->anchorGradPatch = impl_->prevGradPatch;
+        }
+        impl_->seedConstellation(matched, currPyr.img[0], workW, workH, false);
         impl_->prevPyr = std::move(currPyr);
         impl_->hasPrevPyr = true;
 
-        out.headCenter = matched.headCenter;
-        out.headSize = candSize;
-        out.rollDeg = impl_->unwrappedRollDeg;
+        const Vec2 outCenter{
+            clampf(matched.headCenter.x + impl_->handoffOffset.x, 0.0f, 1.0f),
+            clampf(matched.headCenter.y + impl_->handoffOffset.y, 0.0f, 1.0f),
+        };
+        const float outSize = std::max(0.02f, candSize + impl_->handoffSizeOffset);
+        const float outRoll = impl_->unwrappedRollDeg + impl_->handoffRollOffset;
+        FaceDetection outBox = matched;
+        outBox.x += outCenter.x - matched.headCenter.x;
+        outBox.y += outCenter.y - matched.headCenter.y;
+        outBox.headCenter = outCenter;
+        outBox.headSize = outSize;
+        outBox.rollDeg = outRoll;
+
+        out.headCenter = outCenter;
+        out.headSize = outSize;
+        out.rollDeg = outRoll;
         out.confidence = matched.confidence;
         out.source = TrackSource::FaceLocked;
-        out.box = matched;
+        out.box = outBox;
         return out;
     }
 
-    // 4. Fallback to internal Pyramidal LK Flow Bridge
+    // 4. Fallback to multi-point head-contour Pyramidal LK Flow Bridge
     impl_->missedAiFrames++;
     if (lkReliable) {
         const Vec2 newVel{
@@ -1387,50 +1805,78 @@ HeadTrackSample HeadTrackerSession::step(int frameIndex, std::int64_t ptsUs,
             (flowCenter.y - impl_->lastCenter.y) / dt,
         };
         impl_->velocity = {
-            0.5f * impl_->velocity.x + 0.5f * newVel.x,
-            0.5f * impl_->velocity.y + 0.5f * newVel.y,
+            0.45f * impl_->velocity.x + 0.55f * newVel.x,
+            0.45f * impl_->velocity.y + 0.55f * newVel.y,
         };
-        const float dxNorm = flowCenter.x - impl_->lastCenter.x;
-        const float dyNorm = flowCenter.y - impl_->lastCenter.y;
+        impl_->handoffOffset.x *= 0.35f;
+        impl_->handoffOffset.y *= 0.35f;
+        impl_->handoffSizeOffset *= 0.35f;
+        impl_->handoffRollOffset *= 0.35f;
+
         const float scaleRatio = flowSize / std::max(impl_->lastSize, 1e-4f);
         impl_->lastCenter = flowCenter;
         impl_->lastSize = flowSize;
         impl_->unwrappedRollDeg = flowRoll;
-        impl_->lastBox.w *= scaleRatio;
-        impl_->lastBox.h *= scaleRatio;
+        impl_->lastBox.w = clampf(impl_->lastBox.w * scaleRatio, 0.02f, 1.5f);
+        impl_->lastBox.h = clampf(impl_->lastBox.h * scaleRatio, 0.02f, 1.5f);
         impl_->lastBox.x = flowCenter.x - 0.5f * impl_->lastBox.w;
         impl_->lastBox.y = flowCenter.y - 0.5f * impl_->lastBox.h;
         impl_->lastBox.headCenter = flowCenter;
         impl_->lastBox.headSize = flowSize;
         impl_->lastBox.rollDeg = impl_->unwrappedRollDeg;
         impl_->lastBox.hasLandmarks = false;
-        (void)dxNorm;
-        (void)dyNorm;
+        impl_->coastFrames = 0;
         impl_->lost = false;
+        impl_->prevSource = TrackSource::FlowBridge;
 
         impl_->prevPatch = flowPatch;
-        impl_->seedConstellation(impl_->lastBox, workW, workH);
+        impl_->prevGradPatch = flowGradPatch;
+        impl_->constellation = std::move(survivingPoints);
+        impl_->refreshWeights(impl_->lastBox, workW, workH);
+        if (static_cast<int>(impl_->constellation.size()) < kReplenishThreshold) {
+            impl_->seedConstellation(impl_->lastBox, currPyr.img[0], workW, workH, true);
+        }
         impl_->prevPyr = std::move(currPyr);
         impl_->hasPrevPyr = true;
 
+        const float flowConf = clampf(0.45f * inlierFrac + 0.55f * clampf(bestAppear, 0.0f, 1.0f), 0.15f, 0.96f);
         out.headCenter = flowCenter;
         out.headSize = flowSize;
         out.rollDeg = impl_->unwrappedRollDeg;
-        out.confidence = clampf(std::max(anchorZncc, prevZncc), 0.1f, 0.99f);
+        out.confidence = flowConf;
         out.source = TrackSource::FlowBridge;
         out.box = impl_->lastBox;
         return out;
     }
 
-    // 5. Lost
-    impl_->lost = true;
+    // 5. Smooth Damped Coasting (never abort mid-clip; keep session active for continuous re-acquisition)
+    impl_->coastFrames++;
+    impl_->velocity.x *= 0.85f;
+    impl_->velocity.y *= 0.85f;
+    const Vec2 coastCenter{
+        clampf(impl_->lastCenter.x + impl_->velocity.x * dt, 0.0f, 1.0f),
+        clampf(impl_->lastCenter.y + impl_->velocity.y * dt, 0.0f, 1.0f),
+    };
+    impl_->lastCenter = coastCenter;
+    impl_->lastBox.x = coastCenter.x - 0.5f * impl_->lastBox.w;
+    impl_->lastBox.y = coastCenter.y - 0.5f * impl_->lastBox.h;
+    impl_->lastBox.headCenter = coastCenter;
+    impl_->lastBox.headSize = impl_->lastSize;
+    impl_->lastBox.rollDeg = impl_->unwrappedRollDeg;
+    impl_->lastBox.hasLandmarks = false;
+    impl_->lost = false;
+    impl_->prevSource = TrackSource::Coasting;
+
+    // Seed corners at coasted region while keeping anchorPatch intact for appearance-gated re-lock
+    impl_->seedConstellation(impl_->lastBox, currPyr.img[0], workW, workH, false);
     impl_->prevPyr = std::move(currPyr);
     impl_->hasPrevPyr = true;
-    out.headCenter = impl_->lastCenter;
+
+    out.headCenter = coastCenter;
     out.headSize = impl_->lastSize;
     out.rollDeg = impl_->unwrappedRollDeg;
-    out.confidence = 0.0f;
-    out.source = TrackSource::Lost;
+    out.confidence = clampf(0.25f * std::pow(0.85f, static_cast<float>(impl_->coastFrames)), 0.02f, 0.25f);
+    out.source = TrackSource::Coasting;
     out.box = impl_->lastBox;
     return out;
 }
@@ -1451,6 +1897,70 @@ std::vector<HeadTrackSample> smoothHeadSamples(const std::vector<HeadTrackSample
     for (std::size_t i = 1; i < out.size(); ++i) {
         out[i].rollDeg = unwrapAngleDeg(out[i - 1].rollDeg, out[i].rollDeg);
     }
+
+    // Cleanly interpolate across any brief Coasting / Lost gaps between nearest trusted samples
+    auto isTrusted = [](const HeadTrackSample& s) {
+        return s.source == TrackSource::FaceLocked || s.source == TrackSource::FlowBridge;
+    };
+    auto hermite = [](float p0, float p1, float m0, float m1, float u) {
+        const float u2 = u * u;
+        const float u3 = u2 * u;
+        return (2.0f * u3 - 3.0f * u2 + 1.0f) * p0 +
+               (u3 - 2.0f * u2 + u) * m0 +
+               (-2.0f * u3 + 3.0f * u2) * p1 +
+               (u3 - u2) * m1;
+    };
+    std::size_t idx = 0;
+    while (idx < out.size()) {
+        if (isTrusted(out[idx])) {
+            ++idx;
+            continue;
+        }
+        const std::size_t gapStart = idx;
+        while (idx < out.size() && !isTrusted(out[idx])) ++idx;
+        const std::size_t gapEnd = idx;
+        if (gapStart > 0 && gapEnd < out.size()) {
+            const std::size_t i0 = gapStart - 1;
+            const std::size_t i1 = gapEnd;
+            const HeadTrackSample& a = out[i0];
+            const HeadTrackSample& b = out[i1];
+            const float span = static_cast<float>(i1 - i0);
+            auto clampSlope = [](float m, float chord) {
+                if (m * chord <= 0.0f) return 0.0f;
+                const float lim = 2.0f * std::fabs(chord);
+                return clampf(m, -lim, lim);
+            };
+            const float dxChord = b.headCenter.x - a.headCenter.x;
+            const float dyChord = b.headCenter.y - a.headCenter.y;
+            const float dsChord = b.headSize - a.headSize;
+            const float drChord = b.rollDeg - a.rollDeg;
+            float m0x = dxChord;
+            float m0y = dyChord;
+            float m0s = dsChord;
+            float m0r = drChord;
+            float m1x = m0x, m1y = m0y, m1s = m0s, m1r = m0r;
+            if (i0 > 0 && isTrusted(out[i0 - 1])) {
+                m0x = clampSlope(0.5f * (dxChord + (a.headCenter.x - out[i0 - 1].headCenter.x) * span), dxChord);
+                m0y = clampSlope(0.5f * (dyChord + (a.headCenter.y - out[i0 - 1].headCenter.y) * span), dyChord);
+                m0s = clampSlope(0.5f * (dsChord + (a.headSize - out[i0 - 1].headSize) * span), dsChord);
+                m0r = clampSlope(0.5f * (drChord + (a.rollDeg - out[i0 - 1].rollDeg) * span), drChord);
+            }
+            if (i1 + 1 < out.size() && isTrusted(out[i1 + 1])) {
+                m1x = clampSlope(0.5f * (dxChord + (out[i1 + 1].headCenter.x - b.headCenter.x) * span), dxChord);
+                m1y = clampSlope(0.5f * (dyChord + (out[i1 + 1].headCenter.y - b.headCenter.y) * span), dyChord);
+                m1s = clampSlope(0.5f * (dsChord + (out[i1 + 1].headSize - b.headSize) * span), dsChord);
+                m1r = clampSlope(0.5f * (drChord + (out[i1 + 1].rollDeg - b.rollDeg) * span), drChord);
+            }
+            for (std::size_t k = gapStart; k < gapEnd; ++k) {
+                const float u = static_cast<float>(k - i0) / span;
+                out[k].headCenter.x = clampf(hermite(a.headCenter.x, b.headCenter.x, m0x, m1x, u), 0.0f, 1.0f);
+                out[k].headCenter.y = clampf(hermite(a.headCenter.y, b.headCenter.y, m0y, m1y, u), 0.0f, 1.0f);
+                out[k].headSize = std::max(1e-4f, hermite(a.headSize, b.headSize, m0s, m1s, u));
+                out[k].rollDeg = hermite(a.rollDeg, b.rollDeg, m0r, m1r, u);
+            }
+        }
+    }
+
     const float s = clampf(smoothness, 0.0f, 1.0f);
     if (s <= 1e-4f) return out;
 

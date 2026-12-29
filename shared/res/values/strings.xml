@@ -3940,6 +3940,7 @@
     <string name="head_track_hint_outside">Move the playhead onto this clip to track.</string>
     <string name="head_track_status_locked">Face Locked</string>
     <string name="head_track_status_bridge">Flow Bridge</string>
+    <string name="head_track_status_coasting">Coasting</string>
     <string name="head_track_status_lost">Lost</string>
     <string name="head_track_tracking">Tracking head… %1$s%%</string>
     <string name="head_track_applied_lock">Head Lock applied (%1$s keyframes)</string>

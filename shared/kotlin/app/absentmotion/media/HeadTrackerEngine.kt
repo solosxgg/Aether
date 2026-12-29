@@ -26,12 +26,14 @@ internal class HeadFace(
 internal enum class HeadTrackSource(val code: Int) {
     Lost(0),
     FaceLocked(1),
-    FlowBridge(2);
+    FlowBridge(2),
+    Coasting(3);
 
     companion object {
         fun fromCode(code: Int): HeadTrackSource = when (code) {
             1 -> FaceLocked
             2 -> FlowBridge
+            3 -> Coasting
             else -> Lost
         }
     }
@@ -235,6 +237,9 @@ internal class HeadTrackerEngine private constructor(private var detectorHandle:
     }
 
     @Synchronized fun stepCaptured(sessionHandle: Long, frameIndex: Int, ptsUs: Long, slot: HeadWorkFrame, turnDeg: Int): HeadSample {
+        if (slot.width < 8 || slot.height < 8) {
+            return sampleFromNative(frameIndex, ptsUs, null)
+        }
         val ext = if (detectorHandle == 0L) {
             workW = slot.width
             workH = slot.height
@@ -283,6 +288,7 @@ internal class HeadTrackerEngine private constructor(private var detectorHandle:
         if (samples.isEmpty()) return emptyList()
         val fIdx = IntArray(samples.size) { samples[it].frameIndex }
         val pts = LongArray(samples.size) { samples[it].ptsUs }
+        val sources = IntArray(samples.size) { samples[it].source.code }
         val flat = FloatArray(samples.size * 5)
         for (i in samples.indices) {
             val s = samples[i]
@@ -292,7 +298,7 @@ internal class HeadTrackerEngine private constructor(private var detectorHandle:
             flat[5 * i + 3] = s.rollDeg
             flat[5 * i + 4] = s.confidence
         }
-        val out = nativeHeadSmoothSamples(fIdx, pts, flat, smoothness, fps)
+        val out = nativeHeadSmoothSamples(fIdx, pts, flat, sources, smoothness, fps)
         if (out.size < samples.size * 4) return samples
         return List(samples.size) { i ->
             val s = samples[i]
@@ -315,6 +321,7 @@ internal class HeadTrackerEngine private constructor(private var detectorHandle:
         if (samples.isEmpty()) return emptyList()
         val fIdx = IntArray(samples.size) { samples[it].frameIndex }
         val pts = LongArray(samples.size) { samples[it].ptsUs }
+        val sources = IntArray(samples.size) { samples[it].source.code }
         val flat = FloatArray(samples.size * 5)
         for (i in samples.indices) {
             val s = samples[i]
@@ -325,7 +332,7 @@ internal class HeadTrackerEngine private constructor(private var detectorHandle:
             flat[5 * i + 4] = s.confidence
         }
         val solved = nativeHeadSolveLock(
-            fIdx, pts, flat,
+            fIdx, pts, flat, sources,
             anchorX, anchorY, smoothness, lockPos, lockScale, lockRot, autoZoom,
             videoFitW, videoFitH, compW, compH,
             baseLocX, baseLocY, basePivotX, basePivotY, baseScaleX, baseScaleY, baseRotDeg, fps,
@@ -382,10 +389,10 @@ internal class HeadTrackerEngine private constructor(private var detectorHandle:
             luma: ByteArray, rgb: ByteArray?, width: Int, height: Int, turnDeg: Int, externalDetections: FloatArray?,
         ): FloatArray?
         @JvmStatic private external fun nativeHeadSmoothSamples(
-            frameIndices: IntArray, ptsUs: LongArray, samplesFlat: FloatArray, smoothness: Float, fps: Float,
+            frameIndices: IntArray, ptsUs: LongArray, samplesFlat: FloatArray, sources: IntArray, smoothness: Float, fps: Float,
         ): FloatArray
         @JvmStatic private external fun nativeHeadSolveLock(
-            frameIndices: IntArray, ptsUs: LongArray, samplesFlat: FloatArray,
+            frameIndices: IntArray, ptsUs: LongArray, samplesFlat: FloatArray, sources: IntArray,
             anchorX: Float, anchorY: Float, smoothness: Float,
             lockPos: Boolean, lockScale: Boolean, lockRot: Boolean, autoZoom: Boolean,
             videoFitW: Float, videoFitH: Float, compW: Float, compH: Float,

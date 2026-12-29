@@ -30,6 +30,7 @@ enum class TrackSource : int {
     Lost = 0,
     FaceLocked = 1,
     FlowBridge = 2,
+    Coasting = 3,
 };
 
 struct HeadTrackSample {
@@ -46,6 +47,7 @@ struct HeadTrackSample {
 struct HeadTrackerConfig {
     float smoothness = 0.35f;
     float detectConfidence = 0.45f;
+    float roiDetectConfidence = 0.36f;
     float minZncc = 0.28f;
     int maxWorkingSide = 640;
     int detectSide = 320;
