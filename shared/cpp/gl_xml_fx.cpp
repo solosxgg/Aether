@@ -12333,6 +12333,7 @@ struct ScopedElement3dGlState {
 
     ~ScopedElement3dGlState() {
         glDisable(GL_RASTERIZER_DISCARD);
+        glDisable(GL_POLYGON_OFFSET_FILL);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glDepthMask(GL_TRUE);
@@ -13833,7 +13834,8 @@ TexBuffer* RunNovaElement3d(
         activeMesh.halfW * activeMesh.halfW +
         activeMesh.halfH * activeMesh.halfH +
         activeMesh.halfD * activeMesh.halfD) * std::max(0.5f, sTot * particleSize);
-    nova_fx::element3d::ComputeShadowMatrices(keyDir, boundR, shadowV, shadowP, shadowBiasMat);
+    const nova_fx::element3d::Vec3 shadowCenter{worldMat.m[12], worldMat.m[13], worldMat.m[14]};
+    nova_fx::element3d::ComputeShadowMatrices(keyDir, boundR, shadowV, shadowP, shadowBiasMat, shadowCenter);
     std::memcpy(uLights.lights[0].shadowMatrix, shadowBiasMat.m, sizeof(shadowBiasMat.m));
     std::memcpy(uLights.lights[0].projectionMatrix, shadowP.m, sizeof(shadowP.m));
 
@@ -14039,7 +14041,9 @@ TexBuffer* RunNovaElement3d(
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
-    glDisable(GL_CULL_FACE);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
     glDisable(GL_BLEND);
 
     // 1) Shadow map pass (sombra.vert + sombra.frag) — only for directional/spot key light
@@ -14050,6 +14054,8 @@ TexBuffer* RunNovaElement3d(
         glViewport(0, 0, kSz, kSz);
         glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(1.5f, 2.0f);
         glUseProgram(e.pSombra);
         const GLint locSV = glGetUniformLocation(e.pSombra, "shadowV");
         const GLint locSP = glGetUniformLocation(e.pSombra, "shadowP");
@@ -14066,6 +14072,7 @@ TexBuffer* RunNovaElement3d(
             uploadShaderState(worldMat, 0, 1.0f, false, false, false);
             glDrawArrays(GL_TRIANGLES, 0, vertCount);
         }
+        glDisable(GL_POLYGON_OFFSET_FILL);
     }
 
     // 2) Half-res Normal + inverse-depth G-buffer & 3) Half-res SSAO + bilateral H/V blur
@@ -14218,7 +14225,9 @@ TexBuffer* RunNovaElement3d(
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
-    glDisable(GL_CULL_FACE);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
     glDisable(GL_BLEND);
 
     glUseProgram(mainProg);

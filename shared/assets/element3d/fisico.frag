@@ -418,7 +418,7 @@ vec3 get_normal()
 		}
 	}
 
-	float frontFace = (gl_FrontFacing ? 1.0 : -1.0f) * modelProperties.normalInvert;
+	float frontFace = (gl_FrontFacing ? 1.0 : -1.0) * modelProperties.normalInvert;
 	return normalize(get_tbn_matrix(normal) * get_normal_texture()) * mix(1.0, frontFace, material.twoSided);
 }
 
@@ -1003,7 +1003,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out f
 	// Monochrome uEnvMap (e.g. S_TextureLoops ON): push LOD higher on high-curvature bevel edges to prevent white-bead aliasing
 	vec3 monoRaw = rawCol;
 	if (monoMask > 0.01 && edgeAlias > 0.001) {
-		float edgeLod = clamp(baseLod + edgeAlias * 2.2, 0.0, min(maxLod, 7.0));
+		float edgeLod = clamp(baseLod + edgeAlias * 1.4, 0.0, min(maxLod, 7.0));
 		monoRaw = clamp(textureLod(environmentSampler, envUv, edgeLod).rgb, vec3(0.0), vec3(4.0));
 		monoRaw = mix(monoRaw, max(vec3(0.0), vec3(1.0) - monoRaw), render.environmentChannel.invert);
 	}
@@ -1194,9 +1194,9 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	vec3 dndu = dFdx(normal);
 	vec3 dndv = dFdy(normal);
 	float normalVar = dot(dndu, dndu) + dot(dndv, dndv);
-	float kernelRoughness2 = min(3.2 * normalVar, 0.42);
+	float kernelRoughness2 = min(0.75 * normalVar, 0.16);
 	float aaRoughness = sqrt(clamp(effectiveRough * effectiveRough + kernelRoughness2, 0.0016, 1.0));
-	float edgeAliasMask = smoothstep(0.02, 0.18, normalVar);
+	float edgeAliasMask = smoothstep(0.06, 0.35, normalVar);
 
 	float ndv = clamp(dot(normal, eyeDirection), 0.0, 1.0);
 	float fresnelPow = pow(clamp(1.0 - ndv, 0.0, 1.0), 5.0);
@@ -1255,7 +1255,7 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	// Smooth consistent direct GGX specular across front faces and bevels, plus grazing silhouette edge anti-flicker
 	float monoOrStudio = max(customIsMono, float(uHasCustomEnv == 0 && uStudioProcedural != 0));
 	float specGrazingFade = mix(0.35, 1.0, smoothstep(0.02, 0.22, ndv));
-	float rimDamp = mix(1.0, 0.48, edgeAliasMask * (1.0 - smoothstep(0.08, 0.42, ndv)));
+	float rimDamp = mix(1.0, 0.72, edgeAliasMask * (1.0 - smoothstep(0.08, 0.42, ndv)));
 	float monoRimDamp = mix(1.0, rimDamp, monoOrStudio * metParam);
 	specularLight.rgb = specularLight.rgb / (vec3(1.0) + specularLight.rgb * 0.55);
 	specularLight.rgb *= mix(1.0, 0.48 * specGrazingFade * rimDamp, monoOrStudio * metParam);

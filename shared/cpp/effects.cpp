@@ -30,6 +30,7 @@
 #endif
 #include "include/core/SkTypeface.h"
 #include "include/effects/SkImageFilters.h"
+#include "include/pathops/SkPathOps.h"
 #include "src/core/SkBase64.h"
 #include "src/core/SkCanvasPriv.h"
 #include "src/core/SkDevice.h"
@@ -3372,6 +3373,11 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                     for (const SkPath& rp : rawPaths) {
                                         SkPath tp = rp.makeTransform(placed);
                                         if (tp.isEmpty()) continue;
+                                        if (!tp.isInverseFillType()) {
+                                            if (auto simplified = Simplify(tp); simplified && !simplified->isEmpty()) {
+                                                tp = std::move(*simplified);
+                                            }
+                                        }
                                         const SkRect b = tp.getBounds();
                                         if (!b.isFinite() || b.isEmpty()) continue;
                                         totalBounds.join(b);

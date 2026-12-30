@@ -96,7 +96,7 @@ void main()
 
 	base_worldScale = length(rotationMatrix * inNormal);
 
-	base_worldTangent = vec4(normalize(rotationMatrix * inTangent.xyz), inTangent.w);
+	base_worldTangent = vec4(normalize(rotationMatrix * inTangent.xyz + vec3(1e-6, 0.0, 0.0)), inTangent.w);
 	
 	base_texCoords = inTexCoord * modelProperties.uvRepeat + modelProperties.uvOffset;
 }

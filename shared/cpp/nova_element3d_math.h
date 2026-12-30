@@ -1064,7 +1064,7 @@ inline void EvalBevelProfileAndWeights(
         if (cAmt >= 0.0f) {
             const float arcF = std::sin(u * (kPi * 0.5f));
             const float arcZ = std::cos(u * (kPi * 0.5f));
-            const float blend = cAmt * 0.65f;
+            const float blend = cAmt * 0.92f;
             f = u * (1.0f - blend) + arcF * blend;
             z = bevDepth * ((1.0f - u) * (1.0f - blend) + arcZ * blend);
         } else {
@@ -1086,12 +1086,14 @@ inline void EvalBevelProfileAndWeights(
         hw = std::fabs(dz) / len;
         vw = std::fabs(dr) / len;
     }
-    // Guarantee bevel ring vertices always have outward-tilted 3D normals even for negative bevelDepth
-    const float minTilt = (0.89f + 0.62f * t) * (kPi * 0.25f);
-    const float targetMinHw = std::sin(minTilt);
-    if (hw < targetMinHw) {
-        hw = targetMinHw;
-        vw = std::sqrt(std::max(0.0f, 1.0f - hw * hw));
+    // For flat or negative bevelDepth, preserve outward-tilted rim highlights without snapping rounded positive bevels
+    if (bevDepth <= 1e-5f) {
+        const float minTilt = (0.89f + 0.62f * t) * (kPi * 0.25f);
+        const float targetMinHw = std::sin(minTilt);
+        if (hw < targetMinHw) {
+            hw = targetMinHw;
+            vw = std::sqrt(std::max(0.0f, 1.0f - hw * hw));
+        }
     }
     outHorizW = hw;
     outVertW = vw;
@@ -1359,7 +1361,8 @@ inline void CleanContour2D(const std::vector<Vec2>& raw, std::vector<Vec2>& out,
             }
             const float sinTheta = std::fabs(ux * vy - uy * vx) / (lenU * lenV);
             const float cosTheta = (ux * vx + uy * vy) / (lenU * lenV);
-            if (sinTheta < 1e-4f && cosTheta > 0.0f) {
+            // Remove collinear middle vertices and 180-degree hairpin spikes
+            if (sinTheta < 1e-4f && (cosTheta > 0.0f || cosTheta < -0.9999f)) {
                 out.erase(out.begin() + static_cast<std::ptrdiff_t>(i));
                 removed = true;
                 break;
@@ -1393,6 +1396,33 @@ inline bool PointInTri2D(const Vec2& p, const Vec2& a, const Vec2& b, const Vec2
     return (c1 >= tol && c2 >= tol && c3 >= tol);
 }
 
+inline Vec2 InteriorProbePoint2D(const std::vector<Vec2>& rawPts) {
+    const size_t n = rawPts.size();
+    if (n < 3u) return n > 0u ? rawPts[0u] : Vec2{};
+    std::vector<Vec2> ccw = rawPts;
+    if (SignedArea2D(ccw) < 0.0) {
+        std::reverse(ccw.begin(), ccw.end());
+    }
+    for (size_t i = 0u; i < n; ++i) {
+        const Vec2& a = ccw[(i + n - 1u) % n];
+        const Vec2& b = ccw[i];
+        const Vec2& c = ccw[(i + 1u) % n];
+        if (Cross2D(a, b, c) <= 1e-8f) continue;
+        bool hasInside = false;
+        for (size_t j = 0u; j < n; ++j) {
+            if (j == (i + n - 1u) % n || j == i || j == (i + 1u) % n) continue;
+            if (PointInTri2D(ccw[j], a, b, c, -1e-6f)) {
+                hasInside = true;
+                break;
+            }
+        }
+        if (!hasInside) {
+            return {(a.x + b.x + c.x) * (1.0f / 3.0f),
+                    (a.y + b.y + c.y) * (1.0f / 3.0f)};
+        }
+    }
+    return rawPts[0u];
+}
 inline bool SegmentsIntersectProper2D(const Vec2& a, const Vec2& b, const Vec2& c, const Vec2& d) {
     const float d1 = Cross2D(a, b, c);
     const float d2 = Cross2D(a, b, d);
@@ -1582,20 +1612,31 @@ inline void EarClipPolygon2D(const std::vector<Vec2>& poly, std::vector<std::arr
                 if (Cross2D(a, b, c) <= 1e-9f) continue;
 
                 bool hasInside = false;
+                const auto samePt = [](const Vec2& u, const Vec2& v) {
+                    const float dx = u.x - v.x;
+                    const float dy = u.y - v.y;
+                    return dx * dx + dy * dy <= 1e-10f;
+                };
                 for (size_t j = 0u; j < m; ++j) {
                     const size_t ij = idx[j];
                     if (ij == ia || ij == ib || ij == ic) continue;
                     const Vec2& p = poly[ij];
                     // Skip bridge duplicate vertices located right on a, b, or c
-                    const auto samePt = [](const Vec2& u, const Vec2& v) {
-                        const float dx = u.x - v.x;
-                        const float dy = u.y - v.y;
-                        return dx * dx + dy * dy <= 1e-11f;
-                    };
                     if (samePt(p, a) || samePt(p, b) || samePt(p, c)) continue;
                     if (PointInTri2D(p, a, b, c, triTol)) {
                         hasInside = true;
                         break;
+                    }
+                }
+                if (!hasInside && pass == 1u) {
+                    for (size_t e = 0u; e < m; ++e) {
+                        const size_t ea = idx[e];
+                        const size_t eb = idx[(e + 1u) % m];
+                        if (ea == ia || ea == ib || ea == ic || eb == ia || eb == ib || eb == ic) continue;
+                        if (SegmentsIntersectProper2D(a, c, poly[ea], poly[eb])) {
+                            hasInside = true;
+                            break;
+                        }
                     }
                 }
                 if (!hasInside) {
@@ -1609,17 +1650,33 @@ inline void EarClipPolygon2D(const std::vector<Vec2>& poly, std::vector<std::arr
         if (!clipped) {
             removeZeroEars();
             if (idx.size() == m) {
-                // Emergency progress on self-intersecting/degenerate font curves
+                // Emergency progress: prefer non-crossing positive-area ear, never emit overlapping degenerate ears
                 size_t bestI = 0u;
                 float bestArea = 0.0f;
+                bool bestCrosses = true;
                 for (size_t i = 0u; i < m; ++i) {
-                    const float cr = Cross2D(poly[idx[(i + m - 1u) % m]], poly[idx[i]], poly[idx[(i + 1u) % m]]);
-                    if (cr > bestArea) {
+                    const size_t ia = idx[(i + m - 1u) % m];
+                    const size_t ib = idx[i];
+                    const size_t ic = idx[(i + 1u) % m];
+                    const float cr = Cross2D(poly[ia], poly[ib], poly[ic]);
+                    if (cr <= 1e-9f) continue;
+                    bool crosses = false;
+                    for (size_t e = 0u; e < m; ++e) {
+                        const size_t ea = idx[e];
+                        const size_t eb = idx[(e + 1u) % m];
+                        if (ea == ia || ea == ib || ea == ic || eb == ia || eb == ib || eb == ic) continue;
+                        if (SegmentsIntersectProper2D(poly[ia], poly[ic], poly[ea], poly[eb])) {
+                            crosses = true;
+                            break;
+                        }
+                    }
+                    if ((!crosses && bestCrosses) || (crosses == bestCrosses && cr > bestArea)) {
                         bestArea = cr;
                         bestI = i;
+                        bestCrosses = crosses;
                     }
                 }
-                if (bestArea > 1e-10f) {
+                if (bestArea > 1e-9f && !bestCrosses) {
                     outTris.push_back({
                         poly[idx[(bestI + m - 1u) % m]],
                         poly[idx[bestI]],
@@ -1675,7 +1732,7 @@ inline void ComputeContourMiterNormals2D(
                 const float sinTurn = std::fabs(dx0 * dy1 - dy0 * dx1) / (l0 * l1);
                 const float turnWeight = std::max(0.15f, sinTurn);
                 const float maxSafe = 0.45f * std::min(l0, l1) / (maxOffset * turnWeight);
-                const float edgeClamp = ClampF(maxSafe, 0.40f, 1.35f);
+                const float edgeClamp = ClampF(maxSafe, 0.05f, 1.35f);
                 const float cross = dx0 * dy1 - dy0 * dx1;
                 if (cross < 0.0f) {
                     miterLen = std::min(miterLen, edgeClamp);
@@ -1778,13 +1835,13 @@ inline void BuildExtrudedVectorMesh(
         }
         if (contours.empty()) continue;
 
-        // 2) Classify outer vs hole contours by even-odd nesting depth
+        // 2) Classify outer vs hole contours by even-odd nesting depth using strictly interior ear-centroid probes
         const size_t nc = contours.size();
         for (size_t i = 0u; i < nc; ++i) {
             int depth = 0;
             int bestParent = -1;
             double bestParentArea = 1e300;
-            const Vec2& probe = contours[i].pts[0u];
+            const Vec2 probe = InteriorProbePoint2D(contours[i].pts);
             for (size_t j = 0u; j < nc; ++j) {
                 if (i == j || contours[j].absArea <= contours[i].absArea) continue;
                 if (PointInContour2D(contours[j].pts, probe)) {
@@ -1895,7 +1952,8 @@ inline void BuildExtrudedVectorMesh(
             const bool isHole = contours[ci].isHole;
 
             // Compute unit outward vertex directions (smoothed tangentially along the contour,
-            // never averaged with flat front/back caps) so bevel rim highlights catch light crisply.
+            // never averaged with flat front/back caps) and split cleanly at Nova's 30-degree crease threshold.
+            constexpr float kCreaseCos = 0.8660254f; // cos(30 deg), matching ExtrusaoDoElement::ACOS_30
             std::vector<Vec2> smoothDir(n, {0.0f, 1.0f});
             for (size_t vi = 0u; vi < n; ++vi) {
                 const Vec2& prev = pts[(vi + n - 1u) % n];
@@ -1908,7 +1966,7 @@ inline void BuildExtrudedVectorMesh(
                 const Vec2 n0{dy0 / l0, -dx0 / l0};
                 const Vec2 n1{dy1 / l1, -dx1 / l1};
                 const float dotN = n0.x * n1.x + n0.y * n1.y;
-                if (dotN > 0.20f) {
+                if (dotN > kCreaseCos) {
                     const float sx = n0.x + n1.x, sy = n0.y + n1.y;
                     const float sl = std::sqrt(sx * sx + sy * sy);
                     smoothDir[vi] = (sl > 1e-5f) ? Vec2{sx / sl, sy / sl} : n0;
@@ -1917,7 +1975,7 @@ inline void BuildExtrudedVectorMesh(
                 }
             }
 
-            // Clamp per-vertex bevel offset so adjacent segments on tight holes never cross
+            // Clamp per-vertex bevel offset so adjacent segments on tight holes/concave corners never cross or invert
             std::vector<Vec2> safeOff(n, {0.0f, 0.0f});
             float hCx = 0.0f, hCy = 0.0f;
             if (isHole && n > 0u) {
@@ -1942,6 +2000,38 @@ inline void BuildExtrudedVectorMesh(
                 }
                 safeOff[vi] = {ox, oy};
             }
+            for (int iter = 0; iter < 8; ++iter) {
+                bool anyAdjusted = false;
+                for (size_t ei = 0u; ei < n; ++ei) {
+                    const size_t ej = (ei + 1u) % n;
+                    const float ex = pts[ej].x - pts[ei].x;
+                    const float ey = pts[ej].y - pts[ei].y;
+                    const float elen2 = ex * ex + ey * ey;
+                    if (elen2 < 1e-12f) continue;
+                    const float elen = std::sqrt(elen2);
+                    const Vec2 edgeOut{ey / elen, -ex / elen};
+                    const float ox = ex + (safeOff[ej].x - safeOff[ei].x);
+                    const float oy = ey + (safeOff[ej].y - safeOff[ei].y);
+                    const float proj = ex * ox + ey * oy;
+                    const Vec2 a1{pts[ei].x + safeOff[ei].x, pts[ei].y + safeOff[ei].y};
+                    const Vec2 b1{pts[ej].x + safeOff[ej].x, pts[ej].y + safeOff[ej].y};
+                    const float d0 = safeOff[ei].x * edgeOut.x + safeOff[ei].y * edgeOut.y;
+                    const float d1 = safeOff[ej].x * edgeOut.x + safeOff[ej].y * edgeOut.y;
+                    const float cA = Cross2D(pts[ei], a1, b1);
+                    const float cB = Cross2D(pts[ei], b1, pts[ej]);
+                    if (proj < 0.05f * elen2 || d0 <= 0.0f || d1 <= 0.0f || cA <= 0.0f || cB <= 0.0f) {
+                        const float shrink = (proj < 0.05f * elen2)
+                            ? ClampF((0.95f * elen2) / std::max(1e-12f, elen2 - proj), 0.0f, 0.70f)
+                            : 0.50f;
+                        safeOff[ei].x *= shrink;
+                        safeOff[ei].y *= shrink;
+                        safeOff[ej].x *= shrink;
+                        safeOff[ej].y *= shrink;
+                        anyAdjusted = true;
+                    }
+                }
+                if (!anyAdjusted) break;
+            }
 
             for (size_t ei = 0u; ei < n; ++ei) {
                 const size_t ej = (ei + 1u) % n;
@@ -1951,17 +2041,24 @@ inline void BuildExtrudedVectorMesh(
                 const float dy = p1.y - p0.y;
                 const float elen = std::max(1e-6f, std::sqrt(dx * dx + dy * dy));
                 const Vec2 edgeOut{dy / elen, -dx / elen};
-                const Vec2 nDir0 = (edgeOut.x * smoothDir[ei].x + edgeOut.y * smoothDir[ei].y > 0.20f) ? smoothDir[ei] : edgeOut;
-                const Vec2 nDir1 = (edgeOut.x * smoothDir[ej].x + edgeOut.y * smoothDir[ej].y > 0.20f) ? smoothDir[ej] : edgeOut;
+                const Vec2 nDir0 = (edgeOut.x * smoothDir[ei].x + edgeOut.y * smoothDir[ei].y > kCreaseCos) ? smoothDir[ei] : edgeOut;
+                const Vec2 nDir1 = (edgeOut.x * smoothDir[ej].x + edgeOut.y * smoothDir[ej].y > kCreaseCos) ? smoothDir[ej] : edgeOut;
 
                 if (rings > 0 && (cBevSize > 1e-6f || std::fabs(bevDepth) > 1e-6f)) {
-                    for (int r = 0; r < rings; ++r) {
-                        const float t0 = static_cast<float>(r) / static_cast<float>(rings);
-                        const float t1 = static_cast<float>(r + 1) / static_cast<float>(rings);
+                    const bool flatBevel = (std::fabs(bevDepth) <= 1e-5f);
+                    const int effRings = flatBevel ? 1 : rings;
+                    for (int r = 0; r < effRings; ++r) {
+                        const float t0 = static_cast<float>(r) / static_cast<float>(effRings);
+                        const float t1 = static_cast<float>(r + 1) / static_cast<float>(effRings);
                         float f0 = 0.0f, zOff0 = 0.0f, f1 = 0.0f, zOff1 = 0.0f;
                         float hw0 = 0.7071f, vw0 = 0.7071f, hw1 = 0.7071f, vw1 = 0.7071f;
-                        EvalBevelProfileAndWeights(t0, cBevSize, bevDepth, p.bevelCurve, f0, zOff0, hw0, vw0);
-                        EvalBevelProfileAndWeights(t1, cBevSize, bevDepth, p.bevelCurve, f1, zOff1, hw1, vw1);
+                        if (flatBevel) {
+                            f0 = 0.0f; zOff0 = 0.0f; hw0 = 0.0f; vw0 = 1.0f;
+                            f1 = 1.0f; zOff1 = 0.0f; hw1 = 0.0f; vw1 = 1.0f;
+                        } else {
+                            EvalBevelProfileAndWeights(t0, cBevSize, bevDepth, p.bevelCurve, f0, zOff0, hw0, vw0);
+                            EvalBevelProfileAndWeights(t1, cBevSize, bevDepth, p.bevelCurve, f1, zOff1, hw1, vw1);
+                        }
 
                         // Smoothly interpolated profile normals across bevel rings, separate from flat caps
                         const Vec3 nF0_a = Vec3Normalize({nDir0.x * hw0, nDir0.y * hw0, vw0});
@@ -2450,12 +2547,12 @@ inline void DeformMeshCpu(const std::vector<Vertex>& src, const DeformParams& d,
     }
 }
 
-inline void ComputeShadowMatrices(const Vec3& lightDir, float boundRadius, Mat4& outView, Mat4& outProj, Mat4& outShadowMatrix) {
+inline void ComputeShadowMatrices(const Vec3& lightDir, float boundRadius, Mat4& outView, Mat4& outProj, Mat4& outShadowMatrix, const Vec3& targetCenter = {0.0f, 0.0f, 0.0f}) {
     const Vec3 d = Vec3Normalize(lightDir, {-0.4f, 0.6f, 0.7f});
     const float r = std::max(0.5f, boundRadius);
-    const Vec3 eye = Vec3Scale(d, r * 3.0f);
+    const Vec3 eye = Vec3Add(targetCenter, Vec3Scale(d, r * 3.0f));
     const Vec3 up = std::fabs(d.y) > 0.9f ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{0.0f, 1.0f, 0.0f};
-    outView = Mat4LookAt(eye, {0.0f, 0.0f, 0.0f}, up);
+    outView = Mat4LookAt(eye, targetCenter, up);
     outProj = Mat4Ortho(-r * 1.4f, r * 1.4f, -r * 1.4f, r * 1.4f, 0.1f, r * 6.0f);
     Mat4 bias = Mat4Identity();
     bias.m[0] = 0.5f;  bias.m[5] = 0.5f;  bias.m[10] = 0.5f;
