@@ -5667,6 +5667,9 @@ MbLooksTex* AcquireMbLooksTex(MbLooksState& mb, int w, int h, GLenum fmt) {
     if (glGetError() != GL_NO_ERROR) {
         glBindTexture(GL_TEXTURE_2D, 0);
         glDeleteTextures(1, &item->tex);
+        if (fmt == GL_RGBA16F) {
+            return AcquireMbLooksTex(mb, w, h, GL_RGBA8);
+        }
         return nullptr;
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -5683,6 +5686,9 @@ MbLooksTex* AcquireMbLooksTex(MbLooksState& mb, int w, int h, GLenum fmt) {
             glBindTexture(GL_TEXTURE_2D, 0);
             glDeleteFramebuffers(1, &item->fbo);
             glDeleteTextures(1, &item->tex);
+            if (fmt == GL_RGBA16F) {
+                return AcquireMbLooksTex(mb, w, h, GL_RGBA8);
+            }
             return nullptr;
         }
     }
@@ -6014,6 +6020,80 @@ MbLooksTex* RunMbLooksGaussBlur(
     return blurSmall;
 }
 
+MbLooksTex* RunMbLooksPerChannelBlur(
+    GlRunnerState& st,
+    GLuint inputTex,
+    int w,
+    int h,
+    const float sigmaV[3],
+    const float sigmaH[3],
+    bool soAlfa) {
+    const float maxH = std::max(sigmaH[0], std::max(sigmaH[1], sigmaH[2]));
+    const float maxV = std::max(sigmaV[0], std::max(sigmaV[1], sigmaV[2]));
+
+    int fx = 1;
+    while ((maxH / static_cast<float>(fx)) * 3.0f > 20.0f && (w / (fx * 2)) >= 16) {
+        fx *= 2;
+    }
+    int fy = 1;
+    while ((maxV / static_cast<float>(fy)) * 3.0f > 20.0f && (h / (fy * 2)) >= 16) {
+        fy *= 2;
+    }
+
+    const int rw = (w + fx - 1) / fx;
+    const int rh = (h + fy - 1) / fy;
+
+    MbLooksTex* cur = nullptr;
+    GLuint curTex = inputTex;
+    if (fx > 1 || fy > 1) {
+        cur = RunMbLooksFragPass(st, "blurreduz.frag", rw, rh, {{"uEntrada", inputTex}},
+                                 [&](GLuint p, int&) {
+                                     SetUniform2i(p, "uFator", fx, fy);
+                                     SetUniform2i(p, "uTamanhoCheio", w, h);
+                                 });
+        if (!cur) return nullptr;
+        curTex = cur->tex;
+    }
+
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool hor = (pass == 0);
+        const int f = hor ? fx : fy;
+        const float* sigIn = hor ? sigmaH : sigmaV;
+        const float fSqMinus1Div12 = static_cast<float>(f * f - 1) / 12.0f;
+        float sigEff[3]{};
+        for (int c = 0; c < 3; ++c) {
+            const float v = std::max(sigIn[c] * sigIn[c] - fSqMinus1Div12, 0.04f);
+            sigEff[c] = std::max(0.01f, std::sqrt(v) / static_cast<float>(f));
+        }
+        const float maxEff = std::max(sigEff[0], std::max(sigEff[1], sigEff[2]));
+        const int raio = std::clamp(static_cast<int>(std::ceil(maxEff * 3.0f)), 1, 40);
+
+        MbLooksTex* next = RunMbLooksFragPass(
+            st, "gausscanal.frag", rw, rh, {{"uEntrada", curTex}},
+            [&](GLuint p, int&) {
+                SetUniform2i(p, "uDirecao", hor ? 1 : 0, hor ? 0 : 1);
+                SetUniform3f(p, "uSigma", sigEff[0], sigEff[1], sigEff[2]);
+                SetUniform1i(p, "uRaio", raio);
+                SetUniform1i(p, "uSoAlfa", (soAlfa && hor) ? 1 : 0);
+            });
+        ReleaseMbLooksTex(cur);
+        if (!next) return nullptr;
+        cur = next;
+        curTex = cur->tex;
+    }
+
+    if (fx == 1 && fy == 1) {
+        return cur;
+    }
+    MbLooksTex* up = RunMbLooksFragPass(st, "bluramplia.frag", w, h, {{"uEntrada", curTex}},
+                                        [&](GLuint p, int&) {
+                                            SetUniform2i(p, "uFator", fx, fy);
+                                            SetUniform2i(p, "uTamanhoReduzido", rw, rh);
+                                        });
+    ReleaseMbLooksTex(cur);
+    return up;
+}
+
 std::vector<float> EvaluateEffectFloatParams(const GlXmlEffectDef& def, const LayerEffect& layerEffect, float localTimeMs) {
     std::vector<float> out;
     out.reserve(def.params.size());
@@ -6112,6 +6192,10 @@ bool IsMbLooksToolNoOp(const GlXmlEffectDef& def, const LayerEffect& layerEffect
     }
     if (code == "rhsl") {
         return mblooks::CalcHslColors(params).vazia();
+    }
+    if (code == "hala") {
+        return pAt(0, mblooks::kPadroesHalation[0]) == 0.0f ||
+               pAt(1, mblooks::kPadroesHalation[1]) == 0.0f;
     }
     if (code == "lutc") {
         return FindMbLooksLutPath(def, layerEffect).empty();
@@ -6787,6 +6871,100 @@ MbLooksTex* RunMbLooksTool(
                                            {{"uEntrada", inBuf->tex}, {"uAcumulador", acc->tex}},
                                            [&](GLuint p, int&) { SetUniform1f(p, "uGanho", od.ganho); });
         ReleaseMbLooksTex(acc);
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "hala") {
+        const auto hala = mblooks::CalcHalation(params, w);
+        if (!hala.active) {
+            outOk = true;
+            return nullptr;
+        }
+        MbLooksTex* hl = RunMbLooksFragPass(st, "realces.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                            [&](GLuint p, int&) {
+                                                SetUniform1f(p, "uLo", hala.lo);
+                                                SetUniform1f(p, "uHi", hala.hi);
+                                                SetUniform1f(p, "uC", hala.c);
+                                            });
+        if (!hl) return nullptr;
+
+        MbLooksTex* accCor = nullptr;
+        MbLooksTex* accAlfa = nullptr;
+        for (const auto& layer : hala.camadas) {
+            MbLooksTex* blurCor = layer.hasBlur
+                ? RunMbLooksPerChannelBlur(st, hl->tex, w, h, layer.sigmaV, layer.sigmaH, false)
+                : hl;
+            MbLooksTex* blurAlfa = layer.hasBlur
+                ? RunMbLooksPerChannelBlur(st, hl->tex, w, h, layer.sigmaV, layer.sigmaH, true)
+                : hl;
+            if (!blurCor || !blurAlfa) {
+                if (layer.hasBlur) {
+                    ReleaseMbLooksTex(blurCor);
+                    ReleaseMbLooksTex(blurAlfa);
+                }
+                ReleaseMbLooksTex(accCor);
+                ReleaseMbLooksTex(accAlfa);
+                ReleaseMbLooksTex(hl);
+                return nullptr;
+            }
+
+            const bool isFirstCor = (accCor == nullptr);
+            MbLooksTex* baseCor = accCor ? accCor : inBuf;
+            MbLooksTex* nextCor = RunMbLooksFragPass(
+                st, "halacamada.frag", w, h,
+                {{"uEntrada", baseCor->tex}, {"uCamada", blurCor->tex}, {"uAlfa", blurAlfa->tex}},
+                [&](GLuint p, int&) {
+                    SetUniform1i(p, "uSemBlur", layer.hasBlur ? 0 : 1);
+                    SetUniform1i(p, "uSoAlfa", 0);
+                    SetUniform1i(p, "uPrimeira", isFirstCor ? 1 : 0);
+                    SetUniform1f(p, "uPeso", layer.peso);
+                    SetUniform3f(p, "uEscalaX", layer.escalaX[0], layer.escalaX[1], layer.escalaX[2]);
+                    SetUniform3f(p, "uEscalaY", layer.escalaY[0], layer.escalaY[1], layer.escalaY[2]);
+                });
+
+            const bool isFirstAlfa = (accAlfa == nullptr);
+            MbLooksTex* baseAlfa = accAlfa ? accAlfa : inBuf;
+            MbLooksTex* nextAlfa = nextCor ? RunMbLooksFragPass(
+                st, "halacamada.frag", w, h,
+                {{"uEntrada", baseAlfa->tex}, {"uCamada", blurCor->tex}, {"uAlfa", blurAlfa->tex}},
+                [&](GLuint p, int&) {
+                    SetUniform1i(p, "uSemBlur", layer.hasBlur ? 0 : 1);
+                    SetUniform1i(p, "uSoAlfa", 1);
+                    SetUniform1i(p, "uPrimeira", isFirstAlfa ? 1 : 0);
+                    SetUniform1f(p, "uPeso", layer.peso);
+                    SetUniform3f(p, "uEscalaX", layer.escalaX[0], layer.escalaX[1], layer.escalaX[2]);
+                    SetUniform3f(p, "uEscalaY", layer.escalaY[0], layer.escalaY[1], layer.escalaY[2]);
+                }) : nullptr;
+
+            if (layer.hasBlur) {
+                ReleaseMbLooksTex(blurCor);
+                ReleaseMbLooksTex(blurAlfa);
+            }
+            ReleaseMbLooksTex(accCor);
+            ReleaseMbLooksTex(accAlfa);
+            if (!nextCor || !nextAlfa) {
+                ReleaseMbLooksTex(nextCor);
+                ReleaseMbLooksTex(nextAlfa);
+                ReleaseMbLooksTex(hl);
+                return nullptr;
+            }
+            accCor = nextCor;
+            accAlfa = nextAlfa;
+        }
+        ReleaseMbLooksTex(hl);
+        if (!accCor || !accAlfa) {
+            ReleaseMbLooksTex(accCor);
+            ReleaseMbLooksTex(accAlfa);
+            return nullptr;
+        }
+        MbLooksTex* r = RunMbLooksFragPass(
+            st, "hala.frag", w, h,
+            {{"uEntrada", inBuf->tex}, {"uHalo", accCor->tex}, {"uAlfa", accAlfa->tex}},
+            [&](GLuint p, int&) {
+                SetUniform3f(p, "uT", hala.t[0], hala.t[1], hala.t[2]);
+            });
+        ReleaseMbLooksTex(accCor);
+        ReleaseMbLooksTex(accAlfa);
         outOk = (r != nullptr);
         return r;
     }
@@ -7898,7 +8076,8 @@ TexBuffer* RunNovaDistortRgb(
     const GLuint pCampo = GetNovaProg(st, "sdistortrgb/campo.frag", "sdistortrgb/campo.frag");
     const GLuint pWarp = GetNovaProg(st, "sdistortrgb/warp.frag", "sdistortrgb/warp.frag");
     const GLuint pBorrao = GetNovaProg(st, "sdistortrgb/borrao.frag", "sdistortrgb/borrao.frag");
-    if (!pBrilho || !pCaixa || !pCampo || !pWarp || !pBorrao) return nullptr;
+    const GLuint pVidro = GetNovaProg(st, "sdistortrgb/vidro.frag", "sdistortrgb/vidro.frag");
+    if (!pBrilho || !pCaixa || !pCampo || !pWarp || !pBorrao || !pVidro) return nullptr;
 
     nova_fx::distort::Values v{};
     v.hasBlurAmount = hasParam("blurAmount");
@@ -7907,8 +8086,22 @@ TexBuffer* RunNovaDistortRgb(
     v.subpixel = evalParam("subpixel", 0, 1.0f) > 0.5f;
     v.hasFine = hasParam("fine");
     v.fine = v.hasFine && (evalParam("fine", 0, 0.0f) > 0.5f);
-    v.amount = v.hasBlurAmount ? 1.0f : evalParam("amount", 0, 1.0f);
-    v.blurLens = evalParam("blurLens", 0, 96.0f);
+    v.isEmbossGlass = hasParam("bumpsScale");
+    v.amount = v.hasBlurAmount ? 1.0f : (v.isEmbossGlass ? evalParam("bumpsScale", 0, 1.0f) : evalParam("amount", 0, 1.0f));
+    v.blurLens = v.isEmbossGlass ? evalParam("bumpsSmooth", 0, 24.0f) : evalParam("blurLens", 0, 96.0f);
+    v.bumpsThreshold = v.isEmbossGlass ? evalParam("bumpsThreshold", 0, 0.0f) : 0.0f;
+    v.distortAmount = evalParam("distortAmount", 0, 1.0f);
+    v.steps = nova_fx::ClampI(static_cast<int>(std::lround(evalParam("steps", 0, 5.0f))), 3, 100);
+    v.brightness = evalParam("brightness", 0, 1.0f);
+    v.hilightBrightness = evalParam("hilightBrightness", 0, 0.5f);
+    v.hilightSize = evalParam("hilightSize", 0, 0.5f);
+    v.lightDirX = hasParam("lightDir") ? evalParam("lightDir", 0, 0.25f) : 0.25f;
+    v.lightDirY = hasParam("lightDir") ? evalParam("lightDir", 1, 0.25f) : 0.25f;
+    if (hasParam("lightColor")) {
+        v.lightColor[0] = evalParam("lightColor", 1, 1.0f);
+        v.lightColor[1] = evalParam("lightColor", 2, 1.0f);
+        v.lightColor[2] = evalParam("lightColor", 3, 1.0f);
+    }
     v.rotate = v.hasBlurAmount ? evalParam("rotateBlurDir", 0, 0.0f) : evalParam("rotateWarpDir", 0, 0.0f);
     v.warpRed = v.hasFine ? 1.0f : evalParam("warpRed", 0, 0.5f);
     v.warpGreen = v.hasFine ? 1.0f : evalParam("warpGreen", 0, 0.75f);
@@ -7933,7 +8126,10 @@ TexBuffer* RunNovaDistortRgb(
     }
 
     if (!RunNovaPassToFbo(st, pBrilho, lumA->fbo, cw, ch, cw, ch, {{"uEntrada", chainInBuf->tex}},
-                          [&](GLuint p, int&) { SetUniform2i(p, "uOrigem", x0, y0); })) {
+                          [&](GLuint p, int&) {
+                              SetUniform2i(p, "uOrigem", x0, y0);
+                              SetUniform1f(p, "uLimiar", v.bumpsThreshold);
+                          })) {
         ReleasePoolBuffer(lumA);
         ReleasePoolBuffer(lumB);
         ReleasePoolBuffer(campoBuf);
@@ -7941,7 +8137,7 @@ TexBuffer* RunNovaDistortRgb(
     }
 
     const float escala = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0f) ? frame.pixelScale : 1.0f;
-    const float blurPx = v.blurLens * escala;
+    const float blurPx = std::max(v.blurLens * escala, 0.0f);
     TexBuffer* curLum = lumA;
     TexBuffer* altLum = lumB;
     if (blurPx > 0.0f) {
@@ -8024,6 +8220,54 @@ TexBuffer* RunNovaDistortRgb(
                 SetUniform1i(p, "uFiltro", v.useFilter ? 1 : 0);
                 SetUniform2f(p, "uMaxNivel", maxNx, maxNy);
             });
+    } else if (v.isEmbossGlass) {
+        const nova_fx::distort::EmbossGlassUniforms eg = nova_fx::distort::CalcEmbossGlassUniforms(v, cw, ch, escala);
+        const int strips = std::clamp((eg.passos + 11) / 12, 1, std::max(1, baseH));
+        glUseProgram(pVidro);
+        int unit = 0;
+        BindTexUnit2D(unit, chainInBuf->tex);
+        SetUniform1i(pVidro, "uEntrada", unit++);
+        BindTexUnit2D(unit, campoBuf->tex);
+        SetUniform1i(pVidro, "uCampo", unit++);
+        BindTexUnit2D(unit, satL->tex);
+        SetUniform1i(pVidro, "uSatL", unit++);
+        BindTexUnit2D(unit, satY->tex);
+        SetUniform1i(pVidro, "uSatY", unit++);
+        BindTexUnit2D(unit, st.novafx.termosTex);
+        SetUniform1i(pVidro, "uTermos", unit++);
+        SetUniform2i(pVidro, "uTamanho", cw, ch);
+        SetUniform1i(pVidro, "uDePe", 1);
+        SetUniform2i(pVidro, "uOrigem", x0, y0);
+        SetUniform1f(pVidro, "uRazao", eg.razao);
+        SetUniform2i(pVidro, "uModo", v.wrapX, v.wrapY);
+        SetUniform1i(pVidro, "uFiltro", v.useFilter ? 1 : 0);
+        SetUniform2f(pVidro, "uMaxNivel", maxNx, maxNy);
+        SetUniform2f(pVidro, "uPontasT", eg.pontasT[0], eg.pontasT[1]);
+        SetUniform1i(pVidro, "uPassos", eg.passos);
+        SetUniform3f(pVidro, "uLuz", eg.luz[0], eg.luz[1], eg.luz[2]);
+        SetUniform3f(pVidro, "uCorDaLuz", eg.corDaLuz[0], eg.corDaLuz[1], eg.corDaLuz[2]);
+        SetUniform2f(pVidro, "uHilight", eg.hilight[0], eg.hilight[1]);
+        glDisable(GL_BLEND);
+        if (strips <= 1) {
+            glDisable(GL_SCISSOR_TEST);
+            DrawFullscreen(outBuf->fbo, baseW, baseH, st.vao);
+        } else {
+            glBindFramebuffer(GL_FRAMEBUFFER, outBuf->fbo);
+            glViewport(0, 0, baseW, baseH);
+            glBindVertexArray(st.vao);
+            glEnable(GL_SCISSOR_TEST);
+            for (int s = 0; s < strips; ++s) {
+                const int sy0 = (baseH * s) / strips;
+                const int sy1 = (baseH * (s + 1)) / strips;
+                glScissor(0, sy0, baseW, std::max(0, sy1 - sy0));
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glFlush();
+            }
+            glDisable(GL_SCISSOR_TEST);
+        }
+        glUseProgram(0);
+        UnbindTexUnits(unit + 4);
+        ok = true;
     } else {
         ok = RunNovaPassToFbo(
             st, pWarp, outBuf->fbo, baseW, baseH, cw, ch,
@@ -8312,15 +8556,20 @@ TexBuffer* RunNovaWarpBubble(
     const GLuint pWarp = GetNovaProg(st, "swarpbubble/warp.frag", "swarpbubble/warp.frag");
     if (!hashTex || !pGrade || !pAmplia || !pFinalX || !pWarp) return nullptr;
 
-    int fonte = 0;  // 0=bubble, 1=waves, 2=corner-pin, 3=puddle, 4=transform
+    int fonte = 0;  // 0=bubble, 1=waves, 2=corner-pin, 3=puddle, 4=transform, 5=vortex, 6=fisheye, 7=polar, 8=magnify
     if (def.id == "nova.effect.swarpwaves") fonte = 1;
     else if (def.id == "nova.effect.swarpcornerpin") fonte = 2;
     else if (def.id == "nova.effect.swarppuddle") fonte = 3;
     else if (def.id == "nova.effect.swarptransform") fonte = 4;
+    else if (def.id == "nova.effect.swarpvortex") fonte = 5;
+    else if (def.id == "nova.effect.swarpfisheye") fonte = 6;
+    else if (def.id == "nova.effect.swarppolar") fonte = 7;
+    else if (def.id == "nova.effect.swarpmagnify") fonte = 8;
 
-    const int defWrap = (fonte == 2 || fonte == 4) ? 0 : 2;
-    const int wrapX = nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapX", 0, static_cast<float>(defWrap)))), 0, 2) + 1;
-    const int wrapY = nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapY", 0, static_cast<float>(defWrap)))), 0, 2) + 1;
+    const int defWrapX = (fonte == 7) ? 1 : ((fonte == 2 || fonte == 4) ? 0 : 2);
+    const int defWrapY = (fonte == 7 || fonte == 2 || fonte == 4) ? 0 : 2;
+    const int wrapX = nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapX", 0, static_cast<float>(defWrapX)))), 0, 2) + 1;
+    const int wrapY = nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapY", 0, static_cast<float>(defWrapY)))), 0, 2) + 1;
     const bool useFilter = evalParam("useFilter", 0, 1.0f) > 0.5f;
     if (!EnsureNovaTermosTex(st, cw, ch, wrapX, wrapY)) return nullptr;
 
@@ -8336,6 +8585,7 @@ TexBuffer* RunNovaWarpBubble(
     nova_fx::warpbubble::Onda onda{};
     nova_fx::warpbubble::Pino pino{};
     nova_fx::warpbubble::Poca poca{};
+    nova_fx::warpbubble::RadialRes radial{};
     float trArr[20]{};
     GLuint posYTex = 0;
 
@@ -8465,7 +8715,7 @@ TexBuffer* RunNovaWarpBubble(
             evalParam("outerSoftness", 0, 403.2f),
             evalParam("amplitude", 0, 0.09999084f),
             timeSec, escala);
-    } else {
+    } else if (fonte == 4) {
         const float sx = hasParam("shift") ? evalParam("shift", 0, 0.5f) : 0.5f;
         const float sy = hasParam("shift") ? evalParam("shift", 1, 0.5f) : 0.5f;
         nova_fx::warpbubble::CalcTransformacao(
@@ -8483,6 +8733,41 @@ TexBuffer* RunNovaWarpBubble(
             nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapX", 0, 0.0f))), 0, 2),
             nova_fx::ClampI(static_cast<int>(std::lround(evalParam("wrapY", 0, 0.0f))), 0, 2),
             trArr);
+    } else {
+        nova_fx::warpbubble::RadialParams rp{};
+        rp.centerX = hasParam("center") ? evalParam("center", 0, 0.5f) : 0.5f;
+        rp.centerY = hasParam("center") ? evalParam("center", 1, 0.5f) : 0.5f;
+        if (fonte == 5) {
+            rp.vortexStart = evalParam("vortexStart", 0, -36.0f);
+            rp.vortexSpeed = evalParam("vortexSpeed", 0, 0.0f);
+            rp.angleOffset = evalParam("angleOffset", 0, 0.0f);
+            rp.zDist = evalParam("zDist", 0, 1.0f);
+            rp.innerRadius = evalParam("innerRadius", 0, 40.32f);
+        } else if (fonte == 6) {
+            rp.amount = evalParam("amount", 0, 1.0f);
+            rp.zDist = evalParam("zDist", 0, 1.0f);
+            rp.rotate = evalParam("rotate", 0, 0.0f);
+            rp.shiftOrigX = evalParam("shiftOrigX", 0, 0.0f);
+            rp.shiftOrigY = evalParam("shiftOrigY", 0, 0.0f);
+        } else if (fonte == 7) {
+            rp.angle = evalParam("angle", 0, 0.0f);
+            rp.angleRepeats = evalParam("angleRepeats", 0, 1.0f);
+            rp.stretchX = evalParam("stretchX", 0, 1.0f);
+            rp.stretchY = evalParam("stretchY", 0, 1.0f);
+            rp.innerRadius = evalParam("innerRadius", 0, 26.88f);
+            rp.outerRadius = evalParam("outerRadius", 0, 806.4f);
+        } else {
+            rp.amount = evalParam("amount", 0, 2.0f);
+            rp.magnifyRelX = evalParam("magnifyRelX", 0, 1.0f);
+            rp.magnifyRelY = evalParam("magnifyRelY", 0, 1.0f);
+            rp.lensRadius = evalParam("lensRadius", 0, 384.0f);
+            rp.edgeWidth = evalParam("edgeWidth", 0, 0.5f);
+            rp.relHeight = evalParam("relHeight", 0, 1.0f);
+            rp.relWidth = evalParam("relWidth", 0, 1.0f);
+            rp.rotate = evalParam("rotate", 0, 0.0f);
+            rp.edgeShape = evalParam("edgeShape", 0, 1.0f);
+        }
+        radial = nova_fx::warpbubble::CalcRadial(fonte, rp, cw, ch, timeSec, escala);
     }
 
     TexBuffer* satL = nullptr;
@@ -8525,6 +8810,9 @@ TexBuffer* RunNovaWarpBubble(
                 SetUniform4f(p, "uPoca2", poca.zDist, poca.zY, poca.freq, poca.phase);
                 SetUniform4f(p, "uPoca3", poca.ini, poca.kIni, poca.fim, poca.kFim);
                 SetUniform1f(p, "uPocaAmp", poca.amp);
+                SetUniform4f(p, "uRad", radial.rad[0], radial.rad[1], radial.rad[2], radial.rad[3]);
+                SetUniform4f(p, "uRad2", radial.rad2[0], radial.rad2[1], radial.rad2[2], radial.rad2[3]);
+                SetUniform4f(p, "uRad3", radial.rad3[0], radial.rad3[1], radial.rad3[2], radial.rad3[3]);
                 SetUniform1fv(p, "uTr[0]", 20, trArr);
             })) {
         ReleasePoolBuffer(outBuf);

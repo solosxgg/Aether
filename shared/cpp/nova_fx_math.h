@@ -335,8 +335,18 @@ struct Values {
     bool subpixel = true;
     bool fine = false;
     bool hasFine = false;
+    bool isEmbossGlass = false;
     float amount = 1.0f;
     float blurLens = 96.0f;
+    float bumpsThreshold = 0.0f;
+    float distortAmount = 1.0f;
+    int steps = 5;
+    float brightness = 1.0f;
+    float hilightBrightness = 0.5f;
+    float hilightSize = 0.5f;
+    float lightDirX = 0.25f;
+    float lightDirY = 0.25f;
+    float lightColor[3] = {1.0f, 1.0f, 1.0f};
     float rotate = 0.0f;
     float warpRed = 0.5f;
     float warpGreen = 0.75f;
@@ -348,6 +358,48 @@ struct Values {
     int wrapY = 3;
     bool useFilter = true;
 };
+
+struct EmbossGlassUniforms {
+    float ganho = 0.0f;
+    float pontasT[2]{1.0f, -0.5f};
+    int passos = 5;
+    float luz[3]{0.0f, 0.0f, 1.0f};
+    float corDaLuz[3]{1.0f, 1.0f, 1.0f};
+    float hilight[2]{16.0f, 0.5f};
+    float razao = 1.0f;
+};
+
+inline EmbossGlassUniforms CalcEmbossGlassUniforms(const Values& v, int cw, int ch, float escala) {
+    EmbossGlassUniforms out{};
+    const int safeW = std::max(1, cw);
+    const int safeH = std::max(1, ch);
+    const float wF = static_cast<float>(safeW);
+    const float hF = static_cast<float>(safeH);
+    const float blurPx = std::max(v.blurLens * escala, 0.0f);
+    const float fineScale = v.fine ? 0.1f : 1.0f;
+    out.ganho = 0.4f * wF * (blurPx + wF / 80.0f) * v.amount * fineScale;
+    out.pontasT[0] = v.warpBlue * v.distortAmount;
+    out.pontasT[1] = -v.warpRed * v.distortAmount;
+    out.passos = ClampI(v.steps, 3, 100);
+    out.razao = hF / wF;
+
+    const float lx = (v.lightDirX - 0.5f) * 2.0f;
+    const float ly = (0.5f - v.lightDirY) * 2.0f * hF / wF;
+    const float lz = 0.5f;
+    const float len = std::sqrt(lx * lx + ly * ly + lz * lz);
+    const float invLen = (len > 1e-12f) ? (1.0f / len) : 1.0f;
+    out.luz[0] = lx * invLen;
+    out.luz[1] = ly * invLen;
+    out.luz[2] = lz * invLen;
+
+    for (int i = 0; i < 3; ++i) {
+        const float q = static_cast<float>(std::floor(static_cast<double>(v.lightColor[i]) * 255.0 + 0.5)) / 255.0f;
+        out.corDaLuz[i] = q * v.brightness;
+    }
+    out.hilight[0] = 8.0f / std::max(v.hilightSize, 0.001f);
+    out.hilight[1] = v.hilightBrightness;
+    return out;
+}
 
 }  // namespace distort
 
@@ -1010,6 +1062,105 @@ inline void CalcTransformacao(
     const int fx = (wrapMenuX == 0) ? 1 : 0;
     const int fy = (wrapMenuY == 0) ? 2 : 0;
     outTr[19] = static_cast<float>(fx + fy);
+}
+
+struct RadialParams {
+    float centerX = 0.5f;
+    float centerY = 0.5f;
+    // Vortex (5)
+    float vortexStart = -36.0f;
+    float vortexSpeed = 0.0f;
+    float angleOffset = 0.0f;
+    float zDist = 1.0f;
+    float innerRadius = 40.32f;
+    // FishEye (6)
+    float amount = 1.0f;
+    float rotate = 0.0f;
+    float shiftOrigX = 0.0f;
+    float shiftOrigY = 0.0f;
+    // Polar (7)
+    float angle = 0.0f;
+    float angleRepeats = 1.0f;
+    float stretchX = 1.0f;
+    float stretchY = 1.0f;
+    float outerRadius = 806.4f;
+    // Magnify (8)
+    float magnifyRelX = 1.0f;
+    float magnifyRelY = 1.0f;
+    float lensRadius = 384.0f;
+    float edgeWidth = 0.5f;
+    float relHeight = 1.0f;
+    float relWidth = 1.0f;
+    float edgeShape = 1.0f;
+};
+
+struct RadialRes {
+    float rad[4]{0.0f, 0.0f, 1.0f, 0.0f};
+    float rad2[4]{0.0f, 0.0f, 0.0f, 0.0f};
+    float rad3[4]{0.0f, 0.0f, 0.0f, 0.0f};
+};
+
+inline RadialRes CalcRadial(int fonte, const RadialParams& p, int w, int h, double timeSec, double escala) {
+    RadialRes out{};
+    constexpr double kTau = 6.283185307179586;
+    const double dw = std::max(1.0, static_cast<double>(w));
+    const double dh = std::max(1.0, static_cast<double>(h));
+    const double aspect = dh / dw;
+    const float cx = static_cast<float>(static_cast<double>(p.centerX) * 2.0 - 1.0);
+    const float cy = static_cast<float>(aspect - static_cast<double>(p.centerY) * 2.0 * aspect);
+    const double pxScale = escala / (dw * 0.5);
+
+    out.rad[0] = cx;
+    out.rad[1] = cy;
+
+    if (fonte == 5) {
+        // S_WarpVortex
+        out.rad[2] = p.zDist;
+        out.rad[3] = static_cast<float>(std::max(0.0, static_cast<double>(p.innerRadius) * pxScale));
+        const double startDeg = static_cast<double>(p.vortexStart) + static_cast<double>(p.vortexSpeed) * timeSec;
+        out.rad2[0] = static_cast<float>((startDeg / 360.0) * kTau);
+        out.rad2[1] = static_cast<float>((static_cast<double>(p.angleOffset) / 360.0) * kTau);
+    } else if (fonte == 6) {
+        // S_WarpFishEye
+        const double amt = static_cast<double>(p.amount);
+        const double rotRad = (static_cast<double>(p.rotate) / 360.0) * kTau;
+        out.rad[2] = static_cast<float>(static_cast<double>(p.zDist) / (1.0 + std::max(amt, 0.0)));
+        out.rad[3] = p.amount;
+        out.rad2[0] = static_cast<float>(std::cos(rotRad));
+        out.rad2[1] = static_cast<float>(std::sin(rotRad));
+        out.rad2[2] = static_cast<float>(-static_cast<double>(p.shiftOrigX) * pxScale);
+        out.rad2[3] = static_cast<float>(static_cast<double>(p.shiftOrigY) * pxScale);
+    } else if (fonte == 7) {
+        // S_WarpPolar
+        const double rIn = static_cast<double>(p.innerRadius) * pxScale;
+        const double rOut = static_cast<double>(p.outerRadius) * pxScale;
+        const double span = rOut - rIn;
+        out.rad[2] = static_cast<float>(1.0 / std::max(static_cast<double>(p.stretchX), 0.01));
+        out.rad[3] = static_cast<float>(1.0 / std::max(static_cast<double>(p.stretchY), 0.01));
+        out.rad2[0] = static_cast<float>(static_cast<double>(p.angle) / 360.0);
+        out.rad2[1] = p.angleRepeats;
+        out.rad2[2] = static_cast<float>(rIn);
+        out.rad2[3] = static_cast<float>((std::abs(span) > 1e-9) ? (1.0 / span) : 1e9);
+    } else if (fonte == 8) {
+        // S_WarpMagnify
+        const double rotRad = (static_cast<double>(p.rotate) / 360.0) * kTau;
+        const double lensR = static_cast<double>(p.lensRadius) * pxScale;
+        const double ew = static_cast<double>(p.edgeWidth);
+        const double edgePx = ew * lensR;
+        const double rIn = lensR - edgePx;
+        const double edgeDen = std::max(edgePx, 0.001);
+        const double amt = static_cast<double>(p.amount);
+        out.rad[2] = static_cast<float>(1.0 / std::max(static_cast<double>(p.relWidth), 0.01));
+        out.rad[3] = static_cast<float>(1.0 / std::max(static_cast<double>(p.relHeight), 0.01));
+        out.rad2[0] = static_cast<float>(std::cos(rotRad));
+        out.rad2[1] = static_cast<float>(std::sin(rotRad));
+        out.rad2[2] = static_cast<float>(rIn);
+        out.rad2[3] = static_cast<float>(1.0 / edgeDen);
+        out.rad3[0] = static_cast<float>(amt * static_cast<double>(p.magnifyRelX) - 1.0);
+        out.rad3[1] = static_cast<float>(amt * static_cast<double>(p.magnifyRelY) - 1.0);
+        out.rad3[2] = p.edgeShape;
+    }
+    return out;
 }
 
 }  // namespace warpbubble

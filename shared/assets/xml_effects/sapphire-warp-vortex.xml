@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_WarpVortex (Sapphire, Boris FX), executed by the native `warpbubble` stage (`uFonte = 5` in `swarpbubble/warp.frag`).
+-->
+<effect
+    id="nova.effect.swarpvortex"
+    name="S_WarpVortex"
+    name-en="S_WarpVortex"
+    desc="Sapphire's Warp Vortex: twists the image into a vortex around a centre, with speed and inner radius, as in After Effects."
+    desc-en="Sapphire's Warp Vortex: twists the image into a vortex around a centre, with speed and inner radius, as in After Effects."
+    category="distort"
+    stage="warpbubble"
+    tags="s_warpvortex,warp vortex,vortex,redemoinho,torcer,twist,swirl,espiral,distorcao,distort,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="vortexStart" label="Vortex Start" default="-36.0" min="-3600.0" max="3600.0" step="0.1" snap="-36.0" type="angle" />
+        <slider id="vortexSpeed" label="Vortex Speed" default="0.0" min="-3600.0" max="3600.0" step="0.1" snap="0.0" />
+        <slider id="angleOffset" label="Angle Offset" default="0.0" min="-3600.0" max="3600.0" step="0.1" snap="0.0" type="angle" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="zDist" label="Z Dist" default="1.0" min="0.001" max="20.0" step="0.001" snap="1.0" />
+        <slider id="innerRadius" label="Inner Radius" default="40.32" min="0.0" max="4000.0" step="0.1" snap="40.32" />
+        <selector id="wrapX" label="Wrap X" default="2" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="2" options="No|Tile|Reflect" />
+        <switch id="useFilter" label="Filter" default="true" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="vortexStart" value="-20.0" />
+    </preview>
+
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

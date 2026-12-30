@@ -2371,4 +2371,135 @@ inline LiftGammaGainRes CalcLiftGammaGain(const std::vector<float>& params) {
     return out;
 }
 
+inline constexpr float kPadroesHalation[15] = {
+    25.0f, 50.0f, 0.0f, 50.0f, 0.0f, 20.0f, 1.0f, 0.4f, 0.1f, 0.25f, 0.3f, 1.0f, 0.0f, 0.0f, 0.0f
+};
+
+inline float HalationRampa(float x, float x0, float x1, float y0, float y1) {
+    if (x <= x0) return y0;
+    if (x >= x1) return y1;
+    const float t = (x - x0) / (x1 - x0);
+    return (y1 - y0) * t + y0;
+}
+
+struct HalationLayerRes {
+    bool hasBlur = false;
+    float sigmaV[3]{0.0f, 0.0f, 0.0f};
+    float sigmaH[3]{0.0f, 0.0f, 0.0f};
+    float peso = 0.0f;
+    float escalaX[3]{1.0f, 1.0f, 1.0f};
+    float escalaY[3]{1.0f, 1.0f, 1.0f};
+};
+
+struct HalationRes {
+    bool active = false;
+    float lo = -0.01f;
+    float hi = 0.0f;
+    float c = 1.0f;
+    std::vector<HalationLayerRes> camadas;
+    float t[3]{0.0f, 0.0f, 0.0f};
+};
+
+inline HalationRes CalcHalation(const std::vector<float>& params, int width) {
+    HalationRes out;
+    const float amount = static_cast<float>(ParamWithDef(params, 0, kPadroesHalation));
+    const float size = static_cast<float>(ParamWithDef(params, 1, kPadroesHalation));
+    if (amount == 0.0f || size == 0.0f || width <= 0) {
+        return out;
+    }
+
+    const bool anamorphic = static_cast<float>(ParamWithDef(params, 2, kPadroesHalation)) > 0.5f;
+    const float falloff = static_cast<float>(ParamWithDef(params, 3, kPadroesHalation));
+    const float hlOnly = static_cast<float>(ParamWithDef(params, 4, kPadroesHalation));
+    const float radiate = static_cast<float>(ParamWithDef(params, 5, kPadroesHalation));
+
+    auto readTrio = [&](size_t startIdx, float dst[3]) {
+        dst[0] = static_cast<float>(ParamWithDef(params, startIdx + 0, kPadroesHalation));
+        dst[1] = static_cast<float>(ParamWithDef(params, startIdx + 1, kPadroesHalation));
+        dst[2] = static_cast<float>(ParamWithDef(params, startIdx + 2, kPadroesHalation));
+        if (dst[0] == 0.0f && dst[1] == 0.0f && dst[2] == 0.0f) {
+            dst[0] = 1.0f;
+            dst[1] = 1.0f;
+            dst[2] = 1.0f;
+        }
+    };
+    float cor[3]{1.0f, 0.4f, 0.1f};
+    float spread[3]{0.25f, 0.3f, 1.0f};
+    readTrio(6, cor);
+    readTrio(9, spread);
+
+    const float sizeTwice = std::max(size + size, 0.01f);
+    if (hlOnly > 0.0f) {
+        out.lo = std::max(0.0f, hlOnly - 50.0f) * hlOnly * 1e-4f;
+        out.hi = out.lo + 1.0f;
+        out.c = (hlOnly >= 50.0f) ? 0.0f : (1.0f - hlOnly / 50.0f);
+    } else {
+        out.lo = -0.01f;
+        out.hi = 0.0f;
+        out.c = 1.0f;
+    }
+
+    const float expBlur = (falloff < 100.0f)
+        ? HalationRampa(falloff, 0.0f, 100.0f, 0.1f, 2.0f)
+        : HalationRampa(falloff, 100.0f, 200.0f, 2.0f, 5.0f);
+    const float expRad = (falloff < 100.0f)
+        ? HalationRampa(falloff, 0.0f, 100.0f, 1.0f, 2.5f)
+        : HalationRampa(falloff, 100.0f, 200.0f, 2.5f, 5.0f);
+
+    const float pxScale = static_cast<float>(width) / 1920.0f;
+    const float maxCor = std::max(cor[0], std::max(cor[1], cor[2]));
+    const float anScale = HalationRampa(sizeTwice, 0.0f, 100.0f, 1.0f, 1.005f);
+
+    auto escalaFn = [](float s, float p) -> float {
+        const float d = (p <= 0.0f) ? 1.0f : ((p >= 1.0f) ? s : ((s - 1.0f) * p + 1.0f));
+        return 1.0f / d;
+    };
+
+    out.camadas.reserve(5);
+    for (int layer = 1; layer <= 5; ++layer) {
+        const float tLin = HalationRampa(static_cast<float>(layer), 0.0f, 5.0f, 0.0f, 1.0f);
+        float pBlur = static_cast<float>(std::pow(static_cast<double>(tLin), static_cast<double>(expBlur)));
+        if (pBlur >= 1.0f) {
+            pBlur = sizeTwice;
+        } else if (pBlur > 0.0f) {
+            pBlur *= sizeTwice;
+        } else {
+            pBlur = 0.0f;
+        }
+        const float sigBase = pBlur * 0.1f * pxScale;
+
+        HalationLayerRes lr;
+        lr.hasBlur = true;
+        for (int i = 0; i < 3; ++i) {
+            lr.sigmaV[i] = spread[i] * sigBase * (anamorphic ? 0.75f : 1.0f);
+            lr.sigmaH[i] = spread[i] * sigBase * (anamorphic ? 1.5f : 1.0f);
+            if (lr.sigmaV[i] < 0.5f) {
+                lr.hasBlur = false;
+            }
+        }
+
+        const float tRad = HalationRampa(static_cast<float>(layer), 0.0f, 6.0f, 0.0f, 1.0f);
+        const float pRad = static_cast<float>(std::pow(static_cast<double>(tRad), static_cast<double>(expRad)));
+        for (int i = 0; i < 3; ++i) {
+            const float chanRatio = (maxCor == 0.0f) ? 0.0f : (cor[i] / maxCor);
+            const float radIn = (sizeTwice * 1e-4f * radiate) * chanRatio;
+            const float radPct = HalationRampa(radIn, 0.0f, 100.0f, 1.0f, 2.0f);
+            const float sX = anamorphic ? (radPct * anScale) : radPct;
+            const float sY = radPct;
+            lr.escalaX[i] = escalaFn(sX, pRad);
+            lr.escalaY[i] = escalaFn(sY, pRad);
+        }
+
+        lr.peso = (1.0f / static_cast<float>(layer)) *
+            HalationRampa(static_cast<float>(6 - layer), 0.0f, 5.0f, 0.0f, 1.0f);
+        out.camadas.push_back(lr);
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        out.t[i] = std::min(1.0f, cor[i] * amount * 0.01f);
+    }
+    out.active = true;
+    return out;
+}
+
 } // namespace am::mblooks

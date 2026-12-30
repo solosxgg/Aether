@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Magic Bullet Looks (Red Giant) — Halation (`hala`, linear): the reddish halo bright lights leave on film.
+  Highlights from Optical Diffusion in 5 recursive Gaussian layers (per-channel Spread, Radiate scale around the center,
+  and per-channel Color). Preview Highlights, Quality and Filter Type are stored for AE parity.
+
+  `stage="mblooks"`: this `<shader>` is only a fallback copy. The native `mblooks` runner (`RunMbLooksTool`)
+  executes the linear multi-pass pipeline (`realces.frag` + per-channel separable blur `gausscanal.frag` +
+  `halacamada.frag` + `hala.frag`).
+-->
+<effect
+    id="nova.effect.mblooks.halation"
+    name="Looks: Halation"
+    name-en="Looks: Halation"
+    desc="Magic Bullet Looks' Halation tool: the reddish halo bright lights leave on film."
+    desc-en="Magic Bullet Looks' Halation tool: the reddish halo bright lights leave on film."
+    category="looks"
+    stage="mblooks"
+    looks="hala"
+    tags="magic bullet,looks,red giant,halation,halo,filme,film,glow,brilho,bloom">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="amount" label="Amount" default="25.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="size" label="Size" default="50.0" min="0.0" max="200.0" step="0.1" />
+        <switch id="anamorphic" label="Anamorphic" default="false" />
+        <slider id="falloff" label="Falloff" default="50.0" min="0.0" max="200.0" step="0.1" />
+        <slider id="highlightsOnly" label="Highlights Only" default="0.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="radiate" label="Radiate" default="20.0" min="0.0" max="100.0" step="0.1" />
+        <slider id="colorR" label="Color Red" default="1.0" min="0.0" max="1.0" step="0.001" />
+        <slider id="colorG" label="Color Green" default="0.4" min="0.0" max="1.0" step="0.001" />
+        <slider id="colorB" label="Color Blue" default="0.1" min="0.0" max="1.0" step="0.001" />
+        <slider id="spreadR" label="Spread Red" default="0.25" min="0.0" max="1.0" step="0.001" />
+        <slider id="spreadG" label="Spread Green" default="0.3" min="0.0" max="1.0" step="0.001" />
+        <slider id="spreadB" label="Spread Blue" default="1.0" min="0.0" max="1.0" step="0.001" />
+        <switch id="previewHighlights" label="Preview Highlights" default="false" />
+        <slider id="quality" label="Quality" type="integer" default="0" min="0" max="3" step="1" />
+        <slider id="filterType" label="Filter Type" type="integer" default="0" min="0" max="5" step="1" />
+    </params>
+
+    <preview>
+        <set param="amount" value="80.0" />
+        <set param="size" value="150.0" />
+    </preview>
+
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

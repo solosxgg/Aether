@@ -2746,7 +2746,8 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                             e.id == "nova.effect.mblooks.pop" ||
                             e.id == "nova.effect.mblooks.shadowshighlights" ||
                             e.id == "nova.effect.mblooks.chromab" ||
-                            e.id == "nova.effect.mblooks.lensdistortion") {
+                            e.id == "nova.effect.mblooks.lensdistortion" ||
+                            e.id == "nova.effect.mblooks.halation") {
                             inwardPadX = std::max(inwardPadX, 64.0f);
                             inwardPadY = std::max(inwardPadY, 64.0f);
                         }
@@ -2801,6 +2802,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         inwardPadX = std::max(inwardPadX, rx);
                         inwardPadY = std::max(inwardPadY, ry);
                     } else if (e.id == "nova.effect.sdistortrgb" ||
+                               e.id == "nova.effect.sembossglass" ||
                                e.id == "nova.effect.aeoptics" ||
                                e.id == "nova.effect.ae.unsharpmask" ||
                                e.id == "nova.effect.ae.sharpen" ||

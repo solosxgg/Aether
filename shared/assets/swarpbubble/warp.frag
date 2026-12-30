@@ -1,4 +1,4 @@
-// O S_WarpBubble (e o S_WarpWaves e o S_WarpCornerPin, pelas coordenadas de `uFonte`) no buffer da cadeia: coords = rotate(noise2, Rotate Warp Dir) + xy · Z Dist; o nível do mipmap de
+// O S_WarpBubble (e os outros warps do Sapphire, pelas coordenadas de `uFonte`) no buffer da cadeia: coords = rotate(noise2, Rotate Warp Dir) + xy · Z Dist; o nível do mipmap de
 // cada pixel (pelas diferenças das coords com os vizinhos); as três amostras do rip-map; a saída reta em 8 bits.
 // Fora do retângulo da camada, o buffer passa como estava.
 //
@@ -16,8 +16,9 @@ uniform vec2 uMaxNivel;             // f32(níveis − 1,01), x e y
 uniform highp usampler2D uSatL;     // sat_local.frag
 uniform highp usampler2D uSatY;     // sat_acumy.frag
 uniform highp sampler2D uTermos;    // RGBA32F 33 × 32, linha eixo·16 + nível: (largura, nº de termos), (coef, início, comprimento)…
-// De onde vêm as coordenadas (04/12/2026: o mesmo warp serve três efeitos do Sapphire):
-//   0 = S_WarpBubble (o ruído acima), 1 = S_WarpWaves, 2 = S_WarpCornerPin; 05/12: 3 = S_WarpPuddle, 4 = S_WarpTransform.
+// De onde vêm as coordenadas:
+//   0 = S_WarpBubble, 1 = S_WarpWaves, 2 = S_WarpCornerPin, 3 = S_WarpPuddle, 4 = S_WarpTransform,
+//   5 = S_WarpVortex, 6 = S_WarpFishEye, 7 = S_WarpPolar, 8 = S_WarpMagnify.
 uniform int uFonte;
 uniform vec4 uOnda;                 // S_WarpWaves: (dir·Z Dist).xy, (w_dir·Amplitude).xy
 uniform vec2 uOndaF;                // S_WarpWaves: Frequency, fase (voltas)
@@ -27,15 +28,15 @@ uniform vec4 uPoca;                 // S_WarpPuddle: centro.xy, (cos, sin) do Ro
 uniform vec4 uPoca2;                // S_WarpPuddle: Z Dist, Z Dist/Rel Height, Frequency, fase (voltas)
 uniform vec4 uPoca3;                // S_WarpPuddle: ri − si/2, ½/si, ro + so/2, ½/so
 uniform float uPocaAmp;             // S_WarpPuddle: Amplitude
-uniform float uTr[20];              // S_WarpTransform: o `tilt` já preparado na CPU (ContasDoWarpBubble.transformacao)
+uniform vec4 uRad;                  // centro.xy; Vortex: Z, raio interno; FishEye: Z/(1 + máx(A, 0)), A; Polar: 1/Stretch
+uniform vec4 uRad2;                 // Vortex: Start (rad), Offset (rad); FishEye: cos, sin, shift.xy; Polar: Angle (voltas), Repeats, ri, 1/(ro − ri)
+uniform vec4 uRad3;                 // S_WarpMagnify (8): Amount·Rel − 1 em x e y, Edge Shape
+uniform float uTr[20];              // S_WarpTransform: o `tilt` já preparado na CPU
 out vec4 fragColor;
 
 const int MAX_TERMOS = 32;
 const int MAX_PEDACOS = 64;
 
-// Laços com o número real de voltas e um `texel` só no bilinear (25/11/2026): com teto constante e `break` o
-// compilador do Adreno desenrolava tudo (o mesmo conserto do assets/sdistortrgb/warp.frag, onde o link passou de 26 s).
-// Mesmas contas, mesma ordem.
 int voltas(int n) { return uTamanho.x > 0 ? n : 0; }
 
 /** 2^k exato (o exp2 da GPU não garante). */
@@ -62,14 +63,9 @@ vec2 ruido(int k, int r) {
 /** O seno de um ângulo em VOLTAS, reduzido antes (o sin da GPU perde precisão longe do zero). */
 float senoVoltas(float v) { return sin(6.283185307179586 * (v - floor(v + 0.5))); }
 
-/** O bulge do S_WarpCornerPin num eixo: (s + p)/(1 + p·s) (ContasDoWarpBubble.pino; 0 = sem bulge). */
+/** O bulge do S_WarpCornerPin num eixo: (s + p)/(1 + p·s) (0 = sem bulge). */
 float bulge(float s, float p) { return p == 0.0 ? s : (s + p) / (1.0 + p * s); }
 
-/**
- * S_WarpPuddle (receita `Warp_Puddle` da DLL): dir = normalize(xy − centro); dist = |rotate(xy − centro)·Z·(1, 1/Rel H)|;
- * fade = 1 − ncos(clamp(min((dist − (ri − si/2))·½/si, ((ro + so/2) − dist)·½/so), 0, ½)), ncos(t) = (1 + cos 2πt)/2;
- * coords = dir·sin(Frequency·dist − fase)·Amplitude·fade + xy·Z (o seno em voltas).
- */
 vec2 poca(vec2 xy) {
     vec2 d = xy - uPoca.xy;
     float L = length(d);
@@ -81,11 +77,6 @@ vec2 poca(vec2 xy) {
     return dir * (senoVoltas(uPoca2.z * dist - uPoca2.w) * (uPocaAmp * fade)) + xy * uPoca2.x;
 }
 
-/**
- * S_WarpTransform: o `tilt` da DLL (versão genérica, 0x1812097c0; tools/swarptransform/benchmark/coords.py, 0 ulp
- * contra a própria DLL), na mesma ordem das contas. uTr: 0 tilt ligado, 1 s, 2 c, 3 P·sin, 4 cos, 5 cos/P, 6 P·cos,
- * 7 sin, 8 sin/P, 9 P; 10–11 shift; 12 giro ligado, 13 sin, 14 cos; 15–16 escala; 17–18 shear; 19 bits do Wrap No (1 x, 2 y).
- */
 vec2 transformacao(vec2 p) {
     float x = p.x, y = p.y;
     if (uTr[0] != 0.0) {
@@ -121,12 +112,51 @@ vec2 transformacao(vec2 p) {
     return vec2(x, y);
 }
 
+vec2 girar(vec2 d, float c, float s) { return vec2(d.x * c - d.y * s, d.x * s + d.y * c); }
+
+/** S_WarpVortex: o giro cai com 1/raio; dentro de 2·ri o divisor é ri + r²/(4·ri), que emenda liso com r. */
+vec2 vortice(vec2 xy) {
+    vec2 d = xy - uRad.xy;
+    float r = length(d);
+    float ri = uRad.w;
+    float m = (ri > 0.0 && r < 2.0 * ri) ? (ri + r * r / (4.0 * max(ri, 1e-9))) : r;
+    float a = (m > 0.0 ? uRad2.x / m : 0.0) + uRad2.y;
+    return (uRad.xy + girar(d, cos(a), sin(a))) * uRad.z;   // o Z Dist escala a partir do meio da camada
+}
+
+/** S_WarpFishEye: o raio cresce com 1 + A·r² (r em meias larguras da camada). */
+vec2 olhoDePeixe(vec2 xy) {
+    vec2 d = xy - uRad.xy;
+    return uRad.xy + girar(d, uRad2.x, uRad2.y) * (uRad.z * (1.0 + uRad.w * dot(d, d))) + uRad2.zw;
+}
+
+/** S_WarpPolar: o ângulo (horário na tela, corte embaixo do centro) vira x; o raio vira y (ri = base, ro = topo). */
+vec2 polar(vec2 xy) {
+    vec2 e = (xy - uRad.xy) * uRad.zw;
+    float volta = (e.x == 0.0 && e.y == 0.0) ? 0.0 : atan(-e.y, e.x) / 6.283185307179586;
+    if (volta > 0.25) volta -= 1.0;
+    float u = (0.75 + volta - uRad2.x) * uRad2.y;
+    float t = (length(e) - uRad2.z) * uRad2.w;
+    return vec2(2.0 * u - 1.0, uRazao * (2.0 * t - 1.0));
+}
+
+/** S_WarpMagnify: a lente. uRad = centro, 1/Rel Width, 1/Rel Height; uRad2 = cos, sin, raio de dentro, 1/largura da borda. */
+vec2 lupa(vec2 xy) {
+    vec2 d = xy - uRad.xy;
+    float e = length(girar(d, uRad2.x, uRad2.y) * uRad.zw);
+    float t = clamp((e - uRad2.z) * uRad2.w, 0.0, 1.0);
+    float reta = 1.0 - t;
+    float w = t <= 0.0 ? 1.0 : t >= 1.0 ? 0.0 : reta + uRad3.z * (0.5 + 0.5 * cos(3.141592653589793 * t) - reta);
+    vec2 m = vec2(1.0) + uRad3.xy * w;
+    m = mix(m, vec2(1e-6), lessThan(abs(m), vec2(1e-6)));
+    return uRad.xy + d / m;
+}
+
 /** coords (unidades do Sapphire: x de −1 a 1 na largura, y para cima) no pixel (k, r). */
 vec2 coords(int k, int r) {
     float W = float(uTamanho.x);
     vec2 xy = vec2(-1.0 + float(2 * k + 1) / W, uRazao - float(2 * r + 1) / W);
     if (uFonte == 1) {
-        // w_dir·Amplitude·sin(Frequency·(xy·dir·Z) − fase) + xy·Z
         float d = xy.x * uOnda.x + xy.y * uOnda.y;
         return uOnda.zw * senoVoltas(uOndaF.x * d - uOndaF.y) + xy * uZ;
     }
@@ -137,13 +167,16 @@ vec2 coords(int k, int r) {
     }
     if (uFonte == 3) return poca(xy);
     if (uFonte == 4) return transformacao(xy);
+    if (uFonte == 5) return vortice(xy);
+    if (uFonte == 6) return olhoDePeixe(xy);
+    if (uFonte == 7) return polar(xy);
+    if (uFonte == 8) return lupa(xy);
     vec2 n = ruido(k, r);
     vec2 g = vec2(n.x * uGiro.x - n.y * uGiro.y, n.x * uGiro.y + n.y * uGiro.x);
     return g + xy * uZ;
 }
 
 // ---- o nível do mipmap (0x1811ffaf0, modo 0) ---------------------------------------------------------------
-/** O log2 por partes do Sapphire: expoente − 127 + (mantissa − 1); 0 se v ≤ 0. */
 float log2Partes(float v) {
     if (!(v > 0.0)) return 0.0;
     uint b = floatBitsToUint(v);
@@ -152,10 +185,6 @@ float log2Partes(float v) {
     return float(e) + m;
 }
 
-/**
- * Um canal: |Δ| dos dois lados na horizontal e na vertical (na borda, um lado × 2), vezes e = W/4 nos DOIS eixos;
- * v = maior + 0,5 · menor.
- */
 float nivelDe(float c, float cE, float cD, float cC, float cB, bvec4 tem, float e) {
     float h = 0.0;
     if (tem.x && tem.y) h = abs((cD - c) * e) + abs((c - cE) * e);
@@ -170,7 +199,6 @@ float nivelDe(float c, float cE, float cD, float cC, float cB, bvec4 tem, float 
 }
 
 // ---- o Wrap das coordenadas (0x1811e28e0) --------------------------------------------------------------------
-/** O fmod do C (exato; o sinal é o do dividendo). */
 float fmodC(float f, float n) {
     float r = f - n * trunc(f / n);
     if (f >= 0.0) {
@@ -183,7 +211,6 @@ float fmodC(float f, float n) {
     return r;
 }
 
-/** No = como está (a leitura prende); Tile = fmod; Reflect = o mesmo, espelhado nos períodos ímpares. */
 float envolve(float f, int n, int modo) {
     if (modo == 1) return f;
     float nf = float(n);
@@ -200,7 +227,6 @@ int largura(int eixo, int l) { return int(texelFetch(uTermos, ivec2(0, eixo * 16
 int nTermos(int eixo, int l) { return int(texelFetch(uTermos, ivec2(0, eixo * 16 + l), 0).y); }
 vec3 termo(int eixo, int l, int u) { return texelFetch(uTermos, ivec2(1 + u, eixo * 16 + l), 0).xyz; }
 
-/** A folga do rip-map (1 texel antes, 2 depois): Reflect repete a borda, Tile pega o outro lado, No = −1 (zero). */
 int resolve(int i, int n, int modo) {
     if (i >= 0 && i < n) return i;
     if (modo == 1) return -1;
@@ -208,7 +234,6 @@ int resolve(int i, int n, int modo) {
     return i < 0 ? 0 : n - 1;
 }
 
-/** A soma da tabela até (x, y), inclusive; 0 fora (x ou y < 0). Módulo 2^32. */
 uvec4 sat(int x, int y) {
     if (x < 0 || y < 0) return uvec4(0u);
     uvec4 v = texelFetch(uSatL, ivec2(x, y), 0);
@@ -223,14 +248,11 @@ uvec4 caixa(int x0, int y0, int lx, int ly) {
     return sat(x1, y1) - sat(x0 - 1, y1) - sat(x1, y0 - 1) + sat(x0 - 1, y0 - 1);
 }
 
-/** A média pré-multiplicada (0..1) do bloco; acima de 65 536 px, em pedaços (cada um cabe em 32 bits). */
 vec4 media(int x0, int y0, int lx, int ly) {
     float area = float(lx) * float(ly);
     if (lx * ly <= 65536) return vec4(caixa(x0, y0, lx, ly)) / (65025.0 * area);
     int pedacos = min((lx * ly) >> 16, MAX_PEDACOS);
     int py = min(ly, pedacos);
-    // Os divisores presos em 1 (28/11/2026): aqui já são ≥ 1 (lx·ly > 65 536), mas o compilador HLSL do ANGLE (D3D11,
-    // o motor no PC) não prova isso e recusava o shader inteiro com "integer divide by zero" — o efeito sumia no teste.
     int px = max(1, pedacos / max(py, 1));
     int hy = ly / max(py, 1);
     int hx = lx / max(px, 1);
@@ -245,7 +267,6 @@ vec4 media(int x0, int y0, int lx, int ly) {
     return s / (65025.0 * area);
 }
 
-/** O nível (0, 0) é a própria camada (pré-multiplicada, em float). */
 vec4 pixel(int i, int j) {
     int x = resolve(i, uTamanho.x, uModo.x);
     int y = resolve(j, uTamanho.y, uModo.y);
@@ -254,7 +275,6 @@ vec4 pixel(int i, int j) {
     return vec4(c.rgb * c.a, c.a);
 }
 
-/** O texel (i, j) — índice real, a folga incluída — do nível (a, b). */
 vec4 texel(int a, int b, int i, int j) {
     if (a == 0 && b == 0) return pixel(i, j);
     int nA = largura(0, a);
@@ -280,7 +300,6 @@ vec4 texel(int a, int b, int i, int j) {
     return s;
 }
 
-/** O bilinear do Sapphire num nível (posição em coordenadas de centro do nível): i = trunc(f + 1), taps i − 1 e i. */
 vec4 bilinear(int a, int b, float x, float y) {
     float x1 = x + 1.0;
     float y1 = y + 1.0;
@@ -299,7 +318,6 @@ vec4 bilinear(int a, int b, float x, float y) {
     int sb = 1 << b;
     if ((a > 0 || b > 0) && sa * sb <= 65536 && i0 >= 0 && j0 >= 0 &&
         i0 + 1 <= largura(0, a) - 2 && j0 + 1 <= largura(1, b) - 2) {
-        // os quatro texels no miolo: 9 cantos da tabela em vez de 16
         int X0 = i0 * sa - 1, X1 = X0 + sa, X2 = X1 + sa;
         int Y0 = j0 * sb - 1, Y1 = Y0 + sb, Y2 = Y1 + sb;
         uvec4 s00 = sat(X0, Y0), s10 = sat(X1, Y0), s20 = sat(X2, Y0);
@@ -322,7 +340,6 @@ vec4 bilinear(int a, int b, float x, float y) {
     return p00 * w00 + p10 * w10 + p11 * txy + p01 * w01;
 }
 
-/** Uma amostra do nível (a, b): a posição levada ao nível, presa em [−1, n] no Wrap No. */
 vec4 leNivel(int a, int b, float fx, float fy) {
     float gx = (fx + 0.5) * pot2(-a) - 0.5;
     float gy = (fy + 0.5) * pot2(-b) - 0.5;
@@ -387,7 +404,6 @@ void main() {
             v = tx * (B - A) + A;
         }
     }
-    // a saída do Sapphire é pré-multiplicada; o buffer guarda a cor reta em 8 bits (como o AE de 8 bpc a recebe)
     vec4 o = v.a > 0.0 ? vec4(v.rgb / v.a, v.a) : vec4(0.0);
     fragColor = floor(clamp(o, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
 }

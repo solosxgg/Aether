@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_WarpPolar (Sapphire, Boris FX), executed by the native `warpbubble` stage (`uFonte = 7` in `swarpbubble/warp.frag`).
+-->
+<effect
+    id="nova.effect.swarppolar"
+    name="S_WarpPolar"
+    name-en="S_WarpPolar"
+    desc="Sapphire's Warp Polar: wraps the image into a disk: the bottom edge becomes the centre and the top the rim, as in After Effects."
+    desc-en="Sapphire's Warp Polar: wraps the image into a disk: the bottom edge becomes the centre and the top the rim, as in After Effects."
+    category="distort"
+    stage="warpbubble"
+    tags="s_warppolar,warp polar,polar,coordenadas polares,polar coordinates,disco,circulo,tunel,planeta,distorcao,distort,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="angle" label="Angle" default="0.0" min="-3600.0" max="3600.0" step="0.1" snap="0.0" type="angle" />
+        <slider id="angleRepeats" label="Angle Repeats" default="1.0" min="0.01" max="50.0" step="0.01" snap="1.0" />
+        <point id="center" label="Center" defaultX="0.5" defaultY="0.5" />
+        <slider id="stretchX" label="Stretch X" default="1.0" min="0.01" max="20.0" step="0.01" snap="1.0" />
+        <slider id="stretchY" label="Stretch Y" default="1.0" min="0.01" max="20.0" step="0.01" snap="1.0" />
+        <slider id="innerRadius" label="Inner Radius" default="26.88" min="-8000.0" max="8000.0" step="0.1" snap="26.88" />
+        <slider id="outerRadius" label="Outer Radius" default="806.4" min="-8000.0" max="8000.0" step="0.1" snap="806.4" />
+        <selector id="wrapX" label="Wrap X" default="1" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="0" options="No|Tile|Reflect" />
+        <switch id="useFilter" label="Filter" default="true" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="outerRadius" value="420.0" />
+    </preview>
+
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>
