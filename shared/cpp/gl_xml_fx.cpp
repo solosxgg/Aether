@@ -1,5 +1,7 @@
 #include "gl_xml_fx.h"
+#include "gl_color_lut.h"
 #include "gl_deep_glow2.h"
+#include "gl_modulation2.h"
 #include "gl_twitch.h"
 #include "interpolation.h"
 #include "mblooks_math.h"
@@ -242,8 +244,15 @@ struct CachedProgram {
         GLint p0 = -1;
         GLint p1 = -1;
     };
+    struct LutLocs {
+        GLint tex = -1;
+        GLint tipo = -1;
+        GLint tamanho = -1;
+        GLint minLoc = -1;
+        GLint maxLoc = -1;
+    };
     std::vector<CaminhoLocs> caminhoLocs;
-    std::vector<GLint> lutLocs;
+    std::vector<LutLocs> lutLocs;
     GLint locRpOnda = -1;
     GLint locRpLuz = -1;
     GLint locRpFase = -1;
@@ -457,7 +466,13 @@ private:
 
 struct Lut3DCacheEntry {
     GLuint tex = 0;
+    int tipo = 0;
     int size = 0;
+    float domainMin[3] = {0.0f, 0.0f, 0.0f};
+    float domainMax[3] = {1.0f, 1.0f, 1.0f};
+    int64_t mtimeSec = 0;
+    int64_t mtimeNsec = 0;
+    int64_t fileSize = 0;
     size_t byteSize = 0;
     uint64_t lastUsedSeq = 0;
 };
@@ -811,6 +826,7 @@ struct NovaFxState {
 
     am::deepglow2::State deepGlow2;
     am::twitch::State twitch;
+    am::modulation2::State modulation2;
 };
 
 struct GlRunnerState {
@@ -1634,6 +1650,7 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
     DestroyFilmConvertState(nf.filmconvert, purgePrograms);
     am::deepglow2::DestroyState(nf.deepGlow2, purgePrograms);
     am::twitch::DestroyState(nf.twitch, purgePrograms);
+    am::modulation2::DestroyState(nf.modulation2, purgePrograms);
     DestroyElement3dState(nf.element3d, purgePrograms);
     glReleaseShaderCompiler();
 }
@@ -1738,6 +1755,7 @@ void DestroyStateResources(GlRunnerState& st) {
         DestroyFilmConvertState(nf.filmconvert, true);
         am::deepglow2::DestroyState(nf.deepGlow2, true);
         am::twitch::DestroyState(nf.twitch, true);
+        am::modulation2::DestroyState(nf.modulation2, true);
         DestroyElement3dState(nf.element3d, true);
     }
     glReleaseShaderCompiler();
@@ -3448,16 +3466,17 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         hdr += ";\n";
     }
     if (!def.lutIds.empty()) {
-        bool emittedLutCanto = false;
+        hdr += am::colorlut::kColorLutGlslPreamble;
+        hdr += "\n";
         for (const auto& lutId : def.lutIds) {
-            hdr += "const int " + lutId + "Tipo = 0;\n";
-            hdr += "const int " + lutId + "Tamanho = 0;\n";
             hdr += "uniform highp sampler3D " + lutId + ";\n";
-            hdr += "vec3 " + lutId + "Aplicar(vec3 c, bool t) { return c; }\n";
-            if (!emittedLutCanto) {
-                hdr += "vec3 acLutCanto(sampler3D s, ivec3 i) { return vec3(0.0); }\n";
-                emittedLutCanto = true;
-            }
+            hdr += "uniform int " + lutId + "Tipo;\n";
+            hdr += "uniform int " + lutId + "Tamanho;\n";
+            hdr += "uniform vec3 " + lutId + "Min;\n";
+            hdr += "uniform vec3 " + lutId + "Max;\n";
+            hdr += "vec3 " + lutId + "Aplicar(vec3 c, bool t) { return acAplicarLut(" +
+                   lutId + ", " + lutId + "Tipo, " + lutId + "Tamanho, " +
+                   lutId + "Min, " + lutId + "Max, c, t); }\n";
         }
     }
     for (const auto& p : def.params) {
@@ -3665,9 +3684,14 @@ CachedProgram* GetOrCompileProgram(
     for (const auto& t : def.textures) {
         cp->texLocs.push_back(glGetUniformLocation(cp->program, t.id.c_str()));
     }
-    cp->lutLocs.reserve(def.lutIds.size());
-    for (const auto& lutId : def.lutIds) {
-        cp->lutLocs.push_back(glGetUniformLocation(cp->program, lutId.c_str()));
+    cp->lutLocs.resize(def.lutIds.size());
+    for (size_t i = 0; i < def.lutIds.size(); ++i) {
+        const std::string& lutId = def.lutIds[i];
+        cp->lutLocs[i].tex = glGetUniformLocation(cp->program, lutId.c_str());
+        cp->lutLocs[i].tipo = glGetUniformLocation(cp->program, (lutId + "Tipo").c_str());
+        cp->lutLocs[i].tamanho = glGetUniformLocation(cp->program, (lutId + "Tamanho").c_str());
+        cp->lutLocs[i].minLoc = glGetUniformLocation(cp->program, (lutId + "Min").c_str());
+        cp->lutLocs[i].maxLoc = glGetUniformLocation(cp->program, (lutId + "Max").c_str());
     }
     cp->paramLocs.reserve(def.params.size());
     cp->paramFimLocs.reserve(def.params.size());
@@ -5302,18 +5326,6 @@ GLuint GetOrBakeNodeGrading3D(
     return st.nodeGrading3DTex;
 }
 
-uint32_t ReadU32LE(const uint8_t* p) {
-    uint32_t v = 0;
-    std::memcpy(&v, p, sizeof(v));
-    return v;
-}
-
-float ReadF32LE(const uint8_t* p) {
-    float v = 0.0f;
-    std::memcpy(&v, p, sizeof(v));
-    return v;
-}
-
 void EvictLut3DCacheIfNeeded(GlRunnerState& st) {
     while (st.lut3DCache.size() >= kMaxLut3DCacheEntries || st.lut3DCacheBytes > kMaxLut3DCacheBytes) {
         auto victim = st.lut3DCache.end();
@@ -5331,184 +5343,73 @@ void EvictLut3DCacheIfNeeded(GlRunnerState& st) {
     }
 }
 
-bool ParseNlutBytesFloat(const std::vector<uint8_t>& bytes, int& outSize, std::vector<float>& outRgb) {
-    if (bytes.size() < 44 || std::memcmp(bytes.data(), "NLUT", 4) != 0) return false;
-    const uint32_t dims = ReadU32LE(bytes.data() + 8);
-    const uint32_t size = ReadU32LE(bytes.data() + 12);
-    if (dims != 3 || size < 2 || size > 128) return false;
-    const size_t totalEntries = static_cast<size_t>(size) * size * size;
-    const size_t needed = 44 + totalEntries * 3 * sizeof(float);
-    if (bytes.size() < needed) return false;
-    float domMin[3] = {ReadF32LE(bytes.data() + 20), ReadF32LE(bytes.data() + 24), ReadF32LE(bytes.data() + 28)};
-    float domMax[3] = {ReadF32LE(bytes.data() + 32), ReadF32LE(bytes.data() + 36), ReadF32LE(bytes.data() + 40)};
-    for (int c = 0; c < 3; ++c) {
-        if (!std::isfinite(domMin[c])) domMin[c] = 0.0f;
-        if (!std::isfinite(domMax[c]) || domMax[c] <= domMin[c]) domMax[c] = domMin[c] + 1.0f;
-    }
-    outRgb.resize(totalEntries * 3);
-    const uint8_t* ptr = bytes.data() + 44;
-    for (size_t i = 0; i < totalEntries; ++i) {
-        for (int c = 0; c < 3; ++c) {
-            float v = ReadF32LE(ptr + (i * 3 + static_cast<size_t>(c)) * 4);
-            if (!std::isfinite(v)) v = 0.0f;
-            outRgb[i * 3 + static_cast<size_t>(c)] = (v - domMin[c]) / (domMax[c] - domMin[c]);
-        }
-    }
-    outSize = static_cast<int>(size);
-    return true;
-}
-
-bool ParseCubeBytesFloat(const std::vector<uint8_t>& bytes, int& outSize, std::vector<float>& outRgb) {
-    std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    int lutSize = 0;
-    float domMin[3] = {0.0f, 0.0f, 0.0f};
-    float domMax[3] = {1.0f, 1.0f, 1.0f};
-    std::vector<float> values;
-    size_t pos = 0;
-    while (pos < text.size()) {
-        size_t nl = text.find('\n', pos);
-        if (nl == std::string::npos) nl = text.size();
-        std::string line = TrimStr(text.data() + pos, nl - pos);
-        pos = nl + 1;
-        if (line.empty() || line[0] == '#') continue;
-        if (line.rfind("LUT_3D_SIZE", 0) == 0) {
-            lutSize = static_cast<int>(std::strtol(line.c_str() + 11, nullptr, 10));
-            if (lutSize < 2 || lutSize > 128) return false;
-            values.reserve(static_cast<size_t>(lutSize) * lutSize * lutSize * 3);
-            continue;
-        }
-        if (line.rfind("DOMAIN_MIN", 0) == 0) {
-            const char* p = line.c_str() + 10;
-            for (int c = 0; c < 3; ++c) {
-                char* end = nullptr;
-                float v = std::strtof(p, &end);
-                if (end != p && std::isfinite(v)) domMin[c] = v;
-                p = end;
-            }
-            continue;
-        }
-        if (line.rfind("DOMAIN_MAX", 0) == 0) {
-            const char* p = line.c_str() + 10;
-            for (int c = 0; c < 3; ++c) {
-                char* end = nullptr;
-                float v = std::strtof(p, &end);
-                if (end != p && std::isfinite(v)) domMax[c] = v;
-                p = end;
-            }
-            continue;
-        }
-        if (std::isalpha(static_cast<unsigned char>(line[0]))) continue;
-        const char* p = line.c_str();
-        float rgb[3] = {0.0f, 0.0f, 0.0f};
-        int parsed = 0;
-        while (parsed < 3 && *p) {
-            char* end = nullptr;
-            float v = std::strtof(p, &end);
-            if (end == p || !std::isfinite(v)) break;
-            rgb[parsed++] = v;
-            p = end;
-        }
-        if (parsed == 3) {
-            values.push_back(rgb[0]);
-            values.push_back(rgb[1]);
-            values.push_back(rgb[2]);
-        }
-    }
-    if (lutSize < 2) return false;
-    const size_t totalEntries = static_cast<size_t>(lutSize) * lutSize * lutSize;
-    if (values.size() < totalEntries * 3) return false;
-    for (int c = 0; c < 3; ++c) {
-        if (domMax[c] <= domMin[c]) domMax[c] = domMin[c] + 1.0f;
-    }
-    outRgb.resize(totalEntries * 3);
-    for (size_t i = 0; i < totalEntries; ++i) {
-        for (int c = 0; c < 3; ++c) {
-            outRgb[i * 3 + static_cast<size_t>(c)] = (values[i * 3 + static_cast<size_t>(c)] - domMin[c]) / (domMax[c] - domMin[c]);
-        }
-    }
-    outSize = lutSize;
-    return true;
-}
-
-void RgbFloatToRgba8(const std::vector<float>& rgb, std::vector<uint8_t>& outRgba) {
-    const size_t totalEntries = rgb.size() / 3;
-    outRgba.resize(totalEntries * 4);
-    for (size_t i = 0; i < totalEntries; ++i) {
-        for (int c = 0; c < 3; ++c) {
-            const float norm = std::clamp(rgb[i * 3 + static_cast<size_t>(c)], 0.0f, 1.0f);
-            outRgba[i * 4 + static_cast<size_t>(c)] = static_cast<uint8_t>(std::lround(norm * 255.0f));
-        }
-        outRgba[i * 4 + 3] = 255;
-    }
-}
-
-bool ParseNlutBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector<uint8_t>& outRgba) {
-    std::vector<float> rgb;
-    if (!ParseNlutBytesFloat(bytes, outSize, rgb)) return false;
-    RgbFloatToRgba8(rgb, outRgba);
-    return true;
-}
-
-bool ParseCubeBytes(const std::vector<uint8_t>& bytes, int& outSize, std::vector<uint8_t>& outRgba) {
-    std::vector<float> rgb;
-    if (!ParseCubeBytesFloat(bytes, outSize, rgb)) return false;
-    RgbFloatToRgba8(rgb, outRgba);
-    return true;
-}
-
-GLuint GetOrLoadLut3D(GlRunnerState& st, const std::string& rawPath) {
-    if (rawPath.empty()) return 0;
+const Lut3DCacheEntry* GetOrLoadLutEntry(GlRunnerState& st, const std::string& rawPath) {
+    if (rawPath.empty()) return nullptr;
     std::string path = rawPath;
     if (path.rfind("file://", 0) == 0) {
         path = path.substr(7);
     }
-    if (path.empty()) return 0;
+    if (path.empty()) return nullptr;
+
+    struct stat sb{};
+    if (stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || sb.st_size < 16 || sb.st_size > 32 * 1024 * 1024) {
+        auto cachedIt = st.lut3DCache.find(path);
+        if (cachedIt != st.lut3DCache.end()) {
+            if (cachedIt->second.tex != 0) glDeleteTextures(1, &cachedIt->second.tex);
+            st.lut3DCacheBytes -= std::min(st.lut3DCacheBytes, cachedIt->second.byteSize);
+            st.lut3DCache.erase(cachedIt);
+        }
+        return nullptr;
+    }
+
+#if defined(__APPLE__)
+    const int64_t mtimeSec = static_cast<int64_t>(sb.st_mtimespec.tv_sec);
+    const int64_t mtimeNsec = static_cast<int64_t>(sb.st_mtimespec.tv_nsec);
+#else
+    const int64_t mtimeSec = static_cast<int64_t>(sb.st_mtim.tv_sec);
+    const int64_t mtimeNsec = static_cast<int64_t>(sb.st_mtim.tv_nsec);
+#endif
+    const int64_t fileSize = static_cast<int64_t>(sb.st_size);
 
     auto cachedIt = st.lut3DCache.find(path);
     if (cachedIt != st.lut3DCache.end()) {
-        cachedIt->second.lastUsedSeq = ++st.lut3DCacheSeq;
-        return cachedIt->second.tex;
+        if (cachedIt->second.mtimeSec == mtimeSec &&
+            cachedIt->second.mtimeNsec == mtimeNsec &&
+            cachedIt->second.fileSize == fileSize) {
+            cachedIt->second.lastUsedSeq = ++st.lut3DCacheSeq;
+            return &cachedIt->second;
+        }
+        if (cachedIt->second.tex != 0) glDeleteTextures(1, &cachedIt->second.tex);
+        st.lut3DCacheBytes -= std::min(st.lut3DCacheBytes, cachedIt->second.byteSize);
+        st.lut3DCache.erase(cachedIt);
     }
 
-    struct stat sb{};
-    if (stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || sb.st_size < 16 || sb.st_size > 16 * 1024 * 1024) {
-        return 0;
-    }
-    std::ifstream ifs(path, std::ios::binary);
-    if (!ifs.is_open()) return 0;
-    std::vector<uint8_t> bytes(static_cast<size_t>(sb.st_size));
-    if (!ifs.read(reinterpret_cast<char*>(bytes.data()), sb.st_size)) return 0;
+    std::shared_ptr<const am::colorlut::ColorLutData> lutData = am::colorlut::LoadColorLutFileCached(path);
+    if (!lutData || !lutData->IsValid()) return nullptr;
 
-    int lutSize = 0;
-    std::vector<uint8_t> rgba;
-    if (!ParseNlutBytes(bytes, lutSize, rgba) && !ParseCubeBytes(bytes, lutSize, rgba)) {
-        return 0;
+    am::colorlut::GlLutTexture glTex;
+    if (!am::colorlut::UploadColorLutTexture3D(*lutData, glTex) || glTex.tex == 0) {
+        return nullptr;
     }
 
     EvictLut3DCacheIfNeeded(st);
 
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    if (!tex) return 0;
-    glBindTexture(GL_TEXTURE_3D, tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-    glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, lutSize, lutSize, lutSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glBindTexture(GL_TEXTURE_3D, 0);
-
     Lut3DCacheEntry entry;
-    entry.tex = tex;
-    entry.size = lutSize;
-    entry.byteSize = rgba.size();
+    entry.tex = glTex.tex;
+    entry.tipo = static_cast<int>(glTex.kind);
+    entry.size = glTex.size;
+    for (int c = 0; c < 3; ++c) {
+        entry.domainMin[c] = glTex.domainMin[c];
+        entry.domainMax[c] = glTex.domainMax[c];
+    }
+    entry.mtimeSec = mtimeSec;
+    entry.mtimeNsec = mtimeNsec;
+    entry.fileSize = fileSize;
+    entry.byteSize = glTex.byteSize;
     entry.lastUsedSeq = ++st.lut3DCacheSeq;
     st.lut3DCacheBytes += entry.byteSize;
-    st.lut3DCache[path] = entry;
-    return tex;
+    auto [insertedIt, _] = st.lut3DCache.emplace(path, entry);
+    return &insertedIt->second;
 }
 
 static const char* const kMbLooksSepGaussBody = R"(
@@ -5794,9 +5695,13 @@ MbLooksLut3DEntry GetOrLoadMbLooksLut3D(MbLooksState& mb, const std::string& key
         if (bytes.empty()) {
             ReadAssetBytes(path, bytes);
         }
-        if (bytes.empty() || (!ParseNlutBytesFloat(bytes, lutSize, rgb) && !ParseCubeBytesFloat(bytes, lutSize, rgb))) {
+        am::colorlut::ColorLutData parsedLut;
+        if (bytes.empty() || !am::colorlut::ParseColorLutBytes(bytes, parsedLut) ||
+            parsedLut.kind != am::colorlut::ColorLutKind::Lut3D) {
             return {};
         }
+        lutSize = parsedLut.size;
+        rgb = std::move(parsedLut.rgb);
     }
 
     GLuint tex = 0;
@@ -11333,6 +11238,78 @@ TexBuffer* RunNovaTwitch(
     return outBuf;
 }
 
+template <typename EvalFn>
+TexBuffer* RunNovaModulation2(
+    GlRunnerState& st,
+    const GlXmlEffectDef& def,
+    const LayerEffect& layerEffect,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    EvalFn&& evalNow) {
+    if (!chainInBuf || baseW <= 0 || baseH <= 0 || cw <= 0 || ch <= 0) return nullptr;
+
+    auto hasProp = [&](const char* name) -> bool {
+        for (const Property& prop : layerEffect.props) {
+            if (prop.name == name) return true;
+        }
+        return false;
+    };
+    auto evalD = [&](const char* name, double fallback) -> double {
+        return static_cast<double>(evalNow(name, 0, static_cast<float>(fallback)));
+    };
+    auto evalB = [&](const char* name, bool fallback) -> bool {
+        return evalNow(name, 0, fallback ? 1.0f : 0.0f) >= 0.5f;
+    };
+    auto evalChoice = [&](const char* name, int defIdx, int rawFallback) -> int {
+        if (hasProp(name) || def.defaults.find(name) != def.defaults.end()) {
+            return ResolveXmlSelectorValue(def, name, evalNow(name, 0, static_cast<float>(defIdx)), rawFallback);
+        }
+        return rawFallback;
+    };
+
+    am::modulation2::Parametros params;
+    params.omega = evalD("omega", 0.95);
+    params.phase = evalD("phase", 0.15);
+    params.distortion = evalD("distortion", 50.0);
+    params.lowpass1 = evalB("lowpass1", true);
+    params.lowpass2 = evalB("lowpass2", false);
+    params.lowpass3 = evalB("lowpass3", false);
+    params.lowpass4 = evalD("lowpass4", 0.05);
+    params.direction = evalChoice("direction", 0, 1);
+    params.orientation = evalChoice("orientation", 0, 1);
+    params.invert = evalB("invert", false);
+    params.opacity = evalD("opacity", 255.0);
+    params.ignoreAlpha = evalB("ignoreAlpha", true);
+    params.hideWhiteLine = evalB("hideWhiteLine", true);
+    params.colorScheme = evalChoice("colorScheme", 0, 1);
+    params.ch1 = evalB("ch1", true);
+    params.ch2 = evalB("ch2", true);
+    params.ch3 = evalB("ch3", true);
+    params.ch4 = evalB("ch4", true);
+
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf) return nullptr;
+
+    am::modulation2::Host host;
+    host.loadAsset = NovaFxLoadAssetThunk;
+    host.ctx = nullptr;
+
+    if (!am::modulation2::RenderGl(
+            st.novafx.modulation2, host,
+            chainInBuf->tex, chainInBuf->fbo,
+            outBuf->tex, outBuf->fbo,
+            baseW, baseH, x0, y0, cw, ch, params)) {
+        ReleasePoolBuffer(outBuf);
+        return nullptr;
+    }
+    return outBuf;
+}
+
 // ============================================================================
 // tracery (DRAGOY Tracery multi-pass GLES 3.0 detection, connections & MSDF)
 // Mirrors PasseDoTracery (Ly09)
@@ -14740,7 +14717,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         const bool isCurveTracer = (def.id == "nova.effect.satori.curvetracer" || def.stage == "curvetracer");
         const bool isDeepGlow2 = (def.id == "nova.effect.deep-glow-2" || def.stage == "deepglow2");
         const bool isTwitch = (def.id == "nova.effect.twitch" || def.stage == "twitch");
-        if (isSGlow || isSSharpen || isUnsharpMask || isGlowAe || isSUltraGlow || isTracery || isCurveTracer || isDeepGlow2 || isTwitch || isElement3d) {
+        const bool isModulation2 = (def.id == "nova.effect.modulation-2" || def.stage == "modulation2");
+        if (isSGlow || isSSharpen || isUnsharpMask || isGlowAe || isSUltraGlow || isTracery || isCurveTracer || isDeepGlow2 || isTwitch || isModulation2 || isElement3d) {
             const int cw = std::clamp(static_cast<int>(std::lround(camX * static_cast<float>(baseW))), 1, baseW);
             const int ch = std::clamp(static_cast<int>(std::lround(camY * static_cast<float>(baseH))), 1, baseH);
             const int x0 = std::clamp(static_cast<int>(std::lround(origX * static_cast<float>(baseW))), 0, std::max(0, baseW - cw));
@@ -14778,6 +14756,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 novaOut = RunNovaDeepGlow2(st, def, layerEffect, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
             } else if (isTwitch) {
                 novaOut = RunNovaTwitch(st, item, def, layerEffect, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalParamAt);
+            } else if (isModulation2) {
+                novaOut = RunNovaModulation2(st, def, layerEffect, chainInBuf, baseW, baseH, x0, y0, cw, ch, evalNow);
             } else if (isElement3d) {
                 novaOut = RunNovaElement3d(st, item, frame, chainInBuf, baseW, baseH, evalNow);
             }
@@ -15915,28 +15895,57 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 if (!itemPassOk) break;
 
                 for (size_t li = 0; li < prog->lutLocs.size(); ++li) {
-                    if (prog->lutLocs[li] < 0) continue;
-                    if (nextUnit >= maxUnitCount) break;
-                    GLuint lutTex = 0;
+                    const auto& locs = prog->lutLocs[li];
+                    const Lut3DCacheEntry* lutEntry = nullptr;
                     if (li < def.lutIds.size()) {
                         const std::string& lutId = def.lutIds[li];
                         const std::string fileKey = lutId + "File";
                         std::string lutPath;
                         for (const Property& prop : layerEffect.props) {
-                            if ((prop.name == fileKey || prop.name == lutId || prop.name == "lutFile") && !prop.text.empty()) {
+                            if (prop.name == lutId && !prop.text.empty()) {
                                 lutPath = prop.text;
                                 break;
                             }
                         }
+                        if (lutPath.empty()) {
+                            for (const Property& prop : layerEffect.props) {
+                                if ((prop.name == fileKey || (lutId == "lut" && prop.name == "lutFile")) && !prop.text.empty()) {
+                                    lutPath = prop.text;
+                                    break;
+                                }
+                            }
+                        }
                         if (!lutPath.empty()) {
-                            lutTex = GetOrLoadLut3D(st, lutPath);
+                            lutEntry = GetOrLoadLutEntry(st, lutPath);
                         }
                     }
-                    glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(nextUnit));
-                    glBindTexture(GL_TEXTURE_3D, lutTex ? lutTex : st.lutFallback3DTex);
-                    glUniform1i(prog->lutLocs[li], static_cast<int>(nextUnit));
-                    ++nextUnit;
-                    maxBoundUnit = std::max(maxBoundUnit, nextUnit);
+                    if (locs.tipo >= 0) {
+                        glUniform1i(locs.tipo, lutEntry ? lutEntry->tipo : 0);
+                    }
+                    if (locs.tamanho >= 0) {
+                        glUniform1i(locs.tamanho, lutEntry ? lutEntry->size : 0);
+                    }
+                    if (locs.minLoc >= 0) {
+                        if (lutEntry) {
+                            glUniform3fv(locs.minLoc, 1, lutEntry->domainMin);
+                        } else {
+                            glUniform3f(locs.minLoc, 0.0f, 0.0f, 0.0f);
+                        }
+                    }
+                    if (locs.maxLoc >= 0) {
+                        if (lutEntry) {
+                            glUniform3fv(locs.maxLoc, 1, lutEntry->domainMax);
+                        } else {
+                            glUniform3f(locs.maxLoc, 1.0f, 1.0f, 1.0f);
+                        }
+                    }
+                    if (locs.tex >= 0 && nextUnit < maxUnitCount) {
+                        glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(nextUnit));
+                        glBindTexture(GL_TEXTURE_3D, (lutEntry && lutEntry->tex != 0) ? lutEntry->tex : st.lutFallback3DTex);
+                        glUniform1i(locs.tex, static_cast<int>(nextUnit));
+                        ++nextUnit;
+                        maxBoundUnit = std::max(maxBoundUnit, nextUnit);
+                    }
                 }
 
                 if (pass.additive) {

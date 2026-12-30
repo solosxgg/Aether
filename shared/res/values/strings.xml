@@ -3923,4 +3923,8 @@
     <string name="clip_library_save_btn">Save</string>
     <string name="clip_library_import_btn">Import</string>
     <string name="clip_library_twx_detected">Twixtor / Speed Remap detected</string>
+    <string name="effect_lut_none">None</string>
+    <string name="effect_lut_choose">Choose .cube</string>
+    <string name="effect_lut_clear">Clear</string>
+    <string name="effect_lut_unreadable">Could not read .cube LUT file</string>
 </resources>

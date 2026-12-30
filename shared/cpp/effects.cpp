@@ -2821,6 +2821,9 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                e.id == "nova.effect.vc-color-vibrance" ||
                                e.id == "nova.effect.ae.exposure" ||
                                e.id == "nova.effect.ae.brightnesscontrast" ||
+                               e.id == "nova.effect.aeapplycolorlut" ||
+                               e.id == "nova.effect.aelumetri" ||
+                               e.id == "nova.effect.modulation-2" ||
                                e.id == "nova.effect.ae.colorbalancehls" ||
                                e.id == "nova.effect.aecolorcontrol" ||
                                e.id == "nova.effect.aeinvert" ||

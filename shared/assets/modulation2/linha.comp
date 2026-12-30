@@ -1,0 +1,311 @@
+// Modulation 2 (Zaebects) na GPU — uma invocação por LINHA (Vertical) ou COLUNA (Horizontal) da camada
+// (`render/ModulacaoNaGpu`; a conta exata, em double, é a `model/modulation2/MotorDoModulation2.kt`).
+//
+// A linha anda em série (a fase da portadora acumula e os filtros lembram a linha inteira), mas cada linha é sozinha:
+// são milhares ao mesmo tempo na GPU, sem descer a camada para a CPU e subir de volta.
+//
+// O que não pode perder bits não usa float:
+//  - a FASE é ponto fixo, em voltas: 32 bits (`.x`) mais 22 de resto (`.y`), que dá a volta sozinho no inteiro. O passo
+//    de cada pixel é cor (0..255) × constante, feito na CPU em double;
+//  - o DEGRAU da Distortion não passa por cosseno: `uTabela` guarda a fase em que cada degrau acaba (o acos em double)
+//    e o degrau do começo de cada uma das 4096 fatias de meia volta; um degrau no máximo acaba dentro de uma fatia.
+// Assim o sinal quantizado é o mesmo do plugin; só os filtros e a volta a 0..255 são float de 32 bits (±1 nível raro).
+//
+// Montagem (o Kotlin põe antes): `#version 310 es` e `#define ESQUEMA n` (1 Grayscale, 2 Grayscale Transparent, 3 RGB,
+// 4 CMY, 5 CMYK, 6 HSV).
+
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
+layout(local_size_x = 32) in;
+
+uniform sampler2D uEntrada;                                            // a camada, cor reta
+layout(rgba8, binding = 0) writeonly uniform highp image2D uSaida;     // só o retângulo da camada
+layout(std430, binding = 0) readonly buffer Tabela { uint uTabela[]; };
+
+uniform ivec2 uTam;         // a camada
+uniform ivec2 uOrigem;      // onde ela começa em uEntrada
+uniform bool uDePe;         // a linha 0 da textura é a base da imagem
+uniform bool uVertical;
+uniform int uLinha0;        // o trecho de linhas deste despacho
+uniform bool uFrente;
+uniform bool uEsconde;
+// As fases (alto, baixo) vão como ivec2 com os mesmos bits: o GLES do iPhone não tem glUniform2ui.
+uniform ivec2 uKi[3];       // o passo da fase por nível de R, G, B (nos esquemas com tabela, sem uso)
+uniform ivec2 uCi;          // o passo constante
+uniform ivec2 uBasei;       // a fase antes do primeiro pixel
+#define uK(i) uvec2(uKi[i])
+#define uC uvec2(uCi)
+#define uBase uvec2(uBasei)
+uniform float uDist;
+uniform vec4 uFiltro;       // os coeficientes dos quatro passa-baixa
+uniform bvec4 uLiga;
+uniform vec2 uVolta;        // sinal demodulado → 0..255: x·f + y
+uniform float uMwc;
+uniform bool uInverte;
+uniform float uOpacidade;
+uniform bool uIgnoraAlfa;
+uniform bvec4 uCanal;
+
+const uint RESTO = 0x3FFFFFu;
+const int FATIAS = 4096;
+const int FIM_DAS_FATIAS = FATIAS + 1;      // uTabela: as fatias, o fim de cada degrau (1002 × os 54 bits) e os passos
+const int PASSOS = FIM_DAS_FATIAS + 2 * 1002;
+
+#if ESQUEMA <= 2
+#define NC 1
+#elif ESQUEMA == 5
+#define NC 4
+#else
+#define NC 3
+#endif
+
+ivec2 lugar(int l, int x) { return uVertical ? ivec2(x, l) : ivec2(l, x); }
+
+uvec4 cor(ivec2 p) {
+    ivec2 t = ivec2(p.x, uDePe ? uTam.y - 1 - p.y : p.y) + uOrigem;
+    return uvec4(texelFetch(uEntrada, t, 0) * 255.0 + 0.5);
+}
+
+/**
+ * A divisão inteira a / b (a < 2^16, 0 < b < 256): em float sai exata (a fração mais perto do inteiro de cima está a
+ * 1/255) e custa bem menos na GPU.
+ */
+int dividir(int a, int b) { return int(float(a) / float(b) + 0.001); }
+
+/** RGB de 8 bits → H, S, V de 8 bits (a conta inteira do plugin). */
+uvec3 hsv(uvec3 c) {
+    ivec3 i = ivec3(c);
+    int mx = max(i.r, max(i.g, i.b)), mn = min(i.r, min(i.g, i.b));
+    if (mx == 0) return uvec3(0u);
+    int dd = mx - mn;
+    int s = dividir(dd * 255, mx);
+    if (s == 0) return uvec3(0u, 0u, uint(mx));
+    // a divisão inteira de número negativo: pelo módulo, para truncar para o zero em todo driver
+    int num = mx == i.r ? i.g - i.b : (mx == i.g ? i.b - i.r : i.r - i.g);
+    int q = dividir(abs(num) * 43, dd);
+    int h = (num < 0 ? -q : q) + (mx == i.r ? 0 : (mx == i.g ? 85 : -85));
+    return uvec3(uint(h & 255), uint(s), uint(mx));
+}
+
+/** H, S, V de 8 bits → RGB (FUN_180006710). */
+uvec3 rgb(uvec3 c) {
+    uint h = c.x, s = c.y, v = c.z;
+    if (s == 0u) return uvec3(v);
+    uint reg = h / 43u;
+    uint rem = ((h * 3u - reg) * 2u) & 255u;
+    uint p = ((255u - s) * v >> 8) & 255u;
+    uint t = ((255u - ((255u - rem) * s >> 8)) * v >> 8) & 255u;
+    uint q = ((255u - (rem * s >> 8)) * v >> 8) & 255u;
+    if (reg == 0u) return uvec3(v, t, p);
+    if (reg == 1u) return uvec3(q, v, p);
+    if (reg == 2u) return uvec3(p, v, t);
+    if (reg == 3u) return uvec3(p, q, v);
+    if (reg == 4u) return uvec3(t, p, v);
+    return uvec3(v, p, q);
+}
+
+/** O passo da fase de um pixel, por canal: `alto` em 2^-32 de volta, `baixo` em 2^-54 (ainda sem levar o vai-um). */
+void passo(uvec3 c, out uvec4 alto, out uvec4 baixo) {
+#if ESQUEMA <= 2
+    alto = uvec4(c.r * uK(0).x + c.g * uK(1).x + c.b * uK(2).x + uC.x);
+    baixo = uvec4(c.r * uK(0).y + c.g * uK(1).y + c.b * uK(2).y + uC.y);
+#elif ESQUEMA == 3
+    alto = uvec4(c * uK(0).x + uC.x, 0u);
+    baixo = uvec4(c * uK(0).y + uC.y, 0u);
+#elif ESQUEMA == 6
+    uvec3 v = hsv(c);
+    alto = uvec4(v * uK(0).x + uC.x, 0u);
+    baixo = uvec4(v * uK(0).y + uC.y, 0u);
+#elif ESQUEMA == 4
+    ivec3 i = PASSOS + 2 * ivec3(c);
+    alto = uvec4(uTabela[i.r], uTabela[i.g], uTabela[i.b], 0u);
+    baixo = uvec4(uTabela[i.r + 1], uTabela[i.g + 1], uTabela[i.b + 1], 0u);
+#else
+    // CMYK: 256 passos do K, depois 256 × 256 (o maior canal × o canal)
+    int mx = int(max(c.r, max(c.g, c.b)));
+    ivec4 i = PASSOS + 2 * ivec4(256 + mx * 256 + ivec3(c), mx);
+    alto = uvec4(uTabela[i.x], uTabela[i.y], uTabela[i.z], uTabela[i.w]);
+    baixo = uvec4(uTabela[i.x + 1], uTabela[i.y + 1], uTabela[i.z + 1], uTabela[i.w + 1]);
+#endif
+}
+
+/** O valor 0..255 de cada canal (só para o começo dos filtros). */
+vec4 valor(uvec3 c) {
+    vec3 f = vec3(c);
+#if ESQUEMA <= 2
+    return vec4(dot(f, vec3(0.2126, 0.7152, 0.0722)));
+#elif ESQUEMA == 3
+    return vec4(f, 0.0);
+#elif ESQUEMA == 6
+    return vec4(vec3(hsv(c)), 0.0);
+#elif ESQUEMA == 4
+    return vec4((1.0 - clamp(f / 255.0, 0.01, 0.99)) * 255.0, 0.0);
+#else
+    float k = clamp(1.0 - max(f.r, max(f.g, f.b)) / 255.0, 0.01, 0.99);
+    vec3 v = clamp(((1.0 - clamp(f / 255.0, 0.01, 0.99)) - k) / (1.0 - k), 0.0, 1.0);
+    return vec4(v, k) * 255.0;
+#endif
+}
+
+/** cos de `t` (meia volta = 2^31), para a Distortion 0: em oitavos de volta, sem perder os bits perto do zero. */
+float cosseno(uint t) {
+    bool troca = t > 0x40000000u;
+    uint q = troca ? 0x80000000u - t : t;                   // 0..1/4 de volta
+    bool seno = q > 0x20000000u;
+    uint r = seno ? 0x40000000u - q : q;                    // 0..1/8
+    float x = float(r) * 1.4629180792671596e-9;             // rad
+    float z = x * x;
+    float v = seno
+        ? x * (1.0 + z * (-0.16666667 + z * (8.3333333e-3 + z * (-1.9841270e-4 + z * 2.7557319e-6))))
+        : 1.0 + z * (-0.5 + z * (4.1666668e-2 + z * (-1.3888889e-3 + z * 2.4801587e-5)));
+    return troca ? -v : v;
+}
+
+/**
+ * O sinal (o degrau, ou o cosseno sem Distortion) na fase `alto`:`baixo`. A divisa do degrau é comparada com os 54 bits:
+ * só com os 32 de cima, um pixel em alguns milhões caía no degrau vizinho (e saía com outra cor).
+ */
+float sinal(uint alto, uint baixo) {
+    bool volta = (alto & 0x80000000u) != 0u;                // cos é par: 0..meia volta
+    uint t = volta ? 0u - alto - (baixo != 0u ? 1u : 0u) : alto;
+    if (uDist <= 0.0) return cosseno(t);
+    uint n = uTabela[t >> 19];
+    int i = FIM_DAS_FATIAS + 2 * int(n);
+    uint fim = uTabela[i];
+    bool passou = t > fim;
+    if (t == fim) passou = ((volta ? 0u - baixo : baixo) & RESTO) > uTabela[i + 1];
+    return float(passou ? n - 1u : n);
+}
+
+vec4 sinais(uvec4 a, uvec4 b) {
+#if NC == 1
+    return vec4(sinal(a.x, b.x));
+#elif NC == 3
+    return vec4(sinal(a.x, b.x), sinal(a.y, b.y), sinal(a.z, b.z), 0.0);
+#else
+    return vec4(sinal(a.x, b.x), sinal(a.y, b.y), sinal(a.z, b.z), sinal(a.w, b.w));
+#endif
+}
+
+/** Os bytes do pixel a partir dos canais demodulados (0..255). Truncar é a conta do plugin. */
+uvec4 montar(vec4 v, uint alfa) {
+    uvec3 c;
+    float fin = 0.0;
+#if ESQUEMA <= 2
+    fin = uInverte ? 255.0 - v.x : v.x;
+    c = uvec3(fin);
+#elif ESQUEMA == 3
+    c = uvec3(uInverte ? 255.0 - v.rgb : v.rgb) * uvec3(uCanal.rgb);
+#elif ESQUEMA == 4
+    c = uvec3(255.0 - v.rgb * vec3(uCanal.rgb));
+    if (uInverte) c = 255u - c;
+#elif ESQUEMA == 5
+    uvec3 b = uvec3(v.rgb) * uvec3(uCanal.rgb);
+    float k = uCanal.w ? v.w : 0.0;
+    // (1 − b/255)·255 em double nem sempre volta ao inteiro: com o K em 0 (o caso comum), a conta vem pronta da CPU.
+    if (k == 0.0) {
+        ivec3 i = PASSOS + 2 * (256 + 65536) + ivec3(b);
+        c = uvec3(uTabela[i.r], uTabela[i.g], uTabela[i.b]);
+    } else {
+        c = uvec3(max(vec3(255u - b) * (1.0 - k / 255.0), 0.0));
+    }
+    if (uInverte) c = 255u - c;
+#else
+    c = rgb(uvec3(v.rgb) * uvec3(uCanal.rgb));
+    if (uInverte) c = 255u - c;
+#endif
+    uint a;
+    if (uIgnoraAlfa && alfa == 0u) return uvec4(c, 0u);
+#if ESQUEMA == 1
+    a = uint(clamp(fin + uOpacidade, 0.0, 255.0));
+#elif ESQUEMA == 2
+    a = uint(fin);
+    c = uvec3(fin > 0.0 ? 255u : 0u);
+#else
+    uint m = uVertical ? max(c.r, max(c.g, c.b)) : min(c.r, min(c.g, c.b));
+    a = uint(clamp(float(m) + uOpacidade, 0.0, 255.0));
+#endif
+    return uvec4(c, a);
+}
+
+uvec4 alto, baixo;
+vec4 antes, s1, s2, s3, s4;
+
+/** Anda um pixel: devolve os canais demodulados, 0..255. */
+vec4 andar(uvec3 c, bool primeiro) {
+    uvec4 pa, pb;
+    passo(c, pa, pb);
+    baixo += pb;
+    alto += pa + (baixo >> 22);
+    baixo &= uvec4(RESTO);
+    vec4 s = sinais(alto, baixo);
+    // em degraus: |n − n'|·2/D; no primeiro pixel o sinal de antes é 0
+    vec4 f;
+    if (uDist > 0.0) f = primeiro ? abs(s * (2.0 / uDist) - 1.0) : abs(s - antes) * (2.0 / uDist);
+    else f = primeiro ? abs(s) : abs(s - antes);
+    antes = s;
+    if (uLiga.x) f = s1 = s1 + uFiltro.x * (f - s1);
+    if (uLiga.y) f = s2 = s2 + uFiltro.y * (f - s2);
+    if (uLiga.z) f = s3 = s3 + uFiltro.z * (f - s3);
+    if (uLiga.w) f = s4 = s4 + uFiltro.w * (f - s4);
+    return clamp(f * uVolta.x + uVolta.y, 0.0, 255.0);
+}
+
+void gravar(int l, int x, vec4 v, uint alfa) {
+    ivec2 p = lugar(l, x);
+    if (uDePe) p.y = uTam.y - 1 - p.y;
+    imageStore(uSaida, p, vec4(montar(v, alfa)) / 255.0);
+}
+
+void main() {
+    int l = int(gl_GlobalInvocationID.x) + uLinha0;
+    int n = uVertical ? uTam.x : uTam.y;
+    if (l >= (uVertical ? uTam.y : uTam.x)) return;
+
+    // O pixel que começa os filtros. Com Backward é a posição (ALTURA − 1) nas duas orientações (o bug do plugin): na
+    // camada em pé ela cai adiante no buffer do AE (linhas alinhadas a 64 bytes) ou fora dele, onde há o byte 0x55.
+    int i0 = uFrente ? 0 : uTam.y - 1;
+    uvec3 c0;
+    if (i0 < n) {
+        c0 = cor(lugar(l, i0)).rgb;
+    } else {
+        int passoDoAe = (uTam.x * 4 + 63) / 64 * 16;
+        ivec2 p = ivec2(i0 % passoDoAe, l + i0 / passoDoAe);
+        c0 = p.x < uTam.x && p.y < uTam.y ? cor(p).rgb : uvec3(0x55u);
+    }
+    bool avesso = !uFrente && !uEsconde;
+    vec4 l0 = valor(c0);
+    if (avesso) l0 = 255.0 - l0;
+    s1 = s2 = s3 = s4 = (l0 * (2.0 / 255.0) - 1.0) * uMwc;
+    antes = vec4(0.0);
+    alto = uvec4(uBase.x);
+    baixo = uvec4(uBase.y);
+    if (uEsconde) {
+        // a fase sai da posição em que o primeiro pixel cairia: menos o passo dele
+        uvec4 pa, pb;
+        passo(c0, pa, pb);
+        pa += pb >> 22;
+        pb &= uvec4(RESTO);
+        uvec4 falta = uvec4(lessThan(baixo, pb));
+        baixo = (baixo - pb) & uvec4(RESTO);
+        alto -= pa + falta;
+    }
+
+    // De 4 em 4: as leituras do bloco juntas e as contas depois (cada passo esperava a leitura dele chegar).
+    int k = 0;
+    for (; k + 3 < n; k += 4) {
+        int x = uFrente ? k : n - 1 - k, d = uFrente ? 1 : -1;
+        uvec4 a = cor(lugar(l, x)), b = cor(lugar(l, x + d)), c = cor(lugar(l, x + 2 * d)), e = cor(lugar(l, x + 3 * d));
+        gravar(l, x, andar(a.rgb, k == 0), a.a);
+        gravar(l, x + d, andar(b.rgb, false), b.a);
+        gravar(l, x + 2 * d, andar(c.rgb, false), c.a);
+        gravar(l, x + 3 * d, andar(e.rgb, false), e.a);
+    }
+    for (; k < n; k++) {
+        int x = uFrente ? k : n - 1 - k;
+        uvec4 a = cor(lugar(l, x));
+        gravar(l, x, andar(a.rgb, k == 0), a.a);
+    }
+}

@@ -1782,6 +1782,11 @@ internal object NovaImporter {
                 "lightBehaviour", "timeDirection" -> intArrayOf(1, 2, 3)
                 else -> return null
             }
+            "nova.effect.modulation-2" -> when (paramId) {
+                "direction", "orientation" -> intArrayOf(1, 2)
+                "colorScheme" -> intArrayOf(1, 2, 3, 4, 5, 6)
+                else -> return null
+            }
             else -> return null
         }
         return { rawVal ->

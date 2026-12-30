@@ -241,14 +241,24 @@ private fun settingEntries(definition: EffectDefinition, instance: XmlNode, laye
     return out
 }
 
-internal fun effectParamRaw(instance: XmlNode, layer: Layer, param: EffectParam): String =
-    instance.effectProperty(param.id)?.valueAt(layer.t) ?: param.missingDefault
+internal fun effectParamRaw(instance: XmlNode, layer: Layer, param: EffectParam): String {
+    val direct = instance.effectProperty(param.id)?.valueAt(layer.t)
+    if (param.kind == "lut") {
+        if (!direct.isNullOrBlank()) return direct
+        return instance.effectProperty("${param.id}File")?.valueAt(layer.t) ?: param.missingDefault
+    }
+    return direct ?: param.missingDefault
+}
 
 internal fun applyEffectParam(state: EditorState, layer: Layer, index: Int, instance: XmlNode, select: (EffectParam?) -> Unit, param: EffectParam, text: String, gesture: Boolean) {
     if (state.selectedId != layer.id || state.effectIndex != index || state.selected?.effects?.getOrNull(index)?.get("id") != instance["id"]) return
     select(param)
     state.editSelected(if (gesture) "effect-$index-${param.id}" else null) { current ->
-        current.withEffect(index) { it.withEffectProperty(param.id, param.type, text, current.t, current.snap) }
+        current.withEffect(index) { ef ->
+            val updated = ef.withEffectProperty(param.id, param.type, text, current.t, current.snap)
+            if (param.kind != "lut") updated
+            else updated.copy(children = updated.children.filterNot { it.name == "property" && it["name"] == "${param.id}File" })
+        }
     }
 }
 
@@ -267,6 +277,7 @@ internal fun EffectRow(state: EditorState, layer: Layer, instance: XmlNode, defi
         "choice" -> if (definition.key == "textblips" && param.id == "voice") BlipVoice(state, param, raw, instance["src"] != null, enabled) { set(param, it, false) }
             else EffectChoice(param, raw, enabled, definition.key) { set(param, it, false) }
         "layer" -> EffectLayerRef(state, layer, param, raw, enabled) { set(param, it, false) }
+        "lut" -> EffectLut(param, raw, enabled, "${layer.id}:${state.effectIndex}") { set(param, it, false) }
         "text" -> if (param.palette) EffectPalette(param, raw, enabled, "${layer.id}:${state.effectIndex}") { set(param, it, false) }
             else EffectText(param, raw, enabled, state::endGesture) { set(param, it, true) }
         else -> {
@@ -710,8 +721,97 @@ private fun EffectText(param: EffectParam, raw: String, enabled: Boolean, end: (
 
 internal const val MaxPaletteBytes = 16 shl 20
 internal const val MaxPalettePictureBytes = 64 shl 20
-private const val MaxPalettePixels = 2_000_000
+private const val MaxLutBytes = 32 shl 20
 private const val MaxSwatchRows = 12
+private const val MaxPalettePixels = 2_000_000
+
+private val LutHashPrefix = Regex("^[0-9a-f]{16}_(.+)$")
+
+private fun lutDisplayName(raw: String): String {
+    if (raw.isBlank()) return ""
+    val clean = raw.removePrefix("file://")
+    val base = java.io.File(clean).name
+    if (base.isEmpty()) return ""
+    return LutHashPrefix.matchEntire(base)?.groupValues?.getOrNull(1) ?: base
+}
+
+private fun looksLikeColorLut(name: String, bytes: ByteArray): Boolean {
+    if (bytes.size < 16) return false
+    if (bytes[0] == 'N'.code.toByte() && bytes[1] == 'L'.code.toByte() &&
+        bytes[2] == 'U'.code.toByte() && bytes[3] == 'T'.code.toByte()) {
+        return bytes.size >= 44
+    }
+    val head = String(bytes, 0, minOf(bytes.size, 8192), Charsets.UTF_8)
+    if (head.contains("LUT_3D_SIZE") || head.contains("LUT_1D_SIZE")) return true
+    if (name.lowercase(java.util.Locale.ROOT).endsWith(".3dl")) {
+        return head.lineSequence().any { line ->
+            val trimmed = line.trim()
+            trimmed.isNotEmpty() && !trimmed.startsWith("#") && trimmed[0].isDigit()
+        }
+    }
+    return false
+}
+
+private fun cacheLutFile(context: Context, uri: Uri): String? = runCatching {
+    val (rawName, bytes) = paletteSource(context, uri, limit = MaxLutBytes) ?: return null
+    if (!looksLikeColorLut(rawName, bytes)) return null
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+    val hex = digest.take(8).joinToString("") { "%02x".format(it) }
+    val safeBase = java.io.File(rawName).name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        .takeIf { it.isNotBlank() } ?: "lut.cube"
+    val dir = java.io.File(context.filesDir, "luts").apply { mkdirs() }
+    val target = java.io.File(dir, "${hex}_$safeBase")
+    if (!target.exists() || target.length() != bytes.size.toLong()) {
+        val tmp = java.io.File(dir, "${hex}_$safeBase.tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(target)) {
+            target.writeBytes(bytes)
+            tmp.delete()
+        }
+    }
+    target.absolutePath
+}.getOrNull()
+
+@Composable
+private fun EffectLut(param: EffectParam, raw: String, enabled: Boolean, target: String, set: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val rail = LocalRail.current
+    var asked by rememberSaveable("lut:${param.id}") { mutableStateOf<String?>(null) }
+    val current by rememberUpdatedState(target)
+    val unreadable = stringResource(R.string.effect_lut_unreadable)
+    val picker = rememberDocumentPicker { uri ->
+        val from = asked
+        asked = null
+        if (uri != null) scope.launch {
+            val cached = withContext(Dispatchers.IO) { cacheLutFile(context, uri) }
+            if (from != current) return@launch
+            if (cached == null) Toast.makeText(context, unreadable, Toast.LENGTH_LONG).show()
+            else set(cached)
+        }
+    }
+    val display = remember(raw) { lutDisplayName(raw).ifEmpty { null } } ?: stringResource(R.string.effect_lut_none)
+    Row(
+        Modifier.fillMaxWidth().height(if (rail) 46.dp else 40.dp).padding(horizontal = if (rail) 12.dp else 8.dp)
+            .alpha(if (enabled) 1f else 0.35f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(param.label, color = Am.OnDark, fontSize = if (rail) 15.sp else 14.sp, maxLines = 1)
+        Text(
+            display,
+            Modifier.weight(1f).padding(horizontal = 8.dp),
+            color = if (raw.isBlank()) Am.Caption else Am.OnDarkDim,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        PaletteButton(stringResource(R.string.effect_lut_choose), enabled) { asked = target; picker.launch() }
+        if (raw.isNotBlank()) {
+            Spacer(Modifier.width(4.dp))
+            PaletteButton(stringResource(R.string.effect_lut_clear), enabled) { set("") }
+        }
+    }
+}
 
 @Composable
 private fun EffectPalette(param: EffectParam, raw: String, enabled: Boolean, target: String, set: (String) -> Unit) {
