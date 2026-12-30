@@ -139,10 +139,14 @@ internal fun EffectsPanel(state: EditorState, modifier: Modifier) {
         }
     }
     val full = rememberPinsFull()
+    var saberQuad by remember(layer.id) { mutableStateOf<FloatArray?>(null) }
+    LaunchedEffect(saber, layer.id, state.timeMs, state.playing) {
+        saberQuad = if (saber && !state.playing) state.engine.layerQuad(layer.id, state.sampleMs) else null
+    }
     val points = when {
         puppet -> puppetPoints(state, layer, index, instance, pin, adding, { pin = it; pinField = "position"; if (it != null) active = null }, full)
         pathText -> textPathPoints(state, layer, index, instance, definition, active) { active = it; pin = null }
-        saber -> saberPoints(state, layer, index, instance, definition, active) { active = it; pin = null }
+        saber -> saberPoints(state, layer, index, instance, definition, active, saberQuad) { active = it; pin = null }
         else -> null
     }
     SideEffect { state.keyTarget = target; state.pointAdjust = adjust; state.layerPoints = points }

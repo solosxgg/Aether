@@ -105,13 +105,12 @@ internal fun textPathPoints(state: EditorState, layer: Layer, index: Int, instan
     }
 }
 
-internal fun saberPoints(state: EditorState, layer: Layer, index: Int, instance: XmlNode, definition: EffectDefinition, active: EffectParam?, select: (EffectParam) -> Unit): LayerPoints? {
+internal fun saberPoints(state: EditorState, layer: Layer, index: Int, instance: XmlNode, definition: EffectDefinition, active: EffectParam?, rawQuad: FloatArray?, select: (EffectParam) -> Unit): LayerPoints? {
     val coreType = (instance.effectProperty("coreType")?.valueAt(layer.t) ?: definition.params.firstOrNull { it.id == "coreType" }?.missingDefault)?.finiteFloat()?.roundToInt() ?: 0
     if (coreType != 0) return null
     val startParam = definition.params.firstOrNull { it.id == "coreStart" } ?: return null
     val endParam = definition.params.firstOrNull { it.id == "coreEnd" } ?: return null
-    val rawQuad = state.engine.layerQuad(layer.id, state.sampleMs) ?: return null
-    if (rawQuad.size < 8) return null
+    if (rawQuad == null || rawQuad.size < 8) return null
     val q = List(4) { androidx.compose.ui.geometry.Offset(rawQuad[2 * it], rawQuad[2 * it + 1]) }
     val startUv = instance.point(startParam, layer.t)
     val endUv = instance.point(endParam, layer.t)
