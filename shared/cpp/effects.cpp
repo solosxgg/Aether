@@ -2774,10 +2774,14 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         outwardPadY = std::max(outwardPadY, ry);
                         inwardPadX = std::max(inwardPadX, rx);
                         inwardPadY = std::max(inwardPadY, ry);
-                    } else if (e.id == "nova.effect.aeglow" || e.id == "nova.effect.glow" || e.id == "nova.effect.pedg") {
-                        const float defRad = (e.id == "nova.effect.pedg") ? 250.0f : 16.0f;
-                        const float rad = std::max(0.0f, Value(e, defDefaults, "radius", 0, ltForPad, defRad));
-                        const float r = (e.id == "nova.effect.pedg")
+                    } else if (e.id == "nova.effect.aeglow" || e.id == "nova.effect.glow" || e.id == "nova.effect.pedg" || e.id == "nova.effect.deep-glow-2") {
+                        const float defRad = (e.id == "nova.effect.pedg") ? 250.0f
+                            : (e.id == "nova.effect.deep-glow-2") ? 300.0f : 16.0f;
+                        const float rawRad = Value(e, defDefaults, "radius", 0, ltForPad, -1.0f);
+                        const float rad = std::max(0.0f, (e.id == "nova.effect.deep-glow-2" && rawRad < 0.0f)
+                            ? Value(e, defDefaults, "raio", 0, ltForPad, defRad)
+                            : (rawRad >= 0.0f ? rawRad : defRad));
+                        const float r = (e.id == "nova.effect.pedg" || e.id == "nova.effect.deep-glow-2")
                             ? std::clamp(rad * 0.48f + 16.0f, 32.0f, 384.0f)
                             : std::clamp(rad + 4.0f, 0.0f, 384.0f);
                         outwardPadX = std::max(outwardPadX, r);

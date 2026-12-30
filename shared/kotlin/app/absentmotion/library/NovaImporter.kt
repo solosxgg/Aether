@@ -1305,9 +1305,15 @@ internal object NovaImporter {
                         convertLegacyPuddleParam(key, paramObj, durUs)?.let { props += it }
                         continue
                     }
-                    val defParam = def?.params?.firstOrNull { it.id == key }
+                    val canonicalKey = normalizeNovaXmlParamKey(mappedId, key)
+                    if (canonicalKey == "multiplicadores" && mappedId == "nova.effect.deep-glow-2") {
+                        appendDeepGlow2MultProps(paramObj, def, durUs, startUs, props)
+                        continue
+                    }
+                    val defParam = def?.params?.firstOrNull { it.id == canonicalKey }
                     if (def != null && defParam == null && (key in setOf("fxBlendMode", "fxMix") || rawId != mappedId)) continue
-                    props += convertEffectParam(key, paramObj, defParam, durUs, clampOvershoot = (mappedId == "nova.effect.aeelement"), startUs = startUs)
+                    val choiceMapper = novaChoiceIndexMapper(mappedId, canonicalKey)
+                    props += convertEffectParam(canonicalKey, paramObj, defParam, durUs, clampOvershoot = (mappedId == "nova.effect.aeelement"), startUs = startUs, choiceMapper = choiceMapper)
                 }
             }
 
@@ -1718,6 +1724,111 @@ internal object NovaImporter {
         }
     }
 
+    private fun normalizeNovaXmlParamKey(effectId: String, key: String): String = when (effectId) {
+        "nova.effect.deep-glow-2" -> when (key) {
+            "blendMode" -> "mistura"
+            "radius" -> "raio"
+            "exposure" -> "exposicao"
+            "thresholdMode" -> "modoDoLimiar"
+            "threshold" -> "limiar"
+            "thresholdSmooth" -> "suave"
+            "saturationBias" -> "vies"
+            "autoGamma" -> "gamaAuto"
+            "gamma" -> "gama"
+            "aspectRatio" -> "aspecto"
+            "enableAspectAngle" -> "anguloLigado"
+            "aspectAngle" -> "angulo"
+            "pixelAberration" -> "aberracaoDoPixel"
+            "aberrationChannels" -> "canaisDaAberracao"
+            "pixelOffset" -> "distanciaDaAberracao"
+            "glowAberration" -> "aberracaoDoGlow"
+            "tintMode" -> "tint"
+            "tintBlendMode" -> "misturaDoTint"
+            "tintColor" -> "corDoTint"
+            "outerTintColor" -> "corDeFora"
+            "tintStrength" -> "forcaDoTint"
+            "toneMapping" -> "tonemap"
+            "toneMappingMix" -> "misturaDoTonemap"
+            "qualityPreset" -> "qualidade"
+            "customResolution" -> "resolucao"
+            "customSteps" -> "passos"
+            "view" -> "vista"
+            "sourceOpacity" -> "opacidadeDaFonte"
+            else -> key
+        }
+        "nova.effect.twitch" -> when (key) {
+            "border" -> "borda"
+            "showTwitchOnly" -> "soTwitch"
+            "blurHoldoutSharpness" -> "holdoutSharpness"
+            "useLensBlur" -> "lensBlur"
+            else -> key
+        }
+        else -> key
+    }
+
+    private fun novaChoiceIndexMapper(effectId: String, paramId: String): ((Int) -> Int)? {
+        val values: IntArray = when (effectId) {
+            "nova.effect.deep-glow-2" -> when (paramId) {
+                "mistura", "modoDoLimiar", "vista" -> intArrayOf(1, 2)
+                "canaisDaAberracao", "misturaDoTint" -> intArrayOf(1, 2, 3)
+                "tint" -> intArrayOf(1, 3, 4)
+                "tonemap" -> intArrayOf(1, 3, 4, 5, 6, 7, 9)
+                "qualidade" -> intArrayOf(1, 2, 3, 4, 5, 6, 8)
+                else -> return null
+            }
+            "nova.effect.twitch" -> when (paramId) {
+                "borda" -> intArrayOf(1, 2, 3, 4)
+                "blurTransferMode" -> intArrayOf(1, 2, 3, 4, 5, 6)
+                "lightBehaviour", "timeDirection" -> intArrayOf(1, 2, 3)
+                else -> return null
+            }
+            else -> return null
+        }
+        return { rawVal ->
+            val adjusted = if (effectId == "nova.effect.deep-glow-2" && paramId == "qualidade" && rawVal == 7) 6 else rawVal
+            val idx = values.indexOf(adjusted)
+            if (idx >= 0) idx else adjusted.coerceIn(0, values.size - 1)
+        }
+    }
+
+    private fun appendDeepGlow2MultProps(
+        paramObj: JSONObject,
+        def: EffectDefinition?,
+        durUs: Long,
+        startUs: Long,
+        out: MutableList<XmlNode>,
+    ) {
+        val ids = arrayOf("multiplyRed", "multiplyGreen", "multiplyBlue")
+        val defs = floatArrayOf(80f, 100f, 120f)
+        val rawKeys = paramObj.optJSONArray("keys")
+        val staticArr = paramObj.optJSONArray("staticValue") ?: paramObj.optJSONArray("value")
+        for (c in 0 until 3) {
+            val targetId = ids[c]
+            val defParam = def?.params?.firstOrNull { it.id == targetId }
+            val attrs = linkedMapOf("name" to targetId, "type" to (defParam?.type ?: "float"))
+            if (rawKeys == null || rawKeys.length() == 0) {
+                val v = staticArr?.optDouble(c, defs[c].toDouble())?.toFloat() ?: defs[c]
+                attrs["value"] = formatFloats(floatArrayOf(v))
+                out += XmlNode("property", attrs)
+            } else {
+                val ordered = (0 until rawKeys.length()).mapNotNull { rawKeys.optJSONObject(it) }
+                    .sortedBy { it.optLong("timeUs", 0L) }
+                val minKeyUs = ordered.firstOrNull()?.optLong("timeUs", 0L) ?: 0L
+                val maxKeyUs = ordered.lastOrNull()?.optLong("timeUs", 0L) ?: 0L
+                val timeBaseUs = if (startUs > 0L && minKeyUs >= startUs && maxKeyUs > durUs) startUs else 0L
+                val converted = ArrayList<Keyframe>(ordered.size)
+                var prevEase: String? = null
+                for (k in ordered) {
+                    val t = ((k.optLong("timeUs", 0L) - timeBaseUs).toDouble() / durUs).toFloat().coerceIn(0f, 1f)
+                    val v = k.optJSONArray("value")?.optDouble(c, defs[c].toDouble())?.toFloat() ?: defs[c]
+                    converted += Keyframe(t, formatFloats(floatArrayOf(v)), prevEase)
+                    prevEase = easingString(k.opt("easing"))
+                }
+                out += XmlNode("property", attrs).withKeyframes(converted)
+            }
+        }
+    }
+
     private fun convertEffectParam(
         id: String,
         paramObj: JSONObject,
@@ -1725,6 +1836,7 @@ internal object NovaImporter {
         durUs: Long,
         clampOvershoot: Boolean = false,
         startUs: Long = 0L,
+        choiceMapper: ((Int) -> Int)? = null,
     ): XmlNode {
         val novaKind = paramObj.optStr("kind").uppercase(Locale.ROOT)
         val type = defParam?.type ?: when (novaKind) {
@@ -1754,7 +1866,12 @@ internal object NovaImporter {
             }
             else -> {
                 val raw = arr?.optDouble(0, 0.0)?.toFloat() ?: 0f
-                if (paramKind == "choice") raw.roundToInt().toString() else formatFloats(floatArrayOf(raw))
+                if (paramKind == "choice") {
+                    val i = raw.roundToInt()
+                    (choiceMapper?.invoke(i) ?: i).toString()
+                } else {
+                    formatFloats(floatArrayOf(raw))
+                }
             }
         }
 

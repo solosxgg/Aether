@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.deep-glow-2"
+    name="Deep Glow 2"
+    desc="Physically-based inverse-square multi-level HDR glow with threshold, aspect, chromatic aberration, duocolor tinting, tone mapping, and unmult."
+    category="stylize"
+    stage="deepglow2"
+    tags="deep glow 2,deepglow2,pedg2,glow,bloom,hdr,plugin everything,aberration,tonemap,unmult">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <section text="Glow" />
+        <selector id="mistura" label="Blend Mode" default="1"
+            options="Screen|Add" values="1|2" />
+        <slider id="raio" label="Radius" default="1000.0" min="0.0" max="10000.0" step="1.0" />
+        <slider id="exposicao" label="Exposure" default="1.0" min="0.0" max="10.0" step="0.01" />
+
+        <section text="Input &amp; Threshold" />
+        <selector id="modoDoLimiar" label="Threshold Mode" default="1"
+            options="Chrominance|Luminance" values="1|2" />
+        <slider id="limiar" label="Threshold" default="0.0" min="0.0" max="100.0" step="0.1" type="percent" />
+        <slider id="suave" label="Threshold Smooth" default="0.0" min="0.0" max="100.0" step="0.1" type="percent" />
+        <slider id="vies" label="Saturation Bias" default="0.0" min="-100.0" max="100.0" step="0.5" />
+        <switch id="gamaAuto" label="Auto Gamma" default="true" />
+        <slider id="gama" label="Gamma Correction" default="100.0" min="0.0" max="300.0" step="1.0" />
+
+        <section text="Shape &amp; Aspect" />
+        <slider id="aspecto" label="Aspect Ratio" default="1.0" min="0.0" max="2.0" step="0.01" />
+        <switch id="anguloLigado" label="Enable Aspect Angle" default="false" />
+        <slider id="angulo" label="Aspect Angle" type="angle" default="0.0" min="-3600.0" max="3600.0" step="1.0" />
+
+        <section text="Chromatic Aberration" />
+        <switch id="aberracaoDoPixel" label="Pixel Aberration" default="false" />
+        <selector id="canaisDaAberracao" label="Aberration Channels" default="2"
+            options="R &amp; G|R &amp; B|G &amp; B" values="1|2|3" />
+        <slider id="distanciaDaAberracao" label="Pixel Offset" default="1.0" min="-100.0" max="100.0" step="0.1" />
+        <switch id="aberracaoDoGlow" label="Glow Aberration" default="false" />
+        <slider id="multiplyRed" label="Red Multiplier" default="80.0" min="0.0" max="200.0" step="1.0" />
+        <slider id="multiplyGreen" label="Green Multiplier" default="100.0" min="0.0" max="200.0" step="1.0" />
+        <slider id="multiplyBlue" label="Blue Multiplier" default="120.0" min="0.0" max="200.0" step="1.0" />
+
+        <section text="Tint" />
+        <selector id="tint" label="Tint Mode" default="1"
+            options="None|Solid|Duocolor" values="1|3|4" />
+        <selector id="misturaDoTint" label="Tint Blend Mode" default="1"
+            options="Multiply|Overlay|Soft Light" values="1|2|3" />
+        <color id="corDoTint" label="Tint Color" default="#ffffffff" />
+        <color id="corDeFora" label="Outer Tint Color" default="#ffffffff" />
+        <slider id="forcaDoTint" label="Tint Strength" default="100.0" min="0.0" max="100.0" step="0.5" type="percent" />
+
+        <section text="Tone Mapping &amp; Quality" />
+        <selector id="tonemap" label="Tone Mapping" default="1"
+            options="None|ACES Filmic|Filmic|Hable Filmic|Reinhard|Reinhard 2|Clamp Chroma"
+            values="1|3|4|5|6|7|9" />
+        <slider id="misturaDoTonemap" label="Tone Mapping Mix" default="100.0" min="0.0" max="100.0" step="0.5" type="percent" />
+        <selector id="qualidade" label="Quality Preset" default="3"
+            options="Very Low|Low|Medium|High|Very High|Auto|Custom"
+            values="1|2|3|4|5|6|8" />
+        <slider id="resolucao" label="Custom Resolution" default="75.0" min="1.0" max="100.0" step="1.0" type="percent" />
+        <slider id="passos" label="Custom Steps" default="0.5" min="0.1" max="5.0" step="0.01" />
+
+        <section text="Compositing" />
+        <selector id="vista" label="View" default="1"
+            options="Final Result|Glow Input" values="1|2" />
+        <slider id="opacidadeDaFonte" label="Source Opacity" default="100.0" min="0.0" max="100.0" step="0.5" type="percent" />
+        <switch id="unmult" label="Unmult" default="true" />
+    </params>
+
+    <preview>
+        <set param="limiar" value="25.0" />
+        <set param="exposicao" value="1.5" />
+    </preview>
+
+    <shader><![CDATA[
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+    ]]></shader>
+</effect>

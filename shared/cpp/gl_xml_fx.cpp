@@ -1,4 +1,6 @@
 #include "gl_xml_fx.h"
+#include "gl_deep_glow2.h"
+#include "gl_twitch.h"
 #include "interpolation.h"
 #include "mblooks_math.h"
 #include "nova_element3d_math.h"
@@ -806,6 +808,9 @@ struct NovaFxState {
         GLuint pBlur = 0;
         GLuint pCombine = 0;
     } unsharpmask;
+
+    am::deepglow2::State deepGlow2;
+    am::twitch::State twitch;
 };
 
 struct GlRunnerState {
@@ -1627,6 +1632,8 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
     DestroyTraceryState(nf.tracery, purgePrograms);
     DestroyCurveTracerState(nf.curvetracer, purgePrograms);
     DestroyFilmConvertState(nf.filmconvert, purgePrograms);
+    am::deepglow2::DestroyState(nf.deepGlow2, purgePrograms);
+    am::twitch::DestroyState(nf.twitch, purgePrograms);
     DestroyElement3dState(nf.element3d, purgePrograms);
     glReleaseShaderCompiler();
 }
@@ -1729,6 +1736,8 @@ void DestroyStateResources(GlRunnerState& st) {
         DestroyTraceryState(nf.tracery, true);
         DestroyCurveTracerState(nf.curvetracer, true);
         DestroyFilmConvertState(nf.filmconvert, true);
+        am::deepglow2::DestroyState(nf.deepGlow2, true);
+        am::twitch::DestroyState(nf.twitch, true);
         DestroyElement3dState(nf.element3d, true);
     }
     glReleaseShaderCompiler();
@@ -6106,6 +6115,9 @@ bool IsMbLooksToolNoOp(const GlXmlEffectDef& def, const LayerEffect& layerEffect
     if (code == "rhsl") {
         return mblooks::CalcHslColors(params).vazia();
     }
+    if (code == "shol") {
+        return std::fabs(pAt(2, 100.0f)) <= 1e-6f;
+    }
     if (code == "lutc") {
         return FindMbLooksLutPath(def, layerEffect).empty();
     }
@@ -6219,6 +6231,13 @@ MbLooksTex* RunMbLooksTool(
         const float uK = pAt(0, 100.0f) * 0.01f;
         MbLooksTex* r = RunMbLooksFragPass(st, "ashl.frag", w, h, {{"uEntrada", inBuf->tex}},
                                            [&](GLuint p, int&) { SetUniform1f(p, "uK", uK); });
+        outOk = (r != nullptr);
+        return r;
+    }
+    if (code == "shol") {
+        const auto s = mblooks::CalcShoulder(params);
+        MbLooksTex* r = RunMbLooksFragPass(st, "shol.frag", w, h, {{"uEntrada", inBuf->tex}},
+                                           [&](GLuint p, int&) { SetUniform4f(p, "uF", s.f0, s.f1, s.f2, s.f3); });
         outOk = (r != nullptr);
         return r;
     }
@@ -10956,6 +10975,364 @@ TexBuffer* RunNovaUnsharpMask(
     return outBuf;
 }
 
+bool NovaFxLoadAssetThunk(const char* relPath, std::string& out, void*) {
+    return relPath && ReadAssetText(relPath, out);
+}
+
+GLuint NovaFxLinkProgramThunk(const char* vertSrc, const char* fragSrc, const char* label, void*) {
+    return LinkProgram(vertSrc ? vertSrc : "", fragSrc ? fragSrc : "", label ? label : "novafx");
+}
+
+int ResolveXmlSelectorValue(const GlXmlEffectDef& def, const std::string& id, float rawEval, int fallback) {
+    for (const auto& p : def.params) {
+        if (p.id != id) continue;
+        if (!p.selectorValues.empty()) {
+            const int idx = std::clamp(
+                static_cast<int>(std::lround(rawEval)),
+                0,
+                static_cast<int>(p.selectorValues.size()) - 1);
+            return p.selectorValues[static_cast<size_t>(idx)];
+        }
+        break;
+    }
+    return std::isfinite(rawEval) ? static_cast<int>(std::lround(rawEval)) : fallback;
+}
+
+template <typename EvalFn>
+TexBuffer* RunNovaDeepGlow2(
+    GlRunnerState& st,
+    const GlXmlEffectDef& def,
+    const LayerEffect& layerEffect,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    const GlXmlFrameInfo& frame,
+    EvalFn&& evalParam) {
+    if (!chainInBuf || baseW <= 0 || baseH <= 0 || cw <= 0 || ch <= 0) return nullptr;
+
+    auto hasProp = [&](const std::string& name) -> bool {
+        for (const Property& prop : layerEffect.props) {
+            if (prop.name == name) return true;
+        }
+        return false;
+    };
+    auto hasParam = [&](const std::string& name) -> bool {
+        return hasProp(name) || (def.defaults.find(name) != def.defaults.end());
+    };
+    auto evalPair = [&](const char* primary, const char* alias, int idx, float fallback) -> float {
+        if (hasProp(primary)) return evalParam(primary, idx, fallback);
+        if (alias && hasProp(alias)) return evalParam(alias, idx, fallback);
+        if (hasParam(primary)) return evalParam(primary, idx, fallback);
+        if (alias && hasParam(alias)) return evalParam(alias, idx, fallback);
+        return fallback;
+    };
+    auto evalChoice = [&](const char* primary, const char* alias, int defIdx, int rawFallback) -> int {
+        if (hasProp(primary)) {
+            return ResolveXmlSelectorValue(def, primary, evalParam(primary, 0, static_cast<float>(defIdx)), rawFallback);
+        }
+        if (alias && hasProp(alias)) {
+            return ResolveXmlSelectorValue(def, alias, evalParam(alias, 0, static_cast<float>(defIdx)), rawFallback);
+        }
+        if (hasParam(primary)) {
+            return ResolveXmlSelectorValue(def, primary, evalParam(primary, 0, static_cast<float>(defIdx)), rawFallback);
+        }
+        if (alias && hasParam(alias)) {
+            return ResolveXmlSelectorValue(def, alias, evalParam(alias, 0, static_cast<float>(defIdx)), rawFallback);
+        }
+        return rawFallback;
+    };
+
+    am::deepglow2::Valores v;
+    v.mistura = evalChoice("mistura", "blendMode", 0, 1);
+    v.raio = evalPair("raio", "radius", 0, 1000.0f);
+    v.exposicao = evalPair("exposicao", "exposure", 0, 1.0f);
+    v.modoDoLimiar = evalChoice("modoDoLimiar", "thresholdMode", 0, 1);
+    v.limiar = evalPair("limiar", "threshold", 0, 0.0f);
+    v.suave = evalPair("suave", "thresholdSmooth", 0, 0.0f);
+    v.vies = evalPair("vies", "saturationBias", 0, 0.0f);
+    v.gamaAuto = evalPair("gamaAuto", "autoGamma", 0, 1.0f) >= 0.5f;
+    v.gama = evalPair("gama", "gamma", 0, 100.0f);
+    v.aspecto = evalPair("aspecto", "aspectRatio", 0, 1.0f);
+    v.anguloLigado = evalPair("anguloLigado", "enableAspectAngle", 0, 0.0f) >= 0.5f;
+    v.angulo = evalPair("angulo", "aspectAngle", 0, 0.0f);
+    v.aberracaoDoPixel = evalPair("aberracaoDoPixel", "pixelAberration", 0, 0.0f) >= 0.5f;
+    v.canaisDaAberracao = evalChoice("canaisDaAberracao", "aberrationChannels", 1, 2);
+    v.distanciaDaAberracao = evalPair("distanciaDaAberracao", "pixelOffset", 0, 1.0f);
+    v.aberracaoDoGlow = evalPair("aberracaoDoGlow", "glowAberration", 0, 0.0f) >= 0.5f;
+    if (hasParam("multiplicadores") && !hasParam("multiplyRed")) {
+        v.multiplicadores[0] = evalParam("multiplicadores", 0, 80.0f);
+        v.multiplicadores[1] = evalParam("multiplicadores", 1, 100.0f);
+        v.multiplicadores[2] = evalParam("multiplicadores", 2, 120.0f);
+    } else {
+        v.multiplicadores[0] = evalPair("multiplyRed", nullptr, 0, 80.0f);
+        v.multiplicadores[1] = evalPair("multiplyGreen", nullptr, 0, 100.0f);
+        v.multiplicadores[2] = evalPair("multiplyBlue", nullptr, 0, 120.0f);
+    }
+    v.tint = evalChoice("tint", "tintMode", 0, 1);
+    v.misturaDoTint = evalChoice("misturaDoTint", "tintBlendMode", 0, 1);
+    const char* tintColId = hasParam("corDoTint") ? "corDoTint" : "tintColor";
+    if (hasParam(tintColId)) {
+        v.corDoTint[0] = evalParam(tintColId, 1, 1.0f);
+        v.corDoTint[1] = evalParam(tintColId, 2, 1.0f);
+        v.corDoTint[2] = evalParam(tintColId, 3, 1.0f);
+    }
+    const char* outerColId = hasParam("corDeFora") ? "corDeFora" : "outerTintColor";
+    if (hasParam(outerColId)) {
+        v.corDeFora[0] = evalParam(outerColId, 1, 1.0f);
+        v.corDeFora[1] = evalParam(outerColId, 2, 1.0f);
+        v.corDeFora[2] = evalParam(outerColId, 3, 1.0f);
+    }
+    v.forcaDoTint = evalPair("forcaDoTint", "tintStrength", 0, 100.0f);
+    v.tonemap = evalChoice("tonemap", "toneMapping", 0, 1);
+    v.misturaDoTonemap = evalPair("misturaDoTonemap", "toneMappingMix", 0, 100.0f);
+    v.qualidade = evalChoice("qualidade", "qualityPreset", 2, 3);
+    v.resolucao = evalPair("resolucao", "customResolution", 0, 75.0f);
+    v.passos = evalPair("passos", "customSteps", 0, 0.5f);
+    v.vista = evalChoice("vista", "view", 0, 1);
+    v.opacidadeDaFonte = evalPair("opacidadeDaFonte", "sourceOpacity", 0, 100.0f);
+    v.unmult = evalPair("unmult", nullptr, 0, 1.0f) >= 0.5f;
+
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf) return nullptr;
+
+    am::deepglow2::Host host;
+    host.loadAsset = NovaFxLoadAssetThunk;
+    host.linkProgram = NovaFxLinkProgramThunk;
+    host.vao = st.vao;
+    host.ctx = nullptr;
+
+    const int layerTopAeY = baseH - ch - y0;
+    const float pScale = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0f) ? frame.pixelScale : 1.0f;
+    if (!am::deepglow2::Render(
+            st.novafx.deepGlow2, host, chainInBuf->tex,
+            baseW, baseH, x0, layerTopAeY, cw, ch,
+            outBuf->fbo, pScale, v)) {
+        ReleasePoolBuffer(outBuf);
+        return nullptr;
+    }
+    return outBuf;
+}
+
+template <typename EvalAtFn>
+TexBuffer* RunNovaTwitch(
+    GlRunnerState& st,
+    const GlXmlChainItem& item,
+    const GlXmlEffectDef& def,
+    const LayerEffect& layerEffect,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    const GlXmlFrameInfo& frame,
+    EvalAtFn&& evalParamAt) {
+    if (!chainInBuf || baseW <= 0 || baseH <= 0 || cw <= 0 || ch <= 0) return nullptr;
+
+    auto hasProp = [&](const std::string& name) -> bool {
+        for (const Property& prop : layerEffect.props) {
+            if (prop.name == name) return true;
+        }
+        return false;
+    };
+    auto hasParam = [&](const std::string& name) -> bool {
+        return hasProp(name) || (def.defaults.find(name) != def.defaults.end());
+    };
+
+    const double fps = (std::isfinite(frame.fps) && frame.fps > 0.0f) ? static_cast<double>(frame.fps) : 30.0;
+    const float frameMs = static_cast<float>(1000.0 / fps);
+
+    auto buildControles = [&](float tMs) -> am::twitch::Controles {
+        auto evalF = [&](const char* primary, const char* alias, int idx, float fallback) -> double {
+            if (hasProp(primary)) return static_cast<double>(evalParamAt(primary, idx, fallback, tMs));
+            if (alias && hasProp(alias)) return static_cast<double>(evalParamAt(alias, idx, fallback, tMs));
+            if (hasParam(primary)) return static_cast<double>(evalParamAt(primary, idx, fallback, tMs));
+            if (alias && hasParam(alias)) return static_cast<double>(evalParamAt(alias, idx, fallback, tMs));
+            return static_cast<double>(fallback);
+        };
+        auto evalB = [&](const char* primary, const char* alias, bool fallback) -> bool {
+            return evalF(primary, alias, 0, fallback ? 1.0f : 0.0f) >= 0.5;
+        };
+        auto evalChoice = [&](const char* primary, const char* alias, int defIdx, int rawFallback) -> int {
+            if (hasProp(primary)) {
+                return ResolveXmlSelectorValue(def, primary, evalParamAt(primary, 0, static_cast<float>(defIdx), tMs), rawFallback);
+            }
+            if (alias && hasProp(alias)) {
+                return ResolveXmlSelectorValue(def, alias, evalParamAt(alias, 0, static_cast<float>(defIdx), tMs), rawFallback);
+            }
+            if (hasParam(primary)) {
+                return ResolveXmlSelectorValue(def, primary, evalParamAt(primary, 0, static_cast<float>(defIdx), tMs), rawFallback);
+            }
+            if (alias && hasParam(alias)) {
+                return ResolveXmlSelectorValue(def, alias, evalParamAt(alias, 0, static_cast<float>(defIdx), tMs), rawFallback);
+            }
+            return rawFallback;
+        };
+
+        am::twitch::Controles c;
+        c.speed = evalF("speed", nullptr, 0, 5.0f);
+        c.amount = evalF("amount", nullptr, 0, 100.0f);
+        c.amountAntes = c.amount;
+        c.blurOn = evalB("blurOn", nullptr, false);
+        c.colorOn = evalB("colorOn", nullptr, false);
+        c.lightOn = evalB("lightOn", nullptr, false);
+        c.scaleOn = evalB("scaleOn", nullptr, false);
+        c.slideOn = evalB("slideOn", nullptr, false);
+        c.timeOn = evalB("timeOn", nullptr, false);
+        c.easeIn = evalF("easeIn", nullptr, 0, 1.0f);
+        c.easeOut = evalF("easeOut", nullptr, 0, 1.0f);
+        c.borda = evalChoice("borda", "border", 0, 1);
+        c.soTwitch = evalB("soTwitch", "showTwitchOnly", false);
+        c.seed = static_cast<int>(std::llround(evalF("seed", nullptr, 0, 0.0f)));
+        c.randomizeMinimum = evalF("randomizeMinimum", nullptr, 0, 0.0f);
+        c.randomizeMinimumAntes = c.randomizeMinimum;
+
+        c.blurAmount = evalF("blurAmount", nullptr, 0, 50.0f);
+        c.blurTwitches = evalF("blurTwitches", nullptr, 0, 1.0f);
+        if (hasParam("blurTint")) {
+            c.blurTint[0] = static_cast<double>(evalParamAt("blurTint", 1, 1.0f, tMs));
+            c.blurTint[1] = static_cast<double>(evalParamAt("blurTint", 2, 1.0f, tMs));
+            c.blurTint[2] = static_cast<double>(evalParamAt("blurTint", 3, 1.0f, tMs));
+        }
+        c.blurHoldout = evalF("blurHoldout", nullptr, 0, 0.0f);
+        c.holdoutSharpness = evalF("holdoutSharpness", "blurHoldoutSharpness", 0, 1.0f);
+        c.blurBoost = evalF("blurBoost", nullptr, 0, 100.0f);
+        c.blurOpacity = evalF("blurOpacity", nullptr, 0, 0.0f);
+        c.blurTransferMode = evalChoice("blurTransferMode", nullptr, 1, 2);
+        c.blurAspect = evalF("blurAspect", nullptr, 0, 0.0f);
+        c.lensBlur = evalB("lensBlur", "useLensBlur", false);
+        c.blurSeed = static_cast<int>(std::llround(evalF("blurSeed", nullptr, 0, 0.0f)));
+
+        c.colorAmount = evalF("colorAmount", nullptr, 0, 50.0f);
+        c.colorTwitches = evalF("colorTwitches", nullptr, 0, 1.0f);
+        if (hasParam("colorize")) {
+            c.colorize[0] = static_cast<double>(evalParamAt("colorize", 1, 1.0f, tMs));
+            c.colorize[1] = static_cast<double>(evalParamAt("colorize", 2, 162.0f / 255.0f, tMs));
+            c.colorize[2] = static_cast<double>(evalParamAt("colorize", 3, 0.0f, tMs));
+        }
+        c.colorRandomize = evalF("colorRandomize", nullptr, 0, 0.0f);
+        c.colorSeed = static_cast<int>(std::llround(evalF("colorSeed", nullptr, 0, 0.0f)));
+
+        c.lightAmount = evalF("lightAmount", nullptr, 0, 50.0f);
+        c.lightTwitches = evalF("lightTwitches", nullptr, 0, 1.0f);
+        c.lightBehaviour = evalChoice("lightBehaviour", nullptr, 0, 1);
+        c.lightSeed = static_cast<int>(std::llround(evalF("lightSeed", nullptr, 0, 0.0f)));
+
+        c.scaleAmount = evalF("scaleAmount", nullptr, 0, 50.0f);
+        c.scaleAmountAntes = c.scaleAmount;
+        c.scaleTwitches = evalF("scaleTwitches", nullptr, 0, 1.0f);
+        if (hasParam("scaleOrigin")) {
+            c.scaleOrigin[0] = static_cast<double>(evalParamAt("scaleOrigin", 0, 0.5f, tMs));
+            c.scaleOrigin[1] = static_cast<double>(evalParamAt("scaleOrigin", 1, 0.5f, tMs));
+        }
+        c.scaleOriginRandomize = evalF("scaleOriginRandomize", nullptr, 0, 0.0f);
+        c.scaleMotionBlur = evalF("scaleMotionBlur", nullptr, 0, 0.0f);
+        c.scaleSeed = static_cast<int>(std::llround(evalF("scaleSeed", nullptr, 0, 0.0f)));
+
+        c.slideAmount = evalF("slideAmount", nullptr, 0, 50.0f);
+        c.slideAmountAntes = c.slideAmount;
+        c.slideTwitches = evalF("slideTwitches", nullptr, 0, 1.0f);
+        c.slideDirection = evalF("slideDirection", nullptr, 0, 0.0f);
+        c.slideSpread = evalF("slideSpread", nullptr, 0, 1.0f);
+        c.slideTendency = evalF("slideTendency", nullptr, 0, 0.0f);
+        c.slideRgbSplit = evalF("slideRgbSplit", nullptr, 0, 0.0f);
+        c.slideMotionBlur = evalF("slideMotionBlur", nullptr, 0, 100.0f);
+        c.slideSeed = static_cast<int>(std::llround(evalF("slideSeed", nullptr, 0, 0.0f)));
+
+        c.timeAmount = evalF("timeAmount", nullptr, 0, 50.0f);
+        c.timeTwitches = evalF("timeTwitches", nullptr, 0, 1.0f);
+        c.timeDirection = evalChoice("timeDirection", nullptr, 0, 1);
+        c.timeSeed = static_cast<int>(std::llround(evalF("timeSeed", nullptr, 0, 0.0f)));
+        return c;
+    };
+
+    am::twitch::Controles cNow = buildControles(frame.localTimeMs);
+    const am::twitch::Controles cBefore = buildControles(frame.localTimeMs - frameMs);
+
+    LayerFxCacheEntry* cacheEntry = nullptr;
+    bool isFresh = false;
+    float dtMs = 0.0f;
+    if (cNow.timeOn) {
+        const std::string cacheKey = std::to_string(frame.layerId) + "#" +
+                                     std::to_string(item.effectIndex) + "#" + def.id;
+        auto [it, inserted] = st.fxCache.emplace(cacheKey, LayerFxCacheEntry{});
+        cacheEntry = &it->second;
+        if (inserted) {
+            cacheEntry->key = cacheKey;
+            cacheEntry->effectId = def.id;
+        }
+        cacheEntry->lastUsedSeq = ++st.fxCacheSeq;
+        dtMs = frame.localTimeMs - cacheEntry->lastTimeMs;
+        const bool dimChanged = (cacheEntry->w != baseW || cacheEntry->h != baseH);
+        isFresh = inserted || dimChanged || cacheEntry->lastTimeMs < -1e8f ||
+                  dtMs < 0.0f || dtMs > frameMs * 2.5f;
+        if (isFresh) {
+            ClearEntryHistory(st, *cacheEntry);
+            ClearEntryState(st, *cacheEntry, &def, dimChanged);
+        }
+    }
+
+    auto resolveTimeTex = [](int frameDelta, void* ctx) -> uint32_t {
+        LayerFxCacheEntry* entry = static_cast<LayerFxCacheEntry*>(ctx);
+        if (!entry || entry->historyRing.empty() || frameDelta >= 0) return 0u;
+        const size_t wanted = static_cast<size_t>(-frameDelta - 1);
+        const size_t idx = std::min(wanted, entry->historyRing.size() - 1u);
+        return entry->historyRing[idx].tex;
+    };
+
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf) return nullptr;
+
+    am::twitch::Host host;
+    host.loadAsset = NovaFxLoadAssetThunk;
+    host.linkProgram = NovaFxLinkProgramThunk;
+    host.vao = st.vao;
+    host.ctx = nullptr;
+
+    const int layerTopAeY = baseH - ch - y0;
+    const float pScale = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0f) ? frame.pixelScale : 1.0f;
+    const int64_t frameIndex = static_cast<int64_t>(std::llround(static_cast<double>(frame.localTimeMs) * fps / 1000.0));
+    bool modified = false;
+    const bool ok = am::twitch::Render(
+        st.novafx.twitch, host, chainInBuf->tex,
+        resolveTimeTex, cacheEntry,
+        baseW, baseH, x0, layerTopAeY, cw, ch,
+        outBuf->fbo, frameIndex, fps, pScale,
+        cBefore, cNow, &modified);
+
+    if (cacheEntry) {
+        cacheEntry->w = baseW;
+        cacheEntry->h = baseH;
+        cacheEntry->lastTimeMs = frame.localTimeMs;
+        if (isFresh || dtMs > 0.0f || cacheEntry->historyRing.empty()) {
+            CachedTex pushed;
+            if (CopyTexBufferToCachedTex(st, chainInBuf, pushed)) {
+                cacheEntry->historyRing.push_front(pushed);
+                while (cacheEntry->historyRing.size() > kMaxHistoryFramesPerEntry) {
+                    DeleteCachedTex(st, cacheEntry->historyRing.back());
+                    cacheEntry->historyRing.pop_back();
+                }
+            }
+        }
+        EvictFxCacheIfNeeded(st, cacheEntry->key);
+    }
+
+    if (!ok) {
+        ReleasePoolBuffer(outBuf);
+        return nullptr;
+    }
+    if (!modified) {
+        ReleasePoolBuffer(outBuf);
+        return chainInBuf;
+    }
+    return outBuf;
+}
+
 // ============================================================================
 // tracery (DRAGOY Tracery multi-pass GLES 3.0 detection, connections & MSDF)
 // Mirrors PasseDoTracery (Ly09)
@@ -14361,7 +14738,9 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         const bool isSUltraGlow = (def.id == "nova.effect.sultraglow" || def.stage == "sultraglow");
         const bool isTracery = (def.id == "nova.effect.dragoy.tracery" || def.stage == "tracery");
         const bool isCurveTracer = (def.id == "nova.effect.satori.curvetracer" || def.stage == "curvetracer");
-        if (isSGlow || isSSharpen || isUnsharpMask || isGlowAe || isSUltraGlow || isTracery || isCurveTracer || isElement3d) {
+        const bool isDeepGlow2 = (def.id == "nova.effect.deep-glow-2" || def.stage == "deepglow2");
+        const bool isTwitch = (def.id == "nova.effect.twitch" || def.stage == "twitch");
+        if (isSGlow || isSSharpen || isUnsharpMask || isGlowAe || isSUltraGlow || isTracery || isCurveTracer || isDeepGlow2 || isTwitch || isElement3d) {
             const int cw = std::clamp(static_cast<int>(std::lround(camX * static_cast<float>(baseW))), 1, baseW);
             const int ch = std::clamp(static_cast<int>(std::lround(camY * static_cast<float>(baseH))), 1, baseH);
             const int x0 = std::clamp(static_cast<int>(std::lround(origX * static_cast<float>(baseW))), 0, std::max(0, baseW - cw));
@@ -14395,6 +14774,10 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 novaOut = RunNovaTracery(st, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
             } else if (isCurveTracer) {
                 novaOut = RunNovaCurveTracer(st, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
+            } else if (isDeepGlow2) {
+                novaOut = RunNovaDeepGlow2(st, def, layerEffect, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
+            } else if (isTwitch) {
+                novaOut = RunNovaTwitch(st, item, def, layerEffect, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalParamAt);
             } else if (isElement3d) {
                 novaOut = RunNovaElement3d(st, item, frame, chainInBuf, baseW, baseH, evalNow);
             }
