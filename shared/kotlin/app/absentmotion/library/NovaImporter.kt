@@ -1325,6 +1325,21 @@ internal object NovaImporter {
                 appendNovaCurveProps(curvesObj, props)
             }
 
+            if (mappedId != "nova.effect.aeelement") {
+                ef.optJSONObject("layerRefs")?.let { refsObj ->
+                    val refKeys = refsObj.keys()
+                    while (refKeys.hasNext()) {
+                        val refKey = refKeys.next()
+                        if (def != null && def.params.none { it.id == refKey && it.kind == "layer" }) continue
+                        val refUuid = refsObj.optStr(refKey)
+                        if (refUuid.isEmpty()) continue
+                        val targetId = uuidToId[refUuid] ?: continue
+                        if (props.any { it["name"] == refKey }) continue
+                        props += XmlNode("property", linkedMapOf("name" to refKey, "type" to "string", "value" to "$targetId"))
+                    }
+                }
+            }
+
             if (mappedId == "nova.effect.aeelement") {
                 appendElement3dSceneProps(ef, layersByUuid, uuidToId, props, durUs, startUs)
             }

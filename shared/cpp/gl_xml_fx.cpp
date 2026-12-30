@@ -3434,7 +3434,13 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         "    return vec2(q.x, acEntradaDePe == 1 ? (1.0 - q.y) : q.y);\n"
         "}\n";
     for (const auto& t : def.textures) {
-        hdr += t.is3D ? "uniform highp sampler3D " : "uniform sampler2D ";
+        if (t.is3D) {
+            hdr += "uniform highp sampler3D ";
+        } else if (t.isHighp) {
+            hdr += "uniform highp sampler2D ";
+        } else {
+            hdr += "uniform sampler2D ";
+        }
         hdr += t.id;
         hdr += ";\n";
     }
@@ -4077,6 +4083,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                 tex.isSrgb = (fmt && std::strcmp(fmt, "srgb") == 0);
                 tex.isHalf = (prec && std::strcmp(prec, "half") == 0) ||
                              (fmt && (std::strcmp(fmt, "rgba16f") == 0 || std::strcmp(fmt, "float") == 0));
+                tex.isHighp = (prec && std::strcmp(prec, "highp") == 0);
                 def->textures.push_back(std::move(tex));
             } else if (c->name == "slider" || c->name == "spinner") {
                 const char* opts = c->attr("options");

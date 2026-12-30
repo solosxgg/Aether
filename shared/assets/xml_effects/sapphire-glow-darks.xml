@@ -1,0 +1,329 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_GLOWDARKS — o GlowDarks do Sapphire (Boris FX): as partes escuras se espalham e escurecem o que está em volta.
+  Escrito pela MEDIDA da saída no After Effects (tools/sapphire5e/benchmark/escuros.py):
+      s   = lerp(cor, alfa, Glow From Alpha); com a Matte M (a cor pré-multiplicada dela, canal a canal): s = 1 − M (1 − s)
+      g   = blur3(máx(0, 1 − s/Threshold), Glow Width) · 2 · Darkness, com Glow Saturation, × a Atmosphere
+      out = cor · máx(0, 1 − g)      (Show Threshold: máx(0, 1 − s/Threshold), alfa 1)
+      Glow Under Source: o escuro vai só para o fundo; Source Opacity multiplica cor e alfa da fonte.
+  O blur são as três caixas do S_Glow (passes 1 a 6). Contra o AE: ≤ 0,01 nível no modelo.
+  Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.sglowdarks"
+    alcance="glowWidth"
+    name="S_GlowDarks"
+    name-en="S_GlowDarks"
+    desc="Sapphire's GlowDarks: the dark areas spread like an inverse glow and darken their surroundings, as in After Effects."
+    desc-en="Sapphire's GlowDarks: the dark areas spread like an inverse glow and darken their surroundings, as in After Effects."
+    category="stylize"
+    tags="s_glowdarks,glow darks,glowdarks,escuro,sombras,darks,brilho escuro,dark glow,sapphire,glow,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="aR" src="buffer" />
+        <texture id="aG" src="buffer" />
+        <texture id="aB" src="buffer" />
+        <texture id="bR" src="buffer" />
+        <texture id="bG" src="buffer" />
+        <texture id="bB" src="buffer" />
+        <texture id="fR" src="buffer" />
+        <texture id="fG" src="buffer" />
+        <texture id="fB" src="buffer" />
+        <texture id="tabSimplex" src="image" files="ssimplex/tabelas.png" />
+        <texture id="bgImg" src="layer" group="Layers" label="Background" empty="transparent" />
+        <texture id="matteImg" src="layer" group="Layers" label="Matte" empty="transparent" />
+
+        <slider id="darkness" label="Darkness" default="0.5" min="0.0" max="10.0" step="0.01" snap="0.5" />
+        <slider id="threshold" label="Threshold" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="glowSaturation" label="Glow Saturation" default="1.0" min="-2.0" max="8.0" step="0.01" snap="0.0,1.0" />
+        <slider id="glowWidth" label="Glow Width" default="405.0" min="0.0" max="1440.0" step="0.1" snap="405.0" />
+        <slider id="widthX" label="Width X" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="widthY" label="Width Y" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <switch id="subpixel" label="Subpixel" default="true" />
+        <slider id="glowFromAlpha" group="Alpha" label="Glow From Alpha" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="glowUnderSource" group="Alpha" label="Glow Under Source" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0,1.0" />
+        <slider id="sourceOpacity" group="Alpha" label="Source Opacity" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="bgBrightness" group="Layers" label="Bg Brightness" default="1.0" min="0.0" max="4.0" step="0.01" snap="1.0" />
+        <switch id="invertMatte" group="Layers" label="Invert Matte" default="false" />
+        <selector id="show" label="Show" default="0" options="Result|Threshold" />
+        <slider id="atmosphereAmp" group="Atmosphere" label="Atmosphere Amp" default="0.0" min="0.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="atmosphereFreq" group="Atmosphere" label="Atmosphere Freq" default="1.0" min="0.0" max="20.0" step="0.01" snap="1.0" showIf="atmosphereAmp>0" />
+        <slider id="atmosphereDetail" group="Atmosphere" label="Atmosphere Detail" default="0.6" min="0.0" max="1.0" step="0.01" snap="0.6" showIf="atmosphereAmp>0" />
+        <slider id="atmosphereSeed" group="Atmosphere" label="Atmosphere Seed" default="0.123" min="0.0" max="1000.0" step="0.001" snap="0.123" showIf="atmosphereAmp>0" />
+        <slider id="atmosphereSpeed" group="Atmosphere" label="Atmosphere Speed" default="1.0" min="-10.0" max="10.0" step="0.01" snap="1.0" showIf="atmosphereAmp>0" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+    </params>
+
+    <preview amostra="personagem" anda="false">
+        <set param="glowWidth" value="60.0" />
+        <set param="darkness" value="1.0" />
+    </preview>
+
+    <passes>
+        <pass target="aR,aG,aB" />    <!-- 0: quanto cada canal está abaixo do Threshold -->
+        <pass target="fR,fG,fB" />    <!-- 1: as fatias da caixa seguinte (só com a caixa larga) -->
+        <pass target="bR,bG,bB" />    <!-- 2: a 1ª caixa em x -->
+        <pass target="fR,fG,fB" />    <!-- 3: as fatias da caixa seguinte (só com a caixa larga) -->
+        <pass target="aR,aG,aB" />    <!-- 4: a 2ª caixa em x -->
+        <pass target="fR,fG,fB" />    <!-- 5: as fatias da caixa seguinte (só com a caixa larga) -->
+        <pass target="bR,bG,bB" />    <!-- 6: a 3ª caixa em x -->
+        <pass target="fR,fG,fB" />    <!-- 7: as fatias da caixa seguinte (só com a caixa larga) -->
+        <pass target="aR,aG,aB" />    <!-- 8: a 1ª caixa em y -->
+        <pass target="fR,fG,fB" />    <!-- 9: as fatias da caixa seguinte (só com a caixa larga) -->
+        <pass target="bR,bG,bB" />    <!-- 10: a 2ª caixa em y -->
+        <pass target="fR,fG,fB" />    <!-- 11: as fatias da caixa seguinte (só com a caixa larga) -->
+        <pass target="aR,aG,aB" />    <!-- 12: a 3ª caixa em y -->
+        <pass />                      <!-- 13: a mistura -->
+    </passes>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 1440.0;
+// fragColor1 e fragColor2 (os alvos 2 e 3) vêm declarados pelo prelúdio
+
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para cima). */
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (as larguras são em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? clamp(acEscalaDePixel, 1e-3, 1.0) : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+// ---- as entradas (a convenção do Opacity do Sapphire) --------------------------------------------
+bool temFundo() { return textureSize(bgImg, 0).x > 1; }
+bool temMatte() { return textureSize(matteImg, 0).x > 1; }
+
+vec4 entrada(ivec2 t) {
+    vec4 s = texelFetch(inputImg, t, 0);
+    if (opacity == 1) return vec4(s.rgb * s.a, s.a);
+    return opacity == 0 ? vec4(s.rgb, 1.0) : s;
+}
+
+vec4 camada(sampler2D c, ivec2 t) {
+    vec4 s = texture(c, (vec2(t) + 0.5) / vec2(gT));
+    return opacity == 1 ? vec4(s.rgb * s.a, s.a) : s;
+}
+
+/** máx(0, 1 − s/Threshold), por canal. */
+vec3 escuros(ivec2 t) {
+    vec4 e = entrada(t);
+    vec3 s = mix(e.rgb, vec3(e.a), q16(glowFromAlpha));
+    if (temMatte()) {
+        vec4 m = texture(matteImg, (vec2(t) + 0.5) / vec2(gT));
+        vec3 M = m.rgb * m.a;
+        if (invertMatte) M = 1.0 - M;
+        s = 1.0 - M * (1.0 - s);
+    }
+    return max(vec3(0.0), 1.0 - s / max(q16(threshold), 0.001));
+}
+
+vec4 gravarFloat(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+ivec2 naCamada(ivec2 q) { return gInicio + ivec2(espelhar(q.x, gN.x), espelhar(q.y, gN.y)); }
+
+vec3 lerA(ivec2 p) { return vec3(lerFloat(texelFetch(aR, p, 0)), lerFloat(texelFetch(aG, p, 0)), lerFloat(texelFetch(aB, p, 0))); }
+vec3 lerB(ivec2 p) { return vec3(lerFloat(texelFetch(bR, p, 0)), lerFloat(texelFetch(bG, p, 0)), lerFloat(texelFetch(bB, p, 0))); }
+
+/** O lado da fatia (ímpar) de uma caixa de 2r + 1 px: perto da raiz, para ler ~3·√n em vez de n. 1 = sem fatias. */
+int ladoDaFatia(int r) { return r < 6 ? 1 : int(sqrt(float(2 * r + 1))) | 1; }
+
+vec3 lerF(ivec2 p) { return vec3(lerFloat(texelFetch(fR, p, 0)), lerFloat(texelFetch(fG, p, 0)), lerFloat(texelFetch(fB, p, 0))); }
+
+/** A largura do eixo, inteira (a) e a fração. */
+float larguraDoEixo(bool emX) {
+    float w = q16(glowWidth) * q16(emX ? widthX : widthY) * gEscala;
+    if (!subpixel) w = floor(w + 0.5);
+    return clamp(w, 0.0, LARGURA_MAX);
+}
+
+/** A soma de uma fatia em volta de q. A borda espelha (abc|cba): a fatia de fora é a mesma da de dentro. */
+vec3 fatia(ivec2 q, bool emX, int lado, bool deA) {
+    vec3 soma = vec3(0.0);
+    for (int d = -(lado / 2); d <= lado / 2; d++) {
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += deA ? lerA(p) : lerB(p);
+    }
+    return soma;
+}
+
+/** Uma das três caixas de um eixo (a conta do S_Glow): com a largura quebrada só a caixa (⌊W⌋ mod 3) cresce. */
+vec3 caixa(ivec2 q, bool emX, int qual, bool deA) {
+    float w = larguraDoEixo(emX);
+    int a = int(floor(w));
+    float f = w - float(a);
+    int r = (a + 2 - qual) / 3;
+    bool cresce = f > 0.0 && a - (a / 3) * 3 == qual;
+    vec3 soma = vec3(0.0);
+    int lado = ladoDaFatia(r), resta = r;
+    if (lado > 1) {
+        int m = (r - lado / 2) / lado;                 // fatias de cada lado da do meio
+        for (int k = -m; k <= m; k++) soma += lerF(naCamada(q + (emX ? ivec2(k * lado, 0) : ivec2(0, k * lado))));
+        resta = r - (m * lado + lado / 2);             // o que sobra em cada ponta, pixel a pixel
+        for (int d = r - resta + 1; d <= r; d++) {
+            ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+            ivec2 o = naCamada(q - (emX ? ivec2(d, 0) : ivec2(0, d)));
+            soma += deA ? lerA(p) + lerA(o) : lerB(p) + lerB(o);
+        }
+    } else for (int d = -r; d <= r; d++) {
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += deA ? lerA(p) : lerB(p);
+    }
+    float n = float(2 * r + 1);
+    if (!cresce) return soma / n;
+    ivec2 e = naCamada(q - (emX ? ivec2(r + 1, 0) : ivec2(0, r + 1)));
+    ivec2 g = naCamada(q + (emX ? ivec2(r + 1, 0) : ivec2(0, r + 1)));
+    vec3 pontas = deA ? lerA(e) + lerA(g) : lerB(e) + lerB(g);
+    return soma * ((1.0 - f) / n + f / (n + 2.0)) + pontas * (f / (n + 2.0));
+}
+
+// O `simplex_noise` do Sapphire (0x1811576c0), com as tabelas de assets/ssimplex/tabelas.png (o do S_EdgeRays).
+float gradS(int i) {
+    uvec3 a = uvec3(floor(texelFetch(tabSimplex, ivec2(i, 0), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabSimplex, ivec2(i, 1), 0).r * 255.0 + 0.5));
+    return uintBitsToFloat(a.x | (a.y << 8) | (a.z << 16) | (b << 24));
+}
+
+int permS(int m) { return int(floor(texelFetch(tabSimplex, ivec2(m & 255, 2), 0).r * 255.0 + 0.5)); }
+
+float cantoS(float dx, float dy, float dz, int h) {
+    float t = max(0.0, ((0.4 - dx * dx) - dy * dy) - dz * dz);
+    h &= 255;
+    return t * t * t * t * ((dx * gradS(h) + dy * gradS(h + 1)) + dz * gradS(h + 2));
+}
+
+/** Uma oitava. `vetor`: as oitavas que a DLL faz de 4 em 4 (o canto arredondado como x − (i − t)). */
+float oitavaS(vec3 p, int sd, bool vetor) {
+    const float F3 = 0.33333334;
+    const float G3 = 0.16666667;
+    float s = ((p.x + p.y) + p.z) * F3;
+    float i = floor(p.x + s), j = floor(p.y + s), k = floor(p.z + s);
+    float t = ((i + j) + k) * G3;
+    float x0, y0, z0;
+    if (vetor) { x0 = p.x - (i - t); y0 = p.y - (j - t); z0 = p.z - (k - t); }
+    else { x0 = (p.x - i) + t; y0 = (p.y - j) + t; z0 = (p.z - k) + t; }
+    int ii = int(i) & 255, jj = int(j) & 255, kk = int(k) & 255;
+    int i1, j1, k1, i2, j2, k2;
+    if (x0 < y0) {
+        i1 = 0; j2 = 1;
+        if (z0 <= y0) { j1 = 1; k1 = 0; i2 = z0 <= x0 ? 1 : 0; k2 = x0 < z0 ? 1 : 0; }
+        else { j1 = 0; k1 = 1; i2 = 0; k2 = 1; }
+    } else {
+        j1 = 0; i2 = 1;
+        if (y0 < z0) { j2 = 0; k2 = 1; i1 = z0 <= x0 ? 1 : 0; k1 = x0 < z0 ? 1 : 0; }
+        else { i1 = 1; k1 = 0; j2 = 1; k2 = 0; }
+    }
+    int h0 = permS(permS(permS(kk + sd) + jj + sd) + ii + sd);
+    int h1 = permS(i1 + ii + permS(j1 + jj + permS(k1 + kk + sd) + sd) + sd);
+    int h2 = permS(i2 + ii + permS(j2 + jj + permS(k2 + kk + sd) + sd) + sd);
+    int h3 = permS(ii + 1 + permS(jj + 1 + permS(kk + 1 + sd) + sd) + sd);
+    float n = cantoS(x0, y0, z0, h0);
+    n += cantoS((G3 + x0) - float(i1), (G3 + y0) - float(j1), (G3 + z0) - float(k1), h1);
+    n += cantoS((F3 + x0) - float(i2), (F3 + y0) - float(j2), (F3 + z0) - float(k2), h2);
+    n += cantoS(x0 - 0.5, y0 - 0.5, z0 - 0.5, h3);
+    return 296.82397 * n;
+}
+
+float simplexDoSapphire(vec3 p, int oitavas, float turb, int semente) {
+    // 1/Σ 0,5^i com 4 casas (a tabela da DLL)
+    const float AMP[9] = float[9](0.0, 1.0, 0.6667, 0.5714, 0.5333, 0.5161, 0.5079, 0.5039, 0.5019);
+    int sd = (semente & 255) ^ ((semente >> 8) & 255);
+    float ox = float((semente >> 5) & 31) * 0.77;
+    float oy = float(semente & 31) * 0.37;
+    float amps[8];
+    int n = 0;
+    float amp = AMP[clamp(oitavas, 0, 8)];
+    for (int k = 0; k < 8 && k < oitavas; k++) {
+        if (k > 0) { amp = amp * turb; if (amp < 0.001) break; }
+        amps[k] = amp; n++;
+    }
+    int nv = n & ~3;
+    float tot = 0.0, fr = 1.0;
+    for (int k = 0; k < 8 && k < n; k++) {
+        tot += amps[k] * oitavaS(vec3(p.x * fr + ox, p.y * fr + oy, p.z * fr), sd, k < nv);
+        fr *= 2.0;
+    }
+    return tot;
+}
+
+/** A Atmosphere no pixel q (linha 0 em cima). */
+float atmosfera(ivec2 q) {
+    float amp = q16(atmosphereAmp);
+    if (amp == 0.0) return 1.0;
+    float W = float(gN.x), fr = q16(atmosphereFreq);
+    vec2 xy = vec2((float(q.x) + 0.5) * 2.0 / W - 1.0, (float(gN.y) * 0.5 - float(q.y) - 0.5) * 2.0 / W);
+    return 1.0 - amp * simplexDoSapphire(vec3(fr * xy, q16(atmosphereSpeed) * (acTime + 1.0) * 0.1), 8, q16(atmosphereDetail), int(4096.0 * q16(atmosphereSeed)));
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+    if (acPass <= 12) {
+        // 0: os escuros; depois, por caixa (três em x, três em y): as fatias dela (ímpar) e a soma (par)
+        vec3 v = vec3(0.0);
+        int c = (acPass - 1) / 2, qual = c - (c / 3) * 3;
+        bool emX = c < 3, deA = (c & 1) == 0;
+        if (acPass > 0 && (acPass & 1) == 1) {
+            int lado = ladoDaFatia((int(floor(larguraDoEixo(emX))) + 2 - qual) / 3);
+            if (lado == 1) discard;                    // a caixa estreita não lê as fatias
+            if (!fora) v = fatia(q, emX, lado, deA);
+        } else if (!fora) v = acPass == 0 ? escuros(t) : caixa(q, emX, qual, deA);
+        fragColor = gravarFloat(v.r); fragColor1 = gravarFloat(v.g); fragColor2 = gravarFloat(v.b);
+        return;
+    }
+    if (fora) { fragColor = texelFetch(inputImg, t, 0); return; }
+
+    vec4 r;
+    if (show == 1) {
+        r = vec4(escuros(t), 1.0);
+        fragColor = vec4(floor(clamp(r.rgb, 0.0, 1.0) * 255.0 + 0.5) / 255.0, 1.0);
+        return;
+    }
+    vec3 g = lerA(t) * (2.0 * q16(darkness));
+    float sat = q16(glowSaturation);
+    g = g * sat + (1.0 - sat) * dot(g, vec3(0.3125, 0.5, 0.1875));
+    if (atmosphereAmp != 0.0) g = min(g * atmosfera(gDePe ? ivec2(q.x, gN.y - 1 - q.y) : q), vec3(2.0 * q16(darkness) * q16(threshold)));      // com a Atmosphere há um teto (medido)
+    float u = q16(glowUnderSource);
+    vec4 s = entrada(t) * q16(sourceOpacity);
+    if (temFundo()) {
+        vec4 b = camada(bgImg, t);
+        b.rgb *= q16(bgBrightness);
+        vec3 k = max(vec3(0.0), 1.0 - g);
+        vec3 fundo = b.rgb * (1.0 - s.a);
+        r.rgb = (s.rgb + fundo) * k * (1.0 - u) + (s.rgb + fundo * k) * u;
+        r.a = min(1.0, (s.a + b.a * (1.0 - s.a)) * (1.0 + u));
+    } else {
+        r.rgb = s.rgb * max(vec3(0.0), 1.0 - g * (1.0 - u));
+        r.a = min(1.0, s.a * (1.0 + u));
+    }
+    float al = opacity == 0 ? 1.0 : clamp(r.a, 0.0, 1.0);
+    vec3 reta = opacity != 1 ? r.rgb : (al > 0.0 ? r.rgb / al : vec3(0.0));
+    fragColor = vec4(floor(clamp(reta, 0.0, 1.0) * 255.0 + 0.5) / 255.0, al);
+}
+    ]]></shader>
+</effect>

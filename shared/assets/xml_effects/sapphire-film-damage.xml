@@ -30,9 +30,14 @@
 
   CARIMBOS: as imagens originais do Sapphire (`...\Sapphire 2024 Adobe\stamps\dust`, `film-stains`, `hairs`,
   `scratches`) entram no app empacotadas em atlas 8x8 (`tools/filmdamage/benchmark/empacotar_carimbos.py`).
-  A colocação exata da DLL (0x181190ae0 → 0x1811a68b0) ainda não foi revertida — o lugar/tamanho/giro/escolha
-  de cada carimbo saem do hash do Sapphire (a mesma `rodadas`) com semente = seed + tag do tipo + quadro.
-  É APROXIMAÇÃO VISUAL, não dimensional: a quantidade e a cor batem com o controle, o posicionamento é nosso.
+  24/12/2026 (relato do Discord, 5 pessoas: "a poeira sai em bolas grandes e grossas"): o TAMANHO e a QUANTIDADE eram
+  inventados — um grão ocupava de 2,4% a 12% da largura (46 a 230 px em 1920) e saíam 3 por unidade de Density.
+  Medido no AE (`jobs.py 3`, 15 casos, 1080p): Dust Density É a contagem de grãos por quadro, e um grão com
+  Dust Size 1 tem 15 px em 1920 (0,8% da largura; cresce com a largura, não com a altura). Agora saem da medida:
+  contagem, tamanho, a lei do Vary (mediana 0,6 / p10 0,33 / p90 1,4 com Vary 1), opacidade e cores. Os riscos deixam
+  de ser carimbos girados: são linhas verticais de ~1 px que correm pelo filme por vários quadros, como no AE.
+  O SORTEIO (lugar, giro e desenho de cada marca, 0x181190ae0 → 0x1811a68b0) continua nosso: bate a estatística, não
+  a posição.
 
   AINDA NÃO: o Grain Blur.
 
@@ -52,17 +57,16 @@
         <texture id="inputImg" src="content" />
         <texture id="tabelas" src="image" files="filmdamage/tabelas.png" />
         <!-- Os carimbos originais do Sapphire (`C:\Program Files\BorisFX\Sapphire 2024 Adobe\stamps\...`),
-             empacotados em atlas 8x8 de 256x256 por `tools/filmdamage/benchmark/empacotar_carimbos.py`:
+             empacotados em atlas 8x8 (células de 256 px; a poeira, 32 px) por `tools/filmdamage/benchmark/empacotar_carimbos.py`:
              o canal R guarda a opacidade da marca (= luma do JPG: a marca é CLARA sobre fundo preto).
              0.1097: antes invertia e o fundo das células virava opacidade 1 (quadrados inteiros na Play). -->
         <texture id="carimbosManchas" src="image" files="filmdamage/stamps_stains.png" />
         <texture id="carimbosPoeira" src="image" files="filmdamage/stamps_dust.png" />
         <texture id="carimbosCabelos" src="image" files="filmdamage/stamps_hairs.png" />
-        <texture id="carimbosRiscos" src="image" files="filmdamage/stamps_scratches.png" />
         <texture id="tempo" src="buffer" scale="0.03125" />
-        <!-- 19/11/2026 (desempenho): o sorteio de cada carimbo (centro, raio, giro, célula) feito UMA vez por quadro, no
-             passe 0, em vez de em todo pixel. x = o carimbo (0..31); y = tipo × 5 + campo. Ver `tabelaDosCarimbos`. -->
-        <texture id="carimbos" src="buffer" width="32" height="20" filter="nearest" />
+        <!-- 19/11/2026 (desempenho): o sorteio de cada carimbo feito UMA vez por quadro, no passe 0, em vez de em todo
+             pixel. x = o carimbo; y = tipo × 3 + campo (ver `tabelaDosCarimbos`); as linhas 9 e 10 são os riscos. -->
+        <texture id="carimbos" src="buffer" width="256" height="11" filter="nearest" />
         <texture id="imgA" src="buffer" />
         <texture id="imgB" src="buffer" />
         <texture id="ga" src="buffer" />
@@ -110,14 +114,41 @@
         <slider id="defocusWaveAmp" group="Defocus" label="Defocus Wave Amp" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
         <slider id="defocusWaveFreq" group="Defocus" label="Defocus Wave Freq" default="5.0" min="0.0" max="50.0" step="0.1" snap="5.0" />
 
-        <!-- Carimbos (manchas, poeira, cabelos, riscos): densidade = quantidade esperada por quadro.
-             A posição/giro/tamanho/escolha vêm do hash do Sapphire (a mesma `rodadas` do grão), com
-             semente = seed + tag do tipo. A colocação EXATA da DLL (0x181190ae0 → 0x1811a68b0) ainda
-             não foi revertida — este é um corte de aproximação visual, não dimensional. -->
+        <!-- Manchas, poeira, cabelos e riscos: nomes, padrões e unidades do plugin. Só as QUATRO quantidades ficam em 0
+             (no plugin: 0,2 / 30 / 2 / 5), para o efeito novo não sujar a imagem sozinho. -->
         <slider id="stainDensity" group="Stains" label="Stain Density" default="0.0" min="0.0" max="10.0" step="0.01" snap="0.0" />
-        <slider id="dustDensity" group="Dust" label="Dust Density" default="0.0" min="0.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="varyStainDensity" group="Stains" label="Vary Stain Density" default="0.2" min="0.0" max="1.0" step="0.01" snap="0.2" />
+        <slider id="stainOnPrint" group="Stains" label="Stain On Print" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="stainOnNegative" group="Stains" label="Stain On Negative" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="stainSize" group="Stains" label="Stain Size" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="varyStainSize" group="Stains" label="Vary Stain Size" default="0.5" min="0.0" max="2.0" step="0.01" snap="0.5" />
+        <slider id="stainOpacity" group="Stains" label="Stain Opacity" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="varyStainOpacity" group="Stains" label="Vary Stain Opacity" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <color id="stainColor1" group="Stains" label="Stain Color1" default="#000000" />
+        <color id="stainColor2" group="Stains" label="Stain Color2" default="#402000" />
+        <slider id="dustDensity" group="Dust" label="Dust Density" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="varyDustDensity" group="Dust" label="Vary Dust Density" default="0.2" min="0.0" max="1.0" step="0.01" snap="0.2" />
+        <slider id="dustOnPrint" group="Dust" label="Dust On Print" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="dustOnNegative" group="Dust" label="Dust On Negative" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="dustSize" group="Dust" label="Dust Size" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="varyDustSize" group="Dust" label="Vary Dust Size" default="0.5" min="0.0" max="2.0" step="0.01" snap="0.5" />
+        <slider id="dustOpacity" group="Dust" label="Dust Opacity" default="0.8" min="0.0" max="1.0" step="0.01" snap="0.8" />
+        <slider id="varyDustOpacity" group="Dust" label="Vary Dust Opacity" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <color id="dustColor1" group="Dust" label="Dust Color1" default="#000000" />
+        <color id="dustColor2" group="Dust" label="Dust Color2" default="#000000" />
         <slider id="hairs" group="Hairs" label="Hairs" default="0.0" min="0.0" max="10.0" step="0.01" snap="0.0" />
-        <slider id="scratches" group="Scratches" label="Scratches" default="0.0" min="0.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="hairPersistence" group="Hairs" label="Hair Persistence" default="3.0" min="0.1" max="30.0" step="0.1" snap="3.0" />
+        <slider id="hairOpacity" group="Hairs" label="Hair Opacity" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="hairSize" group="Hairs" label="Hair Size" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="varyHairSize" group="Hairs" label="Vary Hair Size" default="1.0" min="0.0" max="2.0" step="0.01" snap="1.0" />
+        <color id="hairColor" group="Hairs" label="Hair Color" default="#000000" />
+        <slider id="scratches" group="Scratches" label="Scratches" default="0.0" min="0.0" max="50.0" step="0.1" snap="0.0" />
+        <slider id="blackScratches" group="Scratches" label="Black Scratches" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="whiteScratches" group="Scratches" label="White Scratches" default="0.1" min="0.0" max="1.0" step="0.01" snap="0.1" />
+        <slider id="blackScratchLength" group="Scratches" label="Black Scratch Length" default="10.0" min="0.1" max="50.0" step="0.1" snap="10.0" />
+        <slider id="whiteScratchLength" group="Scratches" label="White Scratch Length" default="2.0" min="0.1" max="50.0" step="0.1" snap="2.0" />
+        <slider id="scratchWidth" group="Scratches" label="Scratch Width" default="0.15" min="0.0" max="2.0" step="0.01" snap="0.15" />
+        <slider id="scratchOpacity" group="Scratches" label="Scratch Opacity" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
 
         <slider id="seed" label="Seed" default="0.123" min="0.0" max="10.0" step="0.001" snap="0.123" />
     </params>
@@ -314,81 +345,175 @@ vec3 corrigir(vec3 c) {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// CARIMBOS (manchas, poeira, cabelos, riscos). As imagens originais do Sapphire estão nos atlas 8x8
-// `stamps_stains/dust/hairs/scratches.png`. Cada carimbo i do tipo `tag` ganha centro, raio, giro e índice
-// de célula sorteados pelo hash `rodadas`, com semente = seed + tag + quadro. A colocação do plugin em si
-// (0x181190ae0 → 0x1811a68b0) ainda não foi revertida: isto é aproximação visual, não dimensional.
+// AS MARCAS (manchas, poeira, cabelos): as imagens do Sapphire nos atlas 8x8. O lugar, o giro e o desenho de cada uma
+// saem do hash `rodadas` com semente = seed + tipo + quadro; a quantidade, o tamanho e a variação foram MEDIDOS no AE
+// (`tools/filmdamage/benchmark/LEIAME.md`, rodada 3). O passe 0 sorteia uma vez por quadro (19/11/2026) em 3 texels
+// por marca: 0 = (cx, cy) em 16 bits; 1 = (raio em 16 bits, giro, célula); 2 = (opacidade, mistura da cor, −, −).
 // ---------------------------------------------------------------------------------------------------------
-float amostrarAtlas(sampler2D atlas, int k, vec2 uv) {
-    vec2 cel = vec2(float(k & 7), float((k >> 3) & 7));
-    vec2 uvCel = (cel + clamp(uv, 0.0, 1.0)) / 8.0;
-    return texture(atlas, uvCel).r;
+const int TETO_DE_MARCAS = 200;
+// Meio lado da célula em fração da LARGURA, com Size 1 e Vary 0: mancha, poeira e cabelo (o desenho enche a
+// célula quando tem o lado de REFERENCIA do `empacotar_carimbos.py`; os menores entram menores).
+const float RAIO_DA_MANCHA = 0.078;
+const float RAIO_DA_POEIRA = 0.0043;
+const float RAIO_DO_CABELO = 0.07;
+const float RAIO_MAXIMO = 0.5;
+
+float sorteio(inout uint h) { h = rodadas(h); return float(h & 0xffffu) / 65536.0; }
+
+vec4 par16(float a, float b) {
+    uvec2 v = uvec2(floor(clamp(vec2(a, b), 0.0, 1.0) * 65535.0 + 0.5));
+    return vec4(float(v.x & 255u), float(v.x >> 8), float(v.y & 255u), float(v.y >> 8)) / 255.0;
+}
+vec2 lerPar16(vec4 t) {
+    vec4 b = floor(t * 255.0 + 0.5);
+    return vec2(b.x + b.y * 256.0, b.z + b.w * 256.0) / 65535.0;
 }
 
-/** Sorteia (centro, raio, giro, célula) de um carimbo i do tipo `tag`, usando o hash do Sapphire. */
-void sortearCarimbo(uint tag, int i, int quadro, float escala, out vec2 c, out float r, out float g, out int k) {
-    uint sd = uint(int(4096.0 * q16(seed)));
-    uint h = hash2(sd ^ tag, uint(quadro * 977 + i * 2131));
-    h = rodadas(h);
-    c.x = float(h & 0xffffu) / 65536.0;
-    h = rodadas(h);
-    c.y = float(h & 0xffffu) / 65536.0;
-    h = rodadas(h);
-    r = (0.03 + float(h & 0xffffu) / 65536.0 * 0.12) * escala;
-    h = rodadas(h);
-    g = float(h & 0xffffu) / 65536.0 * 6.2831853;
-    h = rodadas(h);
-    k = int(h & 63u);
+/** O Vary de tamanho do plugin, medido com 0, 0,5 e 1: exp(v·(−0,45 + 0,57·z)), z quase normal. */
+float variar(float v, inout uint h) {
+    float z = -2.0;
+    for (int i = 0; i < 4; i++) z += sorteio(h);
+    return exp(v * (0.57 * 1.7320508 * z - 0.45));
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// A TABELA DOS CARIMBOS (19/11/2026, desempenho). O sorteio de um carimbo não depende do pixel — só do tipo, do
-// índice e do quadro —, mas era refeito em TODO pixel: 7 `rodadas` × 8 leituras da tabela = 56 leituras por
-// carimbo, até 32 carimbos por tipo e 4 tipos (~7.000 leituras por pixel com tudo no máximo: o passe mais pesado
-// do efeito). Agora o passe 0 sorteia uma vez por quadro (32 × 20 texels) e o pixel lê 5 texels por carimbo. Os
-// números são os mesmos, bit a bit: o float vai inteiro no texel RGBA8 (`guardar`, o mesmo do `tempo`).
-// ---------------------------------------------------------------------------------------------------------
-uint tagDoTipo(int tipo) { return tipo == 0 ? 0x1517u : tipo == 1 ? 0x2935u : tipo == 2 ? 0x4b7du : 0x7f91u; }
-float escalaDoTipo(int tipo) { return tipo == 0 ? 1.8 : tipo == 1 ? 0.4 : 2.5; }
+/** Marcas esperadas de cabelo: 2 → 0,9 e 10 → 10 (o plugin liga cada um por um limiar de ruído). */
+float cabelosNoQuadro() { float h = clamp(q16(hairs), 0.0, 10.0) / 10.0; return 10.0 * h * sqrt(h); }
 
-/** O passe 0: o texel (i, tipo × 5 + campo) guarda o campo do carimbo i (0 cx, 1 cy, 2 raio, 3 giro, 4 célula). */
-vec4 tabelaDosCarimbos(ivec2 t, int quadro) {
-    int tipo = t.y / 5, campo = t.y - tipo * 5;
-    vec2 cc; float rr; float gg; int kk;
-    sortearCarimbo(tagDoTipo(tipo), t.x, quadro, escalaDoTipo(tipo), cc, rr, gg, kk);
-    float v = campo == 0 ? cc.x : campo == 1 ? cc.y : campo == 2 ? rr : campo == 3 ? gg : float(kk);
-    return guardar(v);
+/** Quantas marcas do tipo entram neste quadro. A fração vira chance: Density 0,2 = uma mancha a cada 5 quadros. */
+int quantasMarcas(int tipo, int quadro) {
+    if (tipo == 2) return int(ceil(cabelosNoQuadro()));
+    float d = tipo == 0 ? q16(stainDensity) * (q16(stainOnPrint) + q16(stainOnNegative))
+                        : q16(dustDensity) * (q16(dustOnPrint) + q16(dustOnNegative));
+    if (!(d > 0.0)) return 0;
+    uint h = hash2(uint(int(4096.0 * q16(seed))) ^ (tipo == 0 ? 0x1a51u : 0x2a53u), uint(quadro));
+    float v = tipo == 0 ? q16(varyStainDensity) : q16(varyDustDensity);
+    d *= max(1.0 + 1.5 * v * (sorteio(h) - 0.5), 0.0);
+    return min(int(floor(d + sorteio(h))), TETO_DE_MARCAS);
 }
 
-float lerCarimbo(int tipo, int campo, int i) {
-    uvec4 b = uvec4(floor(texelFetch(carimbos, ivec2(i, tipo * 5 + campo), 0) * 255.0 + 0.5));
-    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+/** Quantas delas estão no negativo (cores invertidas, antes dos riscos). */
+int noNegativo(int tipo, int n) {
+    float neg = tipo == 0 ? q16(stainOnNegative) : q16(dustOnNegative);
+    float cop = tipo == 0 ? q16(stainOnPrint) : q16(dustOnPrint);
+    return neg > 0.0 ? int(floor(float(n) * neg / (neg + cop) + 0.5)) : 0;
 }
 
 /**
- * Opacidade acumulada do tipo no pixel `pNorm` (coords 0..1 na imagem): x = carimbos escuros, y = claros.
- * Cada carimbo tem opacidade `opBase` · (1 − `varia` · sorteio) (o Dust Opacity 0,8 / Vary 0,5 do Sapphire) e sai
- * claro com a chance `fracClaro` (riscos: White 0,1 contra Black 1). O sorteio vem do giro, que já é do hash.
+ * Os riscos: cada uma das 16 vagas vive em trechos do filme (a posição é s = quadro + y), num x que deriva devagar.
+ * Linha 9 = (x, começo) e linha 10 = (fim, cor) do trecho dentro DESTE quadro; duas colunas por vaga (o trecho do
+ * topo e o do pé do quadro). Fim ≤ começo = nada.
  */
-vec2 opacidadeCarimbos(sampler2D atlas, int tipo, int n, float largura, float altura, vec2 pNorm, float opBase, float varia, float fracClaro) {
-    float aspecto = altura / largura;
-    vec2 acc = vec2(0.0);
-    for (int i = 0; i < 32; i++) {
-        if (i >= n) break;
-        vec2 cc = vec2(lerCarimbo(tipo, 0, i), lerCarimbo(tipo, 1, i));
-        float rr = lerCarimbo(tipo, 2, i), gg = lerCarimbo(tipo, 3, i);
-        int kk = int(lerCarimbo(tipo, 4, i));
-        vec2 d = pNorm - cc;
-        d.y *= aspecto;                                  // deixar circular em pixels
-        float co = cos(gg), si = sin(gg);
-        vec2 dr = vec2(co * d.x - si * d.y, si * d.x + co * d.y);
-        if (abs(dr.x) > rr || abs(dr.y) > rr) continue;
-        vec2 uv = dr / (2.0 * rr) + 0.5;
-        float sorteio = fract(gg * 5.8901);              // 0..1, do hash (gg = sorteio · 2π)
-        float op = amostrarAtlas(atlas, kk, uv) * opBase * (1.0 - varia * sorteio);
-        if (fract(gg * 3.7137) < fracClaro) acc.y = max(acc.y, op); else acc.x = max(acc.x, op);
+vec4 tabelaDosRiscos(ivec2 t, int quadro) {
+    if (t.x >= 32) return vec4(0.0);
+    int vaga = t.x / 2;
+    float preto = q16(blackScratches), branco = q16(whiteScratches), total = preto + branco;
+    if (!(total > 0.0)) return vec4(0.0);
+    uint base = uint(int(4096.0 * q16(seed))) ^ 0x4b7du;
+    uint hv = hash2(base, uint(vaga * 7919));
+    // Medido: 5 → ~1,7 riscos no quadro, 20 → ~3,3. Uma vaga em cada quatro é branca com os padrões (1 e 0,1).
+    float ocupa = clamp(0.75 * sqrt(max(q16(scratches), 0.0)) / 16.0, 0.0, 1.0);
+    bool claro = sorteio(hv) < sqrt(branco / total) * (preto > 0.0 ? 0.8 : 1.0);
+    float compr = max(claro ? 2.5 * q16(whiteScratchLength) : q16(blackScratchLength), 0.05);
+    float periodo = compr / max(ocupa, 0.001);
+    float fase = sorteio(hv) * periodo;
+    float q = float(quadro);
+    float ep0 = floor((q + fase) / periodo), ep1 = floor((q + 1.0 + fase) / periodo);
+    if ((t.x & 1) == 1 && ep0 == ep1) return vec4(0.0);
+    float ep = (t.x & 1) == 0 ? ep0 : ep1;
+    uint h = hash2(hv, uint(int(ep) + 4096));
+    float x = sorteio(h);
+    float ini = ep * periodo - fase + sorteio(h) * (periodo - compr) - q;
+    if (t.y == 9) return par16(x, ini);
+    return par16(ini + compr, claro ? 1.0 : 0.0);
+}
+
+/** O passe 0. */
+vec4 tabelaDosCarimbos(ivec2 t, int quadro) {
+    if (t.y >= 9) return tabelaDosRiscos(t, quadro);
+    int tipo = t.y / 3, campo = t.y - tipo * 3, i = t.x;
+    if (i >= TETO_DE_MARCAS) return vec4(0.0);
+    uint base = uint(int(4096.0 * q16(seed))) ^ (tipo == 0 ? 0x1517u : tipo == 1 ? 0x2935u : 0x7f91u);
+    uint conta = uint(quadro);
+    if (tipo == 2) {
+        // O cabelo fica preso na janela por alguns quadros (Hair Persistence) e cada um troca na sua hora.
+        float vida = max(2.0 * q16(hairPersistence), 1.0);
+        uint hv = hash2(base, uint(i * 7919));
+        conta = uint(int(floor(float(quadro) / vida + sorteio(hv))));
     }
-    return acc;
+    uint h = hash2(hash2(base, conta), uint(i * 2131));
+    float cx = sorteio(h), cy = sorteio(h);
+    if (campo == 0) return par16(cx, cy);
+    float giro = sorteio(h);
+    float cel = floor(sorteio(h) * 64.0);
+    float so = sorteio(h), mistura = sorteio(h);
+    if (campo == 1) {
+        float r = tipo == 0 ? RAIO_DA_MANCHA * q16(stainSize) * variar(q16(varyStainSize), h)
+                : tipo == 1 ? RAIO_DA_POEIRA * q16(dustSize) * variar(q16(varyDustSize), h)
+                : RAIO_DO_CABELO * q16(hairSize) * variar(q16(varyHairSize), h);
+        vec4 p = par16(r / RAIO_MAXIMO, 0.0);
+        return vec4(p.xy, giro, cel / 255.0);
+    }
+    float op = tipo == 0 ? q16(stainOpacity) * (1.0 + q16(varyStainOpacity) * (2.0 * so - 1.0))
+             : tipo == 1 ? q16(dustOpacity) * (1.0 + q16(varyDustOpacity) * (2.0 * so - 1.0))
+             : q16(hairOpacity) * (so < cabelosNoQuadro() / max(ceil(cabelosNoQuadro()), 1.0) ? 1.0 : 0.0);
+    return vec4(clamp(op, 0.0, 1.0), mistura, 0.0, 1.0);
+}
+
+/** A célula `k` do atlas na média da área do pixel (`pegada` = lado do pixel em fração da célula, `lado` = px dela). */
+float amostrarAtlas(sampler2D atlas, int k, vec2 uv, float pegada, float lado) {
+    int n = int(clamp(ceil(pegada * lado / 1.5), 1.0, 4.0));
+    vec2 cel = vec2(float(k & 7), float((k >> 3) & 7));
+    float soma = 0.0, borda = 0.5 / lado;
+    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+        vec2 o = (vec2(float(x), float(y)) + 0.5) / float(n) - 0.5;
+        soma += textureLod(atlas, (cel + clamp(uv + o * pegada, borda, 1.0 - borda)) / 8.0, 0.0).r;
+    }
+    return soma / float(n * n);
+}
+
+/**
+ * Põe as marcas `de` .. `ate` − 1 do tipo por cima de `c`. `T` = a imagem em px; `lado` = a célula do atlas em px.
+ * O primeiro texel (o centro) já descarta quase todas: 200 marcas custam ~200 leituras por pixel.
+ */
+vec3 marcar(vec3 c, sampler2D atlas, float lado, int tipo, int de, int ate, vec2 pNorm, vec2 T, vec3 cor1, vec3 cor2, bool negativo, float alcance) {
+    float aspecto = T.y / T.x;
+    for (int i = de; i < ate; i++) {
+        vec2 d = pNorm - lerPar16(texelFetch(carimbos, ivec2(i, tipo * 3), 0));
+        d.y *= aspecto;                                  // quadrado em pixels
+        if (max(abs(d.x), abs(d.y)) > alcance) continue;
+        vec4 b = texelFetch(carimbos, ivec2(i, tipo * 3 + 1), 0);
+        float r = lerPar16(b).x * RAIO_MAXIMO;
+        if (!(r > 0.0) || dot(d, d) > 2.0 * r * r) continue;
+        float g = b.z * 6.2831853;
+        float co = cos(g), si = sin(g);
+        vec2 dr = vec2(co * d.x - si * d.y, si * d.x + co * d.y);
+        if (abs(dr.x) > r || abs(dr.y) > r) continue;
+        vec4 o = texelFetch(carimbos, ivec2(i, tipo * 3 + 2), 0);
+        vec3 cor = mix(cor1, cor2, o.y);
+        float op = o.x * amostrarAtlas(atlas, int(b.w * 255.0 + 0.5) & 63, dr / (2.0 * r) + 0.5, 1.0 / (2.0 * r * T.x), lado);
+        c = mix(c, negativo ? 1.0 - cor : cor, op);
+    }
+    return c;
+}
+
+/** O maior meio lado (já com o giro) que o tipo pode ter: o corte barato de `marcar`. */
+float alcanceDe(float raio, float tam, float v) { return min(raio * tam * exp(1.53 * v), RAIO_MAXIMO) * 1.4143; }
+
+vec3 riscar(vec3 c, vec2 pNorm, vec2 T, int quadro) {
+    // Scratch Width 0,15 = 1 px em 1920. Mais fino que um pixel vira transparência, não some nem engrossa.
+    float larg = q16(scratchWidth) / 0.15 * T.x / 1920.0;
+    for (int i = 0; i < 32; i++) {
+        vec2 f = lerPar16(texelFetch(carimbos, ivec2(i, 10), 0));
+        vec2 a = lerPar16(texelFetch(carimbos, ivec2(i, 9), 0));
+        if (f.x <= a.y || pNorm.y < a.y || pNorm.y > f.x) continue;
+        float s = float(quadro) + pNorm.y;
+        // A deriva do filme (Weave): ~0,6% da largura por quadro, devagar.
+        float x = a.x + 0.012 * sin(s * 0.45 + a.x * 40.0) + 0.004 * sin(s * 1.7 + a.x * 90.0);
+        float d = abs(pNorm.x - x) * T.x;
+        float cobre = clamp(0.5 * max(larg, 1.0) + 0.5 - d, 0.0, 1.0) * min(larg, 1.0);
+        c = mix(c, vec3(f.y > 0.5 ? 1.0 : 0.0), cobre * q16(scratchOpacity));
+    }
+    return c;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -486,7 +611,7 @@ void main() {
     // ---- 0: os números do quadro ----
     if (passe == 0) {
         int i = int(gl_FragCoord.x);
-        if (i > 3 || gl_FragCoord.y >= 1.0) { fragColor = vec4(0.0); return; }   // só a linha 0, texels 0..3
+        if (i > 6 || gl_FragCoord.y >= 1.0) { fragColor = vec4(0.0); return; }   // só a linha 0, texels 0..6
         float v = 0.0;
         float sd = q16(seed);
         if (i == 0) {
@@ -500,6 +625,8 @@ void main() {
             float r = q16(defocusRandAmp) * (warpNoise(acTime, q16(defocusRandFreq), sd + 0.2) - 0.5) * 2.0;
             float o = sin(6.28318531 * (acTime * q16(defocusWaveFreq) - 0.75)) * q16(defocusWaveAmp);
             v = q16(defocus) * (r + o);
+        } else {
+            v = float(quantasMarcas(i - 4, quadro));   // manchas, poeira, cabelos
         }
         fragColor = guardar(v);
         return;
@@ -510,30 +637,16 @@ void main() {
         vec4 s = texelFetch(inputImg, p, 0);
         vec3 c = corrigir(grao(s.rgb, pE, TE, quadro));
         vec2 pNorm = (vec2(p) + 0.5) / vec2(T);
-        float W = float(T.x), H = float(T.y);
-        // Manchas: tom sépia escuro.
-        float dMan = q16(stainDensity);
-        if (dMan > 0.0) {
-            int n = int(dMan * 2.0 + 0.5);
-            // Stain Opacity 0,5 (Vary 0,5), cor entre preto e (0,25; 0,125; 0) do Sapphire.
-            float op = opacidadeCarimbos(carimbosManchas, 0, n, W, H, pNorm, 0.5, 0.5, 0.0).x;
-            c = mix(c, vec3(0.125, 0.0625, 0.0), op);
-        }
-        // Poeira: PRETA (Dust Color1/2 = 0 0 0, Dust Opacity 0,8, Vary 0,5). Era branca e opaca — o relato do
-        // Discord (11/12/2026, "my dust in filmdamage has this bug"): manchas brancas duras em cima do vídeo.
-        float dPo = q16(dustDensity);
-        if (dPo > 0.0) {
-            int n = int(dPo * 3.0 + 0.5);
-            float op = opacidadeCarimbos(carimbosPoeira, 1, n, W, H, pNorm, 0.8, 0.5, 0.0).x;
-            c = mix(c, vec3(0.0), op);
-        }
-        // Riscos: quase todos pretos (Black Scratches 1 contra White 0,1), opacidade 1.
-        float dRi = q16(scratches);
-        if (dRi > 0.0) {
-            int n = int(dRi * 2.0 + 0.5);
-            vec2 op = opacidadeCarimbos(carimbosRiscos, 2, n, W, H, pNorm, 1.0, 0.0, 0.1 / 1.1);
-            c = mix(mix(c, vec3(0.0), op.x), vec3(1.0), op.y);
-        }
+        // A ordem do plugin: as marcas do negativo (cores invertidas), os riscos, as marcas da cópia.
+        int nMan = int(lerTempo(4) + 0.5), nPo = int(lerTempo(5) + 0.5);
+        int negMan = noNegativo(0, nMan), negPo = noNegativo(1, nPo);
+        float aMan = alcanceDe(RAIO_DA_MANCHA, q16(stainSize), q16(varyStainSize));
+        float aPo = alcanceDe(RAIO_DA_POEIRA, q16(dustSize), q16(varyDustSize));
+        c = marcar(c, carimbosManchas, 256.0, 0, 0, negMan, pNorm, vec2(T), stainColor1.rgb, stainColor2.rgb, true, aMan);
+        c = marcar(c, carimbosPoeira, 32.0, 1, 0, negPo, pNorm, vec2(T), dustColor1.rgb, dustColor2.rgb, true, aPo);
+        if (q16(scratches) > 0.0) c = riscar(c, pNorm, vec2(T), quadro);
+        c = marcar(c, carimbosManchas, 256.0, 0, negMan, nMan, pNorm, vec2(T), stainColor1.rgb, stainColor2.rgb, false, aMan);
+        c = marcar(c, carimbosPoeira, 32.0, 1, negPo, nPo, pNorm, vec2(T), dustColor1.rgb, dustColor2.rgb, false, aPo);
         c *= lerTempo(0);
         fragColor = vec4(clamp(c, 0.0, 1.0) * s.a, s.a);
         return;
@@ -570,12 +683,11 @@ void main() {
     vec4 c = desfocou ? texelFetch(gb, p, 0) : texelFetch(imgA, p, 0);
     vec3 rgb = clamp(c.rgb * vinheta(pE, TE, quadro), 0.0, 1.0);
     // Cabelos entram depois da vinheta (ordem da cadeia), aplicados no espaço da exportação.
-    float dCa = q16(hairs);
-    if (dCa > 0.0 && c.a > 0.0) {
-        int n = int(dCa * 2.0 + 0.5);
-        vec2 pNorm = (vec2(pE) + 0.5) / vec2(TE);
-        float op = opacidadeCarimbos(carimbosCabelos, 3, n, float(TE.x), float(TE.y), pNorm, 1.0, 0.0, 0.0).x;
-        rgb = mix(rgb, vec3(0.0) * c.a, op);
+    int nCa = int(lerTempo(6) + 0.5);
+    if (nCa > 0 && c.a > 0.0) {
+        vec2 pNorm = (vec2(p) + 0.5) / vec2(T);
+        rgb = marcar(rgb / c.a, carimbosCabelos, 256.0, 2, 0, nCa, pNorm, vec2(T), hairColor.rgb, hairColor.rgb, false,
+                     alcanceDe(RAIO_DO_CABELO, q16(hairSize), q16(varyHairSize))) * c.a;
     }
     fragColor = c.a > 0.0 ? vec4(min(rgb / c.a, vec3(1.0)), c.a) : vec4(0.0);
 }

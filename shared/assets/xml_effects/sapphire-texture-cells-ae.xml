@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_TEXTURECELLS — o Texture Cells do Sapphire (Boris FX), medido na saída do After Effects
+  ============================================================================
+  Achado comparando a saída do After Effects (tools/sapphire5b/benchmark, `inteiro.py` e `comb.py`, 16 bpc):
+      a conta é em inteiros de 1/4096 de célula: x = (px − Shift X)/W · Frequency · Rel X,  y = −(py − Shift Y)/W · Frequency
+      cada célula tem um ponto a até 0,4 do meio dela (o hash do Sapphire com a Seed), girado por
+      Rotate Centers + Rotate Speed · segundos (horário); d1 e d2 = as distâncias aos dois pontos mais perto
+      v = 2·√d1 / (√d1 + √d2);  Invert: 1 − v
+      textura = A + (Color1 · Brightness1 − A) · v,  A = Color0 + Offset0;   o Combine junta com a camada · Bg Brightness
+      Input Opacity = Normal usa a cor × alfa; All Opaque e As Premult, a cor reta
+  O QUE NÃO ENTROU: o Mocha e as máscaras (o importador avisa). Nada rodou em aparelho.
+  O S_TextureCells antigo do app (`sapphire-texture-cells.xml`, aproximado) segue abrindo nos projetos salvos.
+-->
+<effect
+    id="nova.effect.stexturecellsae"
+    name="S_TextureCells (AE)"
+    name-en="S_TextureCells (AE)"
+    desc="Sapphire's Texture Cells: a procedural texture of moving cells, as in After Effects."
+    desc-en="Sapphire's Texture Cells: a procedural texture of moving cells, as in After Effects."
+    category="generate"
+    pontos="camada"
+    tags="s_texturecells,texture cells,celulas,células,cells,voronoi,worley,textura,texture,organico,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="tabelas" src="image" files="filmdamage/tabelas.png" />
+
+        <slider id="frequency" label="Frequency" default="16.0" min="0.01" max="200.0" step="0.01" snap="16.0" />
+        <slider id="freqRelX" label="Frequency Rel X" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="cellSeed" label="Seed" default="0.234" min="0.0" max="1000.0" step="0.001" />
+        <slider id="rotateCenters" label="Rotate Centers" default="0.0" min="-3600.0" max="3600.0" step="0.1" snap="0.0" type="angle" />
+        <slider id="rotateSpeed" label="Rotate Speed" default="-90.0" min="-3600.0" max="3600.0" step="0.1" snap="0.0" type="angle" />
+        <point id="shift" label="Shift XY" defaultX="0.5" defaultY="0.5" />
+        <slider id="brightness1" label="Brightness1" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <color id="color1" label="Color1" default="#FFFFFF" />
+        <color id="color0" label="Color0" default="#000000" />
+        <slider id="offset0" label="Offset0" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <switch id="invertTexture" label="Invert Texture" default="false" />
+        <slider id="bgBrightness" label="Bg Brightness" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <selector id="combine" label="Combine" default="0" options="Texture Only|Mult|Add|Screen|Difference|Overlay" />
+        <selector id="inputOpacity" label="Input Opacity" default="1" options="All Opaque|Normal|As Premult" />
+        <selector id="outputOpacity" label="Output Opacity" default="1" options="All Opaque|Copy From Input" />
+    </params>
+
+    <preview amostra="escuro">
+        <set param="frequency" value="9.0" />
+    </preview>
+
+    <shader><![CDATA[
+// O hash do Sapphire (a tabela de assets/filmdamage/tabelas.png, linha 6: cada número de 32 bits em dois texels
+// da mesma coluna, bytes 0-2 em RGB e o byte 3 no R da linha de baixo).
+uint ler32(int x, int linha) {
+    uvec3 a = uvec3(floor(texelFetch(tabelas, ivec2(x, linha), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabelas, ivec2(x, linha + 1), 0).r * 255.0 + 0.5));
+    return a.x | (a.y << 8) | (a.z << 16) | (b << 24);
+}
+
+uint rodadas(uint c) {
+    for (int i = 0; i < 4; i++) c = (c >> 8) + ler32(int(c & 255u), 6);
+    return c;
+}
+
+/** √d1 e √d2 do lugar xy (em 1/4096 de célula). */
+vec2 duasDistancias(ivec2 xy) {
+    // o giro em graus dentro de uma volta, para o seno não perder precisão com o tempo
+    float g = rotateCenters + rotateSpeed * acTime;
+    float r = radians(g - 360.0 * floor(g / 360.0));
+    int C = int(4096.0 * cos(r));
+    int S = int(4096.0 * sin(r));
+    int semente = int(floor(cellSeed * 4096.0 + 0.002));
+    ivec2 c0 = (xy + 2048) >> 12;
+    int d1 = 0x3fffffff, d2 = 0x3fffffff;
+    for (int dy = -1; dy <= 1; dy++) {
+        int k = c0.y + dy;
+        uint linha = rodadas(uint((k << 4) ^ semente));
+        for (int dx = -1; dx <= 1; dx++) {
+            int i = c0.x + dx;
+            uint h = rodadas(linha + uint(i));
+            int hx = int(h & 0x1fffu) - 4096;
+            int hy = int((h >> 16) & 0x1fffu) - 4096;
+            int ox = ((((hx * C) >> 12) + ((hy * S) >> 12)) * 1638) >> 12;
+            int oy = ((((hy * C) >> 12) + ((-hx * S) >> 12)) * 1638) >> 12;
+            ivec2 e = xy - ivec2(i << 12, k << 12) + ivec2(ox, oy);
+            int d = ((e.x * e.x) >> 12) + ((e.y * e.y) >> 12);
+            if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+        }
+    }
+    return sqrt(vec2(float(d1), float(d2)));
+}
+
+void main() {
+    ivec2 T = textureSize(inputImg, 0);
+    ivec2 N = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(T) + 0.5)), ivec2(1), T);
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(T))), T - ivec2(1));
+    ivec2 q = t - (T - N) / 2;
+    vec4 c = texelFetch(inputImg, t, 0);
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, N))) { fragColor = c; return; }
+    vec2 centro = shift * vec2(N);
+    if (acEntradaDePe == 1) q.y = N.y - 1 - q.y;
+
+    vec2 u = (vec2(q) + 0.5 - centro) / float(N.x) * vec2(frequency * freqRelX, -frequency);
+    vec2 r = duasDistancias(ivec2(clamp(u, vec2(-65000.0), vec2(65000.0)) * 4096.0));
+    float v = 2.0 * r.x / max(r.x + r.y, 1e-6);
+    if (invertTexture) v = 1.0 - v;
+    vec3 escuro = color0.rgb + vec3(offset0);
+    vec3 x = escuro + (color1.rgb * brightness1 - escuro) * v;
+
+    vec3 f = (inputOpacity == 1 ? c.rgb * c.a : c.rgb) * bgBrightness;
+    vec3 o = x;
+    if (combine == 1) o = x * f;
+    else if (combine == 2) o = x + f;
+    else if (combine == 3) o = x + f - x * f;
+    else if (combine == 4) o = abs(x - f);
+    else if (combine == 5) o = mix(1.0 - 2.0 * (1.0 - x) * (1.0 - f), 2.0 * x * f, vec3(lessThan(f, vec3(0.5))));
+    float a = outputOpacity == 0 ? 1.0 : c.a;
+    fragColor = a > 0.0 ? vec4(clamp(o, 0.0, 1.0), a) : vec4(0.0);
+}
+    ]]></shader>
+</effect>

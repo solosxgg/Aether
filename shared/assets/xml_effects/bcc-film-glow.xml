@@ -1,0 +1,356 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   BCC+FILM GLOW (Boris Continuum 2024, matchName BCC_FILMGLOW) — a conta do plugin
+  ============================================================================
+  Gerado por tools/bccfilmglow/benchmark/gerar_xml.py (o shader é glow.glsl): editar lá e rodar de novo.
+  Não confundir com o `bcc-fast-film-glow.xml` (BCC Fast Film Glow, outro plugin).
+
+  A conta saiu do C decompilado (FilmGlowOperator, BCC_DFT.dll) e dos kernels OpenCL em texto que o DLL carrega
+  (filmGlow.cl, boxBlur.cl, channelBoxBlur.cl, alphaComposite.cl):
+  limiar com a dessaturação cruzada -> Glow Matte -> pirâmide de raio Radius·2,8·0,001·altura (um raio por canal com
+  RGB Independent) -> rescaleGlow -> composição (23 Blend Modes) e o Glow Under Source -> Boost Alpha. O brilho
+  secundário repete tudo sobre o resultado do primeiro; o View vale para o último. Cada imagem entre as etapas é
+  float16 arredondado para zero (medido no AE): aqui vai exata em dois buffers RGBA8.
+
+  COMO FICOU — este shader na GPU do PC (tools/bccfilmglow/benchmark/gpu.py) × AE 2023 em 8 bpc, 115 casos de
+  640×360 e 360×640 (cada controle, os 23 Blend Modes, as bordas, camada com alfa, RGB Independent, o secundário e o
+  Glow Matte com outra camada): todos a no máximo 1 nível, de 87% a 100% dos pixels idênticos; nos modos Lighter,
+  Darker e Hue sobram até 0,3% dos pixels onde as duas cores empatam.
+  O QUE NÃO FOI FEITO: Pixel Chooser, Mocha, Beat Reactor e as máscaras gerais do BCC; o Glow Matte de uma camada de
+  outro tamanho não foi medido. Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.bccfilmglow"
+    name="BCC+Film Glow"
+    name-en="BCC+Film Glow"
+    desc="Boris Continuum's Film Glow (BCC+): a soft filmic glow with color, per-channel radius and a second glow, matching After Effects."
+    desc-en="Boris Continuum's Film Glow (BCC+): a soft filmic glow with color, per-channel radius and a second glow, matching After Effects."
+    category="stylize"
+    tags="bcc,boris,continuum,film glow,filmglow,glow,brilho,halation,bloom,diffusion,filme,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="matteImg" src="layer" group="Glow Matte" label="Glow Matte Layer" empty="transparent" />
+        <texture id="gA0" src="buffer" filter="nearest" precision="highp" />
+        <texture id="gA1" src="buffer" filter="nearest" precision="highp" />
+        <texture id="gB0" src="buffer" filter="nearest" precision="highp" />
+        <texture id="gB1" src="buffer" filter="nearest" precision="highp" />
+        <texture id="mA0" src="buffer" filter="nearest" precision="highp" />
+        <texture id="mA1" src="buffer" filter="nearest" precision="highp" />
+        <texture id="ac0" src="buffer" filter="nearest" precision="highp" />
+        <texture id="ac1" src="buffer" filter="nearest" precision="highp" />
+        <selector id="view" label="View" default="0" options="Composite|Glow Only|Threshold|Glow Before Blur" />
+        <slider id="intensity" label="Intensity" default="62" min="0" max="2000" step="0.1" snap="62" />
+        <color id="color" label="Color" default="#FFFFFF" />
+        <slider id="radius" label="Radius" default="30" min="0" max="300" step="0.1" snap="30" />
+        <slider id="radiusX" label="Radius X" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="radiusY" label="Radius Y" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="desaturation" label="Desaturation" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="threshold" label="Threshold" default="37" min="0" max="100" step="0.1" snap="37" />
+        <color id="thresholdColor" label="Threshold Color" default="#000000" />
+        <slider id="glowFromAlpha" label="Glow from Alpha" default="0" min="0" max="100" step="0.1" snap="0" />
+        <slider id="boostAlpha" label="Boost Alpha" default="100" min="0" max="100" step="0.1" snap="100" />
+        <slider id="under" label="Glow Under Source" default="0" min="0" max="100" step="0.1" snap="0" />
+        <selector id="edgeMode" label="Edge Mode" default="2" options="Transparent|Repeat|Reflect|Wrap" />
+        <selector id="blendMode" label="Blend Mode" default="5" options="None|Normal|Lighten|Darken|Multiply|Screen|Difference|Lighter|Darker|Scale Multiply|Scale Screen|Difference X2|Difference X4|Add|Subtract|Overlay|Soft Light|Hard Light|Hue|Saturation|Color|Lightness|Under" />
+        <slider id="mixOriginal" label="Mix with Original" default="0" min="0" max="100" step="0.1" snap="0" />
+        <switch id="rgbIndependent" group="RGB Independent" label="RGB Independent Glows" default="false" />
+        <slider id="redScale" group="RGB Independent" label="Red Scale" default="85" min="0" max="1000" step="0.1" snap="85" />
+        <slider id="redX" group="RGB Independent" label="Red Scale X" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="redY" group="RGB Independent" label="Red Scale Y" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="greenScale" group="RGB Independent" label="Green Scale" default="100" min="0" max="1000" step="0.1" snap="100" />
+        <slider id="greenX" group="RGB Independent" label="Green Scale X" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="greenY" group="RGB Independent" label="Green Scale Y" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="blueScale" group="RGB Independent" label="Blue Scale" default="115" min="0" max="1000" step="0.1" snap="115" />
+        <slider id="blueX" group="RGB Independent" label="Blue Scale X" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="blueY" group="RGB Independent" label="Blue Scale Y" default="100" min="0" max="500" step="0.1" snap="100" />
+        <selector id="matteType" group="Glow Matte" label="Glow Matte Type" default="0" options="Color|Color Inverted|Luma|Luma Inverted|Alpha|Alpha Inverted" />
+        <switch id="secondaryGlow" group="Secondary Glow" label="Enable Secondary Glow" default="false" />
+        <switch id="link2" group="Secondary Glow" label="Link Glow Intensity" default="false" />
+        <slider id="intensity2" group="Secondary Glow" label="Intensity" default="62" min="0" max="2000" step="0.1" snap="62" />
+        <color id="color2" group="Secondary Glow" label="Color" default="#0615E9" />
+        <slider id="radius2" group="Secondary Glow" label="Radius" default="30" min="0" max="300" step="0.1" snap="30" />
+        <slider id="radiusX2" group="Secondary Glow" label="Radius X" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="radiusY2" group="Secondary Glow" label="Radius Y" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="desaturation2" group="Secondary Glow" label="Desaturation" default="100" min="0" max="500" step="0.1" snap="100" />
+        <slider id="threshold2" group="Secondary Glow" label="Threshold" default="20" min="0" max="100" step="0.1" snap="20" />
+        <slider id="under2" group="Secondary Glow" label="Glow Under Source" default="0" min="0" max="100" step="0.1" snap="0" />
+    </params>
+
+    <passes>
+        <pass target="gA0,gA1" />
+        <pass target="mA0,mA1" />
+        <pass target="gB0,gB1" />
+        <pass target="mA0,mA1" />
+        <pass target="ac0,ac1" skipIfZero="secondaryGlow" />
+        <pass target="gA0,gA1" skipIfZero="secondaryGlow" />
+        <pass target="mA0,mA1" skipIfZero="secondaryGlow" />
+        <pass target="gB0,gB1" skipIfZero="secondaryGlow" />
+        <pass target="mA0,mA1" skipIfZero="secondaryGlow" />
+        <pass />
+    </passes>
+
+    <shader><![CDATA[
+// ============================================================================ BCC+Film Glow (BCC_DFT.dll)
+// Passes: 0 limiar do 1º brilho; 1 média das fatias; 2 desfoque horizontal; 3 média; 4 vertical + composição (só com o
+// secundário ligado); 5 limiar do 2º, sobre o resultado do 1º; 6 média; 7 horizontal; 8 média; 9 o final (vertical +
+// composição + Mix).
+
+// float16 arredondado para zero, em float.
+float meia(float x) {
+    uint b = floatBitsToUint(x);
+    float a = abs(x);
+    if (a >= 65504.0) return x < 0.0 ? -65504.0 : 65504.0;
+    if (a < 6.103515625e-05) return trunc(x * 16777216.0) * 5.9604644775390625e-08;
+    return uintBitsToFloat(b & 0xFFFFE000u);
+}
+vec4 meia(vec4 v) { return vec4(meia(v.x), meia(v.y), meia(v.z), meia(v.w)); }
+
+// Os bits do float16 em dois buffers RGBA8 (R,G no primeiro; B,A no segundo): nada se perde entre os passes.
+vec4 bytes(uint u) { return vec4(float(u & 255u), float((u >> 8u) & 255u), float((u >> 16u) & 255u), float(u >> 24u)) / 255.0; }
+uint junta(vec4 b) { uvec4 q = uvec4(b * 255.0 + 0.5); return q.x | (q.y << 8u) | (q.z << 16u) | (q.w << 24u); }
+void grava(vec4 v) { v = meia(v); fragColor = bytes(packHalf2x16(v.rg)); fragColor1 = bytes(packHalf2x16(v.ba)); }
+vec4 le(sampler2D a, sampler2D b, ivec2 p) {
+    return vec4(unpackHalf2x16(junta(texelFetch(a, p, 0))), unpackHalf2x16(junta(texelFetch(b, p, 0))));
+}
+vec4 lerFonte(ivec2 p) { return meia(floor(texelFetch(inputImg, p, 0) * 255.0 + 0.5) / 255.0); }
+vec3 cor8(vec4 c) { return floor(c.rgb * 255.0 + 0.5) / 255.0; }      // o AE entrega a cor em 8 bits
+
+// ---------------------------------------------------------------------------- composição (alphaComposite.cl)
+vec4 reto(vec4 p) { return p.a < 1e-5 ? vec4(0.0) : vec4(p.rgb / p.a, p.a); }
+vec4 pre(vec4 p) { return vec4(p.rgb * p.a, p.a); }
+vec3 hsv(vec3 c) {
+    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn;
+    float h = 0.0, s = 0.0;
+    if (d >= 1e-5) {
+        s = d / mx;
+        float inv = 1.0 / d;
+        h = c.r == mx ? (c.g - c.b) * inv : c.g == mx ? 2.0 + (c.b - c.r) * inv : 4.0 + (c.r - c.g) * inv;
+        h *= 0.166666667; h -= floor(h);
+    }
+    return vec3(h, s, mx);
+}
+vec3 rgb(vec3 h) {
+    float x = (h.x - floor(h.x)) * 6.0, fl = floor(x), f = x - fl;
+    float v = h.z, p = v * (1.0 - h.y), q = v * (1.0 - h.y * f), t = v * (1.0 - h.y * (1.0 - f));
+    int s = int(fl);
+    return s == 0 ? vec3(v, t, p) : s == 1 ? vec3(q, v, p) : s == 2 ? vec3(p, v, t) : s == 3 ? vec3(p, q, v)
+        : s == 4 ? vec3(t, p, v) : vec3(v, p, q);
+}
+float luma(vec3 c) { return c.r * 0.299 + c.g * 0.587 + c.b * 0.114; }
+vec4 modo(vec4 bg, vec4 fg, int m) {
+    vec3 B = bg.rgb, F = fg.rgb, cF = clamp(F, 0.0, 1.0), cB = clamp(B, 0.0, 1.0), o = B;
+    if (m == 1) return fg;
+    if (m == 2) o = max(F, B);
+    else if (m == 3) o = min(F, B);
+    else if (m == 4) o = B * F;
+    else if (m == 5) return max(fg, max(bg, fg + bg - fg * bg));
+    else if (m == 6) o = abs(F - B);
+    else if (m == 7) return luma(F) >= luma(B) ? fg : bg;
+    else if (m == 8) return luma(F) <= luma(B) ? fg : bg;
+    else if (m == 9) return clamp(vec4(B * F * 2.0, bg.a), 0.0, 1.0);
+    else if (m == 10) { vec3 iF = 1.0 - F, iB = 1.0 - B, ciF = clamp(iF, 0.0, 1.0), ciB = clamp(iB, 0.0, 1.0); o = 1.0 - ciF * ciB * 2.0 + (ciF - iF + ciB - iB); }
+    else if (m == 11) o = clamp(abs(F - B) * 2.0, 0.0, 1.0);
+    else if (m == 12) o = clamp(abs(F - B) * 4.0, 0.0, 1.0);
+    else if (m == 13) o = B + F;
+    else if (m == 14) o = B - F;
+    else if (m == 15) { vec3 corr = F - cF + B - cB; o = corr + mix(1.0 - ((1.0 - cB) * (1.0 - cF)) * 2.0, cF * cB * 2.0, vec3(lessThan(cB, vec3(0.5)))); }
+    else if (m == 16) o = B + ((F - 0.5) * (1.0 - cB) * cB * 2.0);
+    else if (m == 17) {
+        vec3 corr = F - cF + B - cB, scr = 1.0 - (1.0 - cF) * (1.0 - cB), mul = cF * cB;
+        vec3 d = mix((mul - cB) * (0.5 - cF), (scr - cF) * (cF - 0.5), vec3(greaterThan(cB, vec3(0.5))));
+        o = d * 2.0 + cF + corr;
+    }
+    else if (m >= 18 && m <= 21) {
+        vec3 hb = hsv(B), hf = hsv(F);
+        if (m == 18) hb.x = hf.x; else if (m == 19) hb.y = hf.y; else if (m == 20) hb.xy = hf.xy;
+        else { hf.xy = hb.xy; return vec4(rgb(hf), fg.a); }
+        return vec4(rgb(hb), bg.a);
+    }
+    else if (m == 22) return bg;
+    return vec4(o, bg.a);
+}
+// composite() com preserveRGB = 0: bg e fg RETOS; devolve PRÉ-MULTIPLICADO (antes do straighten final).
+vec4 compor(vec4 bg, vec4 fg, int m, float opac, float mx) {
+    vec4 pf = pre(fg), pb = pre(bg), comp;
+    if (m == 0) comp = pf;
+    else {
+        vec4 op = modo(bg, fg, m);
+        comp.rgb = pf.rgb * (1.0 - bg.a) + pb.rgb * (1.0 - fg.a) + fg.a * bg.a * op.rgb;
+        comp.a = fg.a + bg.a * (1.0 - fg.a);
+    }
+    vec4 over = pf + pb * (1.0 - pf.a);
+    vec4 mixed = over + (comp - over) * mx;
+    return pb + (mixed - pb) * opac;
+}
+
+
+// ---------------------------------------------------------------------------- o limiar (filmGlow.cl)
+vec4 comMatte(vec4 d, ivec2 p) {
+    if (textureSize(matteImg, 0).x <= 1) return d;
+    vec4 m = texture(matteImg, (vec2(p) + 0.5) / vec2(textureSize(inputImg, 0)));
+    vec3 f = matteType == 0 ? m.rgb : matteType == 1 ? 1.0 - m.rgb : matteType == 2 ? vec3(luma(m.rgb))
+           : matteType == 3 ? vec3(1.0 - luma(m.rgb)) : matteType == 4 ? vec3(m.a) : vec3(1.0 - m.a);
+    return vec4(d.rgb * f, d.a);
+}
+// Devolve RETO.
+vec4 limiar(vec4 src, ivec2 p, bool seg, int ver) {
+    float I = (seg ? (link2 ? intensity2 * intensity * 0.01 : intensity2) : intensity) * 0.01;
+    float des = (seg ? desaturation2 : desaturation) * 0.01;
+    float T = (seg ? threshold2 : threshold) * 0.01;
+    vec3 k = 1.5 / (des * 1.25 + 1.0) * I * cor8(seg ? color2 : color);
+    vec3 st = T + cor8(thresholdColor), ramp = max(st, 0.0);
+    vec3 esc = k / (min(st + 0.231481478, 1.0) + 0.231481478 - ramp);
+    vec4 a = pre(src);
+    vec3 s3 = a.rgb;
+    float fa = glowFromAlpha * 0.01;
+    if (fa > 0.001) s3 = s3 * (1.0 - fa) + fa * a.a;
+    vec3 o;
+    if (ver == 2) o = mix(s3, vec3(0.0), vec3(lessThanEqual(s3, ramp)));
+    else {
+        vec3 mt = s3 - ramp;
+        if (des > 1e-4) {
+            vec3 ct = mix(des * 10.0 * mt, des * 4.2 * mt * mt, vec3(greaterThanEqual(mt, vec3(0.0))));
+            vec3 ap = s3 + s3 * s3 * -0.25;
+            ct *= ap;
+            mt += ap * (ct.gbg + ct.brr);
+        }
+        o = max(mt, 0.0) * esc;
+    }
+    vec4 d = meia(reto(vec4(o, a.a)));
+    return ver < 2 ? comMatte(d, p) : d;                             // o View Threshold/antes do desfoque não o mostra
+}
+vec4 reescala(vec4 d) {
+    if (d.a < 1e-4) return vec4(0.0);
+    float sc = max(min(1.0, max(d.r, max(d.g, d.b)) * d.a) / d.a, 1e-4);
+    return vec4(d.rgb / sc, d.a * sc);
+}
+
+// ---------------------------------------------------------------------------- a pirâmide (boxBlur.cl)
+// Pesos (raio + 1 − |k|) por canal, com |k| até ⌈raio⌉. Raio grande vai em fatias de `passo` px (ímpar): o passe da
+// média já somou cada fatia, e o peso dela é o do pixel do meio (o peso é uma reta: o erro some no arredondamento).
+const int RMAX = 64;         // leituras de cada lado; com raios bem diferentes por canal, até RTETO
+const int RTETO = 160;
+// O operador de resto do GLSL ES não é definido com número negativo (a NVIDIA devolve outra coisa).
+int resto(int i, int n) { return i - n * int(floor(float(i) / float(n))); }
+int borda(int i, int n) {                                            // Edge Mode; -1 = fora (Transparent)
+    if (i >= 0 && i < n) return i;
+    if (edgeMode == 0) return -1;
+    if (edgeMode == 1) return clamp(i, 0, n - 1);
+    if (edgeMode == 3) return resto(i, n);
+    int m = resto(i, 2 * n); return m >= n ? 2 * n - 1 - m : m;
+}
+vec4 raios(bool seg, bool horiz) {
+    float H = acResolution.y;                                        // o raio já na escala da prévia
+    float xy = seg ? (horiz ? radiusX2 : radiusY2) : (horiz ? radiusX : radiusY);
+    float r = xy * 0.01 * (seg ? radius2 : radius) * 2.8 * 0.001 * H;
+    if (!rgbIndependent) return vec4(r);
+    vec3 e = vec3(redScale, greenScale, blueScale) * (horiz ? vec3(redX, greenX, blueX) : vec3(redY, greenY, blueY)) * 1e-4;
+    return vec4(r * e, r * max(e.r, max(e.g, e.b)));
+}
+bool desfoca(bool seg) {
+    float r = (seg ? radius2 : radius) * 0.028;
+    return r * (seg ? radiusX2 : radiusX) >= 1e-4 || r * (seg ? radiusY2 : radiusY) >= 1e-4;
+}
+int passoDa(vec4 raio) {
+    float r = ceil(raio.a), menor = r;
+    for (int c = 0; c < 3; c++) if (raio[c] > 0.0) menor = min(menor, raio[c]);
+    float q = min(ceil(r / float(RMAX)), max(floor(menor / 6.0), 1.0));
+    return int(max(q, ceil(r / float(RTETO)))) | 1;
+}
+// A média de cada fatia de `passo` px em volta do pixel, arredondada ao mais próximo.
+vec4 media(sampler2D a, sampler2D b, ivec2 p, int passo, bool horiz) {
+    int n = horiz ? textureSize(a, 0).x : textureSize(a, 0).y, m = passo / 2;
+    vec4 soma = vec4(0.0);
+    for (int k = -m; k <= m; k++) {
+        int i = borda((horiz ? p.x : p.y) + k, n);
+        if (i >= 0) soma += le(a, b, horiz ? ivec2(i, p.y) : ivec2(p.x, i));
+    }
+    return soma / float(passo) * 1.000244140625;
+}
+// a, b: a imagem; ma, mb: as médias dela (só com passo > 1).
+vec4 piramide(sampler2D a, sampler2D b, sampler2D ma, sampler2D mb, ivec2 p, vec4 raio, bool horiz) {
+    ivec2 T = textureSize(a, 0);
+    int n = horiz ? T.x : T.y;
+    int r = int(ceil(raio.a));
+    if (r == 0) return le(a, b, p);
+    int passo = passoDa(raio), m = passo / 2, lados = (r + m) / passo;
+    vec4 soma = vec4(0.0), ka = vec4(0.0);
+    vec4 topo = raio + 1.0;
+    float larga = float(passo);
+    // Nas fatias que não passam da ponta de nenhum canal nem do meio, a reta dá o peso de uma vez: passo · (raio + 1 − |k|).
+    float menor = topo.a;
+    for (int c = 0; c < 3; c++) menor = min(menor, topo[c]);
+    int cheias = int(floor(min(menor, float(r)))) - m;
+    for (int k = -lados; k <= lados; k++) {
+        int kc = k * passo, ac = abs(kc);
+        vec4 w;
+        if (passo == 1) w = max(topo - float(ac), 0.0);
+        else if (k != 0 && ac <= cheias) w = larga * (topo - float(ac));
+        else {
+            w = vec4(0.0);
+            for (int j = ac - m; j <= ac + m; j++) if (abs(j) <= r) w += max(topo - float(abs(j)), 0.0);
+        }
+        ka += w;
+        int i0 = (horiz ? p.x : p.y) + kc, i = borda(i0, n);
+        if (i < 0) continue;
+        ivec2 q = horiz ? ivec2(i, p.y) : ivec2(p.x, i);
+        bool direto = passo == 1 || (edgeMode == 1 && i != i0);      // fora da imagem no Repeat: o pixel da borda
+        soma += (direto ? le(a, b, q) : le(ma, mb, q)) * w;
+    }
+    vec4 o = soma / ka;
+    o.a = clamp(o.a, 0.0, 1.0);
+    return o;
+}
+
+// ---------------------------------------------------------------------------- a composição de um brilho
+// O brilho com o desfoque vertical, sobre `src` (reto). ver: 0 composto, 1 só o brilho, 2 limiar, 3 antes do desfoque.
+vec4 brilho(vec4 src, ivec2 p, bool seg, int ver) {
+    if (ver >= 2) return le(gB0, gB1, p);
+    vec4 d = desfoca(seg) ? meia(reto(meia(piramide(gB0, gB1, mA0, mA1, p, raios(seg, false), false)))) : le(gB0, gB1, p);
+    d = meia(reescala(d));
+    if (ver == 1) return d;
+    float und = (seg ? under2 : under) * 0.01;
+    vec4 r = src;
+    if (1.0 - und >= 1e-4) r = reto(compor(src, d, blendMode, 1.0 - und, 1.0));
+    if (und >= 1e-4) {                                               // compositeGlowUnder: por cima do brilho
+        vec4 ff = pre(r), g = vec4(d.rgb * d.a, d.a) * und;
+        r = reto(ff + g * (1.0 - ff.a));
+    }
+    r = meia(r);
+    float ba = boostAlpha * 0.01;
+    if (ba < 0.9999) r.a = src.a + (r.a - src.a) * ba;
+    return meia(r);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    bool seg = acPass >= 5 && (acPass < 9 || secondaryGlow);
+    int ver = secondaryGlow && !seg ? 0 : view;
+    bool desf = ver < 2 && desfoca(seg);
+    if (acPass == 0 || acPass == 5) {
+        vec4 d = limiar(seg ? le(ac0, ac1, p) : lerFonte(p), p, seg, ver);
+        grava(desf ? pre(meia(d)) : d);
+        return;
+    }
+    if (acPass == 1 || acPass == 3 || acPass == 6 || acPass == 8) {
+        bool horiz = acPass == 1 || acPass == 6;
+        int passo = passoDa(raios(seg, horiz));
+        if (!desf || passo == 1) { fragColor = vec4(0.0); fragColor1 = vec4(0.0); return; }
+        grava(horiz ? media(gA0, gA1, p, passo, true) : media(gB0, gB1, p, passo, false));
+        return;
+    }
+    if (acPass == 2 || acPass == 7) {
+        grava(desf ? piramide(gA0, gA1, mA0, mA1, p, raios(seg, true), true) : le(gA0, gA1, p));
+        return;
+    }
+    vec4 fonte = lerFonte(p);
+    vec4 r = brilho(seg ? le(ac0, ac1, p) : fonte, p, seg, ver);
+    if (acPass == 4) { grava(r); return; }
+    float m = mixOriginal * 0.01;
+    if (m > 0.0) r = meia(reto(pre(r) * (1.0 - m) + pre(fonte) * m));
+    fragColor = floor(clamp(r, 0.0, 1.0) * 255.0 + 0.5) / 255.0;     // arredonda como o AE
+}
+]]></shader>
+</effect>

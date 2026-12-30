@@ -66,6 +66,7 @@ struct GlXmlTexture {
     bool emptyTransparent = false;
     bool isSrgb = false;
     bool isHalf = false;
+    bool isHighp = false;
     bool isSimplexTable = false;
     bool is3D = false;
     bool stateMemoryCache = false;

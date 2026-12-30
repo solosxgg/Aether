@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_Gamma (Sapphire, Boris FX) com o resultado do After Effects. Escrito pela MEDIDA da saída (tools/sapphire5d/benchmark,
+  gama.py, 16 bpc: ≤ 0,14 nível em 27 casos), por canal, na cor reta:
+      e = From Gamma · From Gamma do canal / (Gamma · Gamma do canal)
+      s = Scale Lights · do canal;   o = Offset Darks + do canal
+      saída = clamp(c^e · máx(s − o, 0) + o, 0, 1)
+  Fora: Mask (camada e caminho) e Mocha (o importador avisa). Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.sgamma"
+    name="S_Gamma"
+    name-en="S_Gamma"
+    desc="Sapphire's Gamma: lifts or lowers midtones, lights and darks per channel, as in After Effects."
+    desc-en="Sapphire's Gamma: lifts or lowers midtones, lights and darks per channel, as in After Effects."
+    category="color"
+    tags="s_gamma,gamma,gama,meios tons,midtones,luz,sombra,brilho,contraste,correção de cor,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+
+        <slider id="gamma" group="Gamma" label="Gamma" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="gammaRed" group="Gamma" label="Gamma Red" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="gammaGreen" group="Gamma" label="Gamma Green" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="gammaBlue" group="Gamma" label="Gamma Blue" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="fromGamma" group="From Gamma" label="From Gamma" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="fromGammaRed" group="From Gamma" label="From Gamma Red" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="fromGammaGreen" group="From Gamma" label="From Gamma Green" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="fromGammaBlue" group="From Gamma" label="From Gamma Blue" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="scaleLights" group="Scale Lights" label="Scale Lights" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="scaleLightsRed" group="Scale Lights" label="Scale Lights Red" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="scaleLightsGreen" group="Scale Lights" label="Scale Lights Green" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="scaleLightsBlue" group="Scale Lights" label="Scale Lights Blue" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="offsetDarks" group="Offset Darks" label="Offset Darks" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="offsetDarksRed" group="Offset Darks" label="Offset Darks Red" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="offsetDarksGreen" group="Offset Darks" label="Offset Darks Green" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+        <slider id="offsetDarksBlue" group="Offset Darks" label="Offset Darks Blue" default="0.0" min="-8.0" max="2.0" step="0.01" snap="0.0" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="gamma" value="1.8" />
+        <set param="gammaBlue" value="1.3" />
+    </preview>
+
+    <shader><![CDATA[
+// os números do Sapphire chegam em 16.16
+vec3 q16v(vec3 v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+void main() {
+    vec4 c = texture(inputImg, acScreenNorm);
+    vec3 para = max(q16v(vec3(gamma)) * q16v(vec3(gammaRed, gammaGreen, gammaBlue)), vec3(1e-4));
+    vec3 de = q16v(vec3(fromGamma)) * q16v(vec3(fromGammaRed, fromGammaGreen, fromGammaBlue));
+    vec3 s = q16v(vec3(scaleLights)) * q16v(vec3(scaleLightsRed, scaleLightsGreen, scaleLightsBlue));
+    vec3 o = q16v(vec3(offsetDarks)) + q16v(vec3(offsetDarksRed, offsetDarksGreen, offsetDarksBlue));
+    // pow(0, e) não é definido em toda GPU: o zero sai à parte
+    vec3 p = mix(vec3(0.0), pow(max(c.rgb, vec3(1e-6)), de / para), step(vec3(1e-6), c.rgb));
+    fragColor = vec4(clamp(p * max(s - o, vec3(0.0)) + o, 0.0, 1.0), c.a);
+}
+    ]]></shader>
+</effect>

@@ -1,0 +1,467 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_MATTEOPS — o Matte Ops do Sapphire (Boris FX), medido na saída do After Effects
+  ============================================================================
+  GERADO por tools/sapphire5/gerar/matte_ops.py a partir de matte_ops_modelo.xml (mexa lá, não aqui).
+  Achado comparando a saída do After Effects (tools/sapphire5/benchmark, `matte.py`, 16 bpc):
+      m  = alfa, ou 0,3125·R + 0,5·G + 0,1875·B com Matte Use = Luma
+      Shrink-/Grow+ (g):  B = desfoque(m, 0,75·|g| px);  m = clamp(B + mín(1200·|g| / (Edge Softness · W), 299)·(B − 0,02))
+                          (encolher é a mesma conta no negativo do matte)
+      Post Blur e Edge Noise num desfoque só: B = desfoque(m, Post Blur + Noise Width · Noise Amplitude px);  m = clamp(B + Noise Amplitude · (B − ruído)), com o
+                          ruído do S_TexturePlasma (Frequency, Rel X, Octaves, Noise Shift em px,
+                          Seed + o quadro levado ao múltiplo de baixo de Jitter Frames)
+      Invert Matte: 1 − m
+      Output: Matte = branco com o alfa m; RGBA = a cor reta com o alfa m; os dois Premult = a cor (ou o branco) · m
+  O desfoque é o das caixas do Sapphire (Box 1, Triangle 2, Gauss 3 caixas inteiras); largura quebrada mistura as duas
+  larguras vizinhas EM CADA EIXO; a borda do quadro é espelhada. Com Soft Borders a conta inteira corre
+  numa tela com margem vazia em volta.
+  O QUE NÃO ENTROU: as máscaras do Sapphire e o Mocha. Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.smatteops"
+    name="S_MatteOps"
+    name-en="S_MatteOps"
+    desc="Sapphire's Matte Ops: shrinks, grows, softens, blurs, inverts and roughens the matte edge, as in After Effects."
+    desc-en="Sapphire's Matte Ops: shrinks, grows, softens, blurs, inverts and roughens the matte edge, as in After Effects."
+    category="key"
+    pontos="camada"
+    tags="s_matteops,matte ops,matte,recorte,alfa,alpha,encolher,crescer,shrink,grow,borda,chroma,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="tabelas" src="image" files="filmdamage/tabelas.png" />
+        <texture id="bufX" src="buffer" />
+        <texture id="bufM" src="buffer" />
+        <texture id="foraX" src="buffer" />
+        <texture id="mX" src="buffer" />
+        <texture id="mY" src="buffer" />
+        <texture id="mXY" src="buffer" />
+        <slider id="shrinkGrow" label="Shrink- Grow+" default="0.0" min="-200.0" max="200.0" step="0.1" snap="0.0" />
+        <slider id="edgeSoftness" label="Edge Softness" default="1.0" min="0.01" max="100.0" step="0.01" snap="1.0" />
+        <slider id="postBlur" label="Post Blur" default="0.0" min="0.0" max="200.0" step="0.1" snap="0.0" />
+        <selector id="filtro" label="Filter" default="1" options="Box|Triangle|Gauss" />
+        <selector id="matteUse" label="Matte Use" default="1" options="Luma|Alpha" />
+        <switch id="invertMatte" label="Invert Matte" default="false" />
+        <switch id="softBorders" label="Soft Borders" default="false" />
+        <selector id="saida" label="Output" default="1" options="Matte|RGBA|RGBA Premult|Matte Premult" />
+        <slider id="noiseAmplitude" group="Edge Noise" label="Noise Amplitude" default="0.0" min="0.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="noiseWidth" group="Edge Noise" label="Noise Width" default="5.4" min="0.0" max="200.0" step="0.1" snap="5.4" showIf="noiseAmplitude>0" />
+        <slider id="noiseFrequency" group="Edge Noise" label="Frequency" default="100.0" min="0.01" max="500.0" step="0.1" snap="100.0" showIf="noiseAmplitude>0" />
+        <slider id="noiseFreqRelX" group="Edge Noise" label="Frequency Rel X" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" showIf="noiseAmplitude>0" />
+        <slider id="noiseOctaves" group="Edge Noise" label="Octaves" default="1.0" min="1.0" max="10.0" step="1.0" showIf="noiseAmplitude>0" />
+        <slider id="noiseSeed" group="Edge Noise" label="Seed" default="0.23" min="0.0" max="10.0" step="0.01" showIf="noiseAmplitude>0" />
+        <slider id="noiseShiftX" group="Edge Noise" label="Noise Shift X" default="0.0" min="-1000.0" max="1000.0" step="1.0" snap="0.0" showIf="noiseAmplitude>0" />
+        <slider id="noiseShiftY" group="Edge Noise" label="Noise Shift Y" default="0.0" min="-1000.0" max="1000.0" step="1.0" snap="0.0" showIf="noiseAmplitude>0" />
+        <slider id="jitterFrames" group="Edge Noise" label="Jitter Frames" default="1.0" min="0.0" max="100.0" step="1.0" snap="0.0,1.0" showIf="noiseAmplitude>0" />
+    </params>
+
+    <passes>
+        <pass target="bufX" skipIfZero="shrinkGrow" />                <!-- 0: o matte desfocado em x (Shrink/Grow) -->
+        <pass target="foraX" skipIfZero="softBorders" />              <!-- 1: o mesmo, nas colunas de fora do quadro -->
+        <pass target="bufM" />                                        <!-- 2: em y, com o ganho -->
+        <pass target="mX,mY,mXY" skipIfZero="softBorders" />          <!-- 3: o mesmo, fora do quadro (em x, em y e no canto) -->
+        <pass target="bufX" skipIfZero="postBlur,noiseAmplitude" />   <!-- 4: o Post Blur e a faixa do ruído, em x -->
+        <pass target="foraX" skipIfZero="softBorders" />              <!-- 5: o mesmo, nas linhas de fora -->
+        <pass />                                                      <!-- 6: em y, com o ruído, Invert e Output -->
+    </passes>
+
+    <preview amostra="personagem">
+        <set param="shrinkGrow" value="-12.0" ate="0.0" />
+    </preview>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;
+
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+float q16t(float v) { return floor(v * 65536.0) / 65536.0; }     // truncado: os números do ruído
+float pot2(int k) { return intBitsToFloat((127 + k) << 23); }
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (as larguras são em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+vec2 shift;        // o deslocamento do ruído (0,5 = parado)
+float semente;     // o Seed com o Jitter Frames
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? clamp(acEscalaDePixel, 1e-3, 1.0) : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+ivec2 texelDaCamada(ivec2 q) { return gInicio + ivec2(q.x, gDePe ? gN.y - 1 - q.y : q.y); }
+
+/** Espelha o índice repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+// ---- números em buffers de 8 bits: o float inteiro (os 4 bytes) ------------------------------
+vec4 gravarFloat(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+// ---- o desfoque do Sapphire: `filtro` + 1 caixas inteiras -----------------------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoInteiro(int d, int n) {
+    if (abs(d) > n) return 0.0;
+    if (n <= 0) return 1.0;
+    if (filtro == 0) return 1.0 / float(2 * n + 1);
+    if (filtro == 1) {
+        int a = n / 2, b = (n + 1) / 2;                    // duas caixas de raio a ≤ b: o trapézio
+        return float(min(2 * a + 1, n + 1 - abs(d))) / (float(2 * a + 1) * float(2 * b + 1));
+    }
+    int r0 = (n + 2) / 3, r1 = (n + 1) / 3, r2 = n / 3;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** Largura quebrada: a mistura das duas larguras inteiras vizinhas. */
+float pesoDoBlur(int d, float w) {
+    int a = int(floor(w));
+    float f = w - float(a);
+    float k = pesoInteiro(d, a);
+    return f > 0.0 ? k + (pesoInteiro(d, a + 1) - k) * f : k;
+}
+
+// O mesmo peso andando de amostra em amostra: de d para d + 1 o núcleo inteiro muda só a diferença de dois trapézios
+// (conta inteira, exata), em vez de refazer as quatro somas em cada leitura. Começa antes de −n, onde tudo vale 0.
+struct Nucleo { int r0; int alto; int teto; int c; float den; };
+
+Nucleo nucleoDe(int n) {
+    n = max(n, 0);
+    int r0 = (n + 2) / 3, r1 = (n + 1) / 3, r2 = n / 3;
+    return Nucleo(r0, r1 + r2 + 1, 2 * r2 + 1, 0, float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** O peso em d; chamar com d = −n, −n + 1, … sem pular nenhum. */
+float proximo(inout Nucleo k, int d) {
+    k.c += clamp(k.alto - abs(d + k.r0), 0, k.teto) - clamp(k.alto - abs(d - k.r0 - 1), 0, k.teto);
+    return float(k.c) / k.den;
+}
+
+/** O peso do Triangle e do Gauss em d, para a largura inteira n. Chamar com d em ordem (ver `proximo`). */
+struct Peso { Nucleo k; int n; float den; };
+
+Peso pesoDe(int n) {
+    int a = n / 2, b = (n + 1) / 2;
+    return Peso(nucleoDe(n), n, float(2 * a + 1) * float(2 * b + 1));
+}
+
+float proximo(inout Peso p, int d) {
+    if (filtro == 2) return proximo(p.k, d);
+    if (abs(d) > p.n) return 0.0;
+    if (p.n <= 0) return 1.0;
+    return float(min(2 * (p.n / 2) + 1, p.n + 1 - abs(d))) / p.den;
+}
+
+// ---- Soft Borders: a conta numa tela com margem vazia ----------------------------------------------
+// O que cai fora do quadro fica guardado ESPELHADO (o pixel −1 na coluna 0, o −2 na 1…): margem de até meio quadro.
+int deFora(int t, int n) { return t < n / 2 ? -t - 1 : 2 * n - 1 - t; }
+bool dentro(int i, int n) { return i >= 0 && i < n; }
+bool guardado(int i, int n) { return dentro(i, n) || deFora(espelhar(i, n), n) == i; }
+
+/** O matte de entrada (no negativo, para encolher); fora do quadro, vazio. */
+float entrada(ivec2 p) {
+    float m = 0.0;
+    if (dentro(p.x, gN.x) && dentro(p.y, gN.y)) {
+        vec4 c = texelFetch(inputImg, texelDaCamada(p), 0);
+        m = matteUse == 0 ? dot(c.rgb, vec3(0.3125, 0.5, 0.1875)) : c.a;
+    }
+    return shrinkGrow < 0.0 ? 1.0 - m : m;
+}
+
+/** O matte depois do Shrink/Grow. */
+float matteEm(ivec2 p) {
+    if (!guardado(p.x, gN.x) || !guardado(p.y, gN.y)) return 0.0;
+    bool ex = !dentro(p.x, gN.x), ey = !dentro(p.y, gN.y);
+    ivec2 t = texelDaCamada(ivec2(espelhar(p.x, gN.x), espelhar(p.y, gN.y)));
+    if (ex && ey) return lerFloat(texelFetch(mXY, t, 0));
+    if (ex) return lerFloat(texelFetch(mX, t, 0));
+    if (ey) return lerFloat(texelFetch(mY, t, 0));
+    return lerFloat(texelFetch(bufM, t, 0));
+}
+
+/** O desfoque em x já feito: do Shrink/Grow (`grow`) ou o do fim. */
+float emXFeito(ivec2 p, bool grow) {
+    if (grow) {
+        if (!dentro(p.y, gN.y)) return shrinkGrow < 0.0 ? 1.0 : 0.0;
+        if (dentro(p.x, gN.x)) return lerFloat(texelFetch(bufX, texelDaCamada(p), 0));
+        return lerFloat(texelFetch(foraX, texelDaCamada(ivec2(espelhar(p.x, gN.x), p.y)), 0));
+    }
+    if (dentro(p.y, gN.y)) return lerFloat(texelFetch(bufX, texelDaCamada(p), 0));
+    if (!guardado(p.y, gN.y)) return 0.0;
+    return lerFloat(texelFetch(foraX, texelDaCamada(ivec2(p.x, espelhar(p.y, gN.y))), 0));
+}
+
+/** Um eixo do desfoque. `qual`: 0 = a entrada; 1 = o matte crescido; 2 e 3 = o desfoque em x de cada um. */
+float desfocar(int qual, ivec2 q, float w, bool emX) {
+    w = min(w, LARGURA_MAX);
+    int n = int(ceil(w));
+    float s = 0.0, f = w - floor(w);
+    Peso pa = pesoDe(int(floor(w))), pb = pesoDe(int(floor(w)) + 1);
+    for (int d = -n; d <= n; d++) {
+        float k = filtro == 0 ? pesoDoBlur(d, w) : proximo(pa, d);
+        if (f > 0.0 && filtro != 0) k = k + (proximo(pb, d) - k) * f;
+        if (k == 0.0) continue;
+        ivec2 p = emX ? ivec2(q.x + d, q.y) : ivec2(q.x, q.y + d);
+        if (!softBorders) p = emX ? ivec2(espelhar(p.x, gN.x), p.y) : ivec2(p.x, espelhar(p.y, gN.y));
+        s += k * (qual == 0 ? entrada(p) : qual == 1 ? matteEm(p) : emXFeito(p, qual == 2));
+    }
+    return s;
+}
+
+/** Shrink/Grow no pixel p (também fora do quadro, com Soft Borders). */
+float crescer(ivec2 p, float g) {
+    float m = entrada(p);
+    if (g > 0.0) {
+        float b = desfocar(2, p, 0.75 * g * gEscala, false);
+        m = clamp(b + min(1200.0 * g / (max(q16(edgeSoftness), 0.01) * float(gN.x) / gEscala), 299.0) * (b - 0.02), 0.0, 1.0);
+    }
+    return shrinkGrow < 0.0 ? 1.0 - m : m;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O hash do Sapphire (a tabela de assets/filmdamage/tabelas.png, linha 6: cada número de 32 bits em dois texels
+// da mesma coluna, bytes 0-2 em RGB e o byte 3 no R da linha de baixo).
+// ---------------------------------------------------------------------------------------------------------
+uint ler32(int x, int linha) {
+    uvec3 a = uvec3(floor(texelFetch(tabelas, ivec2(x, linha), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabelas, ivec2(x, linha + 1), 0).r * 255.0 + 0.5));
+    return a.x | (a.y << 8) | (a.z << 16) | (b << 24);
+}
+
+uint rodadas(uint c) {
+    for (int i = 0; i < 4; i++) c = (c >> 8) + ler32(int(c & 255u), 6);
+    return c;
+}
+
+// O valor da grade: ((hash & 0x1fff) − 4096) / 4096, com a linha negada (o y do código cresce para baixo).
+float valorDaLinha(uint linha, int coluna) {
+    uint h = rodadas(linha + uint(coluna));
+    return float(int(h & 0x1fffu) - 4096) * (1.0 / 4096.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O núcleo de k subdivisões da B-spline cúbica: K_k(d) = B4_n(d + 2(n − 1)) / n³, n = 2^k, B4_n(m) = de quantos
+// jeitos m é a soma de 4 inteiros em 0..n−1 (simétrico em 2(n − 1); na metade de baixo, C(m+3, 3) − 4·C(m−n+3, 3)).
+// ---------------------------------------------------------------------------------------------------------
+float c3(float x) { return x >= 3.0 ? x * (x - 1.0) * (x - 2.0) * (1.0 / 6.0) : 0.0; }
+
+float nucleo(int d, int k) {
+    int n = 1 << k;
+    int m = d + 2 * (n - 1);
+    int topo = 4 * (n - 1);
+    if (m < 0 || m > topo) return 0.0;
+    m = min(m, topo - m);
+    return (c3(float(m + 3)) - 4.0 * c3(float(m - n + 3))) * pot2(-3 * k);
+}
+
+// O laço do código num eixo: quantas subdivisões cabem (enquanto 2n − 3 ≤ lado) e o lo/hi/X0 do último nível.
+struct Eixo { int L; float lo; float hi; int X0; };
+
+Eixo eixo(int lado, float lo, float hi) {
+    int X0 = int(floor(lo)) - 1;
+    int X1 = int(ceil(hi)) + 1;
+    if (X1 - X0 + 1 > lado) X1 = X0 + lado - 1;
+    bool anda = hi - lo > 0.0;
+    int L = 0;
+    for (int k = 0; k < 30; k++) {
+        if (!anda || 2 * (X1 - X0 + 1) - 3 > lado) break;
+        lo += lo; hi += hi;
+        X0 = int(floor(lo)) - 1;
+        X1 = int(ceil(hi)) + 1;
+        L++;
+    }
+    return Eixo(L, lo, hi, X0);
+}
+
+/**
+ * A posição do pixel i (de n) no último nível: pos = ini + i·passo, SOMADA como no código — os pares acumulam
+ * p += 2·passo em float32 e o ímpar é passo + p. Dentro de uma faixa de expoente o passo arredondado é constante
+ * (no empate de meio ulp, o primeiro passo vai ao par e os outros ficam iguais), então dá para pular a faixa
+ * inteira de uma vez. Devolve o ponto da grade (c) e a fração.
+ */
+void posicao(int i, int n, Eixo e, out int c, out float f) {
+    int r = 2 * e.X0 + 1;
+    float ini = (e.lo + e.lo) - float(r);
+    float fim = (e.hi + e.hi) - float(r);
+    float passo = (fim - ini) / float(n);
+    float d = passo * 2.0;
+    float P = ini;
+    int m = i >> 1;
+    const int TOPO = 1 << 24;
+    for (int k = 0; k < 64 && m > 0; k++) {
+        uint bits = floatBitsToUint(P);
+        int ex = int((bits >> 23) & 255u) - 127;
+        int Pu = int((bits & 0x7fffffu) | 0x800000u);
+        float x = d * pot2(23 - ex);
+        float sf = floor(x);
+        float fr = x - sf;
+        int su = int(sf);
+        if (fr == 0.5) {
+            if ((Pu & 1) == 1) {
+                int Pn = Pu + su + ((Pu + su) & 1);
+                if (Pn >= TOPO) { P = P + d; m--; continue; }
+                Pu = Pn; m--;
+                if (m == 0) { P = float(Pu) * pot2(ex - 23); break; }
+            }
+            su += su & 1;
+        } else if (fr > 0.5) su++;
+        su = max(su, 1);
+        int dentro = max(0, (TOPO - Pu + su - 1) / su - 1);
+        if (m <= dentro) { P = float(Pu + m * su) * pot2(ex - 23); m = 0; }
+        else { P = float(Pu + dentro * su) * pot2(ex - 23); m -= dentro; P = P + d; m--; }
+    }
+    float pos = (i & 1) == 0 ? P : passo + P;
+    float fl = floor(pos);
+    c = r + int(fl);
+    f = pos - fl;
+}
+
+// Os 5 pesos (já interpolados entre c e c + 1) da grade do nível F − k, a partir do índice i0.
+void pesos(int c, float f, int k, out int i0, out float w[5]) {
+    int n = 1 << k;
+    i0 = -((2 * (n - 1) - c) >> k);         // ceil((c − 2(n − 1)) / n)
+    for (int u = 0; u < 5; u++) {
+        int b = n * (i0 + u);
+        w[u] = (1.0 - f) * nucleo(c - b, k) + f * nucleo(c + 1 - b, k);
+    }
+}
+
+// O viés de um eixo: os 2⁻¹⁴ postos nos vértices (pontos pares) de cada nível, levados até o fim; os de antes do
+// 0,5·v + 0,5 valem a metade.
+float vies(int c, float f, int L) {
+    int F = L + 1;
+    float tot = 0.0;
+    for (int l = 1; l <= F; l++) {
+        int k = F - l;
+        int n = 1 << k;
+        float s = 0.0;
+        for (int lado = 0; lado < 2; lado++) {
+            int cc = c + lado;
+            int t0 = -((2 * (n - 1) - cc) >> (k + 1));
+            float soma = 0.0;
+            for (int u = 0; u < 3; u++) soma += nucleo(cc - 2 * n * (t0 + u), k);
+            s += (lado == 0 ? 1.0 - f : f) * soma;
+        }
+        tot += s * (l <= L ? 0.5 : 1.0);
+    }
+    return tot * (1.0 / 16384.0);
+}
+
+/** O `noise` do Sapphire (0..1) no pixel p (do canto de cima, na camada de W × H). */
+float ruidoDoSapphire(ivec2 p, int W, int H) {
+    float a = float(H) / float(W);
+    float fx = (q16t(noiseFrequency) * q16t(noiseFreqRelX)) * 2.0;
+    float fy = q16t(noiseFrequency) * 2.0;
+    int sementeInt = int(4096.0 * semente);
+    int oitavas = int(clamp(floor(noiseOctaves + 0.5), 1.0, 10.0));
+    float Nx = W > 4 ? min(abs(fx), float((W - 4) >> 1)) : 0.0;
+    float Ny = H > 4 ? min(abs(fy), float(H - 4) / (2.0 * a)) : 0.0;
+    // O Shift em unidades do Sapphire (a largura vale 2; y para baixo, como o código usa).
+    float ox = (shift.x - 0.5) * 2.0;
+    float oy = (shift.y - 0.5) * 2.0 * a;
+    Eixo ex = eixo(W, (-1.0 - ox) * Nx, Nx * (1.0 - ox));
+    Eixo ey = eixo(H, -(a + oy) * Ny, Ny * (a - oy));
+    int cx, cy; float tx, ty;
+    posicao(p.x, W, ex, cx, tx);
+    posicao(p.y, H, ey, cy, ty);
+
+    float soma = 0.0;
+    int ultima = min(oitavas - 1, min(ex.L, ey.L));
+    for (int o = 0; o <= ultima; o++) {
+        int ix, iy;
+        float wx[5], wy[5];
+        pesos(cx, tx, ex.L + 1 - o, ix, wx);
+        pesos(cy, ty, ey.L + 1 - o, iy, wy);
+        uint sem = uint(sementeInt ^ o);
+        float s = 0.0;
+        for (int v = 0; v < 5; v++) {
+            if (wy[v] == 0.0) continue;
+            uint linha = rodadas((uint(-(iy + v)) << 4) ^ sem);
+            float sl = 0.0;
+            for (int u = 0; u < 5; u++) {
+                if (wx[u] == 0.0) continue;
+                sl += wx[u] * valorDaLinha(linha, ix + u);
+            }
+            s += wy[v] * sl;
+        }
+        soma += s * pot2(-o);
+    }
+    return 0.5 * soma + 0.5 + vies(cx, tx, ex.L) + vies(cy, ty, ey.L);
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN))) {
+        fragColor = acPass == 6 ? texelFetch(inputImg, t, 0) : vec4(0.0);
+        if (acPass == 3) { fragColor1 = vec4(0.0); fragColor2 = vec4(0.0); }
+        return;
+    }
+    if (gDePe) q.y = gN.y - 1 - q.y;
+    ivec2 f = ivec2(deFora(q.x, gN.x), deFora(q.y, gN.y));
+    float g = abs(q16(shrinkGrow));
+    if (acPass <= 1) {
+        fragColor = gravarFloat(desfocar(0, acPass == 0 ? q : ivec2(f.x, q.y), 0.75 * g * gEscala, true));
+        return;
+    }
+    if (acPass == 2) { fragColor = gravarFloat(crescer(q, g)); return; }
+    if (acPass == 3) {
+        fragColor = gravarFloat(crescer(ivec2(f.x, q.y), g));
+        fragColor1 = gravarFloat(crescer(ivec2(q.x, f.y), g));
+        fragColor2 = gravarFloat(crescer(f, g));
+        return;
+    }
+    float amp = q16(noiseAmplitude);
+    float largura = (q16(postBlur) + q16(noiseWidth) * amp) * gEscala;
+    if (acPass <= 5) { fragColor = gravarFloat(desfocar(1, acPass == 4 ? q : ivec2(q.x, f.y), largura, true)); return; }
+
+    float m = (postBlur != 0.0 || noiseAmplitude != 0.0) ? desfocar(3, q, largura, false) : matteEm(q);
+    if (amp != 0.0) {
+        shift = vec2(0.5) + vec2(q16(noiseShiftX), q16(noiseShiftY)) * gEscala / vec2(gN);
+        semente = q16t(noiseSeed);
+        float j = floor(jitterFrames + 0.5);
+        if (j > 0.0) {
+            float quadro = floor(acTime / (acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0) + 0.5);
+            semente += j * floor(quadro / j);
+        }
+        m = m + amp * (m - ruidoDoSapphire(q, gN.x, gN.y));
+    }
+    m = clamp(m, 0.0, 1.0);
+    if (invertMatte) m = 1.0 - m;
+    vec3 cor = (saida == 0 || saida == 3) ? vec3(1.0) : texelFetch(inputImg, t, 0).rgb;
+    if (saida >= 2) cor *= m;
+    fragColor = vec4(cor, m);
+}
+    ]]></shader>
+</effect>

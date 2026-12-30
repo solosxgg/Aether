@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_BLURMOTION — o Blur Motion do Sapphire (Boris FX): o borrão de movimento entre duas transformações, From e To.
+  Escrito pela MEDIDA da saída no After Effects (tools/sapphire5c/benchmark/borrao.py), sobre a reta do S_BlurMoCurves:
+      ponta(T) = giro(tela − Center, Rotate) · Z Dist + Center − Shift   (uma para From, outra para To)
+      saída = média da imagem pela reta de From a To, em passos inteiros do eixo maior, linear no menor
+      peso do passo k de n: (1 − Exposure Bias)·(n − k) + Exposure Bias·k;  × Brightness (o alfa também)
+  Diferenças medidas para o S_BlurMoCurves: o peso acima; sem Wrap a borda não se repete; no Reflect o eixo maior
+  repete a borda (−1 → 0) e o menor dobra em volta do pixel 0 (−1 → 1).
+  Contra o AE: ≤ 0,2 nível no modelo nos casos medidos; Exposure Bias 1 e bordas muito duras têm pontos soltos fora
+  (3% dos pixels, até 8 níveis; e meia dúzia de pixels, até 22).
+  O QUE NÃO ENTROU: Blur Res ½ e ¼ e Subpixel desligado (são rascunhos do plugin: aqui sai sempre a qualidade cheia),
+  Matte, Mocha e Crop. A reta tem até 512 passos por pixel (lá, 1000): acima disso as colunas são puladas por igual.
+  Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.sblurmotion"
+    name="S_BlurMotion"
+    name-en="S_BlurMotion"
+    desc="Sapphire's Blur Motion: motion blur between two transforms, with zoom, rotation and shift, as in After Effects."
+    desc-en="Sapphire's Blur Motion: motion blur between two transforms, with zoom, rotation and shift, as in After Effects."
+    category="blur"
+    tags="s_blurmotion,blur motion,blurmotion,sapphire,motion blur,borrão,borrao,desfoque,movimento,zoom,giro,radial,z dist,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="trecho" src="buffer" />
+
+        <selector id="mode" label="Effect" default="0" options="Color|Mono" />
+        <point id="center" label="Center XY" defaultX="0.5" defaultY="0.5" />
+        <slider id="fromZDist" label="From Z Dist" default="1.0" min="0.001" max="10.0" step="0.001" snap="1.0" />
+        <slider id="fromRotate" label="From Rotate" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="fromShiftX" label="From Shift X" default="0.0" min="-5000.0" max="5000.0" step="0.1" snap="0.0" />
+        <slider id="fromShiftY" label="From Shift Y" default="0.0" min="-5000.0" max="5000.0" step="0.1" snap="0.0" />
+        <slider id="toZDist" label="To Z Dist" default="0.79998779" min="0.001" max="10.0" step="0.001" snap="0.8,1.0" />
+        <slider id="toRotate" label="To Rotate" default="0.0" min="-3600.0" max="3600.0" step="0.1" type="angle" snap="0.0" />
+        <slider id="toShiftX" label="To Shift X" default="0.0" min="-5000.0" max="5000.0" step="0.1" snap="0.0" />
+        <slider id="toShiftY" label="To Shift Y" default="0.0" min="-5000.0" max="5000.0" step="0.1" snap="0.0" />
+        <slider id="exposureBias" label="Exposure Bias" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="brightness" label="Brightness" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <selector id="wrapX" label="Wrap X" default="0" options="No|Tile|Reflect" />
+        <selector id="wrapY" label="Wrap Y" default="0" options="No|Tile|Reflect" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+    </params>
+
+    <passes>
+        <pass target="trecho" skipIfZero="acRascunho" />   <!-- 0: só no play -->
+        <pass />                                           <!-- 1: o borrão -->
+    </passes>
+
+    <shader><![CDATA[
+const int MAX_PASSOS = 512;      // lá, 1000
+const int PASSOS_DO_RASCUNHO = 96;  // na prévia em movimento (`acRascunho`, play/arraste); parado e na exportação, MAX_PASSOS
+
+/** A borda de um índice de pixel: 0 nada, 1 ladrilho, 2 espelho que repete a borda (−1 → 0, n → n − 1; medido). */
+int dobrar(int i, int n, int modo) {
+    // Dentro do quadro, ladrilho e espelho devolvem o próprio índice: sem a divisão inteira (0.569.0)
+    if (i >= 0 && i < n) return i;
+    if (modo == 1) { i = i - (i / n) * n; return i < 0 ? i + n : i; }
+    if (modo == 2) {
+        int p = 2 * n;
+        int m = i - (i / p) * p;
+        if (m < 0) m += p;
+        return m < n ? m : p - 1 - m;
+    }
+    return i;
+}
+
+/** A cor na convenção do Opacity: Normal pré-multiplica; All Opaque e As Premult usam a cor reta. */
+vec4 entrada(vec4 c) { return opacity == 1 ? vec4(c.rgb * c.a, c.a) : (opacity == 0 ? vec4(c.rgb, 1.0) : c); }
+
+vec4 pixel(ivec2 i) {
+    // a conta é com a linha 0 no TOPO, como no plugin; numa cena de pé (camada de ajuste) ela é a base do buffer
+    if (acEntradaDePe == 1) i.y = textureSize(inputImg, 0).y - 1 - i.y;
+    vec4 c = texelFetch(inputImg, i, 0);
+    return entrada(c);
+}
+
+/** A fonte no ponto `p` (índices de pixel), bilinear — é o que o efeito faz quando nada se mexe. */
+vec4 parado(vec2 p, ivec2 T) {
+    vec2 b = floor(p), f = p - b;
+    vec4 soma = vec4(0.0);
+    for (int k = 0; k < 4; k++) {
+        ivec2 i = ivec2(b) + ivec2(k & 1, k >> 1);
+        if ((wrapX == 0 && (i.x < 0 || i.x >= T.x)) || (wrapY == 0 && (i.y < 0 || i.y >= T.y))) continue;
+        float w = ((k & 1) == 1 ? f.x : 1.0 - f.x) * ((k >> 1) == 1 ? f.y : 1.0 - f.y);
+        soma += w * pixel(ivec2(dobrar(i.x, T.x, wrapX), dobrar(i.y, T.y, wrapY)));
+    }
+    return soma;
+}
+
+/** O eixo MENOR no Reflect dobra o lado negativo em volta do índice 0 (−1 → 1; medido): não é o espelho do eixo maior. */
+int dobrarMenor(int i, int n, int modo) { return dobrar(modo == 2 ? abs(i) : i, n, modo); }
+
+/**
+ * O `blur_warp` do Sapphire com Subpixel (lido do código): a reta de `p0` a `p1` percorrida em passos
+ * inteiros do eixo em que ela anda mais, com interpolação linear no outro.
+ */
+vec4 reta(vec2 p0, vec2 p1, ivec2 T) {
+    vec2 d = p1 - p0;
+    if (d.x == 0.0 && d.y == 0.0) return parado(p0, T);
+    bool emx = abs(d.x) >= abs(d.y);
+    float u0 = emx ? p0.x : p0.y, u1 = emx ? p1.x : p1.y;
+    float t0 = emx ? p0.y : p0.x, t1 = emx ? p1.y : p1.x;
+    bool sobe = u1 > u0;
+    float a = sobe ? floor(u0) : ceil(u0), b = sobe ? ceil(u1) : floor(u1);
+    float fa = abs(u0 - a), fb = abs(b - u1), passo = sobe ? 1.0 : -1.0;
+    int n = min(int(abs(b - a) + 0.5) + 1, 1000);
+    float incl = (t1 - t0) / (u1 - u0);
+    int teto = acRascunho == 1 ? PASSOS_DO_RASCUNHO : MAX_PASSOS;
+    int salto = (n + teto - 1) / teto;
+    int nu = emx ? T.x : T.y, nt = emx ? T.y : T.x;
+    int mu = emx ? wrapX : wrapY, mt = emx ? wrapY : wrapX;
+    // As duas pontas (com a vizinha) dentro do quadro: a reta inteira está
+    float ub = t0 + (a - u0) * incl, uc = t0 + (b - u0) * incl;
+    bool dentro = min(a, b) >= 0.0 && max(a, b) < float(nu) && min(ub, uc) >= 1.0 && max(ub, uc) < float(nt - 2);
+    vec4 soma = vec4(0.0);
+    float pesos = 0.0;
+    for (int j = 0; j < MAX_PASSOS; j++) {
+        int k = j * salto;
+        if (k >= n) break;
+        float u = a + passo * float(k);
+        float t = t0 + (u - u0) * incl;
+        // Exposure Bias (medido): 0 pesa a ponta From, 1 a ponta To; o lado To começa em 0
+        float w = (1.0 - exposureBias) * float(n - k) + exposureBias * float(k);
+        if (n == 1) w = 1.0;
+        else {
+            if (k == 0) w *= 1.0 - fa;
+            if (k == n - 1) w *= 1.0 - fb;
+        }
+        float tf = floor(t), ft = t - tf;
+        int iu = int(u), it = int(tf);
+        if (dentro) {                                    // o mesmo mix, sem o teste de borda de cada leitura
+            vec4 a = pixel(emx ? ivec2(iu, it) : ivec2(it, iu));
+            if (ft != 0.0) a = mix(a, pixel(emx ? ivec2(iu, it + 1) : ivec2(it + 1, iu)), ft);
+            soma += w * a;
+            pesos += w;
+            continue;
+        }
+        vec4 a = vec4(0.0), b = vec4(0.0);
+        // sem Wrap, cada leitura fora do quadro é transparente nos dois eixos (a borda não se repete)
+        if (mu != 0 || (iu >= 0 && iu < nu)) {
+            int ju = dobrar(iu, nu, mu);
+            if (mt != 0 || (it >= 0 && it < nt)) {
+                int ja = dobrarMenor(it, nt, mt);
+                a = pixel(emx ? ivec2(ju, ja) : ivec2(ja, ju));
+            }
+            if (ft != 0.0 && (mt != 0 || (it + 1 >= 0 && it + 1 < nt))) {
+                int jb = dobrarMenor(it + 1, nt, mt);
+                b = pixel(emx ? ivec2(ju, jb) : ivec2(jb, ju));
+            }
+        }
+        soma += w * mix(a, b, ft);
+        pesos += w;
+    }
+    return pesos > 0.0 ? soma / pesos : vec4(0.0);
+}
+
+/** A coordenada dobrada para dentro do quadro: 1 ladrilho, 2 espelho (os ladrilhos ímpares, virados). */
+float antes(float c, float n, int modo) {
+    if (modo == 1) return c - floor(c / n) * n;
+    if (modo == 2) {
+        float q = floor(c / n), r = c - q * n;
+        return mod(q, 2.0) == 1.0 ? n - r : r;
+    }
+    return c;
+}
+
+/** `rotate v (graus / −360)` da definição: o giro que o AE mostra como horário. */
+vec2 girar(vec2 v, float graus) {
+    float a = radians(graus), c = cos(a), s = sin(a);
+    return vec2(c * v.x + s * v.y, -s * v.x + c * v.y);
+}
+
+/** Da tela para a fonte (índices de pixel). */
+vec2 paraAFonte(vec2 p, vec2 c, float z, float giro, vec2 desloc) {
+    return girar(p - c, giro) * z + c - desloc;
+}
+
+/*
+ * O play em duas etapas (como no S_BlurMoCurves): o passe 0 borra a fonte por UM trecho da reta e o passe 1 soma os
+ * TRECHOS. Só com `acRascunho` e caminho comprido; parado e na exportação, a reta inteira.
+ */
+const int TRECHOS = 16;
+
+/** As duas pontas da reta do ponto `p` da tela, em índices de pixel da fonte. */
+void pontas(vec2 p, vec2 c, out vec2 p0, out vec2 p1) {
+    p0 = paraAFonte(p, c, max(fromZDist, 0.001), fromRotate, vec2(fromShiftX, fromShiftY) * acEscalaDePixel);
+    p1 = paraAFonte(p, c, max(toZDist, 0.001), toRotate, vec2(toShiftX, toShiftY) * acEscalaDePixel);
+}
+
+/** O caminho mais comprido do quadro passa do que a conta de sempre faz barato? (o mesmo em todo pixel) */
+bool emDuasEtapas(vec2 R, vec2 c) {
+    if (acRascunho != 1) return false;
+    float maior = 0.0;
+    for (int i = 0; i < 4; i++) {
+        vec2 a, b;
+        pontas(vec2(float(i & 1), float(i >> 1)) * (R - 1.0), c, a, b);
+        maior = max(maior, length(b - a));
+    }
+    return maior > 24.0;
+}
+
+/** Um ponto da fonte com o Wrap, pelo filtro da GPU, pré-multiplicado. */
+vec4 noFiltro(sampler2D t, vec2 p, vec2 R) {
+    p += 0.5;
+    if ((wrapX == 0 && (p.x < 0.0 || p.x > R.x)) || (wrapY == 0 && (p.y < 0.0 || p.y > R.y))) return vec4(0.0);
+    vec2 uv = vec2(antes(p.x, R.x, wrapX), antes(p.y, R.y, wrapY)) / R;
+    if (acEntradaDePe == 1) uv.y = 1.0 - uv.y;
+    return entrada(texture(t, uv));
+}
+
+/** O passe 0: a fonte borrada por um trecho da reta que passa em `q`. */
+vec4 umTrecho(vec2 q, vec2 R, vec2 c) {
+    vec2 a, b;
+    // qual pixel da tela passa por `q` no meio do caminho
+    float z = 0.5 * (max(fromZDist, 0.001) + max(toZDist, 0.001)), giro = 0.5 * (fromRotate + toRotate);
+    vec2 s = 0.5 * vec2(fromShiftX + toShiftX, fromShiftY + toShiftY) * acEscalaDePixel;
+    // Com Wrap, a tela pode estar mostrando outro ladrilho: `q` volta para o ladrilho do meio da tela
+    vec2 meio = girar(0.5 * R - c, giro) * z + c - s, l = floor(meio / R), f = q;
+    if (wrapX == 2 && mod(l.x, 2.0) == 1.0) f.x = R.x - q.x;
+    if (wrapY == 2 && mod(l.y, 2.0) == 1.0) f.y = R.y - q.y;
+    if (wrapX != 0) f.x += l.x * R.x;
+    if (wrapY != 0) f.y += l.y * R.y;
+    vec2 p = girar((f - c + s) / z, -giro) + c;
+    pontas(p, c, a, b);
+    vec2 d = (b - a) / float(TRECHOS);
+    int n = clamp(int(ceil(length(d) * 0.5)), 1, 16);
+    vec4 soma = vec4(0.0);
+    for (int k = 0; k < n; k++) soma += noFiltro(inputImg, q + d * ((float(k) + 0.5) / float(n) - 0.5), R);
+    return soma / float(n);
+}
+
+/** O passe 1: os trechos somados, com o peso do Exposure Bias no meio de cada um. */
+vec4 somaDosTrechos(vec2 p0, vec2 p1, vec2 R) {
+    vec4 soma = vec4(0.0);
+    float pesos = 0.0;
+    for (int k = 0; k < TRECHOS; k++) {
+        float s = (float(k) + 0.5) / float(TRECHOS);
+        float w = (1.0 - exposureBias) * (1.0 - s) + exposureBias * s;
+        soma += w * noFiltro(trecho, mix(p0, p1, s), R);
+        pesos += w;
+    }
+    return pesos > 0.0 ? soma / pesos : vec4(0.0);
+}
+
+void main() {
+    ivec2 T = textureSize(inputImg, 0);
+    vec2 R = vec2(T);
+    vec2 p = min(floor(acScreenNorm * R), R - 1.0);
+    // em índices, o centro do pixel i fica em i
+    vec2 c = center * R - 0.5;
+    // Na camada de ajuste (e no grupo solto) a cena chega de pé: a linha 0 do buffer é a BASE. Sem virar, o Shift Y e
+    // o giro saíam ao contrário do mesmo efeito numa camada (relato de 22/10/2026, o mesmo do S_Shake na 0.756).
+    if (acEntradaDePe == 1) {
+        p.y = R.y - 1.0 - p.y;
+        c.y = R.y - 1.0 - c.y;
+    }
+    bool duas = emDuasEtapas(R, c);
+    if (acPass == 0) {
+        if (!duas) discard;                                  // a reta de sempre não lê o trecho
+        vec4 t = umTrecho(p, R, c);
+        // o passe 1 passa de novo pela `entrada`: só o Normal pré-multiplica lá, então só ele guarda a cor reta aqui
+        fragColor = opacity != 1 ? t : (t.a > 0.0 ? vec4(t.rgb / t.a, t.a) : vec4(0.0));
+        return;
+    }
+    vec2 p0, p1;
+    pontas(p, c, p0, p1);
+    vec4 soma = (duas ? somaDosTrechos(p0, p1, R) : reta(p0, p1, T)) * brightness;      // medido: o Brightness multiplica o alfa também
+    if (mode == 1) soma.rgb = vec3(dot(soma.rgb, vec3(0.3125, 0.5, 0.1875)));   // Mono: o brilho do resultado
+    float alfa = opacity == 0 ? 1.0 : min(soma.a, 1.0);
+    vec3 reta = opacity != 1 ? soma.rgb : (alfa > 0.0 ? soma.rgb / alfa : vec3(0.0));
+    fragColor = vec4(clamp(reta, 0.0, 1.0), alfa);
+}
+]]></shader>
+</effect>

@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_DROPSHADOW — o Drop Shadow do Sapphire (Boris FX), medido na saída do After Effects
+  ============================================================================
+  Achado comparando a saída do After Effects (tools/sapphire5b/benchmark, `modelos.py`, 16 bpc):
+      a = alfa da camada (com Opacity = All Opaque, o canal VERMELHO da cor reta, e a saída é opaca: medido)
+      M = o desfoque do Sapphire de a (três caixas somando Shadow Blur px)
+      Expand Borders ligado:   fora do quadro é vazio; desfoca e desloca (bilinear) por Shift X, Shift Y
+      Expand Borders desligado: desloca, corta no quadro e desfoca com a borda espelhada
+      m = Shadow Opacity · M (sem limite na cor; só o alfa para em 1);  A = a · Fg Opacity
+      cor · alfa = camada · Fg Opacity + (1 − A) · m · Shadow Color;   alfa = A + (1 − A) · m
+      Comp Premult desligado multiplica a camada mais uma vez pelo alfa; Opacity = As Premult usa a cor como está
+  Sobra: nos cantos de uma sombra enorme (blur 90, Shift 300), menos de 0,5% dos pixels passam de 1 nível (até 4).
+  Matte Use e Invert Matte só agem com uma camada de matte ligada (medido): por isso não estão aqui.
+  O deslocamento e o desfoque são feitos juntos em cada eixo, então a sombra não precisa de moldura.
+  O QUE NÃO ENTROU: a camada e o caminho de matte e o Mocha (o importador avisa). Nada rodou em aparelho.
+  O S_DropShadow antigo do app (`sapphire-drop-shadow.xml`) segue abrindo nos projetos salvos.
+-->
+<effect
+    id="nova.effect.sdropshadowae"
+    name="S_DropShadow (AE)"
+    name-en="S_DropShadow (AE)"
+    desc="Sapphire's Drop Shadow: the layer's shadow, shifted, blurred and tinted, as in After Effects."
+    desc-en="Sapphire's Drop Shadow: the layer's shadow, shifted, blurred and tinted, as in After Effects."
+    category="stylize"
+    pontos="camada"
+    tags="s_dropshadow,drop shadow,dropshadow,sombra,sombra projetada,shadow,sapphire,boris,profundidade,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="bufX" src="buffer" />
+
+        <color id="shadowColor" label="Shadow Color" default="#000000" />
+        <slider id="shadowOpacity" label="Shadow Opacity" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="shadowBlur" label="Shadow Blur" default="24.0" min="0.0" max="700.0" step="0.1" snap="24.0" />
+        <slider id="shiftX" label="Shift X" default="40.32" min="-4000.0" max="4000.0" step="0.1" snap="0.0" />
+        <slider id="shiftY" label="Shift Y" default="40.32" min="-4000.0" max="4000.0" step="0.1" snap="0.0" />
+        <slider id="fgOpacity" label="Fg Opacity" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <switch id="compPremult" label="Comp Premult" default="true" />
+        <switch id="expandBorders" label="Expand Borders" default="true" />
+        <selector id="opacityMode" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+    </params>
+
+    <passes>
+        <pass target="bufX" />      <!-- 0: o matte deslocado e desfocado em x -->
+        <pass />                    <!-- 1: em y, e a camada por cima -->
+    </passes>
+
+    <preview amostra="figura">
+        <set param="shiftX" value="70.0" />
+        <set param="shiftY" value="70.0" />
+    </preview>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (as medidas são em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? clamp(acEscalaDePixel, 1e-3, 1.0) : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+ivec2 texelDaCamada(ivec2 q) { return gInicio + ivec2(q.x, gDePe ? gN.y - 1 - q.y : q.y); }
+
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+// ---- o desfoque do Sapphire: três caixas inteiras; a largura quebrada mistura as duas vizinhas ----------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoInteiro(int d, int n) {
+    if (abs(d) > n) return 0.0;
+    if (n <= 0) return 1.0;
+    int r0 = (n + 2) / 3, r1 = (n + 1) / 3, r2 = n / 3;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+float pesoDoBlur(int d, float w) {
+    int a = int(floor(w));
+    float f = w - float(a);
+    float k = pesoInteiro(d, a);
+    return f > 0.0 ? k + (pesoInteiro(d, a + 1) - k) * f : k;
+}
+
+// O mesmo peso andando de amostra em amostra: de d para d + 1 o núcleo inteiro muda só a diferença de dois trapézios
+// (conta inteira, exata), em vez de refazer as quatro somas em cada leitura. Começa antes de −n, onde tudo vale 0.
+struct Nucleo { int r0; int alto; int teto; int c; float den; };
+
+Nucleo nucleoDe(int n) {
+    n = max(n, 0);
+    int r0 = (n + 2) / 3, r1 = (n + 1) / 3, r2 = n / 3;
+    return Nucleo(r0, r1 + r2 + 1, 2 * r2 + 1, 0, float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** O peso em d; chamar com d = −n, −n + 1, … sem pular nenhum. */
+float proximo(inout Nucleo k, int d) {
+    k.c += clamp(k.alto - abs(d + k.r0), 0, k.teto) - clamp(k.alto - abs(d - k.r0 - 1), 0, k.teto);
+    return float(k.c) / k.den;
+}
+
+/** A largura quebrada: os núcleos de ⌊w⌋ e ⌊w⌋ + 1 misturados. */
+struct Nucleos { Nucleo a; Nucleo b; float f; };
+
+Nucleos nucleosDe(float w) {
+    int a = int(floor(w));
+    return Nucleos(nucleoDe(a), nucleoDe(a + 1), w - float(a));
+}
+
+float proximo(inout Nucleos k, int d) {
+    float p = proximo(k.a, d);
+    return k.f > 0.0 ? p + (proximo(k.b, d) - p) * k.f : p;
+}
+
+// Um valor de 0..1 em 24 bits num texel RGBA8.
+vec4 gravar24(float m) {
+    float a = min(floor(clamp(m, 0.0, 1.0) * 16777215.0 + 0.5), 16777215.0);
+    float b0 = floor(a / 65536.0);
+    float r = a - b0 * 65536.0;
+    float b1 = floor(r / 256.0);
+    return vec4(b0, b1, r - b1 * 256.0, 255.0) / 255.0;
+}
+
+float ler24(vec4 v) {
+    vec3 b = floor(v.rgb * 255.0 + 0.5);
+    return (b.x * 65536.0 + b.y * 256.0 + b.z) / 16777215.0;
+}
+
+/** O matte no lugar i do eixo; fora do quadro, vazio. */
+float valor(ivec2 q, int i, bool emX) {
+    if (i < 0 || i >= (emX ? gN.x : gN.y)) return 0.0;
+    ivec2 t = texelDaCamada(emX ? ivec2(i, q.y) : ivec2(q.x, i));
+    if (!emX) return ler24(texelFetch(bufX, t, 0));
+    vec4 c = texelFetch(inputImg, t, 0);
+    return opacityMode == 0 ? c.r : c.a;      // All Opaque: o Sapphire lê o canal vermelho (medido)
+}
+
+/** Um eixo: o deslocamento bilinear e o desfoque de uma vez. */
+float sombraNoEixo(ivec2 q, float anda, bool emX) {
+    float w = min(max(shadowBlur, 0.0) * gEscala, LARGURA_MAX);
+    int n = int(ceil(w));
+    int b = int(floor(-anda));
+    float f = -anda - floor(-anda);
+    int i = emX ? q.x : q.y;
+    int N = emX ? gN.x : gN.y;
+    float s = 0.0;
+    Nucleos nu = nucleosDe(w);
+    if (expandBorders) {
+        float antes = 0.0;
+        for (int d = -n; d <= n + 1; d++) {
+            float k = d <= n ? proximo(nu, d) : 0.0;
+            float p = (1.0 - f) * k + f * antes;
+            antes = k;
+            int j = i + b + d;
+            if (p > 0.0 && j >= 0 && j < N) s += p * valor(q, j, emX);
+        }
+        return s;
+    }
+    for (int d = -n; d <= n; d++) {
+        float k = proximo(nu, d);
+        if (k == 0.0) continue;
+        int j = espelhar(i + d, N) + b;
+        s += k * mix(valor(q, j, emX), valor(q, j + 1, emX), f);
+    }
+    return s;
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN))) {
+        fragColor = acPass == 0 ? vec4(0.0) : texelFetch(inputImg, t, 0);
+        return;
+    }
+    if (gDePe) q.y = gN.y - 1 - q.y;
+    if (acPass == 0) { fragColor = gravar24(sombraNoEixo(q, shiftX * gEscala, true)); return; }
+
+    float m = sombraNoEixo(q, shiftY * gEscala, false) * max(shadowOpacity, 0.0);   // acima de 1 clareia a cor (medido)
+    vec4 c = texelFetch(inputImg, t, 0);
+    float a = opacityMode == 0 ? c.r : c.a;
+    vec3 cor = opacityMode == 1 ? c.rgb * a : c.rgb;
+    float A = a * fgOpacity;
+    cor = cor * fgOpacity * (compPremult ? 1.0 : a) + (1.0 - A) * m * shadowColor.rgb;
+    float alfa = opacityMode == 0 ? 1.0 : min(A + (1.0 - A) * m, 1.0);
+    // As Premult: a cor sai como está; nos outros o app guarda a cor reta.
+    if (opacityMode != 2) cor = alfa > 0.0 ? cor / alfa : vec3(0.0);
+    fragColor = vec4(clamp(cor, 0.0, 1.0), clamp(alfa, 0.0, 1.0));
+}
+    ]]></shader>
+</effect>

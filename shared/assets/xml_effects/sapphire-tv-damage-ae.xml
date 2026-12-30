@@ -1,0 +1,774 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_TVDAMAGE — o TV Damage do Sapphire (Boris FX): os defeitos de uma TV velha.
+  Escrito pela MEDIDA da saída no After Effects (tools/sapphire5e/benchmark/tv.py). A ordem do efeito:
+      fantasmas → Horizontal/Vertical Hold e Fast Forward → Orthicon → pontos → estática → faixas de cor →
+      Hue/Saturation/Scale/Tint → barras → scanlines → traços da fita → vinheta → Turn Off → olho de peixe
+  Batem com o AE, sorteio incluído: estática, barras, faixas, scanlines, Horizontal e Vertical Hold, a força dos fantasmas,
+  os traços da fita, do avanço rápido e da faixa preta, Orthicon, vinheta, cor e olho de peixe.
+  NÃO coincide o SORTEIO (a regra é a mesma, a sequência é nossa): o Vary Position dos fantasmas, a cor e o tremor dos
+  pontos da interferência e quais linhas o Dropout Y Threshold deixa acesas.
+  Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.stvdamageae"
+    name="S_TVDamage (AE)"
+    name-en="S_TVDamage (AE)"
+    desc="Sapphire's TVDamage: static, ghosts, bars, color stripes, lost sync and the TV turning off, with the math measured in After Effects."
+    desc-en="Sapphire's TVDamage: static, ghosts, bars, color stripes, lost sync and the TV turning off, with the math measured in After Effects."
+    category="distort"
+    tags="s_tvdamage,tv damage,tvdamage,vhs,tv,static,chuvisco,scanlines,ghost,fantasma,glitch,analogico,retro,crt,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="tabelas" src="image" files="filmdamage/tabelas.png" />
+        <texture id="tempo" src="buffer" width="64" height="4" filter="nearest" />
+        <texture id="linhasH" src="buffer" width="8" height="1024" filter="nearest" />
+        <texture id="tracos" src="buffer" width="192" height="1024" filter="nearest" />
+        <texture id="estA" src="buffer" width="1024" height="1024" filter="nearest" />
+        <texture id="estB" src="buffer" width="1024" height="1024" filter="nearest" />
+        <texture id="sA" src="buffer" />
+        <texture id="sB" src="buffer" />
+        <texture id="oA" src="buffer" />
+        <texture id="oB" src="buffer" />
+        <texture id="oC" src="buffer" />
+        <texture id="pA" src="buffer" />
+        <texture id="pB" src="buffer" />
+        <texture id="pC" src="buffer" />
+
+        <selector id="effectMode" group="Damage" label="Effect" default="0" options="Color TV|Mono TV" />
+        <slider id="receptionMaster" group="Damage" label="Reception Master" default="0.4" min="0.0" max="2.0" step="0.01" snap="0.4" />
+        <slider id="interferenceAmp" group="Damage" label="Interference Amp" default="0.6" min="0.0" max="5.0" step="0.01" snap="0.6" />
+        <slider id="ghostAmp" group="Damage" label="Ghost Amp" default="0.6" min="0.0" max="5.0" step="0.01" snap="0.6" />
+        <slider id="horizontalHold" group="Damage" label="Horizontal Hold" default="0.5" min="0.0" max="5.0" step="0.01" snap="0.5" />
+        <slider id="verticalHold" group="Damage" label="Vertical Hold" default="0.8" min="0.0" max="5.0" step="0.01" snap="0.8" />
+        <slider id="barsBrightness" group="Damage" label="Bars Brightness" default="0.3" min="0.0" max="5.0" step="0.01" snap="0.3" />
+        <slider id="colorStripesAmplitude" group="Damage" label="Color Stripes Amplitude" default="0.2" min="0.0" max="5.0" step="0.01" snap="0.2" />
+        <slider id="fastForwardAmount" group="Damage" label="Fast Forward Amount" default="0.0" min="0.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="tapeDropoutBrightness" group="Damage" label="Tape Dropout Brightness" default="0.0" min="0.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="vignetteDarkness" group="Damage" label="Vignette Darkness" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="staticAmplitude" group="Static" label="Static Amplitude" default="0.8" min="0.0" max="5.0" step="0.01" snap="0.8" />
+        <slider id="staticDensity" group="Static" label="Static Density" default="0.7" min="0.0" max="1.0" step="0.01" snap="0.7" />
+        <slider id="frequency" group="Interference" label="Interf. Frequency" default="1.275" min="0.01" max="20.0" step="0.01" snap="1.275" />
+        <slider id="dotsSpeedX" group="Interference" label="Dots Speed X" default="100.0" min="-1000.0" max="1000.0" step="1.0" snap="100.0" />
+        <slider id="dotsSpeedY" group="Interference" label="Dots Speed Y" default="-10.0" min="-1000.0" max="1000.0" step="1.0" snap="-10.0" />
+        <slider id="jitterAmount" group="Interference" label="Jitter Amount" default="10.0" min="0.0" max="100.0" step="0.1" snap="10.0" />
+        <slider id="numGhosts" group="Ghosts" label="Num Ghosts" default="5.0" min="0.0" max="30.0" step="1.0" snap="5.0" />
+        <slider id="negativeGhosts" group="Ghosts" label="Negative Ghosts" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="spacing" group="Ghosts" label="Spacing" default="0.2" min="0.0" max="2.0" step="0.01" snap="0.2" />
+        <slider id="varyPosition" group="Ghosts" label="Vary Position" default="0.3" min="0.0" max="1.0" step="0.01" snap="0.3" />
+        <slider id="shift" group="Ghosts" label="Shift" default="0.5" min="-5.0" max="5.0" step="0.01" snap="0.5" />
+        <slider id="hFrequency" group="Horizontal Hold" label="H Frequency" default="1.25" min="0.0" max="20.0" step="0.01" snap="1.25" />
+        <slider id="hTimeVary" group="Horizontal Hold" label="H Time Vary" default="0.5" min="0.0" max="10.0" step="0.01" snap="0.5" />
+        <slider id="hOctaves" group="Horizontal Hold" label="H Octaves" default="3.0" min="1.0" max="10.0" step="1.0" snap="3.0" />
+        <slider id="borderWidth" group="Horizontal Hold" label="Border Width" default="0.05" min="0.0" max="2.0" step="0.01" snap="0.05" />
+        <slider id="vFrequency" group="Vertical Hold" label="V Frequency" default="2.0" min="0.0" max="20.0" step="0.01" snap="2.0" />
+        <slider id="vSpeed" group="Vertical Hold" label="V Speed" default="2.0" min="0.0" max="20.0" step="0.01" snap="2.0" />
+        <slider id="vRandom" group="Vertical Hold" label="V Random" default="0.1" min="0.0" max="5.0" step="0.01" snap="0.1" />
+        <slider id="borderHeight" group="Vertical Hold" label="Border Height" default="0.1" min="0.0" max="2.0" step="0.01" snap="0.1" />
+        <slider id="borderData" group="Vertical Hold" label="Border Data" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="barRollSpeed" group="Bars" label="Bar Roll Speed" default="0.5" min="-20.0" max="20.0" step="0.01" snap="0.5" />
+        <slider id="barSharpness" group="Bars" label="Bar Sharpness" default="0.5" min="0.0" max="10.0" step="0.01" snap="0.5" />
+        <slider id="barFrequency" group="Bars" label="Bar Frequency" default="1.0" min="0.0" max="20.0" step="0.01" snap="1.0" />
+        <slider id="bar1Width" group="Bars" label="Bar1 Width" default="0.35" min="0.0" max="1.0" step="0.01" snap="0.35" />
+        <slider id="bar2RelFrequency" group="Bars" label="Bar2 Rel Frequency" default="6.0" min="0.0" max="50.0" step="0.01" snap="6.0" />
+        <slider id="bar2Sharpness" group="Bars" label="Bar2 Sharpness" default="0.5" min="0.01" max="10.0" step="0.01" snap="0.5" />
+        <slider id="colorFrequency" group="Color Stripes" label="Color Frequency" default="10.0" min="0.0" max="200.0" step="0.1" snap="10.0" />
+        <slider id="colorAngle" group="Color Stripes" label="Color Angle" default="-160.0" min="-360.0" max="360.0" step="1.0" snap="-160.0" type="angle" />
+        <slider id="rollSpeed" group="Color Stripes" label="Roll Speed" default="3.0" min="-50.0" max="50.0" step="0.01" snap="3.0" />
+        <slider id="bandFrequency" group="Fast Forward" label="Band Frequency" default="4.0" min="0.0" max="50.0" step="0.01" snap="4.0" />
+        <slider id="bandShift" group="Fast Forward" label="Band Shift" default="0.1" min="-5.0" max="5.0" step="0.01" snap="0.1" />
+        <slider id="bandHeight" group="Fast Forward" label="Band Height" default="0.16" min="0.0" max="1.0" step="0.01" snap="0.16" />
+        <slider id="dropoutLength" group="Tape Dropout" label="Dropout Length" default="0.25" min="0.0" max="5.0" step="0.01" snap="0.25" />
+        <slider id="dropoutGapLength" group="Tape Dropout" label="Dropout Gap Length" default="0.2" min="0.0" max="1.0" step="0.01" snap="0.2" />
+        <slider id="dropoutYFreq" group="Tape Dropout" label="Dropout Y Freq" default="5.0" min="0.0" max="50.0" step="0.01" snap="5.0" />
+        <slider id="dropoutYThreshold" group="Tape Dropout" label="Dropout Y Threshold" default="0.75" min="0.0" max="1.0" step="0.01" snap="0.75" />
+        <slider id="dropoutAlways" group="Tape Dropout" label="Dropout Always" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="vignetteRadius" group="Vignette" label="Vignette Radius" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" />
+        <slider id="vignetteEdgeSoftness" group="Vignette" label="Vignette Edge Softness" default="0.5" min="0.0" max="2.0" step="0.01" snap="0.5" />
+        <slider id="vignetteRelHeight" group="Vignette" label="Vignette Rel Height" default="0.75" min="0.1" max="2.0" step="0.01" snap="0.75" />
+        <slider id="scanlines" group="Scanlines" label="Scanlines" default="0.1" min="0.0" max="2.0" step="0.01" snap="0.1" />
+        <slider id="scanlinesRelFreq" group="Scanlines" label="Scanlines Rel Freq" default="1.0" min="0.0" max="10.0" step="0.01" snap="1.0" />
+        <slider id="orthicon" group="Orthicon" label="Orthicon" default="0.0" min="0.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="orthiconThreshold" group="Orthicon" label="Orthicon Threshold" default="0.7" min="0.0" max="1.0" step="0.01" snap="0.7" />
+        <slider id="orthiconDarksWidth" group="Orthicon" label="Orthicon Darks Width" default="0.2" min="0.0" max="1.0" step="0.01" snap="0.2" />
+        <slider id="hueShift" group="Color Correct" label="Hue Shift" default="0.0" min="-5.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="saturation" group="Color Correct" label="Saturation" default="1.0" min="-2.0" max="8.0" step="0.01" snap="1.0" />
+        <slider id="scaleLights" group="Color Correct" label="Scale Lights" default="1.0" min="0.0" max="8.0" step="0.01" snap="1.0" />
+        <slider id="offsetDarks" group="Color Correct" label="Offset Darks" default="0.0" min="-2.0" max="2.0" step="0.01" snap="0.0" />
+        <color id="tintLights" group="Color Correct" label="Tint Lights" default="#FFFFFF" />
+        <color id="tintDarks" group="Color Correct" label="Tint Darks" default="#000000" />
+        <slider id="turnOff" group="Turn Off" label="Turn Off" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="flareWidth" group="Turn Off" label="Flare Width" default="589.1" min="0.0" max="4000.0" step="0.1" snap="589.1" />
+        <slider id="flareBrightness" group="Turn Off" label="Flare Brightness" default="2.0" min="0.0" max="20.0" step="0.01" snap="2.0" />
+        <slider id="fadeOutTime" group="Turn Off" label="Fade Out Time" default="0.7" min="0.01" max="1.0" step="0.01" snap="0.7" />
+        <slider id="fishEye" group="Damage" label="Fish Eye" default="0.0" min="-1.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="tvPixels" group="Damage" label="Tv Pixels" default="720.0" min="10.0" max="4000.0" step="1.0" snap="720.0" />
+        <slider id="seed" group="Damage" label="Seed" default="0.123" min="0.0" max="1000.0" step="0.001" snap="0.123" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="receptionMaster" value="0.7" />
+        <set param="tvPixels" value="240.0" />
+    </preview>
+
+    <passes>
+        <pass target="tempo" />                                             <!-- 0: os números do quadro -->
+        <pass target="linhasH" skipIfZero="horizontalHold" />               <!-- 1: o ruído do Horizontal Hold, linha a linha -->
+        <pass target="tracos" skipIfZero="fastForwardAmount,tapeDropoutBrightness,verticalHold" />   <!-- 2: onde caem os traços -->
+        <pass target="estA,estB" skipIfZero="staticAmplitude" />            <!-- 3: o sorteio da estática -->
+        <pass target="sA,sB" />                                             <!-- 4: a imagem com fantasmas e fora de sincronia (16 bits) -->
+        <pass target="oA,oB,oC" skipIfZero="orthicon" />                    <!-- 5: o Orthicon, em x -->
+        <pass target="pA,pB,pC" skipIfZero="orthicon" />                    <!-- 6: em y -->
+        <pass target="oA,oB" />                                             <!-- 7: tudo somado (16 bits) -->
+        <pass />                                                            <!-- 8: o olho de peixe e a saída -->
+    </passes>
+
+    <shader><![CDATA[
+// fragColor1 e fragColor2 (os alvos 2 e 3) vêm declarados pelo prelúdio
+const float LARGURA_MAX = 480.0;
+const float PI2 = 6.283185307179586;
+
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para cima). */
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (as larguras são em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? clamp(acEscalaDePixel, 1e-3, 1.0) : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+// ---- o sorteio do Sapphire (o do S_FilmDamage, com a tabela dele) -------------------------------
+uint ler32(int x, int linha) {
+    uvec3 a = uvec3(floor(texelFetch(tabelas, ivec2(x, linha), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabelas, ivec2(x, linha + 1), 0).r * 255.0 + 0.5));
+    return a.x | (a.y << 8) | (a.z << 16) | (b << 24);
+}
+
+/** O hash do Sapphire: 4 rodadas de c = (c >> 8) + T[c & 255]. */
+uint rodadas(uint c) {
+    for (int i = 0; i < 4; i++) c = (c >> 8) + ler32(int(c & 255u), 6);
+    return c;
+}
+uint hash2(uint a, uint b) { return rodadas(rodadas(a) + b); }
+
+// ---------------------------------------------------------------------------------------------------------
+// warp_noise de uma oitava em (X, 0): 9 células, núcleo radial (t = d/1,5: 1 − 2t² até 0,5, depois 2(1 − t)²,
+// em passos de 1/4096 — o inicializador do plugin), valor ((h & 0x1fff) − 4096)/4096.
+// ---------------------------------------------------------------------------------------------------------
+float nucleo(float d2) {
+    int i = int(d2 * 4096.0) >> 1;
+    float x = float(i) / 4608.0;
+    float t = sqrt(x);
+    float v = t < 0.5 ? 1.0 - 2.0 * x : 2.0 * (t - 1.0) * (t - 1.0);
+    return floor(v * 4096.0 + 0.5) / 4096.0;
+}
+
+/** warp_noise de uma oitava em (X, Y): 9 células, núcleo radial, valor ((h & 0x1fff) − 4096)/4096; devolve 0..1. */
+float ruido9(vec2 P, uint semente) {
+    vec2 I = roundEven(P), f = P - I;
+    float soma = 0.0, pesos = 0.0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 e = f - vec2(float(dx), float(dy));
+            float d2 = dot(e, e);
+            if (!(d2 < 2.249755859375)) continue;
+            float p = nucleo(d2);
+            uint h = hash2(uint((int(I.y) + dy) << 4) ^ semente, uint(int(I.x) + dx));
+            soma += (float(h & 0x1fffu) - 4096.0) * (1.0 / 4096.0) * p;
+            pesos += p;
+        }
+    }
+    return 0.5 + 0.5 * (soma / pesos);
+}
+
+const float M30F = 9.313226e-10;   // 2^-30
+
+float umLado(int sem, float u, float un, float aleat, float pulo, float morta) {
+    int bloco = int(floor(u * 0.0009765625));
+    float v = u - float(bloco * 1024);
+    int lo = 0, hi = 1024, k = -1;
+    for (int it = 0; it < 12; it++) {
+        if (lo >= hi) break;
+        int m = (lo + hi) >> 1;
+        float ini = uintBitsToFloat(ler32(m, 2));
+        float comp = uintBitsToFloat(ler32(m, 4));
+        if (v >= ini && comp + ini > v) { k = m; break; }
+        if (ini >= v) hi = m; else lo = m + 1;
+    }
+    if (k < 0) k = lo;
+    float ini = uintBitsToFloat(ler32(k, 2));
+    uint h = hash2(uint(sem), uint(bloco) + ler32(k, 0));
+    float s = float(rodadas(h) & 0x3fffffffu) * M30F;
+    float inc = s > 0.15 ? s - 0.15 : 0.0;
+    float nivel = float(h & 0x3fffffffu) * M30F;
+    float serra = (nivel + (v - ini) * inc) * pulo;
+    float acc = 0.0, mult = 1.0, amp = 1.0;
+    for (int b = 0; b < 6; b++) {
+        float r = float(rodadas(uint(sem + 0x2bd + b)) & 0x3fffffffu) * 4.656612873e-10 - 0.25;
+        float x = r + un * mult;
+        int i = int(floor(x));
+        float a = float(hash2(uint(sem + i), uint(b)) & 0x3fffffffu) * M30F;
+        float c = float(hash2(uint(sem + i + 1), uint(b)) & 0x3fffffffu) * M30F;
+        float val = a + (x - float(i)) * (c - a);
+        float peso = amp + amp;
+        mult += mult; amp *= 0.5;
+        acc += peso * (val - 0.5);
+    }
+    float x = serra + acc * (aleat * 0.5079);
+    if (!(abs(x) > morta)) return 0.0;
+    return x - morta * sign(x);
+}
+
+float u30(uint h) { return float(h & 0x3fffffffu) * M30F; }
+
+/** O outro número do sorteio, o de 13 bits: −1..1. */
+float u13(uint h) { return float(h & 0x1fffu) / 4096.0 - 1.0; }
+
+/** A semente do efeito: 4096 · (constante + Seed + …), em 32 bits como o plugin. */
+int semente(float s) { return int(4096.0 * s); }
+/** A dos pontos corta a semente e o tempo cada um por si antes de somar (medido: uma unidade muda o quadro todo). */
+uint sementeDosPontos() { return uint(semente(q16(seed) + 2.0) + semente(acTime)); }
+
+vec4 gravar(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+/** Dois números de 16 bits num texel, na faixa −1..2 (os fantasmas negativos passam de 0 e a soma passa de 1). */
+vec4 par(vec2 v) {
+    vec2 n = floor(clamp((v + 1.0) / 3.0, 0.0, 1.0) * 65535.0 + 0.5), a = floor(n / 256.0);
+    return vec4(a.x, n.x - a.x * 256.0, a.y, n.y - a.y * 256.0) / 255.0;
+}
+vec2 lerPar(vec4 c) {
+    vec4 b = floor(c * 255.0 + 0.5);
+    return vec2(b.x * 256.0 + b.y, b.z * 256.0 + b.w) / 65535.0 * 3.0 - 1.0;
+}
+
+float quadro() { return floor(acTime / max(acFrameDuration, 1e-6) + 0.5); }
+
+/** Largura e altura da camada, em px, e o centro do pixel q (linha 0 em cima) em xy: x −1..1, y para cima. */
+float gW, gH;
+vec2 xyDe(vec2 q) { return vec2((q.x + 0.5) * 2.0 / gW - 1.0, (gH * 0.5 - q.y - 0.5) * 2.0 / gW); }
+
+// ---------------------------------------------------------------------------------------------------------
+// 0: os números do quadro. Linha 0: [0] onde a imagem começa (Vertical Hold, em alturas), [1] a força do Horizontal
+// Hold, [2] o tremor dos pontos, [3] o divisor dos fantasmas. Linhas 1 e 2: o peso e o lugar de cada fantasma.
+// ---------------------------------------------------------------------------------------------------------
+int quantosFantasmas() { return int(clamp(floor(numGhosts + 0.5), 0.0, 30.0)); }
+
+float pesoDoFantasma(int i) {
+    uint h = rodadas(uint(semente(q16(seed) + 1.0)));
+    for (int k = 0; k < i; k++) h = rodadas(h);
+    float neg = q16(negativeGhosts);
+    bool menos = floor(float(i + 1) * neg) > floor(float(i) * neg);
+    return u30(h) * q16(ghostAmp) * q16(receptionMaster) * (menos ? -0.5 : 1.0);
+}
+
+float oNumero(ivec2 p) {
+    float sd = q16(seed), t = acTime;
+    if (p.y == 1) return p.x < quantosFantasmas() ? pesoDoFantasma(p.x) : 0.0;
+    if (p.y == 2) {
+        int n = quantosFantasmas();
+        if (p.x >= n) return 0.0;
+        // o sorteio do lugar: a corrente parte de hash(semente, 0x1234) e anda uma vez por fantasma (não muda com o tempo)
+        uint h = hash2(uint(semente(sd + 1.0)), 0x1234u);
+        for (int k = 0; k <= p.x; k++) h = rodadas(h);
+        float v = q16(varyPosition), u = u30(h);
+        float lugar = n > 1 ? (1.0 - v) * (2.0 * float(p.x) / float(n - 1) - 1.0) + v * (2.0 * u - 1.0) : v * u;
+        return q16(spacing) * (lugar + q16(shift));
+    }
+    if (p.y != 0) return 0.0;
+    if (p.x == 0) {
+        float hold = q16(verticalHold) * q16(receptionMaster);
+        if (!(hold > 0.0)) return 0.0;
+        int sem = semente(6.789 + sd);
+        float r0 = float(rodadas(uint(sem + 0x3fd)) & 0x3fffffffu) * 9.313225746e-08;
+        float f = q16(vFrequency) / 4.0, T = r0 + t;
+        float v = umLado(sem, T * f + r0, 2.0 * f * T, q16(vRandom), 1.0, max(0.0, 1.2 / (hold + 0.2) - 1.0));
+        return v * q16(vSpeed);
+    }
+    if (p.x == 1) {
+        float tv = q16(hTimeVary);
+        float n5 = ruido9(vec2(20.0 * t, 0.0), uint(semente(sd + 5.1)));
+        return max(0.0, q16(horizontalHold) * q16(receptionMaster) - 0.1) * ((1.0 - tv) + 2.0 * tv * n5);
+    }
+    if (p.x == 2) return float(rodadas(sementeDosPontos()) & 0xfffu) / 4096.0;      // o tremor dos pontos, 0..1
+    if (p.x == 3) {
+        float s = 1.0;
+        for (int i = 0; i < quantosFantasmas(); i++) s += pesoDoFantasma(i);
+        return max(1.0, s);
+    }
+    return 0.0;
+}
+float numero(int x, int y) { return lerFloat(texelFetch(tempo, ivec2(x, y), 0)); }
+
+// ---- 1: o warp_noise do Horizontal Hold, uma linha da imagem por texel -----------------------------------
+float ruidoDaLinha(float y) {
+    float t = acTime * 0.4 * q16(hFrequency), x = 2.0 * q16(hFrequency) * y + t, soma = 0.0, mult = 1.0;
+    int sem = semente(q16(seed) + 5.0), n = int(clamp(floor(hOctaves + 0.5), 1.0, 10.0));
+    for (int o = 0; o < n; o++) {
+        soma += (2.0 * ruido9(vec2(t, x) * mult, uint(sem ^ o)) - 1.0) / mult;
+        mult *= 2.0;
+    }
+    return 0.5 * soma;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 2: os traços. Cada linha da TV (3/Tv Pixels de altura) tem a sua corrente: vão, traço, vão, traço… a partir da esquerda.
+// Colunas 0..63 a fita, 64..127 o avanço rápido, 128..191 a faixa preta; o texel guarda começo e fim.
+// ---------------------------------------------------------------------------------------------------------
+float linhasPorXy() { return max(q16(tvPixels), 1.0) / 3.0; }
+int primeiraLinha() { return int(floor((1.0 - gH / gW) * linhasPorXy())) - 1; }
+
+vec2 traco(int j, int n, int tipo) {
+    float sd = q16(seed), G, dG, L, x;
+    int sem;
+    if (tipo == 0) { G = q16(dropoutGapLength); dG = 1.0 - G; L = q16(dropoutLength); sem = semente(4.0 + sd + quadro() + acTime); }
+    else if (tipo == 1) { G = 0.1; dG = 0.1; L = 0.15; sem = semente(4.0 + sd + 2.0 * acTime); }
+    else { G = 0.05; dG = 0.45; L = 0.05; sem = semente(6.789 + sd + acTime); }
+    x = -1.0 - (G + dG);
+    uint h = rodadas(uint(sem + j));
+    vec2 r = vec2(3.0);
+    for (int k = 0; k <= n; k++) {
+        x += G + dG * u30(h); h = rodadas(h);
+        float e = x + L * u30(h); h = rodadas(h);
+        r = vec2(x, e);
+        if (x > 1.0) return vec2(1.5);
+        x = e;
+    }
+    return r;
+}
+vec4 gravarTraco(vec2 v) {
+    vec2 n = floor(clamp((v + 2.5) / 5.0, 0.0, 1.0) * 65535.0 + 0.5), a = floor(n / 256.0);
+    return vec4(a.x, n.x - a.x * 256.0, a.y, n.y - a.y * 256.0) / 255.0;
+}
+vec2 lerTraco(ivec2 p) {
+    vec4 b = floor(texelFetch(tracos, p, 0) * 255.0 + 0.5);
+    return vec2(b.x * 256.0 + b.y, b.z * 256.0 + b.w) / 65535.0 * 5.0 - 2.5;
+}
+
+/** As zonas do Dropout Y Threshold: ruído de uma dimensão em 4 oitavas, lido na altura do PIXEL (não da linha), 0..1. */
+float ruidoDasZonas(float y) {
+    int sem = semente(q16(seed) + 4.0 + quadro());
+    float soma = 0.0, mult = 1.0, un = q16(dropoutYFreq) * y;
+    for (int b = 0; b < 4; b++) {
+        float x = float(rodadas(uint(sem + 0x2bd + b)) & 0x3fffffffu) * 4.656612873e-10 - 0.25 + un * mult;
+        int i = int(floor(x));
+        float a = u30(hash2(uint(sem + i), uint(b))), c = u30(hash2(uint(sem + i + 1), uint(b)));
+        soma += (a + (x - float(i)) * (c - a) - 0.5) / mult;
+        mult *= 2.0;
+    }
+    return soma * 0.5333333333 + 0.5;
+}
+
+/** A fita falha neste pixel? Até 0,5 de Threshold, em toda altura; acima, só nas zonas. O Always sorteia o quadro
+ *  inteiro (a sequência DELE é nossa: a do plugin não foi achada; com o Always em 1, o padrão, ela não age). */
+bool fitaFalha(float y) {
+    if (u30(rodadas(uint(semente(q16(seed) + 8.0 + quadro() + acTime)))) >= q16(dropoutAlways)) return false;
+    float T = q16(dropoutYThreshold);
+    return T <= 0.5 || ruidoDasZonas(y) > T;
+}
+
+/** O que os traços deixam passar no pixel em xy, com a força amp: da linha do centro para cima, uma mistura por linha. */
+float passaPelosTracos(vec2 xy, int tipo, float amp, float chao) {
+    if (tipo == 0 && !fitaFalha(xy.y)) return 1.0;
+    float k = linhasPorXy(), alto = 2.0 / gW * k, y0 = (xy.y + 1.0) * k - alto * 0.5, y1 = y0 + alto, passa = 1.0;
+    int a = int(floor((y0 + y1) * 0.5)), b = min(int(floor(y1)), a + 7);
+    for (int j = a; j <= b; j++) {
+        float cy = min(y1, float(j) + (tipo == 1 ? 0.7 : 0.9)) - max(y0, float(j));
+        int l = j - primeiraLinha();
+        if (cy <= 0.0 || l < 0 || l > 1023) continue;
+        if (tipo != 2 && (j < 0 || float(j) >= 2.0 * k)) continue;      // as linhas da fita e do avanço rápido só vão de y = −1 a 1
+        if (tipo == 2 && float(j) < chao * k) continue;      // a linha cortada pelo fim da faixa não aparece
+        float soma = 0.0;
+        for (int n = 0; n < 64; n++) {
+            vec2 s = lerTraco(ivec2(tipo * 64 + n, l));
+            if (s.x > xy.x + 1.0 / gW) break;
+            soma += max(0.0, min(s.y, xy.x + 1.0 / gW) - max(s.x, xy.x - 1.0 / gW)) * gW * 0.5;
+        }
+        passa *= 1.0 - amp * min(soma, 1.0) * cy / alto;
+    }
+    return passa;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 3: a estática. Ruído de grade (B-spline cúbica por dobras) com uma semente por canal; o sorteio das células fica
+// guardado em 1024 x 1024 e o que passar disso é sorteado na hora.
+// ---------------------------------------------------------------------------------------------------------
+vec3 sorteioDaEstatica(ivec2 c) {
+    vec3 r;
+    for (int k = 0; k < 3; k++) {
+        int sem = semente(q16(seed) + 3.0 + 0.01 * float(k) + acTime);
+        r[k] = float(hash2(uint((c.y << 4) ^ sem), uint(c.x)) & 0x1fffu);
+    }
+    return r;
+}
+vec3 celula(ivec2 c) {
+    ivec2 p = c + 512;
+    vec3 r;
+    if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, ivec2(1024)))) {
+        vec4 a = floor(texelFetch(estA, p, 0) * 255.0 + 0.5);
+        vec2 b = floor(texelFetch(estB, p, 0).rg * 255.0 + 0.5);
+        r = vec3(a.r * 256.0 + a.g, a.b * 256.0 + a.a, b.r * 256.0 + b.g);
+    } else r = sorteioDaEstatica(c);
+    return (r - 4096.0) / 4096.0;
+}
+
+/** Os quatro pesos da B-spline depois de n dobras 1-4-6-4-1, ligados por retas. */
+vec4 pesosDaDobra(float t, float h) {
+    float t2 = t * t - h * h / 3.0, t3 = t * t * t - t * h * h;
+    return vec4(1.0 - 3.0 * t + 3.0 * t2 - t3, 3.0 * t3 - 6.0 * t2 + 4.0, -3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0, t3) / 6.0;
+}
+vec4 pesosDaGrade(float u, float k) {
+    float n = max(1.0, floor(log2(gW * 0.5 / k) + 1.0 + 1e-6)), d = exp2(n), i = min(floor(u * d), d - 1.0), h = 1.0 / d;
+    return mix(pesosDaDobra(i * h, h), pesosDaDobra((i + 1.0) * h, h), u * d - i);
+}
+vec3 estatica(vec2 xy) {
+    float ky = q16(tvPixels) / 1.8, kx = min(ky, (gW - 4.0) * 0.5);
+    vec2 p = vec2((xy.x - 1.0 / gW) * kx, (xy.y + 1.0 / gW) * ky), i = floor(p), f = p - i;
+    vec4 px = pesosDaGrade(f.x, kx), py = pesosDaGrade(f.y, ky);
+    vec3 v = vec3(0.0);
+    for (int b = 0; b < 4; b++) for (int a = 0; a < 4; a++) v += celula(ivec2(i) + ivec2(a - 1, b - 1)) * (px[a] * py[b]);
+    float dens = max(q16(staticDensity), 1e-6);
+    return sign(v) * max(vec3(0.0), abs(v) - (1.0 - sqrt(dens))) * (max(1.0, floor(-log2(dens))) / dens);
+}
+
+/** O avanço rápido: em cada faixa, de cima para baixo, o desvio e o brilho caem de 1 a 0 pela mesma curva. O Band Shift é
+ *  a FASE das faixas, não o tamanho do desvio (medido). */
+float forcaDaFaixa(float y) {
+    float w = fract(q16(bandFrequency) * (y + q16(bandShift)) * gW / (2.0 * gH)), alto = q16(bandHeight) * 0.75 * gW / gH;
+    if (!(w < alto)) return 0.0;
+    float u = w / alto;
+    return u * (0.7 + 0.3 * u);
+}
+// ---------------------------------------------------------------------------------------------------------
+// 4: a imagem com os fantasmas, fora de sincronia
+// ---------------------------------------------------------------------------------------------------------
+/** A cor RETA da fonte (medido: o efeito nem olha o alfa); fora da imagem, preto. */
+vec4 fonte(ivec2 q) {
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN))) return vec4(0.0);
+    return vec4(texelFetch(inputImg, gInicio + ivec2(q.x, gDePe ? gN.y - 1 - q.y : q.y), 0).rgb, 1.0);
+}
+
+/** O pixel (x, y) da imagem já com os fantasmas. Fora dela é preto, fantasma incluído: o efeito soma os fantasmas
+ *  primeiro e só depois tira a imagem de sincronia. */
+vec4 comFantasmas(int x, int y) {
+    vec4 c = fonte(ivec2(x, y));
+    if (x < 0 || x >= gN.x || !(ghostAmp * q16(receptionMaster) > 0.0)) return c;
+    for (int g = 0; g < quantosFantasmas(); g++) {
+        float w = numero(g, 1), p = float(x) - numero(g, 2) * gW * 0.5, i = floor(p), f = p - i;
+        int a = int(clamp(i, 0.0, gW - 1.0)), b = int(clamp(i + 1.0, 0.0, gW - 1.0));      // o fantasma repete a borda
+        c += w * mix(fonte(ivec2(a, y)), fonte(ivec2(b, y)), f);
+    }
+    return c / numero(3, 0);
+}
+/** A linha y na coluna x (px, com fração). */
+vec4 naColuna(float x, int y) {
+    float i = floor(x - 0.5), f = x - 0.5 - i;
+    vec4 c = comFantasmas(int(i), y);
+    return f > 1e-4 ? mix(c, comFantasmas(int(i) + 1, y), f) : c;
+}
+
+vec4 sinal(ivec2 q) {
+    vec2 xy = xyDe(vec2(q));
+    float y = float(q.y) + 0.5, x = float(q.x) + 0.5;
+    float fundo = 0.0;      // onde a faixa preta acaba, em linhas
+    bool preta = false;
+    if (verticalHold * q16(receptionMaster) > 0.0) {
+        float P = gH * (1.0 + q16(borderHeight)), s = y - numero(0, 0) * gH;
+        s = s - floor(s / P) * P;
+        preta = s >= gH && s < P - 0.5;
+        fundo = float(q.y) + 0.5 + P - s;
+        y = s >= P - 0.5 ? s - P : s;
+    }
+    float d = 0.0;
+    if (horizontalHold * q16(receptionMaster) > 0.0) d += numero(1, 0) * lerFloat(texelFetch(linhasH, ivec2(q.y >> 10, q.y & 1023), 0));
+    if (fastForwardAmount > 0.0) d += 0.2 * q16(fastForwardAmount) * forcaDaFaixa(xy.y);
+    if (d != 0.0) {
+        float P = gW * (1.0 + 0.5 * q16(borderWidth));
+        x += d * gW * 0.5;
+        x = x - floor(x / P) * P;
+    }
+    if (preta) return vec4(vec3(1.0 - passaPelosTracos(xy, 2, q16(borderData), 1.0 - (2.0 * fundo - gH) / gW)), 1.0);
+    // entre duas linhas da imagem
+    float i = floor(y - 0.5), f = y - 0.5 - i;
+    vec4 c = naColuna(x, int(i));
+    if (f > 1e-4) c = mix(c, naColuna(x, int(i) + 1), f);
+    return c;
+}
+vec4 lerSinal(ivec2 p) { return vec4(lerPar(texelFetch(sA, p, 0)), lerPar(texelFetch(sB, p, 0))); }
+
+// ---- 5 e 6: o Orthicon: 4 · máx(0, blur(B, w) − blur(B, 1/80 da largura)), B = cor · Σ máx(0, c − T)/Σ c -------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+float pesoDoBlur(int d, float w) {
+    int a = int(floor(w));
+    float f = w - float(a);
+    float k = pesoDasCaixas(d, a);
+    return f > 0.0 ? k + (pesoDasCaixas(d, a + 1) - k) * f : k;
+}
+
+vec3 claros(ivec2 p) {
+    vec3 c = lerSinal(p).rgb;
+    return c * (dot(max(vec3(0.0), c - q16(orthiconThreshold)), vec3(1.0)) / max(dot(c, vec3(1.0)), 1e-6));
+}
+int espelhar(int i, int n) {
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+void orticon(ivec2 q, bool emX, out vec3 largo, out vec3 fino) {
+    float w0 = gW / 80.0, w = min(max(q16(orthiconDarksWidth) * gW / 8.0, w0), LARGURA_MAX);
+    int n = int(ceil(w)) + 1;
+    largo = vec3(0.0); fino = vec3(0.0);
+    for (int d = -n; d <= n; d++) {
+        float a = pesoDoBlur(d, w), b = pesoDoBlur(d, w0);
+        if (a == 0.0 && b == 0.0) continue;
+        ivec2 p = gInicio + (emX ? ivec2(espelhar(q.x + d, gN.x), q.y) : ivec2(q.x, espelhar(q.y + d, gN.y)));
+        vec3 A, B;
+        if (emX) A = B = claros(p);
+        else {
+            vec2 u = lerPar(texelFetch(oA, p, 0)), v = lerPar(texelFetch(oB, p, 0)), z = lerPar(texelFetch(oC, p, 0));
+            A = vec3(u, v.x); B = vec3(v.y, z);
+        }
+        largo += A * a; fino += B * b;
+    }
+}
+
+// ---- 7: a soma ---------------------------------------------------------------------------------------------
+/** hue_shift_preserve_luma: gira no HSV e devolve a luminância. */
+vec3 girarMatiz(vec3 c, float g) {
+    if (g == 0.0) return c;
+    float V = max(c.r, max(c.g, c.b)), m = min(c.r, min(c.g, c.b)), D = V - m;
+    if (!(D > 0.0)) return c;
+    float h = V == c.r ? mod((c.g - c.b) / D, 6.0) : (V == c.g ? 2.0 + (c.b - c.r) / D : 4.0 + (c.r - c.g) / D);
+    h = fract(h / 6.0 + g) * 6.0;
+    float i = floor(h), f = h - i, p = m, q = V - f * D, t = V - (1.0 - f) * D;
+    vec3 o = i < 1.0 ? vec3(V, t, p) : i < 2.0 ? vec3(q, V, p) : i < 3.0 ? vec3(p, V, t) : i < 4.0 ? vec3(p, q, V) : i < 5.0 ? vec3(t, p, V) : vec3(V, p, q);
+    vec3 k = vec3(0.3125, 0.5, 0.1875);
+    float a = dot(max(c, vec3(0.0)), k), z = dot(max(o, vec3(0.0)), k);
+    return z > 0.0 ? o * (a / z) : o;
+}
+
+vec3 corrigir(vec3 c) {
+    c = girarMatiz(c, q16(hueShift));
+    float s = q16(saturation);
+    c = c * s + (1.0 - s) * dot(c, vec3(0.3125, 0.5, 0.1875));
+    vec3 A = floor(tintDarks.rgb * 255.0 + 0.5) / 255.0 + q16(offsetDarks), B = max(A, floor(tintLights.rgb * 255.0 + 0.5) / 255.0 * q16(scaleLights));
+    return A + c * (B - A);
+}
+
+float barras(float y) {
+    float F = q16(barFrequency), s = q16(barSharpness), s2 = q16(bar2Sharpness), u = y - 0.2 - q16(barRollSpeed) * acTime;
+    float a = clamp(0.5 + s * cos(PI2 * (F * u - 0.25)) + (2.0 * q16(bar1Width) - 1.0) * (s + 0.75), 0.0, 1.0);
+    float b = clamp(0.5 + s2 * cos(PI2 * (F * q16(bar2RelFrequency) * u - 0.25)), 0.0, 1.0);
+    return 4.0 / 3.0 * a * b - 1.0 / 3.0;
+}
+
+/** Os pontos da interferência: uma varredura de células de 7,2/Tv por 5,76/Tv, com um ponto a cada 2/Frequency. */
+vec3 pontos(vec2 xy) {
+    float tv = max(q16(tvPixels), 1.0), cx = 7.2 / tv, cy = 5.76 / tv, F = q16(frequency);
+    vec2 p = vec2(xy.x + 1.0, xy.y) / vec2(cx, cy) - vec2(q16(dotsSpeedX) * acTime + q16(jitterAmount) * numero(2, 0), q16(dotsSpeedY) * acTime);
+    vec2 c = roundEven(p);
+    vec3 soma = vec3(0.0);
+    uint sem = sementeDosPontos();
+    for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) {
+        vec2 i = c + vec2(float(a), float(b)), e = abs(p - i);
+        float maior = max(e.x, e.y), forma = 1.0 - 4.0 * maior * maior;
+        if (forma <= 0.0) continue;
+        // há ponto onde a parte inteira muda de uma célula para a outra (cortada para zero: nada quando cruza o 0)
+        float v = F * 0.5 * cx * i.x + F * i.y;
+        if (trunc(v) == trunc(v - F * 0.5 * cx + 1e-5)) continue;
+        uint h = rodadas(uint(int(i.x))) + sem + uint(int(i.y));
+        soma += vec3(u13(rodadas(h)), u13(rodadas(h + 1u)), u13(rodadas(h + 2u))) * forma;
+    }
+    return soma;
+}
+
+/** O rastro do Turn Off num nó da grade de meia resolução da camada (o AE desenha assim e liga por retas). */
+float rastro(vec2 g) {
+    float t = q16(turnOff), largo = gW * 0.5, altura = gH * 0.5;
+    vec2 meio = floor(vec2(largo, altura) * 0.5), p = clamp(g, vec2(0.0), 2.0 * meio - 1.0) - meio;
+    bvec2 l = greaterThanEqual(p, vec2(0.0));
+    vec2 d = vec2(l.x ? p.x + 0.25 : -p.x - 0.25, l.y ? p.y + 0.25 : -p.y - 0.25);
+    float dentro = max(1.0 / 30.0, 1.0 / (1.0 + 725.0 * t * t)), fora = t <= 0.2 ? 1.0 : max(dentro, 1.0 / (1.0 + 725.0 * (t - 0.2) * (t - 0.2)));
+    d /= fora;
+    float m = max(fora / dentro - 1.0, 0.0), n = max(d.x, d.y), e = min(largo * 0.5 / d.x, altura * 0.5 / d.y) * n;
+    float N = floor(m * n + ((d.x >= d.y ? l.x : l.y) ? 1.5 : 0.5));
+    return clamp(ceil(e - n - 1e-4) / clamp(N, 1.0, 1000.0), 0.0, 1.0);
+}
+
+/** O Turn Off não olha a imagem: o retângulo branco que encolhe, com o rastro, e o clarão que cresce de 0,1 a 0,3. */
+vec3 desligar(vec2 xy) {
+    float t = q16(turnOff);
+    vec2 g = vec2(xy.x + 1.0, gH / gW - xy.y) * gW * 0.25 - 0.25, i = floor(g), f = g - i;
+    vec3 c = vec3(mix(mix(rastro(i), rastro(i + vec2(1.0, 0.0)), f.x), mix(rastro(i + vec2(0.0, 1.0)), rastro(i + vec2(1.0)), f.x), f.y));
+    float largo = flareWidth * gEscala / 349.09, abre = clamp((t - 0.1) * 5.0, 0.0, 1.0), fim = min(1.0, (1.0 - t) / max(q16(fadeOutTime), 1e-4));
+    if (abre > 0.0 && largo > 0.0) {
+        vec2 q = abs(xy) * gW * 0.5 / (largo * abre);
+        float u = length(vec2(q.x, 2.5 * q.y)) / 276.0, v = length(vec2(0.007 * q.x + 1.728 * abs(xy.x), q.y)) / 13.5;
+        vec3 k = vec3(0.0);
+        if (u < 1.0) k += (1.0 - u) * (1.0 - u) * vec2((((((((-542.823 * u + 2195.67) * u - 3478.73) * u + 2768.59) * u - 1179.35) * u + 268.877) * u - 27.2046) * u - 5.21699) * u + 3.55199,
+            (((((((-581.354 * u + 2260.35) * u - 3494.19) * u + 2744.52) * u - 1162.1) * u + 264.337) * u - 26.6935) * u - 6.60813) * u + 4.44391).xxy;
+        if (v < 1.0) k += (1.0 - v) * (1.0 - v) * (((((((134.248 * v - 410.015) * v + 503.122) * v - 314.531) * v + 103.273) * v - 16.408) * v + 3.26025) * v + 1.14619);
+        k = min(k * q16(flareBrightness) * 0.5 * fim, 1.0);
+        return k + c * fim * (1.0 - k);
+    }
+    return c * fim;
+}
+
+vec4 somar(ivec2 t, ivec2 q) {
+    vec2 xy = xyDe(vec2(q));
+    vec4 s = lerSinal(t);
+    vec3 c = s.rgb;
+    if (orthicon > 0.0 && orthiconThreshold > 0.0) {
+        vec2 u = lerPar(texelFetch(pA, t, 0)), v = lerPar(texelFetch(pB, t, 0)), z = lerPar(texelFetch(pC, t, 0));
+        c -= q16(orthicon) * 4.0 * max(vec3(0.0), vec3(u, v.x) - vec3(v.y, z));
+    }
+    // Mono TV: a imagem em cinza, e os pontos, a estática e as faixas com o vermelho deles nos três canais
+    bool mono = effectMode == 1;
+    if (mono) c = vec3(dot(c, vec3(0.3125, 0.5, 0.1875)));
+    // os pontos e a estática entram ANTES das faixas (medido: só se vê com tudo ligado)
+    float amp = q16(interferenceAmp) * q16(receptionMaster);
+    if (amp != 0.0) { vec3 v = pontos(xy); c += amp * (mono ? v.rrr : v); }
+    amp = q16(staticAmplitude) * q16(receptionMaster);
+    if (amp != 0.0) { vec3 v = estatica(xy); c += amp * (mono ? v.rrr : v); }
+    // a fita e o avanço rápido entram aqui, antes das faixas de cor, das barras e das linhas (medido em r15)
+    amp = q16(tapeDropoutBrightness);
+    if (amp != 0.0) c = 1.0 - (1.0 - c) * passaPelosTracos(xy, 0, amp, 0.0);
+    if (fastForwardAmount > 0.0) {
+        float f = q16(fastForwardAmount) * forcaDaFaixa(xy.y);
+        if (f > 0.0) c = 1.0 - (1.0 - c) * passaPelosTracos(xy, 1, f, 0.0);
+    }
+    amp = q16(colorStripesAmplitude) * q16(receptionMaster);
+    if (amp != 0.0) {
+        float a = radians(q16(colorAngle)), u = q16(colorFrequency) * (xy.x * sin(a) + xy.y * cos(a)) + q16(rollSpeed) * acTime;
+        c += amp * min(c, 1.0 - c) * sin(PI2 * (u + (mono ? vec3(0.0) : vec3(0.0, 1.0, 2.0) / 3.0)));
+    }
+    c = corrigir(c);
+    amp = q16(barsBrightness) * q16(receptionMaster);
+    if (amp != 0.0) c += amp * barras(xy.y);
+    amp = q16(scanlines);
+    if (amp != 0.0) c += amp * min(c, 1.0 - c) * sin(PI2 * 50.0 * q16(scanlinesRelFreq) * q16(tvPixels) / 720.0 * xy.y);
+    amp = q16(vignetteDarkness);
+    if (amp != 0.0) {
+        float mac = max(q16(vignetteEdgeSoftness), 1e-6);
+        float l = clamp((length(vec2(xy.x, xy.y / max(q16(vignetteRelHeight), 1e-3))) - q16(vignetteRadius) + mac * 0.5) / mac, 0.0, 1.0);
+        c *= 1.0 - amp * (l + ((0.5 - 0.5 * cos(0.5 * PI2 * l)) - l) * 0.4);
+    }
+    if (turnOff > 0.0) { c = desligar(xy); s.a = 1.0; }
+    return vec4(c, 1.0);       // sem prender: o olho de peixe mistura os valores de fora de 0..1, como no AE
+}
+
+// ---- 8: o olho de peixe ---------------------------------------------------------------------------------------
+vec4 lerSoma(ivec2 q) {
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN))) return vec4(0.0);
+    ivec2 p = gInicio + q;
+    return vec4(lerPar(texelFetch(oA, p, 0)), lerPar(texelFetch(oB, p, 0)));
+}
+
+void main() {
+    preparar();
+    gW = float(gN.x); gH = float(gN.y);
+    ivec2 alvo = ivec2(gl_FragCoord.xy);
+    if (acPass == 0) { fragColor = gravar(oNumero(alvo)); return; }
+    if (acPass == 1) {
+        int y = alvo.x * 1024 + alvo.y;
+        fragColor = y < gN.y ? gravar(ruidoDaLinha(xyDe(vec2(0.0, float(y))).y)) : vec4(0.0);
+        return;
+    }
+    if (acPass == 2) {
+        int tipo = alvo.x / 64;
+        bool usa = tipo == 0 ? tapeDropoutBrightness != 0.0 : (tipo == 1 ? fastForwardAmount != 0.0 : verticalHold != 0.0);
+        int j = primeiraLinha() + alvo.y;
+        usa = usa && float(j) <= (1.0 + gH / gW) * linhasPorXy() + 1.0;
+        fragColor = usa ? gravarTraco(traco(j, alvo.x - tipo * 64, tipo)) : vec4(1.0);
+        return;
+    }
+    if (acPass == 3) {
+        float ky = q16(tvPixels) / 1.8;
+        ivec2 c = alvo - 512;
+        vec3 v = vec3(0.0);
+        if (abs(float(c.x)) <= min(ky, gW * 0.5) + 3.0 && abs(float(c.y)) <= ky * gH / gW + 3.0) v = sorteioDaEstatica(c);
+        vec3 a = floor(v / 256.0), b = v - a * 256.0;
+        fragColor = vec4(a.x, b.x, a.y, b.y) / 255.0;
+        fragColor1 = vec4(a.z, b.z, 0.0, 255.0) / 255.0;
+        return;
+    }
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1)), q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+    ivec2 r = gDePe ? ivec2(q.x, gN.y - 1 - q.y) : q;      // linha 0 em cima
+    if (acPass == 4) {
+        vec4 s = fora ? vec4(0.0) : sinal(r);
+        fragColor = par(s.rg); fragColor1 = par(s.ba);
+        return;
+    }
+    if (acPass == 5 || acPass == 6) {
+        vec3 a = vec3(0.0), b = vec3(0.0);
+        if (!fora) {
+            if (acPass == 5) orticon(q, true, a, b); else orticon(q, false, a, b);
+        }
+        fragColor = par(a.rg); fragColor1 = par(vec2(a.b, b.r)); fragColor2 = par(b.gb);
+        return;
+    }
+    if (acPass == 7) {
+        vec4 s = fora ? vec4(0.0) : somar(t, r);
+        fragColor = par(s.rg); fragColor1 = par(s.ba);
+        return;
+    }
+    if (fora) { fragColor = texelFetch(inputImg, t, 0); return; }
+    vec4 s;
+    float a = q16(fishEye);
+    if (a == 0.0) s = lerSoma(q);
+    else {
+        vec2 xy = xyDe(vec2(r));
+        float r2 = dot(xy, xy);
+        xy *= a > 0.0 ? (1.0 + a * r2) / (1.0 + a) : 1.0 + a * r2;
+        vec2 p = vec2((xy.x + 1.0) * gW * 0.5, gH * 0.5 - xy.y * gW * 0.5) - 0.5;
+        if (gDePe) p.y = gH - 1.0 - p.y;
+        ivec2 i = ivec2(floor(p));
+        vec2 f = p - floor(p);
+        s = mix(mix(lerSoma(i), lerSoma(i + ivec2(1, 0)), f.x), mix(lerSoma(i + ivec2(0, 1)), lerSoma(i + ivec2(1, 1)), f.x), f.y);
+    }
+    // o alfa é o da fonte, no lugar dela: nada do efeito mexe nele
+    float al = texelFetch(inputImg, t, 0).a;
+    fragColor = vec4(floor(clamp(s.rgb, 0.0, 1.0) * 255.0 + 0.5) / 255.0, al);
+}
+    ]]></shader>
+</effect>

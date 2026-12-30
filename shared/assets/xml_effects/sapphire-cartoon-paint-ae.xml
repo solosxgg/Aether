@@ -1,0 +1,730 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_CARTOONPAINT — o CartoonPaint do Sapphire (Boris FX): a pintura do S_AutoPaint com os contornos por cima.
+  Escrito pela MEDIDA da saída no After Effects (tools/sapphire5e/benchmark/desenho.py):
+      fonte  -> Posterize (na luminância, antes da pintura) -> auto_paint(Van Gogh, Frequency/32, Smooth Colors, Stroke
+      Length, Stroke Align, Seed + o quadro no múltiplo de baixo de Jitter Frames), afiada com Sharpen 1 e largura 0,1
+      -> Saturation, Tint/Scale Lights, Tint/Offset Darks
+      contorno = edge_detect(luminância da fonte, Edge Width) · Strength, com o Threshold; Suppress Small Edges segura os
+      traços que somem em 4 larguras; Edge Sharpen afia; saída = pintura · (1 − e) + Edge Color · e, no alfa também
+  A pintura e o hash são os do sapphire-auto-paint.xml (de lá também as "faixas" das threads do AE).
+  Contra o AE, no modelo: ≥ 99,95% dos pixels a 1 nível em 640 e 99,8% em 1080p (empates entre pinceladas).
+  Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.scartoonpaintae"
+    name="S_CartoonPaint (AE)"
+    name-en="S_CartoonPaint (AE)"
+    desc="Sapphire's CartoonPaint: paints the image with brush strokes and draws the outlines on top, as in After Effects."
+    desc-en="Sapphire's CartoonPaint: paints the image with brush strokes and draws the outlines on top, as in After Effects."
+    category="stylize"
+    tags="s_cartoonpaint,cartoon paint,cartoonpaint,cartoon,desenho,pintura,contorno,outline,anime,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="gX" src="buffer" />
+        <texture id="gY" src="buffer" />
+        <texture id="cX" src="buffer" />
+        <texture id="cY" src="buffer" />
+        <texture id="cXL" src="buffer" />
+        <texture id="cYL" src="buffer" />
+        <texture id="grade" src="buffer" filter="nearest" />
+        <texture id="pic" src="buffer" />
+        <texture id="sX" src="buffer" />
+        <texture id="picL" src="buffer" />
+        <texture id="sXL" src="buffer" />
+        <texture id="mH" src="buffer" />
+        <texture id="eX" src="buffer" />
+        <texture id="eL" src="buffer" />
+        <texture id="eY" src="buffer" />
+        <texture id="eM" src="buffer" />
+        <texture id="ed" src="buffer" />
+        <texture id="edX" src="buffer" />
+
+        <slider id="edgeWidth" group="Edges" label="Edge Width" default="8.1" min="0.0" max="100.0" step="0.1" snap="8.1" />
+        <slider id="edgeStrength" group="Edges" label="Edge Strength" default="2.0" min="0.0" max="20.0" step="0.01" snap="2.0" />
+        <slider id="edgeThreshold" group="Edges" label="Edge Threshold" default="0.1" min="0.0" max="1.0" step="0.01" snap="0.1" />
+        <color id="edgeColor" group="Edges" label="Edge Color" default="#000000" />
+        <slider id="suppressSmallEdges" group="Edges" label="Suppress Small Edges" default="0.5" min="0.0" max="1.0" step="0.01" snap="0.5" />
+        <slider id="edgeSharpen" group="Edges" label="Edge Sharpen" default="0.0" min="0.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="frequency" group="Paint" label="Frequency" default="50.0" min="0.1" max="400.0" step="0.1" snap="50.0" />
+        <slider id="strokeLength" group="Paint" label="Stroke Length" default="2.0" min="-10.0" max="10.0" step="0.01" snap="2.0" />
+        <slider id="strokeAlign" group="Paint" label="Stroke Align" default="0.2" min="0.0" max="5.0" step="0.01" snap="0.2" />
+        <slider id="smoothColors" group="Paint" label="Smooth Colors" default="0.0" min="0.0" max="500.0" step="0.1" snap="0.0" />
+        <slider id="seed" group="Paint" label="Seed" default="0.0" min="0.0" max="1000.0" step="0.01" snap="0.0" />
+        <slider id="jitterFrames" group="Paint" label="Jitter Frames" default="0.0" min="0.0" max="30.0" step="1.0" snap="0.0" />
+        <slider id="posterizeAmount" group="Posterize" label="Posterize Amount" default="0.0" min="0.0" max="1.0" step="0.01" snap="0.0" />
+        <slider id="posterizeSmooth" group="Posterize" label="Posterize Smooth" default="0.1" min="0.0" max="1.0" step="0.01" snap="0.1" showIf="posterizeAmount>0" />
+        <slider id="posterizePhase" group="Posterize" label="Posterize Phase" default="0.0" min="-5.0" max="5.0" step="0.01" snap="0.0" showIf="posterizeAmount>0" />
+        <slider id="saturation" group="Color Correct" label="Saturation" default="1.0" min="-2.0" max="8.0" step="0.01" snap="1.0" />
+        <slider id="scaleLights" group="Color Correct" label="Scale Lights" default="1.0" min="0.0" max="8.0" step="0.01" snap="1.0" />
+        <slider id="offsetDarks" group="Color Correct" label="Offset Darks" default="0.0" min="-2.0" max="2.0" step="0.01" snap="0.0" />
+        <color id="tintLights" group="Color Correct" label="Tint Lights" default="#FFFFFF" />
+        <color id="tintDarks" group="Color Correct" label="Tint Darks" default="#000000" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+
+        <texture id="maskImg" src="layer" group="Mask" label="Mask from Layer" empty="transparent" />
+        <selector id="maskUse" group="Mask" label="Mask Use" default="0" options="Luma|Alpha" />
+        <slider id="blurMask" group="Mask" label="Blur Mask" default="12.0" min="0.0" max="200.0" step="0.1" snap="12.0" />
+        <switch id="invertMask" group="Mask" label="Invert Mask" default="false" />
+    </params>
+
+    <preview anda="false" />
+
+    <passes>
+        <pass target="gX" />                              <!-- 0: a guia (monochrome) desfocada em x -->
+        <pass target="gY" />                              <!-- 1: a guia desfocada em y -->
+        <pass target="cX,cXL" skipIfZero="smoothColors" />   <!-- 2: as cores desfocadas em x (Smooth Colors) -->
+        <pass target="cY,cYL" skipIfZero="smoothColors" />   <!-- 3: as cores desfocadas em y -->
+        <pass target="grade" />                           <!-- 4: as posições da grade (somas corridas em float32) -->
+        <pass target="sX,sXL,eX,eL" />                  <!-- 5: as pinceladas, uma por texel: centro e raio, e a forma (A, B, C) -->
+        <pass target="pic,picL" />                        <!-- 6: a pintura -->
+        <pass target="sX,sXL" />                        <!-- 7: a pintura desfocada em x (o sharpen) -->
+        <pass target="mH" skipIfZero="blurMask" />       <!-- 8: a máscara desfocada em x -->
+        <pass target="eX,eL" />                           <!-- 9: a luminância da fonte desfocada em x, em 1 e em 4 larguras -->
+        <pass target="eY,eM" />                           <!-- 10: em y -->
+        <pass target="ed" />                              <!-- 11: o contorno, sem os traços pequenos -->
+        <pass target="edX" skipIfZero="edgeSharpen" />    <!-- 12: o contorno desfocado em x (Edge Sharpen) -->
+        <pass />                                          <!-- 13: sharpen, cor, contorno e máscara -->
+    </passes>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;     // a maior largura de desfoque, em px do buffer
+const int FAIXAS = 12;        // as threads do AE da medida (cada uma pinta uma faixa de linhas)
+
+// ---- a camada do AE no buffer --------------------------------------------------------------
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (Blur Mask é em px da composição)
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? acEscalaDePixel : 1.0;
+}
+
+/** Espelha o índice na camada repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+ivec2 naCamada(ivec2 q) { return gInicio + ivec2(espelhar(q.x, gN.x), espelhar(q.y, gN.y)); }
+
+// As linhas da memória do Sapphire: a linha 0 é a de CIMA da camada (medido no AE: com a de baixo, nada batia).
+int linhaDaMemoria(int qy) { return acEntradaDePe == 1 ? gN.y - 1 - qy : qy; }
+int linhaDaTela(int my) { return acEntradaDePe == 1 ? gN.y - 1 - my : my; }
+
+// ---- as três caixas (o filtro 3 do blur do Sapphire; o núcleo do S_Hotspots) -------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+// O mesmo peso andando de amostra em amostra: de d para d + 1 o núcleo inteiro muda só a diferença de dois trapézios
+// (conta inteira, exata), em vez de refazer as quatro somas em cada leitura. Começa antes de −n, onde tudo vale 0.
+struct Nucleo { int r0; int alto; int teto; int c; float den; };
+
+Nucleo nucleoDe(int n) {
+    n = max(n, 0);
+    int r0 = (n + 2) / 3, r1 = (n + 1) / 3, r2 = n / 3;
+    return Nucleo(r0, r1 + r2 + 1, 2 * r2 + 1, 0, float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** O peso em d; chamar com d = −n, −n + 1, … sem pular nenhum. */
+float proximo(inout Nucleo k, int d) {
+    k.c += clamp(k.alto - abs(d + k.r0), 0, k.teto) - clamp(k.alto - abs(d - k.r0 - 1), 0, k.teto);
+    return float(k.c) / k.den;
+}
+
+/** A largura quebrada: os núcleos de ⌊w⌋ e ⌊w⌋ + 1 misturados. */
+struct Nucleos { Nucleo a; Nucleo b; float f; };
+
+Nucleos nucleosDe(float w) {
+    int a = int(floor(w));
+    return Nucleos(nucleoDe(a), nucleoDe(a + 1), w - float(a));
+}
+
+float proximo(inout Nucleos k, int d) {
+    float p = proximo(k.a, d);
+    return k.f > 0.0 ? p + (proximo(k.b, d) - p) * k.f : p;
+}
+
+vec4 gravar24(float m) {
+    float a = min(floor(clamp(m, 0.0, 1.0) * 16777215.0 + 0.5), 16777215.0);
+    float b0 = floor(a / 65536.0);
+    float r = a - b0 * 65536.0;
+    float b1 = floor(r / 256.0);
+    return vec4(b0, b1, r - b1 * 256.0, 255.0) / 255.0;
+}
+
+float ler24(vec4 v) {
+    vec3 b = floor(v.rgb * 255.0 + 0.5);
+    return (b.x * 65536.0 + b.y * 256.0 + b.z) / 16777215.0;
+}
+
+// ---- a fonte: Normal na cor pré-multiplicada; All Opaque e As Premult na reta ------------------
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+vec4 crua(ivec2 p) {
+    vec4 s = texelFetch(inputImg, p, 0);
+    if (opacity == 1) return vec4(s.rgb * s.a, s.a);
+    return opacity == 0 ? vec4(s.rgb, 1.0) : s;
+}
+
+/** O Posterize (medido): na fonte, ANTES da pintura; os degraus saem da luminância e o resultado é preso em 0..1. */
+vec4 fonte(ivec2 p) {
+    vec4 c = crua(p);
+    float s = q16(posterizeAmount);
+    if (s > 0.0) {
+        float l = (0.3125 * c.r + 0.5 * c.g) + 0.1875 * c.b;
+        float ph = q16(posterizePhase), x = l / s - ph, i = floor(x);
+        float u = clamp((x - i - 0.5) / max(q16(posterizeSmooth), 1e-6) + 0.5, 0.0, 1.0);
+        c.rgb = clamp(c.rgb + ((i + u + ph) * s - l), 0.0, 1.0);
+    }
+    return c;
+}
+
+// monochrome (0x180f26020): (0,3125 R + 0,5 G) + 0,1875 B.
+float luma(ivec2 p) {
+    vec4 c = fonte(p);
+    return (0.3125 * c.r + 0.5 * c.g) + 0.1875 * c.b;
+}
+
+// ---- os parâmetros do paint (0x180fa8dc0: valor · W · 0,125) ----------------------------------
+float gW;          // a largura da camada (W da DLL)
+float gF;          // Frequency / 32
+float gL;          // o comprimento da pincelada (com o sinal do estilo)
+
+void prepararPintura() {
+    gW = float(gN.x);
+    gF = frequency / 32.0;
+    gL = strokeLength;       // sempre o Van Gogh do S_AutoPaint
+}
+
+int larguraPx(float v) { return int(clamp(floor(v + 0.5), 0.0, LARGURA_MAX)); }
+int larguraDaGuia() { return gL == 0.0 ? 0 : larguraPx(strokeAlign / gF * gW * 0.125); }
+int larguraDasCores() { return larguraPx(smoothColors * gEscala / gF); }
+int larguraDoSharpen() { return larguraPx(0.1 / gF * 0.125 * gW); }
+int larguraDaMascara() { return int(clamp(floor(blurMask * gEscala + 0.5), 0.0, LARGURA_MAX)); }
+
+float guiaDesfocada(ivec2 q, bool emX) {
+    int n = larguraDaGuia();
+    if (emX && n == 0) return luma(naCamada(q));
+    float soma = 0.0;
+    Nucleo nu = nucleoDe(n);
+    for (int d = -n; d <= n; d++) {
+        float k = proximo(nu, d);
+        if (k == 0.0) continue;
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += k * (emX ? luma(p) : ler24(texelFetch(gX, p, 0)));
+    }
+    return soma;
+}
+
+/** 16 bits por canal em dois alvos. */
+void gravar16(vec4 v) {
+    vec4 a = floor(clamp(v, 0.0, 1.0) * 65535.0 + 0.5), h = floor(a / 256.0);
+    fragColor = h / 255.0; fragColor1 = (a - h * 256.0) / 255.0;
+}
+vec4 ler16(vec4 h, vec4 l) { return (floor(h * 255.0 + 0.5) * 256.0 + floor(l * 255.0 + 0.5)) / 65535.0; }
+
+vec4 coresDesfocadas(ivec2 q, bool emX) {
+    int n = larguraDasCores();
+    vec4 soma = vec4(0.0);
+    Nucleo nu = nucleoDe(n);
+    for (int d = -n; d <= n; d++) {
+        float k = proximo(nu, d);
+        if (k == 0.0) continue;
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += k * (emX ? fonte(p) : ler16(texelFetch(cX, p, 0), texelFetch(cXL, p, 0)));
+    }
+    return soma;
+}
+
+// a cor de onde as pinceladas tiram a tinta (e o fundo da pintura)
+vec4 tinta(ivec2 q) {
+    ivec2 p = gInicio + q;
+    return larguraDasCores() > 0 ? ler16(texelFetch(cY, p, 0), texelFetch(cYL, p, 0)) : fonte(p);
+}
+
+// a guia no ponto q da camada (coordenadas de tela), já desfocada
+float guia(ivec2 q) { return ler24(texelFetch(gY, gInicio + q, 0)); }
+
+// ---- o hash de 4 rodadas do Sapphire (0x18110d3f0) --------------------------------------------
+const uint T[256] = uint[256](
+    4059198298u, 4171999585u, 2856824234u, 877183724u, 1045612284u, 104413678u, 2341903201u, 662145806u,
+    3922362172u, 1880605879u, 3302276385u, 3389707502u, 973544146u, 2430978282u, 3446821957u, 1899301724u,
+    535553874u, 184309318u, 2065451011u, 1002163313u, 2040386889u, 4206273672u, 117412420u, 523005909u,
+    2570971130u, 3839132774u, 2674805483u, 116290863u, 137260159u, 3684550772u, 2813633101u, 728371924u,
+    1534649148u, 812917494u, 2067443600u, 2027457603u, 1926946629u, 1823269058u, 1605413558u, 495891113u,
+    641610304u, 430413225u, 115838802u, 3020036805u, 3757294433u, 3939360708u, 3076074846u, 3601852169u,
+    4008537085u, 215561329u, 271226437u, 2862142583u, 1990393890u, 2673753175u, 2230032708u, 2714141345u,
+    803698937u, 1869520991u, 1244585917u, 3099281026u, 2530728766u, 1073099124u, 2687208719u, 2392422458u,
+    4189905907u, 2680377612u, 2465766367u, 3590892443u, 2706911916u, 2260599710u, 1671182873u, 422036850u,
+    2318146658u, 3331831087u, 1628287910u, 242338664u, 289685483u, 601151788u, 3258605234u, 1453439011u,
+    2346041699u, 2077953832u, 1112147017u, 851116101u, 3089936024u, 3226269107u, 1527222929u, 2254332489u,
+    3964661629u, 1677575255u, 685636310u, 3398073108u, 2313158873u, 2973416679u, 3138431073u, 3636754460u,
+    1903453558u, 3518062532u, 1894440384u, 3396031919u, 3877227944u, 2587498244u, 2443736373u, 658364732u,
+    2733021928u, 567525269u, 2979241511u, 3577358165u, 1754817012u, 349902031u, 1340300056u, 4053059903u,
+    348323465u, 1276011897u, 3082560582u, 787155919u, 9543005u, 1956214647u, 2494951800u, 379355864u,
+    1593365178u, 1052342334u, 2469946158u, 2653342833u, 3606147449u, 1483647700u, 2348212998u, 1154702842u,
+    820010789u, 2851169520u, 740469112u, 1999815265u, 1452887365u, 1481776422u, 420901956u, 2167070206u,
+    1543465532u, 919283823u, 3798613211u, 814882126u, 2900262249u, 2724912876u, 3452844863u, 3015528831u,
+    3376725947u, 4215675683u, 565490104u, 3279909819u, 3553629578u, 2305813955u, 1722868438u, 1889467219u,
+    1153598472u, 2040289684u, 4008264814u, 1266019327u, 2684699565u, 3949296082u, 260933640u, 1338817617u,
+    3716176110u, 23493000u, 2263643323u, 4215888378u, 3471126482u, 870764669u, 2869752443u, 192130403u,
+    1134388421u, 4226274529u, 1916155737u, 2473027604u, 4166982747u, 3530892253u, 2660549441u, 4093698415u,
+    4286166745u, 2629687160u, 4078557614u, 3077486548u, 741997587u, 198059955u, 3344929414u, 3739222941u,
+    3880959525u, 1895661527u, 740076423u, 198298038u, 3501011935u, 3734716457u, 3660652067u, 3062239057u,
+    862479080u, 487524222u, 1134135718u, 1842034151u, 2956758172u, 372195497u, 1496566031u, 4116275107u,
+    3903239655u, 2286596800u, 760524597u, 3887097921u, 1424370352u, 519518830u, 2288066982u, 1265692427u,
+    2028395706u, 3863550221u, 1229433064u, 293129986u, 774586417u, 707503497u, 2761616989u, 1276959485u,
+    1690802202u, 1475936970u, 3667185327u, 3101300287u, 3269474860u, 1593207113u, 2530391097u, 1282151576u,
+    3455695537u, 923702980u, 3861572253u, 2432296630u, 1864250167u, 2984954724u, 905774934u, 97142957u,
+    1674403913u, 2850337214u, 2847453843u, 209922519u, 3207095812u, 1701565137u, 451090889u, 1733721270u,
+    2356622464u, 1647200300u, 2039156074u, 2207838621u, 200339227u, 1937121370u, 4120634892u, 1861570895u,
+    4239615867u, 215522604u, 3438061486u, 49334592u, 1660707906u, 3277799174u, 808421779u, 2600002348u
+);
+
+uint hashS(uint c) {
+    for (int k = 0; k < 4; k++) c = (c >> 8u) + T[c & 255u];
+    return c;
+}
+
+// ---- a grade (0x180d69380) -------------------------------------------------------------------
+int gIx, gIy, gR;
+float gPassoX, gPassoY, gX0, gY0, gKx, gKy;
+uint gSeed;
+
+void prepararGrade() {
+    float W = gW, Hh = float(gN.y);
+    float nx = abs(32.0 * gF) * W / W;
+    float lo = 1.0 / (0.5 * W);
+    nx = lo <= nx ? nx : lo;
+    nx = min(nx, 0.5 * W);
+    float ny = abs(32.0 * gF) * W / W;
+    float loY = 1.0 / (0.5 * Hh);
+    ny = loY <= ny ? ny : loY;
+    ny = min(ny, 0.5 * Hh);
+    gPassoY = min(W / ny, Hh);
+    gPassoX = min(W / nx, W);
+    gIy = int(0.5 + (0.5 * Hh * ny) / W);
+    gIx = int(0.5 * nx + 0.5);
+    gR = int(1.0 + max(gPassoX, gPassoY));
+    float jx = gPassoX * 0.3, jy = gPassoY * 0.3;
+    // o produto arredonda SOZINHO (a DLL soma em double o produto já em float32); passar pelos bits impede o
+    // compilador de fundir produto + soma numa FMA (dava x0 = 3e-5 em vez de 0 e a grade inteira andava)
+    gX0 = W * 0.5 + uintBitsToFloat(floatBitsToUint(gPassoX * float(-gIx)));
+    gY0 = Hh * 0.5 + uintBitsToFloat(floatBitsToUint(gPassoY * float(-gIy)));
+    gKx = 0.000244140625 * jx;
+    gKy = 0.000244140625 * jy;
+    float s = seed;
+    // `round(quadro, Jitter Frames)` da definição: o quadro levado ao MÚLTIPLO de baixo de Jitter Frames (medido no
+    // AE: 5/2 -> 4, 7/2 -> 6, 4/3 -> 3, 6/4 -> 4, 10/4 -> 8, 2/4 -> 0)
+    if (jitterFrames > 0.0) {
+        float quadro = floor(acTime / max(acFrameDuration, 1e-6) + 0.5);
+        s += jitterFrames * floor(quadro / jitterFrames);
+    }
+    gSeed = uint(int(s * 4096.0));
+}
+
+// As posições da grade, como a DLL: somando o passo em float32 pincelada a pincelada (x0 + k · passo muda centros
+// em empate de truncamento: 2 em 5757 no Frequency 100). A passada 4 grava os bits do float num texel RGBA8:
+// x da coluna k em (k, 0), y da linha k em (1, k + 1).
+vec4 gravarFloat(float v) {
+    uint b = floatBitsToUint(v);
+    return vec4(float(b >> 24u), float((b >> 16u) & 255u), float((b >> 8u) & 255u), float(b & 255u)) / 255.0;
+}
+
+float lerFloat(ivec2 p) {
+    uvec4 c = uvec4(floor(texelFetch(grade, gInicio + p, 0) * 255.0 + 0.5));
+    return uintBitsToFloat((c.x << 24u) | (c.y << 16u) | (c.z << 8u) | c.w);
+}
+
+bool gradeCabe() { return 2 * gIx + 1 <= gN.x && 2 * gIy + 2 <= gN.y && gN.x >= 2; }
+
+vec4 passadaDaGrade(ivec2 q) {
+    // laço de limite FIXO com break: com o limite vindo do pixel, o compilador da AMD do PC não andava o laço
+    // (nem com break: só a soma condicional num laço de limite fixo andou)
+    if (q.y == 0 && q.x <= 2 * gIx) {
+        float xp = gX0;
+        int n = q.x;
+        for (int k = 0; k < 4096; k++) { if (k < n) xp = xp + gPassoX; }
+        return gravarFloat(xp);
+    }
+    if (q.x == 1 && q.y >= 1 && q.y <= 2 * gIy + 1) {
+        float yp = gY0;
+        int n = q.y - 1;
+        for (int k = 0; k < 4096; k++) { if (k < n) yp = yp + gPassoY; }
+        return gravarFloat(yp);
+    }
+    return vec4(0.0);
+}
+
+float xDaGrade(int i) { return gradeCabe() ? lerFloat(ivec2(i + gIx, 0)) : gX0 + float(i + gIx) * gPassoX; }
+float yDaGrade(int j) { return gradeCabe() ? lerFloat(ivec2(1, j + gIy + 1)) : gY0 + float(j + gIy) * gPassoY; }
+
+// o centro da pincelada (i, j) da grade, em px da memória do Sapphire (x, linha)
+ivec2 centro(int i, int j, float xp, float yp) {
+    uint h = hashS(uint(i * 8) ^ gSeed ^ (uint(j) << 16u));
+    float rx = float(int(h & 8191u) - 4096);
+    float ry = float(int((h >> 16u) & 8191u) - 4096);
+    int x = int(rx * gKx + xp);
+    int y = (gN.y - 1) - int(ry * gKy + yp);
+    return ivec2(x, y);
+}
+
+// ---- a faixa de cada thread (FUN_181237740: H div n; a última leva o resto) ----------------------
+int faixaDaLinha(int my, out int lo, out int hi) {
+    int Hh = gN.y;
+    if (Hh < FAIXAS) { lo = my; hi = my + 1; return my; }
+    int q = Hh / FAIXAS;
+    int b = min(my / q, FAIXAS - 1);
+    lo = q * b;
+    hi = b == FAIXAS - 1 ? Hh : lo + q;
+    return b;
+}
+
+float lerBits(vec4 v) {
+    uvec4 c = uvec4(floor(v * 255.0 + 0.5));
+    return uintBitsToFloat((c.x << 24u) | (c.y << 16u) | (c.z << 8u) | c.w);
+}
+
+/** A forma da pincelada de centro c (o gradiente da guia ali, em px da memória): a elipse A, B, C e o raio. */
+void formaDaPincelada(ivec2 c, out float A, out float B, out float C, out int Rl) {
+    int Wi = gN.x, Hi = gN.y;
+    float escalaG = gW * 0.125;
+    const float LIM = 7.999755859375;
+    A = 1.0; B = 1.0; C = 0.0;
+    Rl = gR;
+    if (gL != 0.0) {
+        ivec2 t = ivec2(c.x, linhaDaTela(c.y));
+        float gx, gy;
+        if (c.x == 0) gx = (guia(t + ivec2(1, 0)) - guia(t)) * 2.0;
+        else if (c.x == Wi - 1) gx = (guia(t) - guia(t - ivec2(1, 0))) * 2.0;
+        else gx = guia(t + ivec2(1, 0)) - guia(t - ivec2(1, 0));
+        // linha + 1 da memória = uma linha acima na tela (com a cena de pé)
+        ivec2 cima = ivec2(c.x, linhaDaTela(c.y + 1)), baixo = ivec2(c.x, linhaDaTela(c.y - 1));
+        if (c.y == 0) gy = (guia(cima) - guia(t)) * 2.0;
+        else if (c.y == Hi - 1) gy = (guia(t) - guia(baixo)) * 2.0;
+        else gy = guia(cima) - guia(baixo);
+        gx = clamp(gx * escalaG, -LIM, LIM);
+        gy = clamp(gy * escalaG, -LIM, LIM);
+        float a = gx, b = gy, Lm = -gL;
+        if (gL > 0.0) { a = gy; b = -gx; Lm = gL; }
+        float a2 = a * a, b2 = b * b;
+        float m2 = a2 + b2;
+        if (m2 > 0.0) {
+            float m = sqrt(m2);
+            float el = min(Lm * m + 1.0, 3.0);
+            Rl = int(((el - 1.0) * 0.5 + 1.0) * float(gR));
+            float k = 1.0 / el - el;
+            float P = a2 / m2 * k + el, Q = b2 / m2 * k + el;
+            float Cc = (a / m) * (b / m) * k;
+            B = P * P + Cc * Cc;
+            A = Q * Q + Cc * Cc;
+            C = (P + Q) * 2.0 * Cc;
+        }
+    }
+}
+
+// ---- a tabela das pinceladas: a forma de cada uma é a mesma para todos os pixels que ela pinta --------------
+// Coluna i + gIx, linha j + gIy. Em sX o centro (16 bits por eixo, + 16384) e, uma grade à direita, o raio; em sXL,
+// eX e eL os floats A, B e C. São buffers dos passes de depois, livres até aqui.
+bool tabelaCabe() { return 2 * (2 * gIx + 1) <= gT.x && 2 * gIy + 1 <= gT.y; }
+
+vec4 gravar32(uint u) { return vec4(float(u >> 24u), float((u >> 16u) & 255u), float((u >> 8u) & 255u), float(u & 255u)) / 255.0; }
+uint ler32(vec4 v) { uvec4 c = uvec4(floor(v * 255.0 + 0.5)); return (c.x << 24u) | (c.y << 16u) | (c.z << 8u) | c.w; }
+
+void gravarPincelada(ivec2 p) {
+    fragColor = vec4(0.0); fragColor1 = vec4(0.0); fragColor2 = vec4(0.0); fragColor3 = vec4(0.0);
+    int lado = 2 * gIx + 1;
+    bool raio = p.x >= lado;
+    ivec2 g = ivec2(raio ? p.x - lado : p.x, p.y);
+    if (g.x >= lado || g.y > 2 * gIy) return;
+    int i = g.x - gIx, j = g.y - gIy;
+    ivec2 c = centro(i, j, xDaGrade(i), yDaGrade(j));
+    float A = 0.0, B = 0.0, C = 0.0; int Rl = 0;
+    if (c.x >= 0 && c.x < gN.x && c.y >= 0 && c.y < gN.y) formaDaPincelada(c, A, B, C, Rl);
+    fragColor = gravar32(raio ? uint(Rl) : (uint(c.x + 16384) << 16u) | uint(c.y + 16384));
+    fragColor1 = gravarFloat(A); fragColor2 = gravarFloat(B); fragColor3 = gravarFloat(C);
+}
+
+ivec2 centroDe(int i, int j, bool tabela) {
+    if (!tabela) return centro(i, j, xDaGrade(i), yDaGrade(j));
+    uint u = ler32(texelFetch(sX, ivec2(i + gIx, j + gIy), 0));
+    return ivec2(int(u >> 16u), int(u & 65535u)) - 16384;
+}
+
+// ---- a pintura de um pixel ---------------------------------------------------------------------
+struct Estado { float dist; vec4 cor; };
+
+void carimbar(inout Estado e, float d, vec4 c) {
+    float velho = e.dist;
+    e.dist = min(velho, d);
+    float dif = velho - d;
+    if (dif <= -1.0 || 1.0 <= dif || velho <= 0.0) {
+        if (d < velho) e.cor = c;
+    } else {
+        e.cor = e.cor + (dif + 1.0) * (c - e.cor) * 0.5;
+    }
+}
+
+vec4 pintar(ivec2 q) {
+    bool tabela = tabelaCabe();
+    int px = q.x;
+    int py = linhaDaMemoria(q.y);            // a linha na memória do Sapphire
+    int Wi = gN.x, Hi = gN.y;
+    int lo, hi;
+    faixaDaLinha(py, lo, hi);
+
+    // as pinceladas que podem alcançar o pixel: |centro − pixel| ≤ 2R (o alongamento máximo) + o tremor
+    float Mx = 2.0 * float(gR) + 0.3 * gPassoX + 2.0;
+    float My = 2.0 * float(gR) + 0.3 * gPassoY + 2.0;
+    int i0 = max(-gIx, int(ceil((float(px) - Mx - gX0) / gPassoX)) - gIx);
+    int i1 = min(gIx, int(floor((float(px) + Mx - gX0) / gPassoX)) - gIx);
+    // y da grade: linha = H − 1 − yp
+    float ypx = float(Hi - 1 - py);
+    int j0 = max(-gIy, int(ceil((ypx - My - gY0) / gPassoY)) - gIy);
+    int j1 = min(gIy, int(floor((ypx + My - gY0) / gPassoY)) - gIy);
+
+    Estado e;
+    e.dist = 3.4028234663852886e38;
+    e.cor = tinta(q);
+
+    // As posições da grade vêm da passada 4 (as somas corridas da DLL). Somar dentro deste laço saía ERRADO no
+    // compilador do AMD do PC (centros 2–3 px fora); a leitura da tabela não depende do compilador.
+
+    // pré-passada: o centro de qualquer pincelada fica com distância 0 e a própria cor
+    for (int j = j0; j <= j1; j++) {
+        for (int i = i0; i <= i1; i++) {
+            ivec2 c = centroDe(i, j, tabela);
+            if (c.x == px && c.y == py) e.dist = 0.0;
+        }
+    }
+
+    for (int j = j0; j <= j1; j++) {
+        for (int i = i0; i <= i1; i++) {
+            ivec2 c = centroDe(i, j, tabela);
+            if (c.x < 0 || c.x >= Wi || c.y < 0 || c.y >= Hi) continue;
+            // a thread da faixa do pixel só aceita pinceladas a até R linhas dela
+            if (!(lo <= gR + c.y && c.y - gR < hi)) continue;
+            int dx = px - c.x, dy = py - c.y;
+            int ai = abs(dx), aj = abs(dy);
+            if (ai >= 2 * gR + 1 || aj >= 2 * gR + 1) continue;
+
+            float A, B, C;
+            int Rl;
+            ivec2 g = ivec2(i + gIx, j + gIy);
+            if (tabela) Rl = int(ler32(texelFetch(sX, ivec2(g.x + 2 * gIx + 1, g.y), 0)));
+            else formaDaPincelada(c, A, B, C, Rl);
+            if (ai >= Rl || aj >= Rl) continue;
+            if (tabela) { A = lerBits(texelFetch(sXL, g, 0)); B = lerBits(texelFetch(eX, g, 0)); C = lerBits(texelFetch(eL, g, 0)); }
+            float fi = float(ai), fj = float(aj);
+            float cruz = C * fj * fi;
+            float soma = A * fj * fj + B * fi * fi;
+            float d = sqrt(max((dx >= 0) == (dy >= 0) || ai == 0 || aj == 0 ? soma + cruz : soma - cruz, 0.0));
+            vec4 cor = tinta(ivec2(c.x, linhaDaTela(c.y)));
+            carimbar(e, d, cor);
+            if (aj == 0) carimbar(e, d, cor);      // a linha do centro passa duas vezes (os ramos y + j e y − j)
+        }
+    }
+    return e.cor;
+}
+
+// ---- o sharpen (0x1807d27f0) e a máscara ---------------------------------------------------
+vec4 picDesfocada(ivec2 q, bool emX) {
+    int n = larguraDoSharpen();
+    vec4 soma = vec4(0.0);
+    Nucleo nu = nucleoDe(n);
+    for (int d = -n; d <= n; d++) {
+        float k = proximo(nu, d);
+        if (k == 0.0) continue;
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += k * (emX ? ler16(texelFetch(pic, p, 0), texelFetch(picL, p, 0)) : ler16(texelFetch(sX, p, 0), texelFetch(sXL, p, 0)));
+    }
+    return soma;
+}
+
+bool temMascara() { return textureSize(maskImg, 0).x > 1; }
+
+float mascara(ivec2 p) {
+    vec4 m = texture(maskImg, (vec2(p) + 0.5) / vec2(gT));
+    float v = maskUse == 1 ? m.a : dot(m.rgb * m.a, vec3(0.3125, 0.5, 0.1875));
+    return invertMask ? 1.0 - v : v;
+}
+
+float mascaraDesfocada(ivec2 q, bool emX) {
+    int n = larguraDaMascara();
+    float soma = 0.0;
+    Nucleo nu = nucleoDe(n);
+    for (int d = -n; d <= n; d++) {
+        float k = proximo(nu, d);
+        if (k == 0.0) continue;
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        soma += k * (emX ? mascara(p) : ler24(texelFetch(mH, p, 0)));
+    }
+    return soma;
+}
+
+// ---- o contorno: o edge_detect do Sapphire (o do S_EdgeDetect) na luminância da fonte ----------------------
+float gLargura;      // Edge Width em px do buffer
+
+float pesoDoBlur(int d, float w) {
+    int a = int(floor(w));
+    float f = w - float(a);
+    float k = pesoDasCaixas(d, a);
+    return f > 0.0 ? k + (pesoDasCaixas(d, a + 1) - k) * f : k;
+}
+
+float lumaCrua(ivec2 p) { vec4 c = crua(p); return (0.3125 * c.r + 0.5 * c.g) + 0.1875 * c.b; }
+
+vec2 alturaDe(ivec2 q, bool emX, bool fino) {
+    ivec2 p = naCamada(q);
+    if (emX) return vec2(lumaCrua(p));
+    return vec2(fino ? lerBits(texelFetch(eX, p, 0)) : 0.0, lerBits(texelFetch(eL, p, 0)));
+}
+
+vec2 alturas(ivec2 q, bool emX) {
+    vec2 w = min(vec2(gLargura, 4.0 * gLargura), vec2(LARGURA_MAX));
+    int n = int(ceil(w.y)), nf = int(ceil(w.x));
+    vec2 soma = vec2(0.0);
+    Nucleos fino = nucleosDe(w.x), largo = nucleosDe(w.y);
+    ivec2 eixo = emX ? ivec2(1, 0) : ivec2(0, 1);
+    // o estreito só entra perto do meio; a ordem da soma é a de sempre
+    for (int d = -n; d <= n; d++) {
+        bool perto = abs(d) <= nf;
+        vec2 k = vec2(perto ? proximo(fino, d) : 0.0, proximo(largo, d));
+        soma += k * alturaDe(q + eixo * d, emX, perto);
+    }
+    return soma;
+}
+
+vec2 alturaEm(ivec2 q) { ivec2 p = gInicio + q; return vec2(lerBits(texelFetch(eY, p, 0)), lerBits(texelFetch(eM, p, 0))); }
+
+float contornoEm(ivec2 q) {
+    vec2 c = alturaEm(q), gx, gy;
+    if (gN.x < 2) gx = vec2(0.0);
+    else if (q.x == 0) gx = (alturaEm(q + ivec2(1, 0)) - c) * 2.0;
+    else if (q.x == gN.x - 1) gx = (c - alturaEm(q - ivec2(1, 0))) * 2.0;
+    else gx = alturaEm(q + ivec2(1, 0)) - alturaEm(q - ivec2(1, 0));
+    if (gN.y < 2) gy = vec2(0.0);
+    else if (q.y == 0) gy = (alturaEm(q + ivec2(0, 1)) - c) * 2.0;
+    else if (q.y == gN.y - 1) gy = (c - alturaEm(q - ivec2(0, 1))) * 2.0;
+    else gy = alturaEm(q + ivec2(0, 1)) - alturaEm(q - ivec2(0, 1));
+    float W = float(gN.x);
+    vec2 t = vec2(gLargura, 4.0 * gLargura) * 8.0 / W + 0.1;
+    float forca = q16(edgeStrength), thr = q16(edgeThreshold), sup = q16(suppressSmallEdges);
+    vec2 e = sqrt(gx * gx + gy * gy) * (0.05 * W) * t * vec2(forca, 2.0 * forca);
+    e = clamp(e * (1.0 + thr) - thr, 0.0, 1.0);
+    return e.x * clamp(1.0 - sup + sup * e.y, 0.0, 1.0);
+}
+
+float contornoDesfocado(ivec2 q, bool emX) {
+    int n = int(clamp(floor(gLargura + 0.0125 * float(gN.x) + 0.5), 0.0, LARGURA_MAX));
+    float soma = 0.0;
+    Nucleo nu = nucleoDe(n);
+    for (int d = -n; d <= n; d++) {
+        float k = proximo(nu, d);
+        ivec2 p = naCamada(q + (emX ? ivec2(d, 0) : ivec2(0, d)));
+        if (k != 0.0) soma += k * lerBits(emX ? texelFetch(ed, p, 0) : texelFetch(edX, p, 0));
+    }
+    return soma;
+}
+
+vec3 corrigir(vec3 c) {
+    float sat = q16(saturation);
+    c = c * sat + (1.0 - sat) * ((0.3125 * c.r + 0.5 * c.g) + 0.1875 * c.b);
+    vec3 a = floor(tintDarks.rgb * 255.0 + 0.5) / 255.0 + q16(offsetDarks);
+    vec3 b = max(a, floor(tintLights.rgb * 255.0 + 0.5) / 255.0 * q16(scaleLights));
+    return a + c * (b - a);
+}
+
+void main() {
+    preparar();
+    gLargura = q16(edgeWidth) * gEscala;
+    prepararPintura();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    bool fora = any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN));
+
+    if (acPass == 0) { fragColor = fora ? vec4(0.0) : gravar24(guiaDesfocada(q, true)); return; }
+    if (acPass == 1) { fragColor = fora ? vec4(0.0) : gravar24(larguraDaGuia() > 0 ? guiaDesfocada(q, false) : luma(t)); return; }
+    if (acPass == 2) { gravar16(fora ? vec4(0.0) : coresDesfocadas(q, true)); return; }
+    if (acPass == 3) { gravar16(fora ? vec4(0.0) : coresDesfocadas(q, false)); return; }
+    if (acPass == 4) {
+        if (fora) { fragColor = vec4(0.0); return; }
+        prepararGrade();
+        fragColor = passadaDaGrade(q);
+        return;
+    }
+    if (acPass == 5) {
+        prepararGrade();
+        if (!tabelaCabe()) discard;                    // a pintura faz a conta direta
+        gravarPincelada(ivec2(floor(acScreenNorm * vec2(gT))));
+        return;
+    }
+    if (acPass == 6) {
+        if (fora) { fragColor = vec4(0.0); return; }
+        prepararGrade();
+        gravar16(pintar(q));
+        return;
+    }
+    if (acPass == 7) { gravar16(fora ? vec4(0.0) : picDesfocada(q, true)); return; }
+    if (acPass == 8) { fragColor = (fora || !temMascara()) ? vec4(0.0) : gravar24(mascaraDesfocada(q, true)); return; }
+
+    if (acPass == 9 || acPass == 10) {
+        vec2 v = fora ? vec2(0.0) : alturas(q, acPass == 9);
+        fragColor = gravarFloat(v.x); fragColor1 = gravarFloat(v.y);
+        return;
+    }
+    if (acPass == 11) { fragColor = gravarFloat(fora ? 0.0 : contornoEm(q)); return; }
+    if (acPass == 12) { fragColor = gravarFloat(fora ? 0.0 : contornoDesfocado(q, true)); return; }
+
+    // ---- 13: o sharpen da pintura, a cor, o contorno e a máscara ----
+    vec4 s = texelFetch(inputImg, t, 0);
+    if (fora) { fragColor = s; return; }
+    vec4 p = ler16(texelFetch(pic, t, 0), texelFetch(picL, t, 0));
+    vec4 r = p;
+    if (larguraDoSharpen() > 0) r = p - picDesfocada(q, false) + p;
+    float e = lerBits(texelFetch(ed, t, 0));
+    float sh = q16(edgeSharpen);
+    if (sh != 0.0) e = clamp(e + sh * (e - contornoDesfocado(q, false)), 0.0, 1.0);
+    r = vec4(corrigir(r.rgb), r.a) * (1.0 - e) + vec4(floor(edgeColor.rgb * 255.0 + 0.5) / 255.0, 1.0) * e;
+    r = clamp(r, 0.0, 1.0);
+    vec4 sp = crua(t);
+    if (temMascara()) {
+        float m = larguraDaMascara() > 0 ? mascaraDesfocada(q, false) : mascara(t);
+        r = sp + (r - sp) * m;
+    }
+    float a = opacity == 0 ? 1.0 : r.a;
+    vec3 reta = opacity != 1 ? r.rgb : (a > 0.0 ? min(r.rgb / a, vec3(1.0)) : vec3(0.0));
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, a);
+}
+]]></shader>
+</effect>

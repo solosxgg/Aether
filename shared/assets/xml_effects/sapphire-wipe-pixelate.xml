@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S_WIPEPIXELATE — o Wipe Pixelate do Sapphire (Boris FX): a imagem some em blocos, numa faixa que atravessa o quadro.
+  Escrito pela MEDIDA da saída no After Effects (tools/sapphire5e/benchmark/pixelate.py). Unidades: xy com x em −1..1 na
+  largura W e y para cima; P = Wipe Percent/100 (Auto Trans: quadro/(N − 1)).
+      bloco (i, j) = ⌊x · f/Rel Width⌋, ⌊y · f⌋, f = Pixel Frequency: nasce no CENTRO do quadro e não gira com o Angle
+      r = warp_noise(i · k, j · k, Seed), k = 4/máx(1, 10 · Chunky)
+      h = (W |cos A| + H |sen A|)/2;   pos = (canto do bloco no eixo do Angle) · W/2
+      o bloco some quando P > (pos + h + EW · (1,25 r − 0,125))/(2h + EW), EW = Edge Width em px; sem meio-termo
+  Contra o AE: no máximo 0,11% dos pixels do outro lado, em todos os quadros medidos.
+  Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.swipepixelate"
+    pontos="camada"
+    name="S_WipePixelate"
+    name-en="S_WipePixelate"
+    desc="Sapphire's Wipe Pixelate: the image breaks away in random blocks along a band that crosses the frame, as in After Effects."
+    desc-en="Sapphire's Wipe Pixelate: the image breaks away in random blocks along a band that crosses the frame, as in After Effects."
+    category="transition"
+    tags="s_wipepixelate,wipe pixelate,wipe,pixelate,pixels,blocos,blocks,mosaico,quadrados,cortina,transição,transicao,transition,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="bgImg" src="layer" label="Background" empty="transparent" />
+        <texture id="tabelas" src="image" files="filmdamage/tabelas.png" />
+        <selector id="transitionDir" label="Transition Dir" default="0" options="Wipe Off to Bg|Wipe On from Bg" />
+        <selector id="autoTrans" label="Auto Trans" default="0" options="No: use Wipe%|Yes: ignore Wipe%" />
+        <slider id="wipePercent" label="Wipe Percent" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0,50.0,100.0" showIf="autoTrans=0" />
+        <slider id="edgeWidth" label="Edge Width" default="1620.0" min="26.5" max="8000.0" step="1.0" snap="1620.0" />
+        <slider id="angle" label="Angle" default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0,90.0,-90.0,-45.0,45.0" />
+        <slider id="pixelFrequency" label="Pixel Frequency" default="20.0" min="0.1" max="200.0" step="0.1" snap="20.0" />
+        <slider id="pixelRelWidth" label="Pixel Rel Width" default="1.0" min="0.1" max="10.0" step="0.01" snap="1.0" />
+        <slider id="chunky" label="Chunky" default="0.0" min="0.0" max="5.0" step="0.01" snap="0.0" />
+        <slider id="seed" label="Seed" default="0.23" min="0.0" max="1000.0" step="0.01" snap="0.23" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+    </params>
+
+    <preview amostra="personagem">
+        <set param="wipePercent" value="45.0" ate="5.0" />
+        <set param="pixelFrequency" value="12.0" />
+    </preview>
+
+    <shader><![CDATA[
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para cima). */
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (as larguras são em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? clamp(acEscalaDePixel, 1e-3, 1.0) : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+// ---- as duas entradas (a convenção do Opacity, como no S_DissolveLuma) -------------------------
+bool temFundo() { return textureSize(bgImg, 0).x > 1; }
+
+vec4 convencao(vec4 s) {
+    if (opacity == 1) return vec4(s.rgb * s.a, s.a);
+    if (opacity == 0) return vec4(s.rgb, 1.0);
+    return s;
+}
+
+/** Quanto da cortina já passou: Wipe Percent, ou quadro/(N − 1) da camada com Auto Trans. */
+float quanto() {
+    if (autoTrans == 1) {
+        float dq = acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0;
+        int N = max(int(floor(acDuracaoDaCamada / dq + 0.5)), 1);
+        float f = floor(acTime / dq + 0.5);
+        return N > 1 ? clamp(f / float(N - 1), 0.0, 1.0) : 0.0;
+    }
+    return q16(wipePercent) / 100.0;
+}
+
+// ---- o ruído do Sapphire (o do S_FilmDamage, com a tabela dele) ---------------------------------
+uint ler32(int x, int linha) {
+    uvec3 a = uvec3(floor(texelFetch(tabelas, ivec2(x, linha), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabelas, ivec2(x, linha + 1), 0).r * 255.0 + 0.5));
+    return a.x | (a.y << 8) | (a.z << 16) | (b << 24);
+}
+
+/** O hash do Sapphire: 4 rodadas de c = (c >> 8) + T[c & 255]. */
+uint rodadas(uint c) {
+    for (int i = 0; i < 4; i++) c = (c >> 8) + ler32(int(c & 255u), 6);
+    return c;
+}
+uint hash2(uint a, uint b) { return rodadas(rodadas(a) + b); }
+
+// ---------------------------------------------------------------------------------------------------------
+// warp_noise de uma oitava em (X, 0): 9 células, núcleo radial (t = d/1,5: 1 − 2t² até 0,5, depois 2(1 − t)²,
+// em passos de 1/4096 — o inicializador do plugin), valor ((h & 0x1fff) − 4096)/4096.
+// ---------------------------------------------------------------------------------------------------------
+float nucleo(float d2) {
+    int i = int(d2 * 4096.0) >> 1;
+    float x = float(i) / 4608.0;
+    float t = sqrt(x);
+    float v = t < 0.5 ? 1.0 - 2.0 * x : 2.0 * (t - 1.0) * (t - 1.0);
+    return floor(v * 4096.0 + 0.5) / 4096.0;
+}
+
+/** warp_noise de uma oitava em (X, Y): 9 células, núcleo radial, valor ((h & 0x1fff) − 4096)/4096; devolve 0..1. */
+float ruido9(vec2 P, uint semente) {
+    vec2 I = roundEven(P), f = P - I;
+    float soma = 0.0, pesos = 0.0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 e = f - vec2(float(dx), float(dy));
+            float d2 = dot(e, e);
+            if (!(d2 < 2.249755859375)) continue;
+            float p = nucleo(d2);
+            uint h = hash2(uint((int(I.y) + dy) << 4) ^ semente, uint(int(I.x) + dx));
+            soma += (float(h & 0x1fffu) - 4096.0) * (1.0 / 4096.0) * p;
+            pesos += p;
+        }
+    }
+    return 0.5 + 0.5 * (soma / pesos);
+}
+
+/** A fração do percurso em que o bloco do pixel q (linha 0 em cima) some. */
+float limiar(ivec2 q) {
+    float W = float(gN.x), H = float(gN.y);
+    vec2 xy = vec2((float(q.x) + 0.5) * 2.0 / W - 1.0, (H * 0.5 - float(q.y) - 0.5) * 2.0 / W);
+    vec2 passo = vec2(max(q16(pixelRelWidth), 0.001), 1.0) / max(q16(pixelFrequency), 0.001);
+    vec2 b = floor(xy / passo + 1e-5);
+    float k = 4.0 / max(1.0, 10.0 * q16(chunky));
+    float r = ruido9(b * k, uint(int(4096.0 * q16(seed))));
+    float a = radians(q16(angle)), c = cos(a), s = sin(a);
+    float h = (W * abs(c) + H * abs(s)) * 0.5;
+    float ew = edgeWidth * gEscala;
+    return ((b.x * passo.x * c - b.y * passo.y * s) * W * 0.5 + h + ew * (1.25 * r - 0.125)) / (2.0 * h + ew);
+}
+
+void main() {
+    preparar();
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN))) { fragColor = texelFetch(inputImg, t, 0); return; }
+    if (gDePe) q.y = gN.y - 1 - q.y;
+    bool sumiu = quanto() > limiar(q);
+    if (transitionDir == 1) sumiu = !sumiu;
+    vec4 r = !sumiu ? convencao(texelFetch(inputImg, t, 0)) : (temFundo() ? convencao(texture(bgImg, (vec2(t) + 0.5) / vec2(gT))) : vec4(0.0));
+    float al = opacity == 0 ? 1.0 : r.a;
+    vec3 reta = opacity != 1 ? r.rgb : (al > 0.0 ? min(r.rgb / al, vec3(1.0)) : vec3(0.0));
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, al);
+}
+    ]]></shader>
+</effect>

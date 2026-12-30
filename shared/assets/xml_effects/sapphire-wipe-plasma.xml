@@ -1,0 +1,763 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ============================================================================
+   S_WIPEPLASMA — o Wipe Plasma do Sapphire (Boris FX), medido na saída do After Effects
+  ============================================================================
+  GERADO por tools/sapphire5/gerar/wipe_plasma.py (mexa lá, não aqui).
+  O fundo, a borda, o Border Glow e o Opacity são os do sapphire-wipe-circle.xml; o ruído é o do
+  sapphire-texture-plasma.xml. O gradiente foi achado comparando a saída do After Effects (tools/sapphire5/benchmark,
+  `plasma.py`). W = a largura da camada, xy com x em −1..1 e y para cima, quanto = o tanto da cortina (0..1):
+      f    = Frequency / 4
+      n    = ruído(f, Freq Rel X, Octaves, Shift, Seed), desfocado (Gauss de W/(200 · Frequency) px)
+      fase = Phase Start + Phase Speed · quanto                (anda com a cortina, não com o tempo)
+      d    = dobra((n + f · Plasma Grad · (((x, y) − Shift) · (Freq Rel X, 1) no Plasma Grad Angle; 0° = para cima)) · 2 · Layers + 2 · fase)
+      F    = (d − Grad Add · g + |Grad Add| · alcance) / (Layers · f · máx(Freq Rel X, 1) · (1 + Plasma Grad)),  g = xy no Grad Angle,
+             alcance = |cos| + |sen| · H/W (o maior g dentro da camada)
+      s    = máx(Edge Softness, 1 px) · 4/W  (Border Width e Border Softness também em 4/W; Border Shift em 2/W, dividido como o F);
+       wipe = clamp(((Fmáx + s) · (1 − quanto) − F) / s)
+  O QUE NÃO ENTROU: as máscaras do Sapphire e o Mocha. Nada rodou em aparelho.
+-->
+<effect
+    id="nova.effect.swipeplasma"
+    name="S_WipePlasma"
+    name-en="S_WipePlasma"
+    desc="Sapphire's Wipe Plasma: the image dissolves away in plasma veins, with a colored border and glow, as in After Effects."
+    desc-en="Sapphire's Wipe Plasma: the image dissolves away in plasma veins, with a colored border and glow, as in After Effects."
+    category="transition"
+    pontos="camada"
+    tags="s_wipeplasma,wipe plasma,wipe,plasma,cortina,ruido,noise,brilho,glow,transição,transicao,transition,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <texture id="bgImg" src="layer" label="Background" empty="transparent" />
+        <texture id="tabelas" src="image" files="filmdamage/tabelas.png" />
+        <texture id="tabSimplex" src="image" files="ssimplex/tabelas.png" />
+        <texture id="ruidoEstado" src="state" memory="cache" />
+        <texture id="gradeA" src="buffer" filter="nearest" />
+        <texture id="gradeB" src="buffer" filter="nearest" />
+        <texture id="pesosY" src="buffer" filter="nearest" />
+        <texture id="assinatura" src="state" memory="cache" scale="0.0625" />
+        <texture id="ruidoX" src="buffer" />
+        <texture id="campo" src="buffer" />
+        <texture id="contorno" src="buffer" />
+        <texture id="gR" src="buffer" />
+        <texture id="gG" src="buffer" />
+        <texture id="gB" src="buffer" />
+        <selector id="transitionDir" label="Transition Dir" default="0" options="Wipe Off to Bg|Wipe On from Bg" />
+        <selector id="autoTrans" label="Auto Trans" default="0" options="No: use Wipe%|Yes: ignore Wipe%" />
+        <slider id="wipePercent" label="Wipe Percent" default="0.0" min="0.0" max="100.0" step="0.1" snap="0.0,50.0,100.0" showIf="autoTrans=0" />
+        <slider id="edgeSoftness" label="Edge Softness" default="0.0" min="0.0" max="500.0" step="0.1" snap="0.0" />
+        <slider id="noiseFrequency" group="Plasma" label="Frequency" default="4.0" min="0.05" max="40.0" step="0.01" snap="4.0" />
+        <slider id="noiseFreqRelX" group="Plasma" label="Freq Rel X" default="1.0" min="0.01" max="10.0" step="0.01" snap="1.0" />
+        <slider id="noiseOctaves" group="Plasma" label="Octaves" default="4.0" min="1.0" max="10.0" step="1.0" />
+        <slider id="noiseSeed" group="Plasma" label="Seed" default="0.12" min="0.0" max="10.0" step="0.01" />
+        <slider id="plasmaGrad" group="Plasma" label="Plasma Grad" default="0.0" min="-10.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="plasmaGradAngle" group="Plasma" label="Plasma Grad Angle" default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0,90.0,-90.0" />
+        <slider id="layers" group="Plasma" label="Layers" default="8.0" min="0.0" max="50.0" step="0.1" snap="8.0" />
+        <point id="shift" group="Plasma" label="Shift XY" defaultX="0.5" defaultY="0.5" />
+        <slider id="phaseStart" group="Plasma" label="Phase Start" default="0.0" min="-10.0" max="10.0" step="0.01" snap="0.0" />
+        <slider id="phaseSpeed" group="Plasma" label="Phase Speed" default="2.0" min="-10.0" max="10.0" step="0.01" snap="0.0,2.0" />
+        <slider id="gradAdd" label="Grad Add" default="0.5" min="-10.0" max="10.0" step="0.01" snap="0.0,0.5" />
+        <slider id="gradAngle" label="Grad Angle" default="0.0" min="-360.0" max="360.0" step="1.0" type="angle" snap="0.0,90.0,-90.0" />
+        <slider id="borderWidth" label="Border Width" default="0.0" min="0.0" max="500.0" step="0.1" snap="0.0" />
+        <color id="borderColor" label="Border Color" default="#BF0000" />
+        <slider id="borderOpacity" label="Border Opacity" default="1.0" min="0.0" max="1.0" step="0.01" snap="1.0" />
+        <slider id="borderSoftness" label="Border Softness" default="0.0" min="0.0" max="250.0" step="0.1" snap="0.0" />
+        <slider id="borderShift" label="Border Shift" default="0.0" min="-500.0" max="500.0" step="0.1" snap="0.0" />
+        <slider id="borderGlow" group="Border Glow" label="Border Glow" default="0.0" min="0.0" max="20.0" step="0.01" snap="0.0" />
+        <slider id="glowWidth" group="Border Glow" label="Glow Width" default="24.0" min="0.0" max="500.0" step="0.1" snap="24.0" showIf="borderGlow>0" />
+        <slider id="widthRed" group="Border Glow" label="Width Red" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" showIf="borderGlow>0" />
+        <slider id="widthGreen" group="Border Glow" label="Width Green" default="1.2" min="0.0" max="5.0" step="0.01" snap="1.2" showIf="borderGlow>0" />
+        <slider id="widthBlue" group="Border Glow" label="Width Blue" default="1.4" min="0.0" max="5.0" step="0.01" snap="1.4" showIf="borderGlow>0" />
+        <color id="glowColor" group="Border Glow" label="Glow Color" default="#FFFFFF" showIf="borderGlow>0" />
+        <slider id="noiseAmp" group="Border Glow" label="Noise Amp" default="1.0" min="0.0" max="5.0" step="0.01" snap="1.0" showIf="borderGlow>0" />
+        <slider id="noiseFreq" group="Border Glow" label="Noise Freq" default="16.0" min="0.1" max="20.0" step="0.1" snap="16.0" showIf="borderGlow>0" />
+        <slider id="noiseSpeed" group="Border Glow" label="Noise Speed" default="2.0" min="-5.0" max="5.0" step="0.1" snap="2.0" showIf="borderGlow>0" />
+        <selector id="opacity" label="Opacity" default="1" options="All Opaque|Normal|As Premult" />
+    </params>
+
+    <passes>
+        <pass target="gradeA,gradeB" />  <!-- 0: o noise somado em x, por linha da grade (só quando ele muda) -->
+        <pass target="pesosY" />         <!-- 1: os pesos do noise em y -->
+        <pass target="ruidoEstado" />                          <!-- 2: o noise (ou a cópia do quadro anterior) -->
+        <pass target="assinatura" />                           <!-- 3 -->
+        <pass target="ruidoX" />                               <!-- 4: o noise desfocado em x -->
+        <pass target="campo" />                                <!-- 5: em y, e o gradiente da cortina -->
+        <pass target="contorno" skipIfZero="borderGlow" />     <!-- 6: as bordas da cortina -->
+        <pass target="gR,gG,gB" skipIfZero="borderGlow" />     <!-- 7: desfocadas em x, por canal -->
+        <pass />                                               <!-- 8: em y, o ruído do brilho e a cortina -->
+    </passes>
+
+    <preview amostra="personagem">
+        <set param="wipePercent" value="80.0" ate="0.0" />
+        <set param="layers" value="3.0" />
+        <set param="borderWidth" value="12.0" />
+    </preview>
+
+    <shader><![CDATA[
+const float LARGURA_MAX = 720.0;
+// fragColor1 e fragColor2 (os alvos 2 e 3 de `target="gR,gG,gB"`) vêm declarados pelo prelúdio
+
+/** O slider em 16.16, como o AE o entrega ao plugin (meio para cima). */
+float q16(float v) { return floor(v * 65536.0 + 0.5) / 65536.0; }
+
+float q16t(float v) { return floor(v * 65536.0) / 65536.0; }     // truncado: os números do ruído
+float pot2(int k) { return intBitsToFloat((127 + k) << 23); }
+
+ivec2 gT;          // o buffer
+ivec2 gN;          // a camada do AE dentro dele, em px
+ivec2 gInicio;     // o canto da camada no buffer
+float gEscala;     // a prévia reduzida (as larguras são em px da composição)
+bool gDePe;        // cena de pé: a linha 0 do buffer é a base da imagem
+
+void preparar() {
+    gT = textureSize(inputImg, 0);
+    gN = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(gT) + 0.5)), ivec2(1), gT);
+    gInicio = (gT - gN) / 2;
+    gEscala = acEscalaDePixel > 0.0 ? clamp(acEscalaDePixel, 1e-3, 1.0) : 1.0;
+    gDePe = acEntradaDePe == 1;
+}
+
+// ---- as duas entradas (a convenção do Opacity, como no S_DissolveLuma) -------------------------
+bool temFundo() { return textureSize(bgImg, 0).x > 1; }
+
+vec4 convencao(vec4 s) {
+    if (opacity == 1) return vec4(s.rgb * s.a, s.a);
+    if (opacity == 0) return vec4(s.rgb, 1.0);
+    return s;
+}
+
+/** Quanto da cortina já passou: Wipe Percent, ou quadro/(N − 1) da camada com Auto Trans. */
+float quanto() {
+    if (autoTrans == 1) {
+        float dq = acFrameDuration > 0.0 ? acFrameDuration : 1.0 / 30.0;
+        int N = max(int(floor(acDuracaoDaCamada / dq + 0.5)), 1);
+        float f = floor(acTime / dq + 0.5);
+        return N > 1 ? clamp(f / float(N - 1), 0.0, 1.0) : 0.0;
+    }
+    return q16(wipePercent) / 100.0;
+}
+
+/** Espelha o índice repetindo o pixel da borda (abc|cba), quantas voltas forem. */
+int espelhar(int i, int n) {
+    if (i >= 0 && i < n) return i;
+    int p = 2 * n;
+    i = i - (i / p) * p; if (i < 0) i += p;
+    return i < n ? i : p - 1 - i;
+}
+
+// ---- números em buffers de 8 bits: o float inteiro (os 4 bytes) ------------------------------
+vec4 gravarFloat(float v) {
+    uint u = floatBitsToUint(v);
+    return vec4(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u), float(u >> 24)) / 255.0;
+}
+
+float lerFloat(vec4 c) {
+    uvec4 b = uvec4(floor(c * 255.0 + 0.5));
+    return uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+}
+
+// ---- o núcleo das três caixas (o do S_Hotspots e do S_EdgeColorize) ---------------------------
+int somaDoTrapezio(int x, int p, int q) {
+    int m = q - p;
+    int M = p + q;
+    x = min(x, M);
+    if (x <= m) return (x + 1) * (2 * p + 1);
+    return (m + 1) * (2 * p + 1) + (x - m) * (M + 1) - (x * (x + 1) - m * (m + 1)) / 2;
+}
+
+int acumulado(int x, int p, int q) {
+    int total = (2 * p + 1) * (2 * q + 1);
+    int meio = (total - (2 * p + 1)) / 2;
+    if (x >= 0) return meio + somaDoTrapezio(x, p, q);
+    return total - (meio + somaDoTrapezio(-x - 1, p, q));
+}
+
+float pesoDasCaixas(int d, int n) {
+    if (n <= 0) return d == 0 ? 1.0 : 0.0;
+    int r0 = (n + 2) / 3;
+    int r1 = (n + 1) / 3;
+    int r2 = n / 3;
+    if (abs(d) > n) return 0.0;
+    int c = acumulado(d + r0, r2, r1) - acumulado(d - r0 - 1, r2, r1);
+    return float(c) / (float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** Subpixel: a largura a + f mistura os núcleos de a e a + 1. */
+float pesoDoBlur(int d, float w) {
+    int a = int(floor(w));
+    float f = w - float(a);
+    float k = pesoDasCaixas(d, a);
+    return f > 0.0 ? k + (pesoDasCaixas(d, a + 1) - k) * f : k;
+}
+
+// O mesmo peso andando de amostra em amostra: de d para d + 1 o núcleo inteiro muda só a diferença de dois trapézios
+// (conta inteira, exata), em vez de refazer as quatro somas em cada leitura. Começa antes de −n, onde tudo vale 0.
+struct Nucleo { int r0; int alto; int teto; int c; float den; };
+
+Nucleo nucleoDe(int n) {
+    n = max(n, 0);
+    int r0 = (n + 2) / 3, r1 = (n + 1) / 3, r2 = n / 3;
+    return Nucleo(r0, r1 + r2 + 1, 2 * r2 + 1, 0, float(2 * r0 + 1) * float(2 * r1 + 1) * float(2 * r2 + 1));
+}
+
+/** O peso em d; chamar com d = −n, −n + 1, … sem pular nenhum. */
+float proximo(inout Nucleo k, int d) {
+    k.c += clamp(k.alto - abs(d + k.r0), 0, k.teto) - clamp(k.alto - abs(d - k.r0 - 1), 0, k.teto);
+    return float(k.c) / k.den;
+}
+
+/** A largura quebrada: os núcleos de ⌊w⌋ e ⌊w⌋ + 1 misturados. */
+struct Nucleos { Nucleo a; Nucleo b; float f; };
+
+Nucleos nucleosDe(float w) {
+    int a = int(floor(w));
+    return Nucleos(nucleoDe(a), nucleoDe(a + 1), w - float(a));
+}
+
+float proximo(inout Nucleos k, int d) {
+    float p = proximo(k.a, d);
+    return k.f > 0.0 ? p + (proximo(k.b, d) - p) * k.f : p;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O hash do Sapphire (a tabela de assets/filmdamage/tabelas.png, linha 6: cada número de 32 bits em dois texels
+// da mesma coluna, bytes 0-2 em RGB e o byte 3 no R da linha de baixo).
+// ---------------------------------------------------------------------------------------------------------
+uint ler32(int x, int linha) {
+    uvec3 a = uvec3(floor(texelFetch(tabelas, ivec2(x, linha), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabelas, ivec2(x, linha + 1), 0).r * 255.0 + 0.5));
+    return a.x | (a.y << 8) | (a.z << 16) | (b << 24);
+}
+
+uint rodadas(uint c) {
+    for (int i = 0; i < 4; i++) c = (c >> 8) + ler32(int(c & 255u), 6);
+    return c;
+}
+
+// O valor da grade: ((hash & 0x1fff) − 4096) / 4096, com a linha negada (o y do código cresce para baixo).
+float valorDaLinha(uint linha, int coluna) {
+    uint h = rodadas(linha + uint(coluna));
+    return float(int(h & 0x1fffu) - 4096) * (1.0 / 4096.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O núcleo de k subdivisões da B-spline cúbica: K_k(d) = B4_n(d + 2(n − 1)) / n³, n = 2^k, B4_n(m) = de quantos
+// jeitos m é a soma de 4 inteiros em 0..n−1 (simétrico em 2(n − 1); na metade de baixo, C(m+3, 3) − 4·C(m−n+3, 3)).
+// ---------------------------------------------------------------------------------------------------------
+float c3(float x) { return x >= 3.0 ? x * (x - 1.0) * (x - 2.0) * (1.0 / 6.0) : 0.0; }
+
+float nucleo(int d, int k) {
+    int n = 1 << k;
+    int m = d + 2 * (n - 1);
+    int topo = 4 * (n - 1);
+    if (m < 0 || m > topo) return 0.0;
+    m = min(m, topo - m);
+    return (c3(float(m + 3)) - 4.0 * c3(float(m - n + 3))) * pot2(-3 * k);
+}
+
+// O laço do código num eixo: quantas subdivisões cabem (enquanto 2n − 3 ≤ lado) e o lo/hi/X0 do último nível.
+struct Eixo { int L; float lo; float hi; int X0; };
+
+Eixo eixo(int lado, float lo, float hi) {
+    int X0 = int(floor(lo)) - 1;
+    int X1 = int(ceil(hi)) + 1;
+    if (X1 - X0 + 1 > lado) X1 = X0 + lado - 1;
+    bool anda = hi - lo > 0.0;
+    int L = 0;
+    for (int k = 0; k < 30; k++) {
+        if (!anda || 2 * (X1 - X0 + 1) - 3 > lado) break;
+        lo += lo; hi += hi;
+        X0 = int(floor(lo)) - 1;
+        X1 = int(ceil(hi)) + 1;
+        L++;
+    }
+    return Eixo(L, lo, hi, X0);
+}
+
+/**
+ * A posição do pixel i (de n) no último nível: pos = ini + i·passo, SOMADA como no código — os pares acumulam
+ * p += 2·passo em float32 e o ímpar é passo + p. Dentro de uma faixa de expoente o passo arredondado é constante
+ * (no empate de meio ulp, o primeiro passo vai ao par e os outros ficam iguais), então dá para pular a faixa
+ * inteira de uma vez. Devolve o ponto da grade (c) e a fração.
+ */
+void posicao(int i, int n, Eixo e, out int c, out float f) {
+    int r = 2 * e.X0 + 1;
+    float ini = (e.lo + e.lo) - float(r);
+    float fim = (e.hi + e.hi) - float(r);
+    float passo = (fim - ini) / float(n);
+    float d = passo * 2.0;
+    float P = ini;
+    int m = i >> 1;
+    const int TOPO = 1 << 24;
+    for (int k = 0; k < 64 && m > 0; k++) {
+        uint bits = floatBitsToUint(P);
+        int ex = int((bits >> 23) & 255u) - 127;
+        int Pu = int((bits & 0x7fffffu) | 0x800000u);
+        float x = d * pot2(23 - ex);
+        float sf = floor(x);
+        float fr = x - sf;
+        int su = int(sf);
+        if (fr == 0.5) {
+            if ((Pu & 1) == 1) {
+                int Pn = Pu + su + ((Pu + su) & 1);
+                if (Pn >= TOPO) { P = P + d; m--; continue; }
+                Pu = Pn; m--;
+                if (m == 0) { P = float(Pu) * pot2(ex - 23); break; }
+            }
+            su += su & 1;
+        } else if (fr > 0.5) su++;
+        su = max(su, 1);
+        int dentro = max(0, (TOPO - Pu + su - 1) / su - 1);
+        if (m <= dentro) { P = float(Pu + m * su) * pot2(ex - 23); m = 0; }
+        else { P = float(Pu + dentro * su) * pot2(ex - 23); m -= dentro; P = P + d; m--; }
+    }
+    float pos = (i & 1) == 0 ? P : passo + P;
+    float fl = floor(pos);
+    c = r + int(fl);
+    f = pos - fl;
+}
+
+// Os 5 pesos (já interpolados entre c e c + 1) da grade do nível F − k, a partir do índice i0.
+void pesos(int c, float f, int k, out int i0, out float w[5]) {
+    int n = 1 << k;
+    i0 = -((2 * (n - 1) - c) >> k);         // ceil((c − 2(n − 1)) / n)
+    for (int u = 0; u < 5; u++) {
+        int b = n * (i0 + u);
+        w[u] = (1.0 - f) * nucleo(c - b, k) + f * nucleo(c + 1 - b, k);
+    }
+}
+
+// O viés de um eixo: os 2⁻¹⁴ postos nos vértices (pontos pares) de cada nível, levados até o fim; os de antes do
+// 0,5·v + 0,5 valem a metade.
+float vies(int c, float f, int L) {
+    int F = L + 1;
+    float tot = 0.0;
+    for (int l = 1; l <= F; l++) {
+        int k = F - l;
+        int n = 1 << k;
+        float s = 0.0;
+        for (int lado = 0; lado < 2; lado++) {
+            int cc = c + lado;
+            int t0 = -((2 * (n - 1) - cc) >> (k + 1));
+            float soma = 0.0;
+            for (int u = 0; u < 3; u++) soma += nucleo(cc - 2 * n * (t0 + u), k);
+            s += (lado == 0 ? 1.0 - f : f) * soma;
+        }
+        tot += s * (l <= L ? 0.5 : 1.0);
+    }
+    return tot * (1.0 / 16384.0);
+}
+
+/** Os eixos do `noise` do Sapphire numa camada de W × H, a semente e a última oitava. */
+void eixosDoRuido(int W, int H, out Eixo ex, out Eixo ey, out int semente, out int ultima) {
+    float a = float(H) / float(W);
+    float fx = ((q16t(noiseFrequency) * 0.25) * q16t(noiseFreqRelX)) * 2.0;
+    float fy = (q16t(noiseFrequency) * 0.25) * 2.0;
+    semente = int(4096.0 * q16t(noiseSeed));
+    int oitavas = int(clamp(floor(noiseOctaves + 0.5), 1.0, 10.0));
+    float Nx = W > 4 ? min(abs(fx), float((W - 4) >> 1)) : 0.0;
+    float Ny = H > 4 ? min(abs(fy), float(H - 4) / (2.0 * a)) : 0.0;
+    // O Shift em unidades do Sapphire (a largura vale 2; y para baixo, como o código usa).
+    float ox = (shift.x - 0.5) * 2.0;
+    float oy = (shift.y - 0.5) * 2.0 * a;
+    ex = eixo(W, (-1.0 - ox) * Nx, Nx * (1.0 - ox));
+    ey = eixo(H, -(a + oy) * Ny, Ny * (a - oy));
+    ultima = min(oitavas - 1, min(ex.L, ey.L));
+}
+
+/** Uma linha da grade da oitava somada em x: a mesma para todos os pixels da coluna. */
+float linhaEmX(int linhaDaGrade, uint sem, int ix, float wx[5]) {
+    uint linha = rodadas((uint(-linhaDaGrade) << 4) ^ sem);
+    float sl = 0.0;
+    for (int u = 0; u < 5; u++) {
+        if (wx[u] == 0.0) continue;
+        sl += wx[u] * valorDaLinha(linha, ix + u);
+    }
+    return sl;
+}
+
+// ---- o ruído em duas etapas, com as mesmas contas -----------------------------------------------------------
+// O valor de um pixel é Σ wy·(Σ wx·grade): a soma em x é a mesma na coluna toda e o peso em y é o mesmo na linha toda.
+// `gradeA`/`gradeB` guardam a soma em x (coluna do pixel × linha da grade, uma oitava embaixo da outra; a linha 0 é o
+// viés em x) e `pesosY` os pesos em y (linha do pixel × 6 números por oitava; a coluna 0 é o viés em y). Tudo em
+// float32 inteiro: nada se perde. A oitava que não cabe nas duas grades (ou a camada estreita) faz a conta direta.
+const int COLUNAS_Y = 61;
+
+/** A primeira linha da grade da oitava `o` (o nível k = F − o) que algum pixel usa, e quantas são. */
+void linhasDaOitava(int c0, int c1, int k, out int primeira, out int quantas) {
+    int n = 1 << k;
+    primeira = -((2 * (n - 1) - c0) >> k);
+    quantas = -((2 * (n - 1) - c1) >> k) + 5 - primeira;
+}
+
+/** O passe das grades: o texel (coluna do pixel, linha) dos dois alvos. */
+void gravarGrades(ivec2 p, int W, int H) {
+    fragColor = vec4(0.0); fragColor1 = vec4(0.0);
+    if (p.x >= W) return;
+    Eixo ex, ey; int semente, ultima;
+    eixosDoRuido(W, H, ex, ey, semente, ultima);
+    int cx, c0, c1; float tx, f;
+    posicao(p.x, W, ex, cx, tx);
+    posicao(0, H, ey, c0, f);
+    posicao(H - 1, H, ey, c1, f);
+    if (p.y == 0) fragColor = gravarFloat(vies(cx, tx, ex.L));
+    int base = 1, teto = 2 * gT.y;
+    for (int o = 0; o <= ultima; o++) {
+        int primeira, quantas;
+        linhasDaOitava(c0, c1, ey.L + 1 - o, primeira, quantas);
+        if (base + quantas > teto) break;
+        int la = p.y - base, lb = la + gT.y;
+        bool naA = la >= 0 && la < quantas, naB = lb >= 0 && lb < quantas;
+        if (naA || naB) {
+            int ix; float wx[5];
+            pesos(cx, tx, ex.L + 1 - o, ix, wx);
+            uint sem = uint(semente ^ o);
+            if (naA) fragColor = gravarFloat(linhaEmX(primeira + la, sem, ix, wx));
+            if (naB) fragColor1 = gravarFloat(linhaEmX(primeira + lb, sem, ix, wx));
+        }
+        base += quantas;
+    }
+}
+
+/** O passe dos pesos em y: o texel (número, linha do pixel). Coluna 1 + 6·o: a linha da grade onde a oitava começa (−1 = não coube). */
+vec4 gravarPesosY(ivec2 p, int W, int H) {
+    if (p.x >= COLUNAS_Y || p.y >= H) return vec4(0.0);
+    Eixo ex, ey; int semente, ultima;
+    eixosDoRuido(W, H, ex, ey, semente, ultima);
+    int cy, c0, c1; float ty, f;
+    posicao(p.y, H, ey, cy, ty);
+    if (p.x == 0) return gravarFloat(vies(cy, ty, ey.L));
+    int o = (p.x - 1) / 6, qual = (p.x - 1) - 6 * o;
+    if (o > ultima) return vec4(0.0);
+    int iy; float wy[5];
+    pesos(cy, ty, ey.L + 1 - o, iy, wy);
+    if (qual > 0) return gravarFloat(wy[qual - 1]);
+    posicao(0, H, ey, c0, f);
+    posicao(H - 1, H, ey, c1, f);
+    int base = 1, primeira = 0, quantas = 0;
+    for (int k = 0; k <= o; k++) {
+        base += quantas;
+        linhasDaOitava(c0, c1, ey.L + 1 - k, primeira, quantas);
+        if (base + quantas > 2 * gT.y) return gravarFloat(-1.0);
+    }
+    return gravarFloat(float(base + iy - primeira));
+}
+
+float daGrade(int x, int linha) {
+    return lerFloat(linha < gT.y ? texelFetch(gradeA, ivec2(x, linha), 0) : texelFetch(gradeB, ivec2(x, linha - gT.y), 0));
+}
+
+float doY(int coluna, int y) { return lerFloat(texelFetch(pesosY, ivec2(coluna, y), 0)); }
+
+/** O `noise` do Sapphire (0..1) no pixel p (do canto de cima, na camada de W × H). */
+float ruidoDoSapphire(ivec2 p, int W, int H) {
+    Eixo ex, ey; int semente = 0, ultima = 9;
+    bool cabe = gT.x >= COLUNAS_Y, temEixos = !cabe;
+    if (temEixos) eixosDoRuido(W, H, ex, ey, semente, ultima);
+    int cx, cy; float tx, ty;
+    bool temPosicao = false;
+    float soma = 0.0;
+    for (int o = 0; o <= ultima; o++) {
+        int linha0 = cabe ? int(doY(1 + 6 * o, p.y)) : -1;
+        if (linha0 == 0) break;                 // depois da última oitava, `pesosY` guarda 0
+        float s = 0.0;
+        if (linha0 > 0) {
+            for (int v = 0; v < 5; v++) {
+                float w = doY(2 + 6 * o + v, p.y);
+                if (w != 0.0) s += w * daGrade(p.x, linha0 + v);
+            }
+        } else {
+            if (!temEixos) { eixosDoRuido(W, H, ex, ey, semente, ultima); temEixos = true; }
+            if (!temPosicao) { posicao(p.x, W, ex, cx, tx); posicao(p.y, H, ey, cy, ty); temPosicao = true; }
+            int ix, iy;
+            float wx[5], wy[5];
+            pesos(cx, tx, ex.L + 1 - o, ix, wx);
+            pesos(cy, ty, ey.L + 1 - o, iy, wy);
+            uint sem = uint(semente ^ o);
+            for (int v = 0; v < 5; v++) if (wy[v] != 0.0) s += wy[v] * linhaEmX(iy + v, sem, ix, wx);
+        }
+        soma += s * pot2(-o);
+    }
+    float vx, vy;
+    if (cabe) { vx = daGrade(p.x, 0); vy = doY(0, p.y); }
+    else { posicao(p.x, W, ex, cx, tx); posicao(p.y, H, ey, cy, ty); vx = vies(cx, tx, ex.L); vy = vies(cy, ty, ey.L); }
+    return 0.5 * soma + 0.5 + vx + vy;
+}
+
+const int N_ASSINATURA = 10;
+
+float assinado(int k) {
+    if (k == 0) return noiseFrequency;
+    if (k == 1) return noiseFreqRelX;
+    if (k == 2) return noiseOctaves;
+    if (k == 3) return noiseSeed;
+    if (k == 4) return shift.x;
+    if (k == 5) return shift.y;
+    if (k == 6) return float(gN.x);
+    if (k == 7) return float(gN.y);
+    if (k == 8) return float(acEntradaDePe);
+    return 1.0;                              // 9: há assinatura (o estado novo vem zerado)
+}
+
+// Sem olhar o acStateFresh: os dois estados são `memory="cache"` (o motor entrega o último escrito, com o tempo
+// parado, andando ou pulando), e o estado que nunca foi escrito vem zerado — o 9 da assinatura não bate.
+bool mesmaAssinatura() {
+    for (int k = 0; k < N_ASSINATURA; k++) {
+        if (lerFloat(texelFetch(assinatura, ivec2(k & 7, k >> 3), 0)) != assinado(k)) return false;
+    }
+    return true;
+}
+
+// ---- a cortina: o plasma ---------------------------------------------------------------------------
+float gS, gBx, gMaxT, gTempo;
+
+float bounce(float v) { return 1.0 - abs(mod(v, 2.0) - 1.0); }
+
+/** A inclinação do plasma: o F é dividido por ela, para a borda ter a mesma largura em qualquer Frequency e Layers. */
+float inclinacao() {
+    return max(q16(layers), 1e-4) * q16t(noiseFrequency) * 0.25 * max(q16t(noiseFreqRelX), 1.0) * (1.0 + abs(q16(plasmaGrad)));
+}
+
+void prepararCortina() {
+    float W = float(gN.x);
+    float Wcheia = W / gEscala;
+    gS = max(max(q16(edgeSoftness), 1.0) * 4.0 / Wcheia, 2.0 / W);
+    float bw = q16(borderWidth) * 4.0 / Wcheia;
+    gBx = max(0.0, 0.5 * (bw - gS));
+    float th = radians(q16(gradAngle));
+    float alcance = abs(cos(th)) + abs(sin(th)) * float(gN.y) / W;
+    gMaxT = (1.0 + 2.0 * abs(q16(gradAdd)) * alcance) / inclinacao() + gS + gBx;
+    gTempo = 1.0 - quanto();
+}
+
+ivec2 texelDaCamada(ivec2 q) { return gInicio + ivec2(q.x, gDePe ? gN.y - 1 - q.y : q.y); }
+
+/** O ruído sai do Sapphire desfocado: Gauss de largura W/(200 · Frequency), com a borda espelhada (primeiro em x, depois em y). */
+float ruidoDesfocado(sampler2D de, ivec2 q, bool emX) {
+    float w = min(float(gN.x) / (200.0 * max(q16t(noiseFrequency), 0.01)), LARGURA_MAX);
+    int n = int(ceil(w));
+    float s = 0.0;
+    Nucleos nu = nucleosDe(w);
+    for (int d = -n; d <= n; d++) {
+        ivec2 p = emX ? ivec2(espelhar(q.x + d, gN.x), q.y) : ivec2(q.x, espelhar(q.y + d, gN.y));
+        s += proximo(nu, d) * lerFloat(texelFetch(de, texelDaCamada(p), 0));
+    }
+    return s;
+}
+
+/** O gradiente no pixel q (linha 0 em cima): 0 = o que some por último, até 1/Layers + o Grad Add. */
+float campoDoPlasma(ivec2 q) {
+    float W = float(gN.x);
+    vec2 xy = vec2((float(q.x) + 0.5) * 2.0 / W - 1.0, float(gN.y) / W - (float(q.y) + 0.5) * 2.0 / W);
+    float n = ruidoDesfocado(ruidoX, q, false);
+    float L = q16(layers), pg = q16(plasmaGrad) * q16t(noiseFrequency) * 0.25, ga = q16(gradAdd);
+    float tp = radians(q16(plasmaGradAngle)), tg = radians(q16(gradAngle));
+    float fase = q16(phaseStart) + q16(phaseSpeed) * quanto();     // anda com a cortina, não com o tempo
+    // o Plasma Grad anda junto com o ruído (o Shift XY, y para baixo no ponto)
+    vec2 xs = xy - vec2(2.0 * shift.x - 1.0, (1.0 - 2.0 * shift.y) * float(gN.y) / W);
+    float d = bounce((n + pg * (q16t(noiseFreqRelX) * xs.x * sin(tp) + xs.y * cos(tp))) * 2.0 * L + 2.0 * fase);
+    float alcance = abs(cos(tg)) + abs(sin(tg)) * float(gN.y) / W;
+    return (d - ga * (xy.x * cos(tg) - xy.y * sin(tg)) + abs(ga) * alcance) / inclinacao();
+}
+
+float gradEm(ivec2 q) {
+    return (-gBx + (gMaxT + gBx) * gTempo) - lerFloat(texelFetch(campo, texelDaCamada(q), 0));
+}
+
+/** edge_detect(clamp(grad/s, 0, 1), 0,001, 1, 0): ganho 0,05·W, diferenças centrais (na borda, um lado × 2). */
+float alturaEm(int x, int y) { return clamp(gradEm(ivec2(x, y)) / gS, 0.0, 1.0) * (0.05 * float(gN.x)); }
+
+float bordaEm(int x, int y) {
+    int nx = gN.x, ny = gN.y;
+    float gx = nx < 2 ? 0.0 : (x == 0 ? (alturaEm(1, y) - alturaEm(0, y)) * 2.0
+        : (x == nx - 1 ? (alturaEm(x, y) - alturaEm(x - 1, y)) * 2.0 : alturaEm(x + 1, y) - alturaEm(x - 1, y)));
+    float gy = ny < 2 ? 0.0 : (y == 0 ? (alturaEm(x, 0) - alturaEm(x, 1)) * 2.0
+        : (y == ny - 1 ? (alturaEm(x, y - 1) - alturaEm(x, y)) * 2.0 : alturaEm(x, y - 1) - alturaEm(x, y + 1)));
+    return sqrt(gx * gx + gy * gy);
+}
+
+/** A largura do desfoque de cada canal, em px da camada (Glow Width em px da composição × Width do canal). */
+vec3 largurasDoBrilho() {
+    vec3 w = vec3(q16(widthRed), q16(widthGreen), q16(widthBlue)) * (q16(glowWidth) * gEscala);
+    return clamp(w, vec3(0.0), vec3(LARGURA_MAX));
+}
+
+vec3 brilhoX(ivec2 q) {
+    vec3 w = largurasDoBrilho();
+    int n = int(ceil(max(w.r, max(w.g, w.b))));
+    vec3 soma = vec3(0.0);
+    Nucleos nr = nucleosDe(w.r), ng = nucleosDe(w.g), nb = nucleosDe(w.b);
+    for (int d = -n; d <= n; d++) {
+        vec3 k = vec3(proximo(nr, d), proximo(ng, d), proximo(nb, d));
+        if (k != vec3(0.0)) soma += k * lerFloat(texelFetch(contorno, texelDaCamada(ivec2(espelhar(q.x + d, gN.x), q.y)), 0));
+    }
+    return soma;
+}
+
+vec3 brilhoY(ivec2 q) {
+    vec3 w = largurasDoBrilho();
+    int n = int(ceil(max(w.r, max(w.g, w.b))));
+    vec3 soma = vec3(0.0);
+    Nucleos nr = nucleosDe(w.r), ng = nucleosDe(w.g), nb = nucleosDe(w.b);
+    for (int d = -n; d <= n; d++) {
+        vec3 k = vec3(proximo(nr, d), proximo(ng, d), proximo(nb, d));
+        ivec2 t = texelDaCamada(ivec2(q.x, espelhar(q.y + d, gN.y)));
+        if (k.r != 0.0) soma.r += k.r * lerFloat(texelFetch(gR, t, 0));
+        if (k.g != 0.0) soma.g += k.g * lerFloat(texelFetch(gG, t, 0));
+        if (k.b != 0.0) soma.b += k.b * lerFloat(texelFetch(gB, t, 0));
+    }
+    return soma;
+}
+
+// O `simplex_noise` do Sapphire (0x1811576c0), com as tabelas de assets/ssimplex/tabelas.png (o do S_EdgeRays).
+float gradS(int i) {
+    uvec3 a = uvec3(floor(texelFetch(tabSimplex, ivec2(i, 0), 0).rgb * 255.0 + 0.5));
+    uint b = uint(floor(texelFetch(tabSimplex, ivec2(i, 1), 0).r * 255.0 + 0.5));
+    return uintBitsToFloat(a.x | (a.y << 8) | (a.z << 16) | (b << 24));
+}
+
+int permS(int m) { return int(floor(texelFetch(tabSimplex, ivec2(m & 255, 2), 0).r * 255.0 + 0.5)); }
+
+float cantoS(float dx, float dy, float dz, int h) {
+    float t = max(0.0, ((0.4 - dx * dx) - dy * dy) - dz * dz);
+    h &= 255;
+    return t * t * t * t * ((dx * gradS(h) + dy * gradS(h + 1)) + dz * gradS(h + 2));
+}
+
+/** Uma oitava. `vetor`: as oitavas que a DLL faz de 4 em 4 (o canto arredondado como x − (i − t)). */
+float oitavaS(vec3 p, int sd, bool vetor) {
+    const float F3 = 0.33333334;
+    const float G3 = 0.16666667;
+    float s = ((p.x + p.y) + p.z) * F3;
+    float i = floor(p.x + s), j = floor(p.y + s), k = floor(p.z + s);
+    float t = ((i + j) + k) * G3;
+    float x0, y0, z0;
+    if (vetor) { x0 = p.x - (i - t); y0 = p.y - (j - t); z0 = p.z - (k - t); }
+    else { x0 = (p.x - i) + t; y0 = (p.y - j) + t; z0 = (p.z - k) + t; }
+    int ii = int(i) & 255, jj = int(j) & 255, kk = int(k) & 255;
+    int i1, j1, k1, i2, j2, k2;
+    if (x0 < y0) {
+        i1 = 0; j2 = 1;
+        if (z0 <= y0) { j1 = 1; k1 = 0; i2 = z0 <= x0 ? 1 : 0; k2 = x0 < z0 ? 1 : 0; }
+        else { j1 = 0; k1 = 1; i2 = 0; k2 = 1; }
+    } else {
+        j1 = 0; i2 = 1;
+        if (y0 < z0) { j2 = 0; k2 = 1; i1 = z0 <= x0 ? 1 : 0; k1 = x0 < z0 ? 1 : 0; }
+        else { i1 = 1; k1 = 0; j2 = 1; k2 = 0; }
+    }
+    int h0 = permS(permS(permS(kk + sd) + jj + sd) + ii + sd);
+    int h1 = permS(i1 + ii + permS(j1 + jj + permS(k1 + kk + sd) + sd) + sd);
+    int h2 = permS(i2 + ii + permS(j2 + jj + permS(k2 + kk + sd) + sd) + sd);
+    int h3 = permS(ii + 1 + permS(jj + 1 + permS(kk + 1 + sd) + sd) + sd);
+    float n = cantoS(x0, y0, z0, h0);
+    n += cantoS((G3 + x0) - float(i1), (G3 + y0) - float(j1), (G3 + z0) - float(k1), h1);
+    n += cantoS((F3 + x0) - float(i2), (F3 + y0) - float(j2), (F3 + z0) - float(k2), h2);
+    n += cantoS(x0 - 0.5, y0 - 0.5, z0 - 0.5, h3);
+    return 296.82397 * n;
+}
+
+float simplexDoSapphire(vec3 p, int oitavas, float turb, int semente) {
+    // 1/Σ 0,5^i com 4 casas (a tabela da DLL)
+    const float AMP[9] = float[9](0.0, 1.0, 0.6667, 0.5714, 0.5333, 0.5161, 0.5079, 0.5039, 0.5019);
+    int sd = (semente & 255) ^ ((semente >> 8) & 255);
+    float ox = float((semente >> 5) & 31) * 0.77;
+    float oy = float(semente & 31) * 0.37;
+    float amps[8];
+    int n = 0;
+    float amp = AMP[clamp(oitavas, 0, 8)];
+    for (int k = 0; k < 8 && k < oitavas; k++) {
+        if (k > 0) { amp = amp * turb; if (amp < 0.001) break; }
+        amps[k] = amp; n++;
+    }
+    int nv = n & ~3;
+    float tot = 0.0, fr = 1.0;
+    for (int k = 0; k < 8 && k < n; k++) {
+        tot += amps[k] * oitavaS(vec3(p.x * fr + ox, p.y * fr + oy, p.z * fr), sd, k < nv);
+        fr *= 2.0;
+    }
+    return tot;
+}
+
+/** RAYS_ATMOSPHERE(Noise Amp, Noise Freq, 0,7, 0,123, Noise Speed) no pixel q da camada (y para cima). */
+float ruidoDoBrilho(ivec2 q) {
+    float amp = q16(noiseAmp);
+    if (amp == 0.0) return 1.0;
+    float fr = q16(noiseFreq);
+    float X = (float(q.x) + 0.5) / float(gN.x) * 2.0 - 1.0;
+    float Y = (1.0 - (float(q.y) + 0.5) / float(gN.y) * 2.0) * (float(gN.y) / float(gN.x));
+    float z = q16(noiseSpeed) * (acTime + 1.0) * 0.1;
+    return 1.0 - simplexDoSapphire(vec3(fr * X, fr * Y, z), 8, 0.7, int(4096.0 * 0.123)) * amp;
+}
+
+void main() {
+    preparar();
+    if (acPass <= 1) {
+        if (gT.x < COLUNAS_Y || mesmaAssinatura()) discard;      // ninguém lê: o ruído pronto é copiado
+        ivec2 b = ivec2(floor(acScreenNorm * vec2(gT)));
+        if (acPass == 0) gravarGrades(b, gN.x, gN.y); else fragColor = gravarPesosY(b, gN.x, gN.y);
+        return;
+    }
+    prepararCortina();
+    if (acPass == 3) {
+        ivec2 a = ivec2(floor(acScreenNorm * vec2(textureSize(assinatura, 0))));
+        int k = a.y * 8 + a.x;
+        fragColor = (a.x < 8 && k < N_ASSINATURA) ? gravarFloat(assinado(k)) : vec4(0.0);
+        return;
+    }
+    ivec2 t = min(ivec2(floor(acScreenNorm * vec2(gT))), gT - ivec2(1));
+    ivec2 q = t - gInicio;
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, gN))) {
+        fragColor = acPass == 8 ? texelFetch(inputImg, t, 0) : vec4(0.0);
+        if (acPass == 7) { fragColor1 = vec4(0.0); fragColor2 = vec4(0.0); }
+        return;
+    }
+    if (gDePe) q.y = gN.y - 1 - q.y;
+    if (acPass == 2) {
+        fragColor = mesmaAssinatura() ? texelFetch(ruidoEstado, t, 0) : gravarFloat(ruidoDoSapphire(q, gN.x, gN.y));
+        return;
+    }
+    if (acPass == 4) { fragColor = gravarFloat(ruidoDesfocado(ruidoEstado, q, true)); return; }
+    if (acPass == 5) { fragColor = gravarFloat(campoDoPlasma(q)); return; }
+    if (acPass == 6) { fragColor = gravarFloat(bordaEm(q.x, q.y)); return; }
+    if (acPass == 7) {
+        vec3 b = brilhoX(q);
+        fragColor = gravarFloat(b.r); fragColor1 = gravarFloat(b.g); fragColor2 = gravarFloat(b.b);
+        return;
+    }
+
+    float W = float(gN.x);
+    float Wcheia = W / gEscala;              // a largura da camada na composição
+    float s = gS;
+    float bs = max(max(q16(borderSoftness), 1.0) * 4.0 / Wcheia, 2.0 / W);
+    float bw = q16(borderWidth) * 4.0 / Wcheia;
+    float grad = gradEm(q);
+
+    vec4 de = convencao(texelFetch(inputImg, t, 0));
+    vec4 para = temFundo() ? convencao(texture(bgImg, (vec2(t) + 0.5) / vec2(gT))) : vec4(0.0);
+    if (transitionDir == 1) { vec4 x = de; de = para; para = x; }
+    float tg = clamp(grad / s, 0.0, 1.0);
+    vec4 r = para + (de - para) * tg;
+
+    float brilho = q16(borderGlow);
+    if (brilho != 0.0) {
+        vec3 cg = floor(glowColor.rgb * 255.0 + 0.5) / 255.0;
+        vec3 g = ruidoDoBrilho(q) * brilhoY(q) * (0.1 * brilho) * cg;
+        r.rgb = max(r.rgb, max(g, g + r.rgb - g * r.rgb));     // screen_super(glow, wipe); o alfa fica
+    }
+
+    if (bw != 0.0) {
+        float bg = grad + (bw * 0.5 - (q16(borderShift) * 2.0 / (Wcheia * inclinacao()) + s * 0.5));
+        float borda = clamp(min(bg, bw - bg) / bs, 0.0, 1.0) * q16(borderOpacity);
+        vec4 cor = vec4(floor(borderColor.rgb * 255.0 + 0.5) / 255.0, 1.0);
+        r = r + (cor - r) * borda;
+    }
+
+    float al = opacity == 0 ? 1.0 : clamp(r.a, 0.0, 1.0);
+    // Normal volta da pré-multiplicada; All Opaque e As Premult devolvem a conta como cor reta (o S_DissolveLuma).
+    vec3 reta = opacity != 1 ? r.rgb : (al > 0.0 ? r.rgb / al : vec3(0.0));
+    reta = clamp(reta, 0.0, 1.0);
+    fragColor = vec4(floor(reta * 255.0 + 0.5) / 255.0, al);
+}
+    ]]></shader>
+</effect>
