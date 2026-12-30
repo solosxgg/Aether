@@ -509,11 +509,14 @@ struct LayerEffects {
     std::function<sk_sp<SkImage>(const std::string&, int64_t, int, float)> past;
     std::function<bool(const Layer&, double, SkPoint*)> turn;
     std::function<sk_sp<SkImage>(int64_t, double, int, int)> renderLayer;
+    std::function<sk_sp<SkImage>(int64_t, double, double, int, const SkRect&, int, int)> renderLayerPrefix;
     std::function<sk_sp<SkImage>(const std::string&, int64_t, double)> animatedPicture;
 };
 void DrawScene(SkCanvas* canvas, const Scene& scene, double timeMs, const MediaPictures& pictures,
                const LayerEffects* effects = nullptr);
 void DrawLayerForced(SkCanvas* canvas, const Scene& scene, const Layer& l, double timeMs, const MediaPictures& pictures);
+void DrawLayerForcedPrefix(SkCanvas* canvas, const Scene& scene, const Layer& l, double contentTimeMs, double transformTimeMs,
+                           int maxEffectCount, const MediaPictures& pictures);
 void SetLayerEffects(const LayerEffects* effects, const Scene* scene, bool world = false);
 const LayerEffects* CurrentLayerEffects();
 int ProjectFps();

@@ -140,9 +140,12 @@ void main() {
     // Fora da imagem: três respostas, e a diferença se vê nas quinas.
     vec4 cor;
     bool fora = fonte.x < 0.0 || fonte.x > 1.0 || fonte.y < 0.0 || fonte.y > 1.0;
+    vec2 continua = fora ? acContinuarLadrilhoUv(fonte, textureSize(inputImg, 0)) : vec2(-1.0);
 
     if (!fora) {
         cor = texture(inputImg, fonte);
+    } else if (continua.x >= 0.0) {
+        cor = texture(inputImg, continua);
     } else if (edge == 1) {
         // Esticar: a textura já é CLAMP_TO_EDGE, então basta ler aparado.
         cor = texture(inputImg, clamp(fonte, 0.0, 1.0));

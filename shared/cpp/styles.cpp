@@ -1296,10 +1296,13 @@ void DrawParticles(SkCanvas* canvas, const std::vector<Layer>& siblings, const L
     canvas->drawAtlas(sprite.image.get(), xforms, cells, colors, SkBlendMode::kModulate, sampling, &cull, &paint);
 }
 
+thread_local double gTransformTimeOverrideMs = -1e30;
+
 void DrawContent(SkCanvas* canvas, const std::vector<Layer>& siblings, const Layer& l, double timeMs, float alpha,
                  bool decorate, const MediaPictures& pictures, const std::vector<LayerCopy>* copies) {
     const float t = l.localTime(timeMs);
-    const SkMatrix seen = SiblingMatrix(siblings, l, timeMs);
+    const double transformMs = (gTransformTimeOverrideMs >= -1e29) ? gTransformTimeOverrideMs : timeMs;
+    const SkMatrix seen = SiblingMatrix(siblings, l, transformMs);
     SkMatrix m = seen;
     const SkPath path = BodyPath(l, t);
     Drawn drawn;
@@ -2207,6 +2210,39 @@ void DrawLayerForced(SkCanvas* canvas, const Scene& scene, const Layer& l, doubl
         ? std::clamp(timeMs, static_cast<double>(copy.startTime), static_cast<double>(copy.endTime) - 0.5)
         : timeMs;
     DrawOne(canvas, *siblings, copy, clampedMs, pictures, Override());
+    gEffectList = outerList;
+    gEffects = outerFx;
+    gScene = outerScene;
+    gWorld = outerWorld;
+}
+
+void DrawLayerForcedPrefix(SkCanvas* canvas, const Scene& scene, const Layer& l, double contentTimeMs, double transformTimeMs,
+                           int maxEffectCount, const MediaPictures& pictures) {
+    const std::vector<Layer>* const outerList = gEffectList;
+    const LayerEffects* const outerFx = gEffects;
+    const Scene* const outerScene = gScene;
+    const bool outerWorld = gWorld;
+    const double prevTransformTime = gTransformTimeOverrideMs;
+    const Layer* found = nullptr;
+    const std::vector<Layer>* siblings = ListWith(scene.layers, l.id, &found);
+    if (!siblings) siblings = &scene.layers;
+    gEffectList = siblings;
+    gScene = &scene;
+    gWorld = false;
+    gTransformTimeOverrideMs = transformTimeMs;
+    Layer copy = l;
+    copy.hidden = false;
+    copy.blending = "normal";
+    copy.clippingMask = false;
+    copy.opacity = Anim{};
+    if (maxEffectCount >= 0 && maxEffectCount < static_cast<int>(copy.effects.size())) {
+        copy.effects.resize(static_cast<size_t>(maxEffectCount));
+    }
+    const double clampedMs = (copy.endTime > copy.startTime)
+        ? std::clamp(contentTimeMs, static_cast<double>(copy.startTime), static_cast<double>(copy.endTime) - 0.5)
+        : contentTimeMs;
+    DrawOne(canvas, *siblings, copy, clampedMs, pictures, Override());
+    gTransformTimeOverrideMs = prevTransformTime;
     gEffectList = outerList;
     gEffects = outerFx;
     gScene = outerScene;

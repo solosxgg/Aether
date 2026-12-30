@@ -110,6 +110,7 @@
                 default="0.0" min="0.0" max="720.0" step="1.0" type="angle" snap="0.0,180.0,360.0" />
 
         <selector id="sampling" label="Sampling" default="0" options="Bilinear|Bicubic" />
+        <selector id="bordas" label="Edges" default="1" options="Stretch|Transparent|Repeat|Mirror" />
     </params>
 
     <!-- Os dois ids são lidos pelo motor, e não pelo shader. -->
@@ -196,12 +197,42 @@ ivec2 continuarLadrilho(ivec2 c, ivec2 tam) {
     return clamp(ivec2(floor(y + inicio)), ivec2(0), tam - 1);
 }
 
-/** Um pixel da entrada, pré-multiplicado. Fora da imagem, transparente (ou o ladrilho que continua). */
+int divBaixoT(int a, int b) {
+    int k = int(floor(float(a) / float(b)));
+    int r = a - k * b;
+    k += int(floor(float(r) / float(b)));
+    r = a - k * b;
+    if (r < 0) k -= 1; else if (r >= b) k += 1;
+    return k;
+}
+
+/** Um pixel da entrada, pré-multiplicado. Fora da camada, respeita Motion Tile ou Edges (`bordas`). */
 vec4 pixelDe(ivec2 c, ivec2 tam) {
-    if (c.x < 0 || c.y < 0 || c.x >= tam.x || c.y >= tam.y) {
-        if (mtAtivo != 1) return vec4(0.0);
+    ivec2 n = clamp(ivec2(floor(max(acCamada, vec2(0.001)) * vec2(tam) + 0.5)), ivec2(1), tam);
+    ivec2 inicio = (tam - n) / 2;
+    ivec2 rel = c - inicio;
+    bool foraTam = (c.x < 0 || c.y < 0 || c.x >= tam.x || c.y >= tam.y);
+    bool foraCamada = (rel.x < 0 || rel.y < 0 || rel.x >= n.x || rel.y >= n.y);
+    if (mtAtivo == 1 && foraTam) {
         c = continuarLadrilho(c, tam);
         if (c.x < 0) return vec4(0.0);
+    } else if (mtAtivo != 1 && (bordas == 1 ? foraTam : foraCamada)) {
+        if (bordas == 1) return vec4(0.0);
+        if (bordas == 0) {
+            c = inicio + clamp(rel, ivec2(0), n - 1);
+        } else if (bordas == 2) {
+            int kx = divBaixoT(rel.x, n.x);
+            int ky = divBaixoT(rel.y, n.y);
+            c = inicio + ivec2(rel.x - kx * n.x, rel.y - ky * n.y);
+        } else {
+            int kx = divBaixoT(rel.x, n.x);
+            int ky = divBaixoT(rel.y, n.y);
+            int rx = rel.x - kx * n.x;
+            int ry = rel.y - ky * n.y;
+            if ((kx & 1) != 0) rx = n.x - 1 - rx;
+            if ((ky & 1) != 0) ry = n.y - 1 - ry;
+            c = inicio + ivec2(rx, ry);
+        }
     }
     return premult(texelFetch(inputImg, c, 0));
 }
@@ -212,6 +243,13 @@ vec4 lerBilinear(vec2 pos, ivec2 tam) {
     vec2 base = floor(p);
     vec2 f = p - base;
     ivec2 i = ivec2(base);
+    if ((bordas == 1 || mtAtivo == 1) && i.x >= 0 && i.y >= 0 && i.x + 1 < tam.x && i.y + 1 < tam.y) {
+        vec4 a = premult(texelFetch(inputImg, i, 0));
+        vec4 b = premult(texelFetch(inputImg, i + ivec2(1, 0), 0));
+        vec4 c = premult(texelFetch(inputImg, i + ivec2(0, 1), 0));
+        vec4 d = premult(texelFetch(inputImg, i + ivec2(1, 1), 0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
     vec4 a = pixelDe(i, tam);
     vec4 b = pixelDe(i + ivec2(1, 0), tam);
     vec4 c = pixelDe(i + ivec2(0, 1), tam);
@@ -241,12 +279,22 @@ vec4 lerBicubico(vec2 pos, ivec2 tam) {
     vec4 wy = pesosCubicos(f.y);
 
     vec4 soma = vec4(0.0);
-    for (int y = 0; y < 4; y++) {
-        vec4 linha = vec4(0.0);
-        for (int x = 0; x < 4; x++) {
-            linha += pixelDe(i + ivec2(x - 1, y - 1), tam) * wx[x];
+    if ((bordas == 1 || mtAtivo == 1) && i.x >= 1 && i.y >= 1 && i.x + 2 < tam.x && i.y + 2 < tam.y) {
+        for (int y = 0; y < 4; y++) {
+            vec4 linha = vec4(0.0);
+            for (int x = 0; x < 4; x++) {
+                linha += premult(texelFetch(inputImg, i + ivec2(x - 1, y - 1), 0)) * wx[x];
+            }
+            soma += linha * wy[y];
         }
-        soma += linha * wy[y];
+    } else {
+        for (int y = 0; y < 4; y++) {
+            vec4 linha = vec4(0.0);
+            for (int x = 0; x < 4; x++) {
+                linha += pixelDe(i + ivec2(x - 1, y - 1), tam) * wx[x];
+            }
+            soma += linha * wy[y];
+        }
     }
     // O lóbulo negativo do filtro pode passar de 0..1 perto de uma borda dura.
     soma.a = clamp(soma.a, 0.0, 1.0);

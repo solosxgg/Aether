@@ -3691,5 +3691,162 @@ inline bool SynthesizeGrain(
 
 }  // namespace filmconvert
 
+namespace timefx {
+
+inline int64_t RoundFrameParam(float v) {
+    if (!std::isfinite(v)) return 0;
+    return static_cast<int64_t>(std::floor(static_cast<double>(v) + 0.5));
+}
+
+inline double QuadroInteiro(double x) {
+    if (!std::isfinite(x)) return 0.0;
+    const double r = std::rint(x);
+    return (std::abs(x - r) <= 0.001) ? r : x;
+}
+
+inline int64_t FreezeShownFrame(int64_t q, float freezeFrames, float frameStart) {
+    const int64_t n = std::max<int64_t>(1, RoundFrameParam(freezeFrames));
+    const int64_t i = RoundFrameParam(frameStart);
+    const int64_t d = q - i;
+    int64_t k = d / n;
+    if (d < 0) k -= 1;
+    const int64_t res = i + k * n;
+    return std::max(res, std::min<int64_t>(q, 0));
+}
+
+inline double CalcFreezeFrameSceneMs(
+    double currentSceneMs,
+    double startMs,
+    double endMs,
+    double originOffsetSec,
+    float freezeFrames,
+    float frameStart,
+    float fps) {
+    if (!std::isfinite(currentSceneMs)) return startMs;
+    const double safeFps = (std::isfinite(fps) && fps > 0.0f) ? static_cast<double>(fps) : 30.0;
+    const double frameDurUs = 1000000.0 / safeFps;
+    const double localUs = (currentSceneMs - startMs) * 1000.0;
+    const double origUs = std::isfinite(originOffsetSec) ? (originOffsetSec * 1000000.0) : 0.0;
+    const int64_t q = static_cast<int64_t>(std::floor(QuadroInteiro((localUs + origUs) / frameDurUs)));
+    const int64_t shownQ = FreezeShownFrame(q, freezeFrames, frameStart);
+    const int64_t deltaQ = q - shownQ;
+    double outSceneMs = currentSceneMs;
+    if (deltaQ != 0) {
+        const double outUs = std::ceil((QuadroInteiro(localUs / frameDurUs) - static_cast<double>(deltaQ)) * frameDurUs - 1e-6);
+        outSceneMs = startMs + outUs * 0.001;
+    }
+    if (endMs > startMs) {
+        outSceneMs = ClampD(outSceneMs, startMs, std::max(startMs, endMs - 0.5));
+    }
+    return outSceneMs;
+}
+
+inline int ClampChannelShift(float rawShift) {
+    if (!std::isfinite(rawShift)) return 0;
+    const int64_t rounded = RoundFrameParam(rawShift);
+    return ClampI(static_cast<int>(rounded), -120, 120);
+}
+
+inline double CalcTimeWarpChannelSceneMs(
+    double currentSceneMs,
+    double startMs,
+    double endMs,
+    float rawShiftFrames,
+    float fps) {
+    if (!std::isfinite(currentSceneMs)) return startMs;
+    const int shift = ClampChannelShift(rawShiftFrames);
+    if (shift == 0) {
+        return (endMs > startMs) ? ClampD(currentSceneMs, startMs, std::max(startMs, endMs - 0.5)) : currentSceneMs;
+    }
+    const double safeFps = (std::isfinite(fps) && fps > 0.0f) ? static_cast<double>(fps) : 30.0;
+    const double frameDurUs = 1000000.0 / safeFps;
+    const double localUs = std::max(0.0, (currentSceneMs - startMs) * 1000.0);
+    const double durUs = (endMs > startMs) ? std::max(frameDurUs, (endMs - startMs) * 1000.0) : std::max(frameDurUs, localUs + frameDurUs);
+    const int64_t qNow = static_cast<int64_t>(std::floor(QuadroInteiro((localUs + frameDurUs * 0.5) / frameDurUs)));
+    const int64_t qMax = std::max<int64_t>(qNow, static_cast<int64_t>(std::floor(QuadroInteiro((durUs - 1.0) / frameDurUs))));
+    const int64_t qTarget = std::clamp<int64_t>(qNow + static_cast<int64_t>(shift), 0, qMax);
+    if (qTarget == qNow) {
+        return (endMs > startMs) ? ClampD(currentSceneMs, startMs, std::max(startMs, endMs - 0.5)) : currentSceneMs;
+    }
+    double targetMs = startMs + (static_cast<double>(qTarget) * frameDurUs + 1.0) * 0.001;
+    if (endMs > startMs) {
+        targetMs = ClampD(targetMs, startMs, std::max(startMs, endMs - 0.5));
+    }
+    return targetMs;
+}
+
+}  // namespace timefx
+
+namespace tilefx {
+
+struct TileState {
+    bool active = false;
+    bool paddedApplied = false;
+    float centro[2] = {0.5f, 0.5f};
+    float tam[2] = {1.0f, 1.0f};
+    float saida[2] = {1.0f, 1.0f};
+    int espelhar = 0;
+    float fase = 0.0f;
+    int faseH = 0;
+};
+
+inline int DivBaixo(int a, int b) {
+    if (b <= 0) return 0;
+    const float fb = static_cast<float>(b);
+    int k = static_cast<int>(std::floor(static_cast<float>(a) / fb));
+    int r = a - k * b;
+    k += static_cast<int>(std::floor(static_cast<float>(r) / fb));
+    r = a - k * b;
+    if (r < 0) k -= 1;
+    else if (r >= b) k += 1;
+    return k;
+}
+
+inline void DobrarPar(int g, int n, bool mirror, int& qa, int& ka, int& qb, int& kb) {
+    const int sn = std::max(1, n);
+    ka = DivBaixo(g, sn);
+    const int q = g - ka * sn;
+    int q2 = q + 1;
+    kb = ka;
+    if (q2 == sn) {
+        q2 = 0;
+        kb = ka + 1;
+    }
+    qa = (mirror && (ka & 1) != 0) ? (sn - 1 - q) : q;
+    qb = (mirror && (kb & 1) != 0) ? (sn - 1 - q2) : q2;
+}
+
+inline int FoldMirror(int g, int n) {
+    const int sn = std::max(1, n);
+    const int k = DivBaixo(g, sn);
+    const int q = g - k * sn;
+    return ((k & 1) != 0) ? (sn - 1 - q) : q;
+}
+
+inline int FoldRepeat(int g, int n) {
+    const int sn = std::max(1, n);
+    const int k = DivBaixo(g, sn);
+    return g - k * sn;
+}
+
+// bordes: 0=Stretch, 1=Transparent, 2=Repeat, 3=Mirror. Returns -1 when Transparent out of bounds.
+inline int TransformEdgeCoord(int c, int inicio, int n, int bordas) {
+    const int sn = std::max(1, n);
+    const int rel = c - inicio;
+    if (rel >= 0 && rel < sn) return c;
+    if (bordas == 0) {
+        return inicio + ClampI(rel, 0, sn - 1);
+    }
+    if (bordas == 2) {
+        return inicio + FoldRepeat(rel, sn);
+    }
+    if (bordas == 3) {
+        return inicio + FoldMirror(rel, sn);
+    }
+    return -1;
+}
+
+}  // namespace tilefx
+
 }  // namespace nova_fx
 

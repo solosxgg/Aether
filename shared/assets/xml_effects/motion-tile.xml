@@ -111,15 +111,23 @@
 
     <shader><![CDATA[
 
-// O índice inteiro para baixo (o `/` de int arredonda para o zero, e à esquerda os índices são negativos).
-int divBaixo(int a, int b) { return a >= 0 ? a / b : -((-a - 1) / b) - 1; }
+int divBaixo(int a, int b) {
+    int k = int(floor(float(a) / float(b)));
+    int r = a - k * b;
+    k += int(floor(float(r) / float(b)));
+    r = a - k * b;
+    if (r < 0) k -= 1; else if (r >= b) k += 1;
+    return k;
+}
 
-// Índice GLOBAL de pixel da camada (pode ser de um ladrilho vizinho) -> o pixel dentro dela, com o espelho.
-int dobrar(int g, int n, out int ladrilho) {
-    ladrilho = divBaixo(g, n);
-    int q = g - ladrilho * n;
-    if (mirrorEdges && (ladrilho & 1) != 0) q = n - 1 - q;
-    return q;
+void dobrarPar(int g, int n, out int qa, out int ka, out int qb, out int kb) {
+    ka = divBaixo(g, n);
+    int q = g - ka * n;
+    int q2 = q + 1;
+    kb = ka;
+    if (q2 == n) { q2 = 0; kb = ka + 1; }
+    qa = (mirrorEdges && (ka & 1) != 0) ? n - 1 - q : q;
+    qb = (mirrorEdges && (kb & 1) != 0) ? n - 1 - q2 : q2;
 }
 
 ivec2 inicioDaCamada;
@@ -146,11 +154,9 @@ void main() {
         return;
     }
 
-    // As 4 amostras do AE, as mesmas do compositor (`EngineShaders.LADRILHO_FRAGMENT`), lendo a própria camada:
-    // amostra linear no centro do pixel que JUNTA o ladrilho vizinho na emenda (sem linha, também com o centro
-    // fracionado), o ímpar espelhado, e a Phase da coluna (ou fileira) de cada amostra. O sentido da Phase (o
-    // desenho da coluna ímpar DESCE) foi medido no AE: tools/motiontile/benchmark. Com o ladrilho menor que 100%
-    // o AE reduz a camada por área antes; aqui a leitura é direta (isso é o passe do compositor).
+    // As 4 amostras do AE, as mesmas do compositor, lendo a própria camada:
+    // amostra linear no centro do pixel que JUNTA o ladrilho vizinho na emenda,
+    // o ímpar espelhado, e a Phase da coluna (ou fileira) de cada amostra.
     vec2 tam = max(vec2(tileWidth, tileHeight) * 0.01 * Nf, vec2(1e-3));   // o ladrilho, em px da camada
     vec2 pxR = tam / Nf;                                                   // um pixel da camada no ladrilho
     vec2 org = tileCenter * Nf - tam * 0.5;                                // o canto do ladrilho 0
@@ -159,31 +165,39 @@ void main() {
     if (!horizontalPhase) {
         float ux = (xL.x - org.x) / pxR.x - 0.5;
         float gx = floor(ux); float fx = ux - gx;
-        for (int a = 0; a < 2; a++) {
-            int kx; int qx = dobrar(int(gx) + a, N.x, kx);
-            float wx = a == 0 ? 1.0 - fx : fx;
-            float desloc = (kx & 1) != 0 ? fase * tam.y : 0.0;
-            float vy = (xL.y - org.y - desloc) / pxR.y - 0.5;
-            float gy = floor(vy); float fy = vy - gy;
-            int k0; int k1;
-            int q0 = dobrar(int(gy), N.y, k0);
-            int q1 = dobrar(int(gy) + 1, N.y, k1);
-            c += wx * ((1.0 - fy) * texel(qx, q0) + fy * texel(qx, q1));
+        int qxa; int kxa; int qxb; int kxb;
+        dobrarPar(int(gx), N.x, qxa, kxa, qxb, kxb);
+        float desloc = (kxa & 1) != 0 ? fase * tam.y : 0.0;
+        float vy = (xL.y - org.y - desloc) / pxR.y - 0.5;
+        float gy = floor(vy); float fy = vy - gy;
+        int q0; int k0; int q1; int k1;
+        dobrarPar(int(gy), N.y, q0, k0, q1, k1);
+        c += (1.0 - fx) * ((1.0 - fy) * texel(qxa, q0) + fy * texel(qxa, q1));
+        float deslocB = (kxb & 1) != 0 ? fase * tam.y : 0.0;
+        if (deslocB != desloc) {
+            vy = (xL.y - org.y - deslocB) / pxR.y - 0.5;
+            gy = floor(vy); fy = vy - gy;
+            dobrarPar(int(gy), N.y, q0, k0, q1, k1);
         }
+        c += fx * ((1.0 - fy) * texel(qxb, q0) + fy * texel(qxb, q1));
     } else {
         float vy = (xL.y - org.y) / pxR.y - 0.5;
         float gy = floor(vy); float fy = vy - gy;
-        for (int b = 0; b < 2; b++) {
-            int ky; int qy = dobrar(int(gy) + b, N.y, ky);
-            float wy = b == 0 ? 1.0 - fy : fy;
-            float desloc = (ky & 1) != 0 ? fase * tam.x : 0.0;
-            float ux = (xL.x - org.x - desloc) / pxR.x - 0.5;
-            float gx = floor(ux); float fx = ux - gx;
-            int k0; int k1;
-            int q0 = dobrar(int(gx), N.x, k0);
-            int q1 = dobrar(int(gx) + 1, N.x, k1);
-            c += wy * ((1.0 - fx) * texel(q0, qy) + fx * texel(q1, qy));
+        int qya; int kya; int qyb; int kyb;
+        dobrarPar(int(gy), N.y, qya, kya, qyb, kyb);
+        float desloc = (kya & 1) != 0 ? fase * tam.x : 0.0;
+        float ux = (xL.x - org.x - desloc) / pxR.x - 0.5;
+        float gx = floor(ux); float fx = ux - gx;
+        int q0; int k0; int q1; int k1;
+        dobrarPar(int(gx), N.x, q0, k0, q1, k1);
+        c += (1.0 - fy) * ((1.0 - fx) * texel(q0, qya) + fx * texel(q1, qya));
+        float deslocB = (kyb & 1) != 0 ? fase * tam.x : 0.0;
+        if (deslocB != desloc) {
+            ux = (xL.x - org.x - deslocB) / pxR.x - 0.5;
+            gx = floor(ux); fx = ux - gx;
+            dobrarPar(int(gx), N.x, q0, k0, q1, k1);
         }
+        c += fy * ((1.0 - fx) * texel(q0, qyb) + fx * texel(q1, qyb));
     }
     fragColor = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
 }

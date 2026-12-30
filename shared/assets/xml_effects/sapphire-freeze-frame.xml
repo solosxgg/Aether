@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<effect
+    id="nova.effect.sfreezeframe"
+    name="S_FreezeFrame"
+    name-en="S_FreezeFrame"
+    desc="Sapphire's Freeze Frame: holds each frame for several frames, stop-motion style, as in After Effects."
+    desc-en="Sapphire's Freeze Frame: holds each frame for several frames, stop-motion style, as in After Effects."
+    category="stylize"
+    stage="time"
+    tags="s_freezeframe,freeze frame,freeze,hold,stop motion,choppy,posterize time,time,frames,sapphire,boris,after effects">
+
+    <params>
+        <texture id="inputImg" src="content" />
+        <slider id="freezeFrames" label="Freeze Frames" default="5.0" min="1.0" max="120.0" step="1.0" snap="5.0" type="number" />
+        <slider id="frameStart" label="Frame Start" default="0.0" min="0.0" max="600.0" step="1.0" snap="0.0" type="number" />
+        <slider id="origem" label="Grid Start (s)" hidden="true" default="0.0" min="-36000.0" max="36000.0" step="0.001" type="number" />
+    </params>
+
+    <shader><![CDATA[
+
+void main() {
+    fragColor = texture(inputImg, acScreenNorm);
+}
+
+    ]]></shader>
+</effect>

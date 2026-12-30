@@ -420,6 +420,28 @@ private:
             }
             return snap;
         };
+        fx.renderLayerPrefix = [this](int64_t layerId, double contentTimeMs, double transformTimeMs, int maxEffectCount,
+                                      const SkRect& workRect, int w, int h) -> sk_sp<SkImage> {
+            if (!fGanesh || w <= 0 || h <= 0 || !workRect.isFinite() || workRect.isEmpty()) return nullptr;
+            const auto findLayer = [](const auto& self, const std::vector<Layer>& list, int64_t id) -> const Layer* {
+                for (const Layer& candidate : list) {
+                    if (candidate.id == id) return &candidate;
+                    if (const Layer* nested = self(self, candidate.inner(), id)) return nested;
+                }
+                return nullptr;
+            };
+            const Layer* target = findLayer(findLayer, fScene.layers, layerId);
+            if (!target) return nullptr;
+            const SkImageInfo info = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
+            sk_sp<SkSurface> surf = SkSurfaces::RenderTarget(fGanesh.get(), skgpu::Budgeted::kYes, info, 0, kBottomLeft_GrSurfaceOrigin, nullptr);
+            if (!surf) return nullptr;
+            SkCanvas* c = surf->getCanvas();
+            c->clear(SK_ColorTRANSPARENT);
+            c->scale(static_cast<float>(w) / workRect.width(), static_cast<float>(h) / workRect.height());
+            c->translate(-workRect.left(), -workRect.top());
+            DrawLayerForcedPrefix(c, fScene, *target, contentTimeMs, transformTimeMs, maxEffectCount, this->pictures());
+            return surf->makeImageSnapshot();
+        };
         fx.draw = [this](SkCanvas* canvas, const Scene& scene, const Layer& layer, double time, const SkRect& area, const SkMatrix& placed,
                          const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const std::function<void(SkCanvas*)>& over) {
             return fEffects.draw(canvas, scene, layer, time, area, placed, source, below,

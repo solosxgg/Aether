@@ -46,9 +46,12 @@
     </preview>
 
     <shader><![CDATA[
-/** Um ponto da camada, pré-multiplicado; fora dela, transparente. */
+/** Um ponto da camada, pré-multiplicado; fora dela, transparente (ou o ladrilho que continua). */
 vec4 ponto(ivec2 p, ivec2 T) {
-    if (p.x < 0 || p.y < 0 || p.x >= T.x || p.y >= T.y) return vec4(0.0);
+    if (p.x < 0 || p.y < 0 || p.x >= T.x || p.y >= T.y) {
+        p = acContinuarLadrilho(p, T);
+        if (p.x < 0) return vec4(0.0);
+    }
     vec4 c = texelFetch(inputImg, p, 0);
     return vec4(c.rgb * c.a, c.a);
 }

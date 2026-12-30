@@ -1,3 +1,4 @@
+#include "gl_pixel_sort.h"
 #include "gl_saber.h"
 #include "gl_xml_fx.h"
 #include "interpolation.h"
@@ -235,6 +236,20 @@ struct CachedProgram {
     GLint locAcCameraOlho = -1;
     GLint locAcCameraOlhoNova = -1;
     GLint locGradacaoPosExposicao = -1;
+    GLint locAcMtAtivo = -1;
+    GLint locAcMtCentro = -1;
+    GLint locAcMtTam = -1;
+    GLint locAcMtSaida = -1;
+    GLint locAcMtEspelhar = -1;
+    GLint locAcMtFase = -1;
+    GLint locAcMtFaseH = -1;
+    GLint locMtAtivo = -1;
+    GLint locMtCentro = -1;
+    GLint locMtTam = -1;
+    GLint locMtSaida = -1;
+    GLint locMtEspelhar = -1;
+    GLint locMtFase = -1;
+    GLint locMtFaseH = -1;
     struct CaminhoLocs {
         GLint count = -1;
         GLint proporcao = -1;
@@ -809,6 +824,20 @@ struct NovaFxState {
         GLuint pBlur = 0;
         GLuint pCombine = 0;
     } unsharpmask;
+
+    nova_fx::pixelsort::PixelSortState pixelsort;
+
+    GLuint tileContinueProg = 0;
+    bool tileContinueAttempted = false;
+    GLint locTcEntrada = -1;
+    GLint locTcCamada = -1;
+    GLint locTcMtAtivo = -1;
+    GLint locTcMtCentro = -1;
+    GLint locTcMtTam = -1;
+    GLint locTcMtSaida = -1;
+    GLint locTcMtEspelhar = -1;
+    GLint locTcMtFase = -1;
+    GLint locTcMtFaseH = -1;
 };
 
 struct GlRunnerState {
@@ -1632,6 +1661,12 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
     DestroyFilmConvertState(nf.filmconvert, purgePrograms);
     DestroyElement3dState(nf.element3d, purgePrograms);
     nova_fx::saber::DestroySaberState(nf.saber, purgePrograms);
+    nova_fx::pixelsort::DestroyPixelSortState(nf.pixelsort, purgePrograms);
+    if (purgePrograms && nf.tileContinueProg != 0) {
+        glDeleteProgram(nf.tileContinueProg);
+        nf.tileContinueProg = 0;
+        nf.tileContinueAttempted = false;
+    }
     glReleaseShaderCompiler();
 }
 
@@ -1735,6 +1770,12 @@ void DestroyStateResources(GlRunnerState& st) {
         DestroyFilmConvertState(nf.filmconvert, true);
         DestroyElement3dState(nf.element3d, true);
         nova_fx::saber::DestroySaberState(nf.saber, true);
+        nova_fx::pixelsort::DestroyPixelSortState(nf.pixelsort, true);
+        if (nf.tileContinueProg != 0) {
+            glDeleteProgram(nf.tileContinueProg);
+            nf.tileContinueProg = 0;
+            nf.tileContinueAttempted = false;
+        }
     }
     glReleaseShaderCompiler();
 }
@@ -3421,6 +3462,71 @@ std::string BuildFragmentShader(const GlXmlEffectDef& def, const std::string& bo
         hdr += "uniform int acGlyphCount;\n"
                "uniform vec4 acGlyphBoxes[24];\n";
     }
+    if (ContainsIdentifier(bodySrc, "acContinuarLadrilho") ||
+        ContainsIdentifier(bodySrc, "acContinuarLadrilhoUv") ||
+        ContainsIdentifier(bodySrc, "acMtAtivo")) {
+        hdr +=
+            "uniform int   acMtAtivo;\n"
+            "uniform vec2  acMtCentro;\n"
+            "uniform vec2  acMtTam;\n"
+            "uniform vec2  acMtSaida;\n"
+            "uniform int   acMtEspelhar;\n"
+            "uniform float acMtFase;\n"
+            "uniform int   acMtFaseH;\n"
+            "bool acMtImpar(float k) { return mod(k, 2.0) == 1.0; }\n"
+            "float acMtNoLadrilho(float f, float k) { return (acMtEspelhar == 1 && acMtImpar(k)) ? 1.0 - f : f; }\n"
+            "float acMtDobrar(float x, float org, float t, float n, out float kDe, out float kPara) {\n"
+            "    float u = (x - org) / t;\n"
+            "    kDe = floor(u);\n"
+            "    float f = acMtNoLadrilho(u - kDe, kDe);\n"
+            "    float k0 = floor(-org / t);\n"
+            "    for (int i = 0; i < 3; i++) {\n"
+            "        float k = k0 + float(i);\n"
+            "        float y = org + (k + acMtNoLadrilho(f, k)) * t;\n"
+            "        if (y >= 0.0 && y < n) { kPara = k; return y; }\n"
+            "    }\n"
+            "    kPara = kDe;\n"
+            "    return clamp(x, 0.0, n - 0.5);\n"
+            "}\n"
+            "float acMtFaseDe(float k, float t) { return acMtImpar(k) ? acMtFase * t : 0.0; }\n"
+            "vec2 acMtPonto(vec2 p, vec2 T) {\n"
+            "    bool noBuffer = p.x >= 0.0 && p.y >= 0.0 && p.x < T.x && p.y < T.y;\n"
+            "    if (acMtAtivo != 1) return noBuffer ? p : vec2(-1.0);\n"
+            "    vec2 n = clamp(floor(max(acCamada, vec2(0.001)) * T + 0.5), vec2(1.0), T);\n"
+            "    vec2 inicio = floor((T - n) * 0.5);\n"
+            "    vec2 x = p - inicio;\n"
+            "    if (x.x >= 0.0 && x.y >= 0.0 && x.x < n.x && x.y < n.y) return p;\n"
+            "    if (any(greaterThan(abs(x / n - 0.5), acMtSaida * 0.5))) return vec2(-1.0);\n"
+            "    vec2 t = max(acMtTam * n, vec2(1e-3));\n"
+            "    vec2 org = acMtCentro * n - t * 0.5;\n"
+            "    vec2 y = x;\n"
+            "    float kDe = 0.0;\n"
+            "    float kPara = 0.0;\n"
+            "    if (acMtFaseH == 0) {\n"
+            "        if (x.x < 0.0 || x.x >= n.x) {\n"
+            "            y.x = acMtDobrar(x.x, org.x, t.x, n.x, kDe, kPara);\n"
+            "            y.y += acMtFaseDe(kPara, t.y) - acMtFaseDe(kDe, t.y);\n"
+            "        }\n"
+            "        if (y.y < 0.0 || y.y >= n.y) y.y = acMtDobrar(y.y, org.y, t.y, n.y, kDe, kPara);\n"
+            "    } else {\n"
+            "        if (x.y < 0.0 || x.y >= n.y) {\n"
+            "            y.y = acMtDobrar(x.y, org.y, t.y, n.y, kDe, kPara);\n"
+            "            y.x += acMtFaseDe(kPara, t.x) - acMtFaseDe(kDe, t.x);\n"
+            "        }\n"
+            "        if (y.x < 0.0 || y.x >= n.x) y.x = acMtDobrar(y.x, org.x, t.x, n.x, kDe, kPara);\n"
+            "    }\n"
+            "    return clamp(y + inicio, vec2(0.0), T - 0.001);\n"
+            "}\n"
+            "ivec2 acContinuarLadrilho(ivec2 c, ivec2 tam) {\n"
+            "    vec2 y = acMtPonto(vec2(c) + 0.5, vec2(tam));\n"
+            "    return y.x < 0.0 ? ivec2(-1) : ivec2(floor(y));\n"
+            "}\n"
+            "vec2 acContinuarLadrilhoUv(vec2 uv, ivec2 tam) {\n"
+            "    vec2 T = vec2(tam);\n"
+            "    vec2 y = acMtPonto(uv * T, T);\n"
+            "    return y.x < 0.0 ? vec2(-1.0) : y / T;\n"
+            "}\n";
+    }
     hdr +=
         "vec2 acTela(vec2 uv) {\n"
         "    vec3 c = acParaTela * vec3(uv, 1.0);\n"
@@ -3663,6 +3769,20 @@ CachedProgram* GetOrCompileProgram(
     cp->locAcCameraOlho = glGetUniformLocation(cp->program, "acCameraOlho");
     cp->locAcCameraOlhoNova = glGetUniformLocation(cp->program, "acCameraOlhoNova");
     cp->locGradacaoPosExposicao = glGetUniformLocation(cp->program, "gradacaoPosExposicao");
+    cp->locAcMtAtivo = glGetUniformLocation(cp->program, "acMtAtivo");
+    cp->locAcMtCentro = glGetUniformLocation(cp->program, "acMtCentro");
+    cp->locAcMtTam = glGetUniformLocation(cp->program, "acMtTam");
+    cp->locAcMtSaida = glGetUniformLocation(cp->program, "acMtSaida");
+    cp->locAcMtEspelhar = glGetUniformLocation(cp->program, "acMtEspelhar");
+    cp->locAcMtFase = glGetUniformLocation(cp->program, "acMtFase");
+    cp->locAcMtFaseH = glGetUniformLocation(cp->program, "acMtFaseH");
+    cp->locMtAtivo = glGetUniformLocation(cp->program, "mtAtivo");
+    cp->locMtCentro = glGetUniformLocation(cp->program, "mtCentro");
+    cp->locMtTam = glGetUniformLocation(cp->program, "mtTam");
+    cp->locMtSaida = glGetUniformLocation(cp->program, "mtSaida");
+    cp->locMtEspelhar = glGetUniformLocation(cp->program, "mtEspelhar");
+    cp->locMtFase = glGetUniformLocation(cp->program, "mtFase");
+    cp->locMtFaseH = glGetUniformLocation(cp->program, "mtFaseH");
     cp->texLocs.reserve(def.textures.size());
     for (const auto& t : def.textures) {
         cp->texLocs.push_back(glGetUniformLocation(cp->program, t.id.c_str()));
@@ -4026,7 +4146,7 @@ std::shared_ptr<GlXmlEffectDef> ParseGlXmlEffect(const XmlNode& root, std::strin
                     def->maxHistoryOffset = std::max(def->maxHistoryOffset, tex.historyOffset);
                 } else if (std::strcmp(src, "quadro") == 0) {
                     tex.srcKind = GlXmlTexSrc::Quadro;
-                    tex.historyOffset = std::max(1, ParseIntAttr(c->attr("offset"), 1));
+                    tex.historyOffset = std::max(0, ParseIntAttr(c->attr("offset"), 0));
                     def->needsHistory = true;
                     def->needsSrcRaw = true;
                     def->maxHistoryOffset = std::max(def->maxHistoryOffset, 8);
@@ -14256,6 +14376,198 @@ TexBuffer* RunNovaElement3d(
     return rawOutBuf;
 }
 
+template <typename EvalFn>
+TexBuffer* RunNovaPixelSort(
+    GlRunnerState& st,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch,
+    const GlXmlFrameInfo& frame,
+    EvalFn&& evalParam) {
+    if (!chainInBuf || baseW <= 0 || baseH <= 0 || cw <= 0 || ch <= 0) return nullptr;
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf) return nullptr;
+
+    nova_fx::pixelsort::Valores v{};
+    v.mode = static_cast<int>(std::lround(evalParam("mode", 0, 0.0f)));
+    v.sortAngle = evalParam("sortAngle", 0, 0.0f);
+    v.centerX = evalParam("center", 0, 0.5f);
+    v.centerY = evalParam("center", 1, 0.5f);
+    v.startAngle = evalParam("startAngle", 0, 0.0f);
+    v.degreesSorted = evalParam("degreesSorted", 0, 360.0f);
+    v.innerRadius = evalParam("innerRadius", 0, 96.0f);
+    v.rayLength = evalParam("rayLength", 0, 768.0f);
+    v.varyRadius = evalParam("varyRadius", 0, 0.1f);
+    v.circleCenterX = evalParam("circleCenter", 0, 0.5f);
+    v.circleCenterY = evalParam("circleCenter", 1, 0.5f);
+    v.circleStart = evalParam("circleStart", 0, 0.0f);
+    v.circleDegrees = evalParam("circleDegrees", 0, 270.0f);
+    v.varyStart = evalParam("varyStart", 0, 0.15f);
+    v.circleInnerRadius = evalParam("circleInnerRadius", 0, 0.0f);
+    v.thickness = evalParam("thickness", 0, 1056.0f);
+    v.threshold = evalParam("threshold", 0, 0.3f);
+    v.sortDirection = static_cast<int>(std::lround(evalParam("sortDirection", 0, 1.0f)));
+    v.reverse = (evalParam("reverse", 0, 0.0f) > 0.5f);
+    v.sortType = static_cast<int>(std::lround(evalParam("sortType", 0, 0.0f)));
+    v.restart = evalParam("restart", 0, 100.0f);
+    v.softenMask = evalParam("softenMask", 0, 24.0f);
+    v.sortSeed = evalParam("sortSeed", 0, 0.273f);
+    v.mixWithSource = evalParam("mixWithSource", 0, 0.0f);
+    v.opacity = static_cast<int>(std::lround(evalParam("opacity", 0, 1.0f)));
+
+    const float escala = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0f)
+        ? std::clamp(frame.pixelScale, 0.05f, 1.0f)
+        : 1.0f;
+    const auto reader = [](const std::string& relPath, std::string& outText) -> bool {
+        return ReadAssetText(relPath, outText);
+    };
+    const bool ok = nova_fx::pixelsort::RunPixelSortPassChain(
+        st.novafx.pixelsort,
+        chainInBuf->tex,
+        outBuf->fbo,
+        baseW,
+        baseH,
+        x0,
+        y0,
+        cw,
+        ch,
+        true,
+        escala,
+        v,
+        reader);
+    if (!ok) {
+        ReleasePoolBuffer(outBuf);
+        return nullptr;
+    }
+    return outBuf;
+}
+
+TexBuffer* RunTileContinuationPrePass(
+    GlRunnerState& st,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    float camX,
+    float camY,
+    const nova_fx::tilefx::TileState& tileState) {
+    if (!chainInBuf || !tileState.active || baseW <= 0 || baseH <= 0) return nullptr;
+    NovaFxState& nf = st.novafx;
+    if (!nf.tileContinueAttempted) {
+        nf.tileContinueAttempted = true;
+        static const char* kTileContFrag = R"(#version 300 es
+precision highp float;
+precision highp int;
+in vec2 acScreenNorm;
+out vec4 fragColor;
+uniform sampler2D uEntrada;
+uniform vec2 acCamada;
+uniform int   acMtAtivo;
+uniform vec2  acMtCentro;
+uniform vec2  acMtTam;
+uniform vec2  acMtSaida;
+uniform int   acMtEspelhar;
+uniform float acMtFase;
+uniform int   acMtFaseH;
+bool acMtImpar(float k) { return mod(k, 2.0) == 1.0; }
+float acMtNoLadrilho(float f, float k) { return (acMtEspelhar == 1 && acMtImpar(k)) ? 1.0 - f : f; }
+float acMtDobrar(float x, float org, float t, float n, out float kDe, out float kPara) {
+    float u = (x - org) / t;
+    kDe = floor(u);
+    float f = acMtNoLadrilho(u - kDe, kDe);
+    float k0 = floor(-org / t);
+    for (int i = 0; i < 3; i++) {
+        float k = k0 + float(i);
+        float y = org + (k + acMtNoLadrilho(f, k)) * t;
+        if (y >= 0.0 && y < n) { kPara = k; return y; }
+    }
+    kPara = kDe;
+    return clamp(x, 0.0, n - 0.5);
+}
+float acMtFaseDe(float k, float t) { return acMtImpar(k) ? acMtFase * t : 0.0; }
+vec2 acMtPonto(vec2 p, vec2 T) {
+    bool noBuffer = p.x >= 0.0 && p.y >= 0.0 && p.x < T.x && p.y < T.y;
+    if (acMtAtivo != 1) return noBuffer ? p : vec2(-1.0);
+    vec2 n = clamp(floor(max(acCamada, vec2(0.001)) * T + 0.5), vec2(1.0), T);
+    vec2 inicio = floor((T - n) * 0.5);
+    vec2 x = p - inicio;
+    if (x.x >= 0.0 && x.y >= 0.0 && x.x < n.x && x.y < n.y) return p;
+    if (any(greaterThan(abs(x / n - 0.5), acMtSaida * 0.5))) return vec2(-1.0);
+    vec2 t = max(acMtTam * n, vec2(1e-3));
+    vec2 org = acMtCentro * n - t * 0.5;
+    vec2 y = x;
+    float kDe = 0.0;
+    float kPara = 0.0;
+    if (acMtFaseH == 0) {
+        if (x.x < 0.0 || x.x >= n.x) {
+            y.x = acMtDobrar(x.x, org.x, t.x, n.x, kDe, kPara);
+            y.y += acMtFaseDe(kPara, t.y) - acMtFaseDe(kDe, t.y);
+        }
+        if (y.y < 0.0 || y.y >= n.y) y.y = acMtDobrar(y.y, org.y, t.y, n.y, kDe, kPara);
+    } else {
+        if (x.y < 0.0 || x.y >= n.y) {
+            y.y = acMtDobrar(x.y, org.y, t.y, n.y, kDe, kPara);
+            y.x += acMtFaseDe(kPara, t.x) - acMtFaseDe(kDe, t.x);
+        }
+        if (y.x < 0.0 || y.x >= n.x) y.x = acMtDobrar(y.x, org.x, t.x, n.x, kDe, kPara);
+    }
+    return clamp(y + inicio, vec2(0.0), T - 0.001);
+}
+ivec2 acContinuarLadrilho(ivec2 c, ivec2 tam) {
+    vec2 y = acMtPonto(vec2(c) + 0.5, vec2(tam));
+    return y.x < 0.0 ? ivec2(-1) : ivec2(floor(y));
+}
+void main() {
+    ivec2 tam = textureSize(uEntrada, 0);
+    ivec2 c = acContinuarLadrilho(ivec2(gl_FragCoord.xy), tam);
+    fragColor = c.x < 0 ? vec4(0.0) : texelFetch(uEntrada, c, 0);
+}
+)";
+        nf.tileContinueProg = LinkProgram(kFullscreenVert, kTileContFrag, "ladrilho-continuacao");
+        if (nf.tileContinueProg != 0) {
+            nf.locTcEntrada = glGetUniformLocation(nf.tileContinueProg, "uEntrada");
+            nf.locTcCamada = glGetUniformLocation(nf.tileContinueProg, "acCamada");
+            nf.locTcMtAtivo = glGetUniformLocation(nf.tileContinueProg, "acMtAtivo");
+            nf.locTcMtCentro = glGetUniformLocation(nf.tileContinueProg, "acMtCentro");
+            nf.locTcMtTam = glGetUniformLocation(nf.tileContinueProg, "acMtTam");
+            nf.locTcMtSaida = glGetUniformLocation(nf.tileContinueProg, "acMtSaida");
+            nf.locTcMtEspelhar = glGetUniformLocation(nf.tileContinueProg, "acMtEspelhar");
+            nf.locTcMtFase = glGetUniformLocation(nf.tileContinueProg, "acMtFase");
+            nf.locTcMtFaseH = glGetUniformLocation(nf.tileContinueProg, "acMtFaseH");
+        }
+    }
+    if (nf.tileContinueProg == 0) return nullptr;
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf) return nullptr;
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glUseProgram(nf.tileContinueProg);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, chainInBuf->tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    chainInBuf->filter = GL_NEAREST;
+    chainInBuf->wrap = GL_CLAMP_TO_EDGE;
+    if (nf.locTcEntrada >= 0) glUniform1i(nf.locTcEntrada, 0);
+    if (nf.locTcCamada >= 0) glUniform2f(nf.locTcCamada, camX, camY);
+    if (nf.locTcMtAtivo >= 0) glUniform1i(nf.locTcMtAtivo, 1);
+    if (nf.locTcMtCentro >= 0) glUniform2f(nf.locTcMtCentro, tileState.centro[0], tileState.centro[1]);
+    if (nf.locTcMtTam >= 0) glUniform2f(nf.locTcMtTam, tileState.tam[0], tileState.tam[1]);
+    if (nf.locTcMtSaida >= 0) glUniform2f(nf.locTcMtSaida, tileState.saida[0], tileState.saida[1]);
+    if (nf.locTcMtEspelhar >= 0) glUniform1i(nf.locTcMtEspelhar, tileState.espelhar);
+    if (nf.locTcMtFase >= 0) glUniform1f(nf.locTcMtFase, tileState.fase);
+    if (nf.locTcMtFaseH >= 0) glUniform1i(nf.locTcMtFaseH, tileState.faseH);
+    DrawFullscreen(outBuf->fbo, outBuf->w, outBuf->h, st.vao);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUseProgram(0);
+    return outBuf;
+}
+
 bool ComputeStaticChainCacheKey(
     const std::vector<GlXmlChainItem>& items,
     const GlXmlFrameInfo& frame,
@@ -14610,6 +14922,7 @@ sk_sp<SkImage> RunGlXmlEffectChain(
     bool inLooksBlock = false;
     float looksStrength = 1.0f;
     TexBuffer* looksEntryBuf = nullptr;
+    nova_fx::tilefx::TileState tileState{};
 
     auto flushLooksBlock = [&]() {
         if (!inLooksBlock) return;
@@ -14736,10 +15049,23 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             return fallback;
         };
 
+        if (tileState.active && !tileState.paddedApplied && def.id != "nova.effect.motiontile") {
+            const int layerPxW = std::clamp(static_cast<int>(std::floor(std::max(camX, 0.001f) * static_cast<float>(baseW) + 0.5f)), 1, baseW);
+            const int layerPxH = std::clamp(static_cast<int>(std::floor(std::max(camY, 0.001f) * static_cast<float>(baseH) + 0.5f)), 1, baseH);
+            if (layerPxW < baseW || layerPxH < baseH) {
+                if (TexBuffer* filled = RunTileContinuationPrePass(st, chainInBuf, baseW, baseH, camX, camY, tileState)) {
+                    chainInBuf = filled;
+                    anyApplied = true;
+                    ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
+                }
+            }
+            tileState.paddedApplied = true;
+        }
+
         const bool isElement3d = (def.id == "nova.effect.aeelement" || def.stage == "element3d");
         if (def.stage == "univhs" || def.stage == "distortrgb" ||
             def.stage == "unichromab" || def.stage == "warpbubble" ||
-            def.stage == "jpegdamage") {
+            def.stage == "jpegdamage" || def.stage == "pixelsort") {
             const int cw = std::clamp(static_cast<int>(std::lround(camX * static_cast<float>(baseW))), 1, baseW);
             const int ch = std::clamp(static_cast<int>(std::lround(camY * static_cast<float>(baseH))), 1, baseH);
             const int x0 = std::clamp(static_cast<int>(std::lround(origX * static_cast<float>(baseW))), 0, std::max(0, baseW - cw));
@@ -14776,6 +15102,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 novaOut = RunNovaWarpBubble(st, def, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow, hasParam);
             } else if (def.stage == "jpegdamage") {
                 novaOut = RunNovaJpegDamage(st, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
+            } else if (def.stage == "pixelsort") {
+                novaOut = RunNovaPixelSort(st, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
             }
             if (novaOut) {
                 chainInBuf = novaOut;
@@ -15208,8 +15536,33 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 fallbackTexIds[t.id] = texId;
                 continue;
             }
-            if (t.srcKind == GlXmlTexSrc::History || t.srcKind == GlXmlTexSrc::Quadro) {
+            if (t.srcKind == GlXmlTexSrc::History) {
                 fallbackTexIds[t.id] = st.transparentFallbackTex;
+                continue;
+            }
+            if (t.srcKind == GlXmlTexSrc::Quadro) {
+                auto ltIt = item.layerTextures.find(t.id);
+                if (ltIt != item.layerTextures.end() && ltIt->second) {
+                    GrBackendTexture qBackendTex;
+                    GrGLTextureInfo qGlInfo{};
+                    if (SkImages::GetBackendTextureFromImage(ltIt->second, &qBackendTex, false) &&
+                        GrBackendTextures::GetGLTextureInfo(qBackendTex, &qGlInfo) &&
+                        qGlInfo.fID != 0) {
+                        const int qw = std::max(1, ltIt->second->width());
+                        const int qh = std::max(1, ltIt->second->height());
+                        TexBuffer* qBuf = AcquireBuffer(st, qw, qh, t.filter, t.wrap, GL_RGBA8);
+                        if (!qBuf) {
+                            itemAllocOk = false;
+                            break;
+                        }
+                        unpremulInto(qGlInfo.fID, qBuf);
+                        texMap[t.id] = qBuf;
+                        continue;
+                    }
+                }
+                fallbackTexIds[t.id] = (def.id == "nova.effect.stimewarprgbae" && srcRawBuf)
+                    ? srcRawBuf->tex
+                    : st.transparentFallbackTex;
                 continue;
             }
             if (t.srcKind == GlXmlTexSrc::Layer) {
@@ -15510,6 +15863,21 @@ sk_sp<SkImage> RunGlXmlEffectChain(
             if (prog->locGradacaoPosExposicao >= 0) {
                 glUniform1f(prog->locGradacaoPosExposicao, std::pow(2.0f, getScalar("exposure", 0.0f)));
             }
+            const int mtActiveInt = tileState.active ? 1 : 0;
+            if (prog->locAcMtAtivo >= 0) glUniform1i(prog->locAcMtAtivo, mtActiveInt);
+            if (prog->locAcMtCentro >= 0) glUniform2f(prog->locAcMtCentro, tileState.centro[0], tileState.centro[1]);
+            if (prog->locAcMtTam >= 0) glUniform2f(prog->locAcMtTam, tileState.tam[0], tileState.tam[1]);
+            if (prog->locAcMtSaida >= 0) glUniform2f(prog->locAcMtSaida, tileState.saida[0], tileState.saida[1]);
+            if (prog->locAcMtEspelhar >= 0) glUniform1i(prog->locAcMtEspelhar, tileState.espelhar);
+            if (prog->locAcMtFase >= 0) glUniform1f(prog->locAcMtFase, tileState.fase);
+            if (prog->locAcMtFaseH >= 0) glUniform1i(prog->locAcMtFaseH, tileState.faseH);
+            if (prog->locMtAtivo >= 0) glUniform1i(prog->locMtAtivo, mtActiveInt);
+            if (prog->locMtCentro >= 0) glUniform2f(prog->locMtCentro, tileState.centro[0], tileState.centro[1]);
+            if (prog->locMtTam >= 0) glUniform2f(prog->locMtTam, tileState.tam[0], tileState.tam[1]);
+            if (prog->locMtSaida >= 0) glUniform2f(prog->locMtSaida, tileState.saida[0], tileState.saida[1]);
+            if (prog->locMtEspelhar >= 0) glUniform1i(prog->locMtEspelhar, tileState.espelhar);
+            if (prog->locMtFase >= 0) glUniform1f(prog->locMtFase, tileState.fase);
+            if (prog->locMtFaseH >= 0) glUniform1i(prog->locMtFaseH, tileState.faseH);
 
             for (size_t i = 0; i < def.params.size(); ++i) {
                 if (def.params[i].kind == GlXmlParam::Kind::Caminho) {
@@ -15827,13 +16195,31 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                     }
                 } else if (t.srcKind == GlXmlTexSrc::Quadro) {
                     anyHistoryActive = true;
-                    const int delay = std::max(1, static_cast<int>(std::abs(std::lround(tokenVal("delayFrames")))));
-                    maxHistoryNeeded = std::max(maxHistoryNeeded, delay);
-                    const size_t ringIdx = static_cast<size_t>(delay - 1);
-                    if (ringIdx < cacheEntry->historyRing.size() && cacheEntry->historyRing[ringIdx].tex != 0) {
-                        fallbackTexIds[t.id] = cacheEntry->historyRing[ringIdx].tex;
+                    if (def.id == "nova.effect.stimewarprgbae") {
+                        maxHistoryNeeded = std::max(maxHistoryNeeded, 8);
+                        if (texMap.find(t.id) == texMap.end()) {
+                            const char* shiftParam = (t.id == "quadroR") ? "shiftR" : ((t.id == "quadroG") ? "shiftG" : "shiftB");
+                            const int shiftFrames = nova_fx::timefx::ClampChannelShift(tokenVal(shiftParam));
+                            if (shiftFrames < 0 && !cacheEntry->historyRing.empty()) {
+                                const size_t ringIdx = static_cast<size_t>(std::max(0, -shiftFrames - 1));
+                                if (ringIdx < cacheEntry->historyRing.size() && cacheEntry->historyRing[ringIdx].tex != 0) {
+                                    fallbackTexIds[t.id] = cacheEntry->historyRing[ringIdx].tex;
+                                } else {
+                                    fallbackTexIds[t.id] = srcRawBuf ? srcRawBuf->tex : st.transparentFallbackTex;
+                                }
+                            } else {
+                                fallbackTexIds[t.id] = srcRawBuf ? srcRawBuf->tex : st.transparentFallbackTex;
+                            }
+                        }
                     } else {
-                        fallbackTexIds[t.id] = st.transparentFallbackTex;
+                        const int delay = std::max(1, static_cast<int>(std::abs(std::lround(tokenVal("delayFrames")))));
+                        maxHistoryNeeded = std::max(maxHistoryNeeded, delay);
+                        const size_t ringIdx = static_cast<size_t>(delay - 1);
+                        if (ringIdx < cacheEntry->historyRing.size() && cacheEntry->historyRing[ringIdx].tex != 0) {
+                            fallbackTexIds[t.id] = cacheEntry->historyRing[ringIdx].tex;
+                        } else {
+                            fallbackTexIds[t.id] = st.transparentFallbackTex;
+                        }
                     }
                 } else if (t.srcKind == GlXmlTexSrc::State) {
                     auto bufIt = texMap.find(t.id);
@@ -16192,6 +16578,27 @@ sk_sp<SkImage> RunGlXmlEffectChain(
 
         chainInBuf = finalRawBuf;
         anyApplied = true;
+        if (def.id == "nova.effect.motiontile") {
+            tileState.active = true;
+            tileState.paddedApplied = false;
+            tileState.centro[0] = evalParamAt("tileCenter", 0, 0.5f, frame.localTimeMs);
+            tileState.centro[1] = evalParamAt("tileCenter", 1, 0.5f, frame.localTimeMs);
+            tileState.tam[0] = std::max(evalParamAt("tileWidth", 0, 100.0f, frame.localTimeMs) * 0.01f, 1e-4f);
+            tileState.tam[1] = std::max(evalParamAt("tileHeight", 0, 100.0f, frame.localTimeMs) * 0.01f, 1e-4f);
+            tileState.saida[0] = std::max(evalParamAt("outputWidth", 0, 100.0f, frame.localTimeMs) * 0.01f, 1e-4f);
+            tileState.saida[1] = std::max(evalParamAt("outputHeight", 0, 100.0f, frame.localTimeMs) * 0.01f, 1e-4f);
+            tileState.espelhar = (evalParamAt("mirrorEdges", 0, 0.0f, frame.localTimeMs) > 0.5f) ? 1 : 0;
+            tileState.fase = evalParamAt("phase", 0, 0.0f, frame.localTimeMs) / 360.0f;
+            tileState.faseH = (evalParamAt("horizontalPhase", 0, 0.0f, frame.localTimeMs) > 0.5f) ? 1 : 0;
+        } else if (tileState.active &&
+                   (ContainsIdentifier(def.shaderBody, "acContinuarLadrilho") ||
+                    ContainsIdentifier(def.shaderBody, "acContinuarLadrilhoUv") ||
+                    ContainsIdentifier(def.shaderBody, "mtAtivo") ||
+                    def.id == "nova.effect.crop" ||
+                    def.id == "nova.effect.transform" ||
+                    def.id == "nova.effect.tojitransform")) {
+            tileState.active = false;
+        }
         ReleaseUnusedChainBuffers(st, chainInBuf, chainBackdropBuf, looksEntryBuf);
     }
 

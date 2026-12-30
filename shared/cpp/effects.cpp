@@ -2,6 +2,7 @@
 #include "bg_remove.h"
 #include "depth.h"
 #include "gl_xml_fx.h"
+#include "nova_fx_math.h"
 
 #include "particles.h"
 #include "pieces3d.h"
@@ -3220,6 +3221,52 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                                 resolveRefProp(slotName);
                                             }
                                         }
+                                        if (item.def->id == "nova.effect.stimewarprgbae" && fx->renderLayerPrefix &&
+                                            w > 0 && h > 0 && !workRect.isEmpty()) {
+                                            const auto* defDefaults = &item.def->defaults;
+                                            const float shiftR = Value(*item.layerEffect, defDefaults, "shiftR", 0, frameInfo.localTimeMs, 1.0f);
+                                            const float shiftG = Value(*item.layerEffect, defDefaults, "shiftG", 0, frameInfo.localTimeMs, 0.0f);
+                                            const float shiftB = Value(*item.layerEffect, defDefaults, "shiftB", 0, frameInfo.localTimeMs, -1.0f);
+                                            struct ChanSpec {
+                                                const char* slot;
+                                                float shift;
+                                            };
+                                            const ChanSpec chans[3] = {
+                                                {"quadroR", shiftR},
+                                                {"quadroG", shiftG},
+                                                {"quadroB", shiftB},
+                                            };
+                                            std::vector<std::pair<int64_t, sk_sp<SkImage>>> renderedByTime;
+                                            for (const ChanSpec& ch : chans) {
+                                                if (item.layerTextures.count(ch.slot)) continue;
+                                                const int shiftInt = nova_fx::timefx::ClampChannelShift(ch.shift);
+                                                if (shiftInt == 0) continue;
+                                                // For pure decoded video with backward short offset (-1..-8) and no prior effects,
+                                                // allow GL history ring (falling back to current frame if unscrubbed).
+                                                if (layer.video && shiftInt < 0 && shiftInt >= -8 && item.effectIndex == 0) {
+                                                    continue;
+                                                }
+                                                const double targetSceneMs = nova_fx::timefx::CalcTimeWarpChannelSceneMs(
+                                                    timeMs, layer.startTime, layer.endTime, ch.shift, frameInfo.fps);
+                                                const int64_t qKey = static_cast<int64_t>(std::llround(targetSceneMs * 100.0));
+                                                sk_sp<SkImage> chImg;
+                                                for (const auto& cached : renderedByTime) {
+                                                    if (cached.first == qKey) {
+                                                        chImg = cached.second;
+                                                        break;
+                                                    }
+                                                }
+                                                if (!chImg) {
+                                                    chImg = fx->renderLayerPrefix(
+                                                        layer.id, targetSceneMs, targetSceneMs,
+                                                        item.effectIndex, workRect, w, h);
+                                                    renderedByTime.push_back({qKey, chImg});
+                                                }
+                                                if (chImg) {
+                                                    item.layerTextures[ch.slot] = std::move(chImg);
+                                                }
+                                            }
+                                        }
                                     }
                                     --gLayerRefDepth;
                                 }
@@ -3528,6 +3575,29 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                                 }
                                 segStart = k + 1;
                                 continue;
+                            }
+                            if (e.id == "nova.effect.sfreezeframe" && d && d->glXml && d->glXml->stage == "time") {
+                                thread_local int sFreezeDepth = 0;
+                                if (sFreezeDepth < 2) {
+                                    if (const LayerEffects* fx = CurrentLayerEffects(); fx && fx->renderLayerPrefix) {
+                                        const float freezeFrames = Value(e, &d->defaults, "freezeFrames", 0, frameInfo.localTimeMs, 5.0f);
+                                        const float frameStart = Value(e, &d->defaults, "frameStart", 0, frameInfo.localTimeMs, 0.0f);
+                                        const float origem = Value(e, &d->defaults, "origem", 0, frameInfo.localTimeMs, 0.0f);
+                                        const double frozenSceneMs = nova_fx::timefx::CalcFreezeFrameSceneMs(
+                                            timeMs, layer.startTime, layer.endTime, static_cast<double>(origem),
+                                            freezeFrames, frameStart, frameInfo.fps);
+                                        ++sFreezeDepth;
+                                        sk_sp<SkImage> frozenImg = fx->renderLayerPrefix(
+                                            layer.id, frozenSceneMs, timeMs, k, workRect, w, h);
+                                        --sFreezeDepth;
+                                        if (frozenImg) {
+                                            currentImg = std::move(frozenImg);
+                                            xmlChain.clear();
+                                            segStart = k + 1;
+                                            continue;
+                                        }
+                                    }
+                                }
                             }
                             if (d && d->glXml) {
                                 if (xmlChain.empty()) {

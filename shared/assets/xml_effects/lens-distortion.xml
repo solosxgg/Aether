@@ -43,7 +43,8 @@ void main() {
     // Sem esta verificação, o `clamp` esticaria o pixel da borda por toda a área
     // que sobrou — o que parece um borrão sujo em vez de uma imagem que acabou.
     if (sampleUv.x < 0.0 || sampleUv.x > 1.0 || sampleUv.y < 0.0 || sampleUv.y > 1.0) {
-        fragColor = edgeColor;
+        vec2 continua = acContinuarLadrilhoUv(sampleUv, textureSize(inputImg, 0));
+        fragColor = continua.x < 0.0 ? edgeColor : texture(inputImg, continua);
         return;
     }
 
