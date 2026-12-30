@@ -218,6 +218,7 @@ struct SaberState {
     int quadroSeq = 0;
     unsigned int fmtR = 0;
     unsigned int fmtRG = 0;
+    unsigned int fmtRG16 = 0;
     unsigned int fmtRGBA = 0;
     bool formatsProbed = false;
     std::unordered_map<std::string, unsigned int> progs;

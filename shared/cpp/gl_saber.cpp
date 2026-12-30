@@ -1274,7 +1274,7 @@ void RampaDaCor(const Controles& c, float outRgba256[1024]) {
             rgb[ch] = cVal * satMul + whiteAdd;
         }
         float alpha = 1.0f;
-        if (c.composicao == 1) {
+        if (c.composicao != 2) {
             const float peak = std::max(rgb[0], std::max(rgb[1], rgb[2]));
             if (peak <= 0.0f) {
                 alpha = 0.0f;
@@ -1303,7 +1303,7 @@ int GradeDoBrilho(float sigma) {
 }
 
 std::vector<float> PesosDoBrilho(float sigma, int grade) {
-    const double s = static_cast<double>(sigma) / static_cast<double>(grade);
+    const double s = std::max(static_cast<double>(sigma), 0.5);
     const double q = (s >= 3.556)
         ? ((s - 3.556) * 0.9804 + 2.5091)
         : (0.0561 * s * s + 0.5784 * s - 0.2568);
@@ -1312,12 +1312,14 @@ std::vector<float> PesosDoBrilho(float sigma, int grade) {
     const double b2 = -(3.0 * q + 3.38246) * q * q * invD;
     const double b3 = q * q * q * invD;
     const double scale = (3.7381117538698003 * invD) * (3.7381117538698003 * invD);
+    const double invGrade = 1.0 / static_cast<double>(std::max(1, grade));
 
-    double hSpec[256];
-    for (int j = 0; j < 256; ++j) {
+    double hSpec[257];
+    for (int j = 0; j <= 256; ++j) {
         const double th = static_cast<double>(j) * static_cast<double>(kPi) / 256.0;
-        const double c1 = std::cos(th);
-        const double s1 = std::sin(th);
+        const double w = th * invGrade;
+        const double c1 = std::cos(w);
+        const double s1 = std::sin(w);
         const double c2 = c1 * c1 - s1 * s1;
         const double s2 = 2.0 * s1 * c1;
         const double c3 = c2 * c1 - s2 * s1;
@@ -1327,14 +1329,11 @@ std::vector<float> PesosDoBrilho(float sigma, int grade) {
         double g = scale / (re * re + im * im);
         if (j > 0 && grade > 1) {
             const double halfTh = th * 0.5;
-            const double r = halfTh / std::sin(halfTh);
-            g *= r * r * r * r;
+            const double sinc = std::sin(halfTh) / halfTh;
+            const double sinc4 = sinc * sinc * sinc * sinc;
+            g /= sinc4;
             for (int m = grade / 2; m >= 1; m >>= 1) {
-                const double c = std::cos(static_cast<double>(m) * th * 0.5);
-                if (std::fabs(c) < 1e-6) {
-                    g = 0.0;
-                    break;
-                }
+                const double c = std::cos(static_cast<double>(m) * w * 0.5);
                 g /= (c * c * c);
             }
         }
@@ -1344,11 +1343,11 @@ std::vector<float> PesosDoBrilho(float sigma, int grade) {
     std::vector<float> taps(48, 0.0f);
     int count = 0;
     for (int k = 0; k < 48; ++k) {
-        double sum = hSpec[0];
+        double sum = 0.5 * (hSpec[0] + ((k & 1) ? -hSpec[256] : hSpec[256]));
         for (int j = 1; j < 256; ++j) {
-            sum += 2.0 * hSpec[j] * std::cos(static_cast<double>(k) * static_cast<double>(j) * static_cast<double>(kPi) / 256.0);
+            sum += hSpec[j] * std::cos(static_cast<double>(k) * static_cast<double>(j) * static_cast<double>(kPi) / 256.0);
         }
-        const float w = static_cast<float>(sum / 512.0);
+        const float w = static_cast<float>(sum / 256.0);
         taps[k] = w;
         if (std::fabs(w) > 2e-6f) count = k + 1;
     }
@@ -1396,7 +1395,7 @@ std::vector<Segmento> BuildMotionSegments(
     const std::function<Segmento(float frameOffset)>& sampleSegAt,
     float ds) {
     auto quantize = [](float v) -> float {
-        return std::floor(v * 1024.0f) / 1024.0f;
+        return std::floor(v * 1024.0f + 0.5f) / 1024.0f;
     };
     const bool blurOn = (c.motionBlur == 1);
     const float mul = blurOn ? ClampF(c.motionBlurMultiplier, 0.0f, 2.0f) : 0.0f;
@@ -1975,6 +1974,10 @@ struct GlStateBackup {
     GLint blendDstRgb = GL_ZERO;
     GLint blendSrcAlpha = GL_ONE;
     GLint blendDstAlpha = GL_ZERO;
+    GLint blendEqRgb = GL_FUNC_ADD;
+    GLint blendEqAlpha = GL_FUNC_ADD;
+    GLint unpackAlign = 4;
+    GLboolean colorMask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
     GLboolean scissorEnabled = GL_FALSE;
     GLboolean blendEnabled = GL_FALSE;
     GLboolean cullEnabled = GL_FALSE;
@@ -1998,6 +2001,10 @@ struct GlStateBackup {
         glGetIntegerv(GL_BLEND_DST_RGB, &blendDstRgb);
         glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrcAlpha);
         glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDstAlpha);
+        glGetIntegerv(GL_BLEND_EQUATION_RGB, &blendEqRgb);
+        glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blendEqAlpha);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpackAlign);
+        glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
         scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
         blendEnabled = glIsEnabled(GL_BLEND);
         cullEnabled = glIsEnabled(GL_CULL_FACE);
@@ -2018,10 +2025,13 @@ struct GlStateBackup {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
         glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         glScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
+        glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlign);
         if (scissorEnabled) glEnable(GL_SCISSOR_TEST);
         else glDisable(GL_SCISSOR_TEST);
         if (blendEnabled) glEnable(GL_BLEND);
         else glDisable(GL_BLEND);
+        glBlendEquationSeparate(static_cast<GLenum>(blendEqRgb), static_cast<GLenum>(blendEqAlpha));
         glBlendFuncSeparate(static_cast<GLenum>(blendSrcRgb), static_cast<GLenum>(blendDstRgb),
                             static_cast<GLenum>(blendSrcAlpha), static_cast<GLenum>(blendDstAlpha));
         if (cullEnabled) glEnable(GL_CULL_FACE);
@@ -2105,6 +2115,7 @@ GLenum TypeForInternal(GLenum internalFmt) {
 
 bool TryCreateFbo(int w, int h, GLenum internalFmt, SaberFbo& out) {
     out = SaberFbo{};
+    while (glGetError() != GL_NO_ERROR) {}
     GLuint tex = 0, fbo = 0;
     glGenTextures(1, &tex);
     glActiveTexture(GL_TEXTURE0);
@@ -2115,12 +2126,19 @@ bool TryCreateFbo(int w, int h, GLenum internalFmt, SaberFbo& out) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internalFmt), w, h, 0,
                  BaseFormatForInternal(internalFmt), TypeForInternal(internalFmt), nullptr);
+    const GLenum texErr = glGetError();
+    glBindTexture(GL_TEXTURE_2D, 0);
+    if (texErr != GL_NO_ERROR) {
+        glDeleteTextures(1, &tex);
+        return false;
+    }
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    const GLenum fboErr = glGetError();
     const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (status != GL_FRAMEBUFFER_COMPLETE) {
+    if (fboErr != GL_NO_ERROR || status != GL_FRAMEBUFFER_COMPLETE) {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &tex);
         return false;
@@ -2152,12 +2170,14 @@ void ProbeFormats(SaberState& s) {
         }
         return GL_RGBA8;
     };
-    const GLenum cR[3] = {GL_R32F, GL_R16F, GL_RGBA8};
-    const GLenum cRG[3] = {GL_RG32F, GL_RG16F, GL_RGBA8};
-    const GLenum cRGBA[2] = {GL_RGBA16F, GL_RGBA8};
-    s.fmtR = probe(cR, 3);
-    s.fmtRG = probe(cRG, 3);
-    s.fmtRGBA = probe(cRGBA, 2);
+    const GLenum cR[4] = {GL_R32F, GL_R16F, GL_RGBA16F, GL_RGBA8};
+    const GLenum cRG16[4] = {GL_RG16F, GL_RG32F, GL_RGBA16F, GL_RGBA8};
+    const GLenum cRG[4] = {GL_RG32F, GL_RG16F, GL_RGBA16F, GL_RGBA8};
+    const GLenum cRGBA[3] = {GL_RGBA16F, GL_RGBA32F, GL_RGBA8};
+    s.fmtR = probe(cR, 4);
+    s.fmtRG16 = probe(cRG16, 4);
+    s.fmtRG = probe(cRG, 4);
+    s.fmtRGBA = probe(cRGBA, 3);
 }
 
 SaberFbo* AcquireFbo(SaberState& s, int w, int h, GLenum internalFmt) {
@@ -2470,6 +2490,7 @@ bool RunSaberPipeline(
 
     GlStateBackup glBackup;
     glBackup.save();
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     ++s.quadroSeq;
 
     if (!EnsureProgramsAndStaticTex(s, host)) {
@@ -2483,6 +2504,8 @@ bool RunSaberPipeline(
     glDisable(GL_CULL_FACE);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDisable(GL_SCISSOR_TEST);
 
     Controles c = controlsIn;
@@ -2572,7 +2595,7 @@ bool RunSaberPipeline(
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        s.uTirasRows = reqRows;
+        s.uTirasRows = std::max(reqRows, s.uTirasRows * 2);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 1024, s.uTirasRows, 0, GL_RGBA, GL_FLOAT, nullptr);
     }
     {
@@ -2583,7 +2606,7 @@ bool RunSaberPipeline(
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1024, reqRows, GL_RGBA, GL_FLOAT, padded.data());
     }
 
-    SaberFbo* fTiras = AcquireFbo(s, host.cw, host.ch, s.fmtR);
+    SaberFbo* fTiras = AcquireFbo(s, host.cw, host.ch, s.fmtRG16);
     if (!fTiras) {
         RecycleFbos(s);
         glBackup.restore();
@@ -2601,35 +2624,37 @@ bool RunSaberPipeline(
         glDisable(GL_BLEND);
     }
 
-    const bool maskCore = (c.modoDoAlfa == 1 || c.modoDoAlfa == 2);
+    const bool maskGlowSrc = (c.modoDoAlfa != 4) && plano.comBrilho;
+    const bool needHollow = plano.comBrilho && !plano.semMiolo;
     const bool needSoften = (plano.suave > 0.0f);
-    SaberFbo* fCoreA = fTiras;
-    SaberFbo* fCoreB = fTiras;
-    if (plano.semMiolo || needSoften || maskCore) {
-        if (plano.semMiolo) {
-            fCoreA = RunCaixaBlur(s, host, fTiras, plano.regiao, 4.0f / plano.ds, false, maskCore, c);
+    SaberFbo* fNucleo = fTiras;
+    if (needHollow || needSoften || maskGlowSrc) {
+        SaberFbo* fCoreA = fTiras;
+        SaberFbo* fCoreB = fTiras;
+        if (needHollow) {
+            fCoreA = RunCaixaBlur(s, host, fTiras, plano.regiao, 4.0f / plano.ds, false, maskGlowSrc, c);
             if (!fCoreA) { RecycleFbos(s); glBackup.restore(); return false; }
         }
         if (needSoften) {
             fCoreB = RunCaixaBlur(s, host, fTiras, plano.regiao, plano.suave, true, false, c);
             if (!fCoreB) { RecycleFbos(s); glBackup.restore(); return false; }
         }
-    }
 
-    SaberFbo* fNucleo = AcquireFbo(s, host.cw, host.ch, s.fmtRG);
-    if (!fNucleo) { RecycleFbos(s); glBackup.restore(); return false; }
-    PrepareFboRect(*fNucleo, plano.regiao);
-    {
-        const GLuint prog = s.progs.at(maskCore ? "juntar+COM_MASCARA" : "juntar");
-        glUseProgram(prog);
-        BindTex(prog, 0, "uDe", fTiras->tex);
-        BindTex(prog, 1, "uCaixaA", fCoreA->tex);
-        BindTex(prog, 2, "uCaixaB", fCoreB->tex);
-        Set4i(prog, "uRegiao", plano.regiao[0], plano.regiao[1], plano.regiao[2], plano.regiao[3]);
-        Set1i(prog, "uTemA", plano.semMiolo ? 1 : 0);
-        Set1i(prog, "uTemB", needSoften ? 1 : 0);
-        if (maskCore) BindMaskUniforms(prog, 3, host, s.uTextoTex, c);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        fNucleo = AcquireFbo(s, host.cw, host.ch, s.fmtRG16);
+        if (!fNucleo) { RecycleFbos(s); glBackup.restore(); return false; }
+        PrepareFboRect(*fNucleo, plano.regiao);
+        {
+            const GLuint prog = s.progs.at(maskGlowSrc ? "juntar+COM_MASCARA" : "juntar");
+            glUseProgram(prog);
+            BindTex(prog, 0, "uDe", fTiras->tex);
+            BindTex(prog, 1, "uCaixaA", fCoreA->tex);
+            BindTex(prog, 2, "uCaixaB", fCoreB->tex);
+            Set4i(prog, "uRegiao", plano.regiao[0], plano.regiao[1], plano.regiao[2], plano.regiao[3]);
+            Set1i(prog, "uTemA", needHollow ? 1 : 0);
+            Set1i(prog, "uTemB", needSoften ? 1 : 0);
+            if (maskGlowSrc) BindMaskUniforms(prog, 3, host, s.uTextoTex, c);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
     }
 
     // Build 4 Gaussian glow layers
@@ -2762,7 +2787,9 @@ bool RunSaberPipeline(
         for (int idx = 0; idx < 2; ++idx) {
             const Distorcao* d = dists[idx];
             if (!d) continue;
-            const Medidas m = CalcMedidas(*d, idx == 0 ? 1 : 2, seconds, 0.5f, plano.origem, plano.fechado, plano.ds);
+            const Medidas m = CalcMedidas(*d, (idx == 0) ? d->composicao : 1, seconds,
+                                          plano.comBrilho ? plano.ds : 1.0f,
+                                          plano.origem, plano.fechado, plano.ds);
             const float am = static_cast<float>(m.amostras(*d));
             const float blurStep = d->borrao * m.vento * 3.0f;
             torcer[idx * 4 + 0] = m.quanto;
