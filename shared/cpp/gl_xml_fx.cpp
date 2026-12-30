@@ -12087,7 +12087,7 @@ TexBuffer* RunNovaSaber(
     const GlXmlChainItem& item,
     const GlXmlEffectDef& def,
     const LayerEffect& layerEffect,
-    const GlXmlFrame& frame,
+    const GlXmlFrameInfo& frame,
     TexBuffer* chainInBuf,
     int baseW,
     int baseH,
