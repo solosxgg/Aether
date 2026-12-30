@@ -597,7 +597,8 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 }
                             } else if (moved && pointGrab >= 0 && points != null && fingers == 1) {
                                 gesture = HIDDEN
-                                inLayer(position + grabOffset)?.let { points.move(pointGrab, it) }
+                                val mapped = if (points.scene) currentViewport.screenToCanvas(position + grabOffset).let { Pt(it.x, it.y) } else inLayer(position + grabOffset)
+                                mapped?.let { points.move(pointGrab, it) }
                             } else if (moved && bgGrabbing && fingers == 1) {
                                 if (bgGuide.shape == 2 && bgStrokePts != null) {
                                     val uv = boxFraction(startQuad, position)

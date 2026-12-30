@@ -62,6 +62,7 @@ import app.absentmotion.ui.HoldName
 
 internal const val TEXT_PATH_ID = "absent.textpath"
 internal const val PUPPET_ID = "absent.puppet"
+internal const val SABER_ID = "nova.effect.saber"
 
 private fun XmlNode.point(param: EffectParam, t: Float): Pt =
     (effectProperty(param.id)?.valueAt(t) ?: param.missingDefault).split(',').map { it.trim().finiteFloat() ?: 0f }.let { Pt(it.getOrElse(0) { 0f }, it.getOrElse(1) { 0f }) }
@@ -100,6 +101,28 @@ internal fun textPathPoints(state: EditorState, layer: Layer, index: Int, instan
             val now = current.effects.getOrNull(index)?.point(center, current.t) ?: c
             val value = to.distanceTo(now).coerceIn(radius.min, radius.max)
             current.withEffect(index) { it.withEffectProperty(radius.id, radius.type, formatFloats(floatArrayOf(value)), current.t, current.snap) }
+        }
+    }
+}
+
+internal fun saberPoints(state: EditorState, layer: Layer, index: Int, instance: XmlNode, definition: EffectDefinition, active: EffectParam?, select: (EffectParam) -> Unit): LayerPoints? {
+    val coreType = (instance.effectProperty("coreType")?.valueAt(layer.t) ?: definition.params.firstOrNull { it.id == "coreType" }?.missingDefault)?.finiteFloat()?.roundToInt() ?: 0
+    if (coreType != 0) return null
+    val startParam = definition.params.firstOrNull { it.id == "coreStart" } ?: return null
+    val endParam = definition.params.firstOrNull { it.id == "coreEnd" } ?: return null
+    val rawQuad = state.engine.layerQuad(layer.id, state.sampleMs) ?: return null
+    if (rawQuad.size < 8) return null
+    val q = List(4) { androidx.compose.ui.geometry.Offset(rawQuad[2 * it], rawQuad[2 * it + 1]) }
+    val startUv = instance.point(startParam, layer.t)
+    val endUv = instance.point(endParam, layer.t)
+    val startCanvas = app.absentmotion.ui.editor.boxPoint(q, startUv.x, startUv.y).let { Pt(it.x, it.y) }
+    val endCanvas = app.absentmotion.ui.editor.boxPoint(q, endUv.x, endUv.y).let { Pt(it.x, it.y) }
+    val handleParams = listOf(startParam, endParam)
+    return LayerPoints(listOf(startCanvas, endCanvas), handleParams.indexOf(active), lines = listOf(0 to 1), scene = true, pick = { select(handleParams[it]) }) { i, canvasPt ->
+        val p = handleParams[i]
+        val uv = app.absentmotion.ui.editor.boxFraction(q, androidx.compose.ui.geometry.Offset(canvasPt.x, canvasPt.y))
+        state.editSelected("effect-$index-${p.id}") { current ->
+            current.withEffect(index) { it.withEffectProperty(p.id, p.type, formatFloats(floatArrayOf(uv.x.coerceIn(p.min, p.max), uv.y.coerceIn(p.min, p.max))), current.t, current.snap) }
         }
     }
 }

@@ -34,6 +34,7 @@ data class EffectParam(
     val slider: Pair<Float, Float>? = null,
     val drag: Float = 0f,
     val hidden: Boolean = false,
+    val selectorValues: List<Int> = emptyList(),
 ) {
     val type: String get() = when (kind) { "point" -> "vec2"; "wheel", "xyz" -> "vec3"; "color" -> "color"; "switch" -> "bool"; "text", "layer" -> "string"; else -> "float" }
     val missingDefault: String get() = legacyDefault ?: default
@@ -319,6 +320,14 @@ data class EffectDefinition(
                     val kind = p.getString("kind")
                     val optsArr = p.optJSONArray("options-en") ?: p.optJSONArray("options")
                     val options = if (optsArr != null) List(optsArr.length()) { optsArr.optString(it) } else emptyList()
+                    val valsArr = p.optJSONArray("values")
+                    val selVals = if (valsArr != null) List(valsArr.length()) { valsArr.optInt(it) } else emptyList()
+                    val showWhen = p.optJSONObject("when")?.let { o ->
+                        o.keys().asSequence().associateWith { condKey ->
+                            val a = o.getJSONArray(condKey)
+                            List(a.length()) { a.getInt(it) }.toSet()
+                        }.takeIf { it.isNotEmpty() }
+                    }
                     EffectParam(
                         id = pid,
                         label = p.optNonNullString("label-en") ?: p.optNonNullString("label") ?: pid,
@@ -330,9 +339,26 @@ data class EffectDefinition(
                         percent = p.optBoolean("percent", false),
                         options = options,
                         unit = p.optNonNullString("unit").orEmpty(),
+                        showWhen = showWhen,
                         section = p.optNonNullString("group-en") ?: p.optNonNullString("group"),
                         hidden = p.optBoolean("hidden", false),
+                        selectorValues = selVals,
                     )
+                }
+            } else emptyList()
+            val paramById = params.associateBy { it.id }
+            val presetsArr = json.optJSONArray("presets")
+            val presets = if (presetsArr != null) {
+                List(presetsArr.length()) { i ->
+                    val pr = presetsArr.getJSONObject(i)
+                    val pname = pr.optNonNullString("name-en") ?: pr.optNonNullString("name") ?: "Preset ${i + 1}"
+                    val valsObj = pr.optJSONObject("values")
+                    val values = if (valsObj != null) {
+                        valsObj.keys().asSequence().associateWith { k ->
+                            normalizeXmlPresetValue(paramById[k], valsObj.optString(k))
+                        }
+                    } else emptyMap()
+                    EffectPreset(pname, values, emptyMap())
                 }
             } else emptyList()
             EffectDefinition(
@@ -342,6 +368,7 @@ data class EffectDefinition(
                 category = EffectCatalog.normalizeCategory(category ?: "other"),
                 description = desc,
                 params = params,
+                presets = presets,
                 aliases = tags,
                 xmlAsset = "xml_effects/$file",
                 xmlThumb = thumb,
@@ -349,6 +376,25 @@ data class EffectDefinition(
                 hidden = json.optBoolean("hidden", false),
             )
         }.getOrNull()
+
+        private fun normalizeXmlColor(raw: String): String {
+            val trimmed = raw.trim().lowercase(Locale.US)
+            return if (trimmed.startsWith("#") && trimmed.length == 7) "#ff" + trimmed.drop(1) else trimmed
+        }
+
+        private fun normalizeXmlPresetValue(param: EffectParam?, raw: String): String = when (param?.kind) {
+            "color" -> normalizeXmlColor(raw)
+            "choice" -> {
+                val n = raw.trim().toFloatOrNull()?.let { kotlin.math.round(it).toInt() }
+                if (n != null && param.selectorValues.isNotEmpty()) {
+                    val idx = param.selectorValues.indexOf(n)
+                    (if (idx >= 0) idx else n.coerceIn(param.options.indices)).toString()
+                } else {
+                    raw.trim()
+                }
+            }
+            else -> raw.trim()
+        }
 
         fun parseXmlEffect(xml: String, fileKey: String): EffectDefinition? =
             parseXmlEffect(java.io.StringReader(xml), fileKey, rawXml = xml, xmlAsset = null)
@@ -367,7 +413,13 @@ data class EffectDefinition(
             var hidden = false
             var tags = emptyList<String>()
             val params = mutableListOf<EffectParam>()
+            val presets = mutableListOf<EffectPreset>()
+            val selectorValuesByParam = HashMap<String, List<Int>>()
+            val paramKindById = HashMap<String, String>()
             var inParams = false
+            var inPresets = false
+            var currentPresetName: String? = null
+            var currentPresetValues: MutableMap<String, String>? = null
             var currentSection: String? = null
 
             class PendingSelector(
@@ -377,6 +429,7 @@ data class EffectDefinition(
                 val valuesAttr: List<Int>,
                 val section: String?,
                 val hidden: Boolean,
+                val showWhen: Map<String, Set<Int>>?,
                 val options: MutableList<String>,
                 val childValues: MutableList<Int>,
             )
@@ -388,9 +441,30 @@ data class EffectDefinition(
             fun floatList(raw: String?, count: Int): List<Float> =
                 raw?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }?.take(count) ?: emptyList()
 
+            fun showWhenOf(): Map<String, Set<Int>>? {
+                val raw = attr("showIf")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                val eq = raw.indexOf('=')
+                if (eq <= 0) return null
+                val targetId = raw.substring(0, eq).trim()
+                val selVals = selectorValuesByParam[targetId].orEmpty()
+                val allowed = raw.substring(eq + 1).split('|').mapNotNull { tok ->
+                    val t = tok.trim()
+                    when (t.lowercase(Locale.US)) {
+                        "true" -> 1
+                        "false" -> 0
+                        else -> t.toIntOrNull()?.let { n ->
+                            if (selVals.isNotEmpty()) selVals.indexOf(n).takeIf { it >= 0 } ?: n else n
+                        }
+                    }
+                }.toSet()
+                return if (allowed.isEmpty()) null else mapOf(targetId to allowed)
+            }
+
             fun flushSelector(s: PendingSelector) {
                 if (s.options.isEmpty()) return
                 val vals = if (s.valuesAttr.isNotEmpty()) s.valuesAttr else s.childValues
+                if (vals.isNotEmpty()) selectorValuesByParam[s.id] = vals
+                paramKindById[s.id] = "choice"
                 val defIdx = if (vals.isNotEmpty()) {
                     val idx = vals.indexOf(s.rawDef)
                     if (idx >= 0) idx else s.rawDef.coerceIn(s.options.indices)
@@ -406,8 +480,10 @@ data class EffectDefinition(
                     max = (s.options.size - 1).toFloat(),
                     step = 1f,
                     options = s.options,
+                    showWhen = s.showWhen,
                     section = s.section,
                     hidden = s.hidden,
+                    selectorValues = vals,
                 )
             }
 
@@ -425,6 +501,30 @@ data class EffectDefinition(
                                 ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
                         }
                         "params" -> inParams = true
+                        "presets" -> inPresets = true
+                        "preset" -> if (inPresets) {
+                            currentPresetName = attr("name-en") ?: attr("name") ?: attr("id")
+                            currentPresetValues = LinkedHashMap()
+                        }
+                        "value" -> if (inPresets && currentPresetValues != null) {
+                            val pid = attr("param") ?: attr("id")
+                            val raw = attr("value")
+                            if (!pid.isNullOrEmpty() && raw != null) {
+                                val normalized = when (paramKindById[pid]) {
+                                    "color" -> normalizeXmlColor(raw)
+                                    "choice" -> {
+                                        val selVals = selectorValuesByParam[pid].orEmpty()
+                                        val n = raw.trim().toFloatOrNull()?.let { kotlin.math.round(it).toInt() }
+                                        if (n != null && selVals.isNotEmpty()) {
+                                            val idx = selVals.indexOf(n)
+                                            (if (idx >= 0) idx else n.coerceIn(0, selVals.lastIndex)).toString()
+                                        } else raw.trim()
+                                    }
+                                    else -> raw.trim()
+                                }
+                                currentPresetValues[pid] = normalized
+                            }
+                        }
                         "section" -> if (inParams) {
                             currentSection = (attr("text-en") ?: attr("text"))?.takeIf { it.isNotBlank() }
                         }
@@ -433,11 +533,13 @@ data class EffectDefinition(
                             val pid = attr("id").orEmpty()
                             val src = attr("src") ?: attr("srcType")
                             if (pid.isNotEmpty() && (src == "layer" || src == "camada")) {
+                                paramKindById[pid] = "layer"
                                 params += EffectParam(
                                     id = pid,
                                     label = labelOf(pid),
                                     kind = "layer",
                                     default = "",
+                                    showWhen = showWhenOf(),
                                     section = sectionOf(),
                                     hidden = attr("hidden") == "true",
                                 )
@@ -487,6 +589,7 @@ data class EffectDefinition(
                                         step = step,
                                         percent = percent,
                                         unit = unit,
+                                        showWhen = showWhenOf(),
                                         section = sectionOf(),
                                         hidden = attr("hidden") == "true",
                                     )
@@ -496,12 +599,14 @@ data class EffectDefinition(
                         "switch" -> if (inParams) {
                             val pid = attr("id").orEmpty()
                             if (pid.isNotEmpty()) {
+                                paramKindById[pid] = "switch"
                                 val def = attr("default") == "true"
                                 params += EffectParam(
                                     id = pid,
                                     label = labelOf(pid),
                                     kind = "switch",
                                     default = def.toString(),
+                                    showWhen = showWhenOf(),
                                     section = sectionOf(),
                                     hidden = attr("hidden") == "true",
                                 )
@@ -521,6 +626,7 @@ data class EffectDefinition(
                                     valuesAttr = vals,
                                     section = sectionOf(),
                                     hidden = attr("hidden") == "true",
+                                    showWhen = showWhenOf(),
                                     options = opts,
                                     childValues = mutableListOf(),
                                 )
@@ -554,11 +660,13 @@ data class EffectDefinition(
                                         } else "#ffffffff"
                                     }
                                 }
+                                paramKindById[pid] = "color"
                                 params += EffectParam(
                                     id = pid,
                                     label = labelOf(pid),
                                     kind = "color",
                                     default = hex,
+                                    showWhen = showWhenOf(),
                                     section = sectionOf(),
                                     hidden = attr("hidden") == "true",
                                 )
@@ -583,6 +691,7 @@ data class EffectDefinition(
                                     max = max,
                                     step = step,
                                     unit = unit,
+                                    showWhen = showWhenOf(),
                                     section = sectionOf(),
                                     hidden = attr("hidden") == "true",
                                 )
@@ -734,10 +843,21 @@ data class EffectDefinition(
                             pendingSelector?.let(::flushSelector)
                             pendingSelector = null
                         }
-                        "params" -> {
-                            inParams = false
+                        "params" -> inParams = false
+                        "preset" -> {
+                            val pname = currentPresetName
+                            val pvals = currentPresetValues
+                            if (inPresets && !pname.isNullOrEmpty() && pvals != null) {
+                                presets += EffectPreset(pname, pvals, emptyMap())
+                            }
+                            currentPresetName = null
+                            currentPresetValues = null
+                        }
+                        "presets" -> {
+                            inPresets = false
                             if (xmlAsset != null && id.isNotEmpty()) break
                         }
+                        "effect" -> if (xmlAsset != null && id.isNotEmpty()) break
                     }
                 }
                 event = parser.next()
@@ -749,6 +869,7 @@ data class EffectDefinition(
                 category = EffectCatalog.normalizeCategory(category ?: "other"),
                 description = desc,
                 params = params,
+                presets = presets,
                 aliases = tags,
                 rawXml = rawXml,
                 xmlAsset = xmlAsset,

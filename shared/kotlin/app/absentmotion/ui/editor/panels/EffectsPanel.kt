@@ -117,6 +117,7 @@ internal fun EffectsPanel(state: EditorState, modifier: Modifier) {
     var pinField by remember(layer.id, index) { mutableStateOf("position") }
     val puppet = usable && definition.id == PUPPET_ID && instance["hidden"] != "true"
     val pathText = usable && definition.id == TEXT_PATH_ID
+    val saber = usable && definition.id == SABER_ID && instance["hidden"] != "true"
     val pinTarget = if (puppet) pin?.let { name ->
         val number = name.removePrefix("pin")
         val prop = when (pinField) { "rotation" -> "pinRotation$number"; "scale" -> "pinScale$number"; else -> name }
@@ -141,6 +142,7 @@ internal fun EffectsPanel(state: EditorState, modifier: Modifier) {
     val points = when {
         puppet -> puppetPoints(state, layer, index, instance, pin, adding, { pin = it; pinField = "position"; if (it != null) active = null }, full)
         pathText -> textPathPoints(state, layer, index, instance, definition, active) { active = it; pin = null }
+        saber -> saberPoints(state, layer, index, instance, definition, active) { active = it; pin = null }
         else -> null
     }
     SideEffect { state.keyTarget = target; state.pointAdjust = adjust; state.layerPoints = points }

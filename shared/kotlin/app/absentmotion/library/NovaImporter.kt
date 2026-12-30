@@ -1769,7 +1769,15 @@ internal object NovaImporter {
             }
             else -> {
                 val raw = arr?.optDouble(0, 0.0)?.toFloat() ?: 0f
-                if (paramKind == "choice") raw.roundToInt().toString() else formatFloats(floatArrayOf(raw))
+                if (paramKind == "choice") {
+                    val rawInt = raw.roundToInt()
+                    val selVals = defParam?.selectorValues.orEmpty()
+                    val idx = if (selVals.isNotEmpty()) {
+                        val found = selVals.indexOf(rawInt)
+                        if (found >= 0) found else rawInt.coerceIn(0, selVals.lastIndex)
+                    } else rawInt
+                    idx.toString()
+                } else formatFloats(floatArrayOf(raw))
             }
         }
 

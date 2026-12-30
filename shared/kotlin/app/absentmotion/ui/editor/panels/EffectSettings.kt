@@ -134,6 +134,9 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
         BgRemoveSettingsColumn(state = state, layer = layer, instance = instance, definition = definition, enabled = enabled, active = active, select = select)
         return
     }
+    if (definition.isXmlEffect && definition.presets.isNotEmpty()) {
+        EffectPresetRow(state, layer, instance, definition, index, enabled)
+    }
     val entries = settingEntries(definition, instance, layer)
     val cut = rowCut(scroll, "${layer.id}:$index:${definition.id}", entries.filterIsInstance<SettingEntry.Param>().count { it.param.tall })
     CompositionLocalProvider(LocalRowCut provides cut) {
@@ -190,6 +193,9 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.effectSettingsItems(
     if (definition.key == "bgremove") {
         bgRemoveSettingsItems(state = state, layer = layer, instance = instance, definition = definition, enabled = enabled, active = active, select = select)
         return
+    }
+    if (definition.isXmlEffect && definition.presets.isNotEmpty()) {
+        item(key = "xmlPresets") { EffectPresetRow(state, layer, instance, definition, index, enabled) }
     }
     settingEntries(definition, instance, layer).forEach { entry ->
         when (entry) {
@@ -596,6 +602,70 @@ private fun BlipVoice(state: EditorState, param: EffectParam, raw: String, picke
     EffectChoice(param, raw, enabled, "textblips") { next ->
         val chosen = next.finiteFloat()?.roundToInt() == custom
         if (!chosen) set(next) else if (picked && raw.finiteFloat()?.roundToInt() != custom) set(next) else picker.launch()
+    }
+}
+
+@Composable
+private fun EffectPresetRow(state: EditorState, layer: Layer, instance: XmlNode, definition: EffectDefinition, index: Int, enabled: Boolean) {
+    val paramById = remember(definition.id) { definition.params.associateBy { it.id } }
+    val presetTitle = remember(instance, layer.t, definition.id) {
+        fun matchesPresetValue(param: EffectParam, curRaw: String, targetRaw: String): Boolean {
+            if (curRaw.equals(targetRaw, ignoreCase = true)) return true
+            return when (param.kind) {
+                "float", "angle" -> {
+                    val a = curRaw.finiteFloat()
+                    val b = targetRaw.finiteFloat()
+                    a != null && b != null && abs(a - b) <= 1e-3f
+                }
+                "choice" -> curRaw.finiteFloat()?.roundToInt() == targetRaw.finiteFloat()?.roundToInt()
+                "point", "xyz", "wheel" -> {
+                    val ap = curRaw.split(',').mapNotNull { it.trim().finiteFloat() }
+                    val bp = targetRaw.split(',').mapNotNull { it.trim().finiteFloat() }
+                    ap.size == bp.size && ap.indices.all { i -> abs(ap[i] - bp[i]) <= 1e-3f }
+                }
+                else -> false
+            }
+        }
+        definition.presets.firstOrNull { preset ->
+            preset.values.all { (pid, raw) ->
+                val p = paramById[pid] ?: return@all true
+                matchesPresetValue(p, effectParamRaw(instance, layer, p), raw)
+            }
+        }?.name
+    } ?: stringResource(R.string.menu_custom)
+    var open by remember(definition.id, index) { mutableStateOf(false) }
+    val rail = LocalRail.current
+    Row(Modifier.fillMaxWidth().height(if (rail) 46.dp else 38.dp).padding(start = if (rail) 12.dp else 8.dp, end = if (rail) 10.dp else 2.dp).alpha(if (enabled) 1f else 0.35f), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.presets), Modifier.width(if (rail) 96.dp else 70.dp).padding(end = 4.dp), color = Am.OnDark, maxLines = 1, fontSize = if (rail) 14.sp else 12.sp)
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.weight(1f).height(if (rail) 34.dp else 30.dp)) {
+            Row(Modifier.fillMaxSize().clip(PanelShape).background(Color(0x33000000)).clickable(enabled = enabled, role = Role.DropdownList) { open = true }
+                .padding(start = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(presetTitle, Modifier.weight(1f), color = Am.Accent, fontSize = if (rail) 15.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                Icon(app.absentmotion.ui.editor.ChromeIcons.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp), tint = Am.Accent)
+            }
+            Presence(open) {
+                MenuPopup(DropOrRise, { open = false }) {
+                    Column(Modifier.heightIn(max = 360.dp).deskVerticalScroll()) {
+                        definition.presets.forEach { preset ->
+                            MenuRow(preset.name) {
+                                state.editSelected { current ->
+                                    current.withEffect(index) { node ->
+                                        var updated = node
+                                        preset.values.forEach { (pid, raw) ->
+                                            val param = paramById[pid] ?: return@forEach
+                                            updated = updated.withEffectProperty(pid, param.type, raw, current.t, current.snap)
+                                        }
+                                        updated
+                                    }
+                                }
+                                open = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

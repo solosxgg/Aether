@@ -1,3 +1,4 @@
+#include "gl_saber.h"
 #include "gl_xml_fx.h"
 #include "interpolation.h"
 #include "mblooks_math.h"
@@ -790,6 +791,8 @@ struct NovaFxState {
         uint64_t meshCacheSeq = 0;
         std::vector<nova_fx::element3d::Vertex> cpuDeformVerts;
     } element3d;
+
+    nova_fx::saber::SaberState saber;
 
     struct SSharpenState {
         bool progsAttempted = false;
@@ -1628,6 +1631,7 @@ void TrimStateResources(GlRunnerState& st, bool purgePrograms) {
     DestroyCurveTracerState(nf.curvetracer, purgePrograms);
     DestroyFilmConvertState(nf.filmconvert, purgePrograms);
     DestroyElement3dState(nf.element3d, purgePrograms);
+    nova_fx::saber::DestroySaberState(nf.saber, purgePrograms);
     glReleaseShaderCompiler();
 }
 
@@ -1730,6 +1734,7 @@ void DestroyStateResources(GlRunnerState& st) {
         DestroyCurveTracerState(nf.curvetracer, true);
         DestroyFilmConvertState(nf.filmconvert, true);
         DestroyElement3dState(nf.element3d, true);
+        nova_fx::saber::DestroySaberState(nf.saber, true);
     }
     glReleaseShaderCompiler();
 }
@@ -11957,6 +11962,221 @@ TexBuffer* RunNovaCurveTracer(
     return outBuf;
 }
 
+TexBuffer* RunNovaSaber(
+    GlRunnerState& st,
+    const GlXmlChainItem& item,
+    const GlXmlEffectDef& def,
+    const LayerEffect& layerEffect,
+    const GlXmlFrame& frame,
+    TexBuffer* chainInBuf,
+    int baseW,
+    int baseH,
+    int x0,
+    int y0,
+    int cw,
+    int ch) {
+    if (!chainInBuf) return nullptr;
+
+    auto evalAt = [&](const std::string& name, int idx, float fallback, float tMs) -> float {
+        if (auto d = def.defaults.find(name); d != def.defaults.end()) {
+            fallback = d->second.get(idx, tMs, fallback);
+        }
+        for (const Property& prop : layerEffect.props) {
+            if (prop.name != name) continue;
+            const float v = prop.anim.get(idx, tMs, fallback);
+            return std::isfinite(v) ? v : fallback;
+        }
+        return fallback;
+    };
+    auto evalSel = [&](const char* name, int defSel, float tMs) -> int {
+        int defIdx = 0;
+        const GlXmlParam* paramPtr = nullptr;
+        for (const GlXmlParam& p : def.params) {
+            if (p.id == name) {
+                paramPtr = &p;
+                defIdx = p.defaultInt;
+                break;
+            }
+        }
+        const float rawIdx = evalAt(name, 0, static_cast<float>(defIdx), tMs);
+        const int idx = static_cast<int>(std::lround(rawIdx));
+        if (paramPtr && !paramPtr->selectorValues.empty()) {
+            const int clamped = std::clamp(idx, 0, static_cast<int>(paramPtr->selectorValues.size()) - 1);
+            return paramPtr->selectorValues[static_cast<size_t>(clamped)];
+        }
+        return defSel;
+    };
+    auto readAssetCb = [](void*, const char* relPath) -> std::string {
+        std::string out;
+        if (!ReadAssetText(relPath, out)) return {};
+        return out;
+    };
+
+    const float tMs = frame.localTimeMs;
+    nova_fx::saber::Controles c = nova_fx::saber::DefaultControles();
+    c.brilhoLigado = evalAt("enableGlow", 0, 1.0f, tMs) > 0.5f;
+
+    float defR = 0.0f, defG = 0.5f, defB = 1.0f;
+    for (const GlXmlParam& p : def.params) {
+        if (p.id == "glowColor") {
+            defR = p.defaultVec[0];
+            defG = p.defaultVec[1];
+            defB = p.defaultVec[2];
+            break;
+        }
+    }
+    c.r = evalAt("glowColor", 1, defR, tMs);
+    c.g = evalAt("glowColor", 2, defG, tMs);
+    c.b = evalAt("glowColor", 3, defB, tMs);
+
+    c.intensidade = evalAt("glowIntensity", 0, 50.0f, tMs);
+    c.espalhar = evalAt("glowSpread", 0, 0.5f, tMs);
+    c.vies = evalAt("glowBias", 0, 0.5f, tMs);
+    c.nucleo = evalAt("coreSize", 0, 3.0f, tMs);
+    c.coreType = evalSel("coreType", 1, tMs);
+    c.maskEvolution = evalAt("maskEvolution", 0, 0.0f, tMs);
+    c.tamanhoInicio = evalAt("startSize", 0, 100.0f, tMs);
+    c.inicio = evalAt("startOffset", 0, 0.0f, tMs);
+    c.redondoInicio = evalAt("startRoundness", 0, 0.5f, tMs);
+    c.tamanhoFim = evalAt("endSize", 0, 100.0f, tMs);
+    c.fim = evalAt("endOffset", 0, 100.0f, tMs);
+    c.redondoFim = evalAt("endRoundness", 0, 0.5f, tMs);
+    c.tamanhoNaPonta = evalAt("offsetSize", 0, 1.0f, tMs) > 0.5f;
+    c.haloIntensidade = evalAt("haloIntensity", 0, 100.0f, tMs);
+    c.haloTamanho = evalAt("haloSize", 0, 100.0f, tMs);
+    c.suavidade = evalAt("coreSoftness", 0, 0.0f, tMs);
+    c.cintilar = evalAt("flickerIntensity", 0, 0.0f, tMs);
+    c.cintilarVelocidade = evalAt("flickerSpeed", 0, 15.0f, tMs);
+    c.sortearMascaras = evalAt("maskRandomization", 0, 0.0f, tMs) > 0.5f;
+    c.semente = static_cast<int>(std::lround(evalAt("randomSeed", 0, 5000.0f, tMs)));
+
+    auto readDistorcao = [&](const char* prefix, nova_fx::saber::Distorcao& dst, bool hasComposite) {
+        const std::string p(prefix);
+        dst.quanto = evalAt(p + "Amount", 0, dst.quanto, tMs);
+        dst.tipo = evalSel((p + "Type").c_str(), dst.tipo, tMs);
+        dst.composicao = hasComposite ? evalSel((p + "Composite").c_str(), dst.composicao, tMs) : 1;
+        dst.inverter = evalAt(p + "Invert", 0, dst.inverter ? 1.0f : 0.0f, tMs) > 0.5f;
+        dst.vento = evalAt(p + "WindSpeed", 0, dst.vento, tMs);
+        dst.direcaoGraus = evalAt(p + "WindDirection", 0, dst.direcaoGraus, tMs);
+        dst.velocidade = evalAt(p + "NoiseSpeed", 0, dst.velocidade, tMs);
+        dst.escala = evalAt(p + "NoiseScale", 0, dst.escala, tMs);
+        dst.vies = evalAt(p + "NoiseBias", 0, dst.vies, tMs);
+        dst.complexidade = static_cast<int>(std::lround(evalAt(p + "NoiseComplexity", 0, static_cast<float>(dst.complexidade), tMs)));
+        dst.aspecto = evalAt(p + "NoiseAspect", 0, dst.aspecto, tMs);
+        dst.borrao = evalAt(p + "MotionBlur", 0, dst.borrao, tMs);
+        dst.semente = static_cast<int>(std::lround(evalAt(p + "Seed", 0, static_cast<float>(dst.semente), tMs)));
+        dst.preso = evalAt(p + "Lock", 0, dst.preso ? 1.0f : 0.0f, tMs) > 0.5f;
+    };
+    readDistorcao("gd", c.distorcaoDoBrilho, true);
+    readDistorcao("cd", c.distorcaoDoNucleo, false);
+    c.nucleoPorCima = evalAt("blendOnTop", 0, 1.0f, tMs) > 0.5f;
+    c.multiplicadorDaIntensidade = evalAt("glowIntensityMultiplier", 0, 67.64f, tMs);
+    c.multiplicadorDoTamanho = evalAt("glowSizeMultiplier", 0, 3.07f, tMs);
+    c.preGama = evalAt("glowPreGamma", 0, 1.0f, tMs);
+    c.brilho1 = evalAt("glow1Intensity", 0, 2.13f, tMs);
+    c.tamanho1 = evalAt("glow1Size", 0, 60.0f, tMs);
+    c.brilho2 = evalAt("glow2Intensity", 0, 0.86f, tMs);
+    c.tamanho2 = evalAt("glow2Size", 0, 19.9f, tMs);
+    c.brilho3 = evalAt("glow3Intensity", 0, 0.37f, tMs);
+    c.tamanho3 = evalAt("glow3Size", 0, 8.0f, tMs);
+    c.brilho4 = evalAt("glow4Intensity", 0, 0.16f, tMs);
+    c.tamanho4 = evalAt("glow4Size", 0, 2.9f, tMs);
+    c.motionBlur = evalSel("motionBlur", 1, tMs);
+    c.motionBlurMultiplier = evalAt("motionBlurMultiplier", 0, 1.0f, tMs);
+    c.motionBlurPhase = evalAt("motionBlurPhase", 0, 0.0f, tMs);
+    c.motionBlurClamp = evalAt("motionBlurClamp", 0, 0.0f, tMs);
+    c.gama = evalAt("gamma", 0, 1.0f, tMs);
+    c.luminosidade = evalAt("brightness", 0, 1.0f, tMs);
+    c.saturacao = evalAt("saturation", 0, 1.2f, tMs);
+    c.reforcoDoAlfa = evalAt("alphaBoost", 0, 0.0f, tMs);
+    c.composicao = evalSel("compositeSettings", 2, tMs);
+    c.modoDoAlfa = evalSel("alphaMode", 4, tMs);
+    c.inverterMascaras = evalAt("invertMasks", 0, 0.0f, tMs) > 0.5f;
+    c.useTextAlpha = evalAt("useTextAlpha", 0, 1.0f, tMs) > 0.5f;
+
+    const float ds = (std::isfinite(frame.pixelScale) && frame.pixelScale > 0.0f)
+        ? (1.0f / frame.pixelScale)
+        : 1.0f;
+    const float frameMs = frame.fps > 0.0f ? (1000.0f / frame.fps) : (1000.0f / 30.0f);
+    auto sampleSeg = [&](float frameOff) -> nova_fx::saber::Segmento {
+        const float sampleT = tMs + frameOff * frameMs;
+        return nova_fx::saber::Segmento{
+            evalAt("coreStart", 0, 0.5f, sampleT) * static_cast<float>(cw),
+            evalAt("coreStart", 1, 0.85f, sampleT) * static_cast<float>(ch),
+            evalAt("coreEnd", 0, 0.5f, sampleT) * static_cast<float>(cw),
+            evalAt("coreEnd", 1, 0.15f, sampleT) * static_cast<float>(ch),
+        };
+    };
+    const nova_fx::saber::Segmento primarySeg = sampleSeg(0.0f);
+    const std::vector<nova_fx::saber::Segmento> segs = nova_fx::saber::BuildMotionSegments(c, primarySeg, sampleSeg, ds);
+
+    TexBuffer* textUnpremulBuf = nullptr;
+    GLuint resolvedTextTex = 0;
+    bool hasTextTex = false;
+    if (auto ltIt = item.layerTextures.find("textLayer"); ltIt != item.layerTextures.end() && ltIt->second) {
+        GrBackendTexture btex;
+        GrGLTextureInfo glInfo{};
+        if (SkImages::GetBackendTextureFromImage(ltIt->second, &btex, false) &&
+            GrBackendTextures::GetGLTextureInfo(btex, &glInfo) &&
+            glInfo.fID != 0) {
+            const int tw = std::max(1, ltIt->second->width());
+            const int th = std::max(1, ltIt->second->height());
+            textUnpremulBuf = AcquireBuffer(st, tw, th, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA8);
+            if (textUnpremulBuf && st.unpremulProg != 0u) {
+                glBindFramebuffer(GL_FRAMEBUFFER, textUnpremulBuf->fbo);
+                glViewport(0, 0, tw, th);
+                glDisable(GL_SCISSOR_TEST);
+                glDisable(GL_BLEND);
+                glUseProgram(st.unpremulProg);
+                BindTexUnit2D(0, glInfo.fID);
+                SetUniform1i(st.unpremulProg, "uTex", 0);
+                DrawFullscreen(textUnpremulBuf->fbo, tw, th, st.vao);
+                glUseProgram(0);
+                resolvedTextTex = textUnpremulBuf->tex;
+                hasTextTex = true;
+            }
+        }
+    }
+
+    TexBuffer* outBuf = AcquireBuffer(st, baseW, baseH, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_RGBA8);
+    if (!outBuf) {
+        if (textUnpremulBuf) ReleasePoolBuffer(textUnpremulBuf);
+        return nullptr;
+    }
+
+    nova_fx::saber::SaberHost host;
+    host.user = nullptr;
+    host.readAsset = readAssetCb;
+    host.layerTex = chainInBuf->tex;
+    host.textTex = resolvedTextTex;
+    host.hasTextTex = hasTextTex;
+    host.outFbo = outBuf->fbo;
+    host.baseW = baseW;
+    host.baseH = baseH;
+    host.x0 = x0;
+    host.y0 = y0;
+    host.cw = cw;
+    host.ch = ch;
+    host.sharedVao = st.vao;
+    host.desktopGl330 = false;
+
+    const bool ok = nova_fx::saber::RunSaberPipeline(
+        st.novafx.saber,
+        host,
+        c,
+        segs,
+        primarySeg,
+        frame.localTimeMs * 0.001f,
+        ds);
+
+    if (textUnpremulBuf) ReleasePoolBuffer(textUnpremulBuf);
+    if (!ok) {
+        ReleasePoolBuffer(outBuf);
+        return nullptr;
+    }
+    return outBuf;
+}
+
 // ============================================================================
 // Element 3D (Nova PasseDoElement + PasseDoDeformDoElement + IBL + Shadow + SSAO)
 // ============================================================================
@@ -14078,7 +14298,7 @@ bool ComputeStaticChainCacheKey(
             def.usesTime || def.hasShutter || def.stage == "rsmb") {
             return false;
         }
-        if (def.stage == "element3d") {
+        if (def.stage == "element3d" || def.stage == "saber") {
             return false;
         }
         if (!item.layerTextures.empty()) return false;
@@ -14656,7 +14876,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
         const bool isSUltraGlow = (def.id == "nova.effect.sultraglow" || def.stage == "sultraglow");
         const bool isTracery = (def.id == "nova.effect.dragoy.tracery" || def.stage == "tracery");
         const bool isCurveTracer = (def.id == "nova.effect.satori.curvetracer" || def.stage == "curvetracer");
-        if (isSGlow || isSSharpen || isUnsharpMask || isGlowAe || isSUltraGlow || isTracery || isCurveTracer || isElement3d) {
+        const bool isSaber = (def.id == "nova.effect.saber" || def.stage == "saber");
+        if (isSGlow || isSSharpen || isUnsharpMask || isGlowAe || isSUltraGlow || isTracery || isCurveTracer || isElement3d || isSaber) {
             const int cw = std::clamp(static_cast<int>(std::lround(camX * static_cast<float>(baseW))), 1, baseW);
             const int ch = std::clamp(static_cast<int>(std::lround(camY * static_cast<float>(baseH))), 1, baseH);
             const int x0 = std::clamp(static_cast<int>(std::lround(origX * static_cast<float>(baseW))), 0, std::max(0, baseW - cw));
@@ -14692,6 +14913,8 @@ sk_sp<SkImage> RunGlXmlEffectChain(
                 novaOut = RunNovaCurveTracer(st, chainInBuf, baseW, baseH, x0, y0, cw, ch, frame, evalNow);
             } else if (isElement3d) {
                 novaOut = RunNovaElement3d(st, item, frame, chainInBuf, baseW, baseH, evalNow);
+            } else if (isSaber) {
+                novaOut = RunNovaSaber(st, item, def, layerEffect, frame, chainInBuf, baseW, baseH, x0, y0, cw, ch);
             }
             if (novaOut) {
                 chainInBuf = novaOut;

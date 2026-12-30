@@ -2801,6 +2801,22 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
                         outwardPadY = std::max(outwardPadY, ry);
                         inwardPadX = std::max(inwardPadX, rx);
                         inwardPadY = std::max(inwardPadY, ry);
+                    } else if (e.id == "nova.effect.saber") {
+                        const bool glowOn = Value(e, defDefaults, "enableGlow", 0, ltForPad, 1.0f) > 0.5f;
+                        const float coreSz = std::max(0.0f, Value(e, defDefaults, "coreSize", 0, ltForPad, 3.0f));
+                        const float spread = std::max(0.0f, Value(e, defDefaults, "glowSpread", 0, ltForPad, 0.5f));
+                        const float sizeMul = std::max(0.0f, Value(e, defDefaults, "glowSizeMultiplier", 0, ltForPad, 3.07f));
+                        const float g1 = std::max(0.0f, Value(e, defDefaults, "glow1Size", 0, ltForPad, 60.0f));
+                        const float g2 = std::max(0.0f, Value(e, defDefaults, "glow2Size", 0, ltForPad, 19.9f));
+                        const float g3 = std::max(0.0f, Value(e, defDefaults, "glow3Size", 0, ltForPad, 8.0f));
+                        const float g4 = std::max(0.0f, Value(e, defDefaults, "glow4Size", 0, ltForPad, 2.9f));
+                        const float halo = std::max(0.0f, Value(e, defDefaults, "haloSize", 0, ltForPad, 100.0f)) * 0.01f;
+                        const float maxSig = glowOn ? (spread * sizeMul * 2.0f * std::max({g1, g2, g3, g4 * halo})) : 0.0f;
+                        const float pad = std::clamp(maxSig * 2.5f + coreSz * 2.0f, 32.0f, 384.0f);
+                        outwardPadX = std::max(outwardPadX, pad);
+                        outwardPadY = std::max(outwardPadY, pad);
+                        inwardPadX = std::max(inwardPadX, pad);
+                        inwardPadY = std::max(inwardPadY, pad);
                     } else if (e.id == "nova.effect.sdistortrgb" ||
                                e.id == "nova.effect.sembossglass" ||
                                e.id == "nova.effect.aeoptics" ||
