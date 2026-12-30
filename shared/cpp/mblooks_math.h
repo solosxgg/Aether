@@ -2371,23 +2371,4 @@ inline LiftGammaGainRes CalcLiftGammaGain(const std::vector<float>& params) {
     return out;
 }
 
-struct ShoulderUniforms {
-    float f0 = 0.0f;
-    float f1 = 0.001f;
-    float f2 = 1000.0f;
-    float f3 = 0.0f;
-};
-
-inline ShoulderUniforms CalcShoulder(const std::vector<float>& params) {
-    const float rolloffStart = static_cast<float>(ParamAt(params, 0));
-    const float brightestValue = static_cast<float>(ParamAt(params, 1));
-    const float strength = static_cast<float>(ParamAt(params, 2));
-    ShoulderUniforms out;
-    out.f0 = rolloffStart;
-    out.f1 = std::max(brightestValue - rolloffStart, 0.001f);
-    out.f2 = 1.0f / out.f1;
-    out.f3 = strength * 0.01f;
-    return out;
-}
-
 } // namespace am::mblooks
