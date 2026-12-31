@@ -13914,23 +13914,9 @@ TexBuffer* RunNovaElement3d(
     std::memcpy(uMat.diffuseColor, diffCol, sizeof(diffCol));
     std::memcpy(uMat.specularColor, specCol, sizeof(specCol));
     uMat.emissiveColor[0] = diffCol[0]; uMat.emissiveColor[1] = diffCol[1]; uMat.emissiveColor[2] = diffCol[2]; uMat.emissiveColor[3] = 1.0f;
-    // Match Nova v0.1130.0 material.reflectColor: colored specular drives black-diffuse chrome directly,
-    // white/gray specular scales with diffuseColor for colored metals without double-darkening.
-    const float specMin = std::min({specCol[0], specCol[1], specCol[2]});
-    const float specMax = std::max({specCol[0], specCol[1], specCol[2]});
-    const bool specNonWhite = (specMin < 0.98f);
-    const bool specNearNeutral = ((specMax - specMin) < 0.08f);
-    for (int ci = 0; ci < 3; ++ci) {
-        if (specNonWhite) {
-            uMat.reflectColor[ci] = (specNearNeutral && diffNonBlack)
-                ? (specCol[ci] * ((1.0f - effMetallic) + diffCol[ci] * effMetallic))
-                : specCol[ci];
-        } else if (diffNonBlack) {
-            uMat.reflectColor[ci] = (1.0f - effMetallic) + diffCol[ci] * effMetallic;
-        } else {
-            uMat.reflectColor[ci] = specCol[ci];
-        }
-    }
+    // Match Nova v0.1130.0: material.reflectColor comes directly from specularColor
+    // (diffuseColor only drives the diffuse lobe, never tinting white/neutral reflections).
+    std::memcpy(uMat.reflectColor, specCol, sizeof(specCol));
     uMat.reflectColor[3] = 1.0f;
     uMat.refractColor[0] = 1.0f; uMat.refractColor[1] = 1.0f; uMat.refractColor[2] = 1.0f; uMat.refractColor[3] = 1.0f;
     uMat.diffuseAmount = 1.0f;

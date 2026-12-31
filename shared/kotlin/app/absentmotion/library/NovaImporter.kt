@@ -1352,12 +1352,16 @@ internal object NovaImporter {
         var stdShininess: Float? = null,
         var stdReflectivity: Float? = null,
         var illumination: Float? = null,
-        var physActive: Boolean = false,
+        var physActive: Boolean? = null,
         var physDiffuseHex: String? = null,
         var physReflectHex: String? = null,
         var physReflectivity: Float? = null,
         var physGlossiness: Float? = null,
-    )
+    ) {
+        fun isPhysicalMaterial(): Boolean =
+            physActive ?: (stdDiffuseHex == null && stdSpecular == null && stdShininess == null &&
+                (physDiffuseHex != null || physReflectHex != null))
+    }
 
     private fun appendElement3dSceneProps(
         ef: JSONObject,
@@ -1475,7 +1479,7 @@ internal object NovaImporter {
                             }
                             curMat != null -> {
                                 when (tag) {
-                                    503 -> if (len == 4) curMat.physActive = bb.getInt(pos) == 1 else if (len == 1) curMat.physActive = (raw[pos].toInt() and 0xFF) == 1
+                                    503 -> if (len == 4) curMat.physActive = (bb.getInt(pos) == 1) else if (len == 1) curMat.physActive = ((raw[pos].toInt() and 0xFF) == 1)
                                     510 -> if (len == 4) curMat.stdDiffuseHex = rgbaBytesToHex(raw, pos)
                                     513 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdSpecular = it }
                                     514 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdShininess = it }
@@ -1514,8 +1518,9 @@ internal object NovaImporter {
 
                     slot0MatIdx?.let { materials.getOrNull(it) }?.let { m ->
                         resolvedEmsMat = m
+                        val isPhys = m.isPhysicalMaterial()
                         val stdNorm = m.stdDiffuseHex?.lowercase(Locale.ROOT)
-                        val resolvedDiffuse = if (m.physActive) {
+                        val resolvedDiffuse = if (isPhys) {
                             when {
                                 stdNorm != null && stdNorm != "#ffffffff" -> m.stdDiffuseHex
                                 m.physDiffuseHex != null -> m.physDiffuseHex
@@ -1527,13 +1532,15 @@ internal object NovaImporter {
                         if (resolvedDiffuse != null && !hasExplicitVal("diffuseColor")) {
                             setProp("diffuseColor", "color", resolvedDiffuse, overrideExisting = true)
                         }
-                        m.physReflectHex?.let {
-                            if (!hasExplicitVal("specularColor")) setProp("specularColor", "color", it, overrideExisting = true)
+                        if (isPhys) {
+                            m.physReflectHex?.let {
+                                if (!hasExplicitVal("specularColor")) setProp("specularColor", "color", it, overrideExisting = true)
+                            }
                         }
                         m.stdSpecular?.let { setProp("specular", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 10f)))) }
                         m.stdShininess?.let { setProp("shininess", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 10f)))) }
                         m.illumination?.let { setProp("illumination", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 5f)))) }
-                        if (m.physActive) {
+                        if (isPhys) {
                             m.physGlossiness?.let { rawG ->
                                 val g = if (rawG > 1.5f) rawG * 0.01f else rawG
                                 if (g > 0.01f) {
@@ -1552,7 +1559,7 @@ internal object NovaImporter {
                         }
                     }
                     slot1MatIdx?.takeIf { it != slot0MatIdx }?.let { materials.getOrNull(it) }?.let { m1 ->
-                        val trimHex = if (m1.physActive) (m1.physDiffuseHex ?: m1.stdDiffuseHex) else m1.stdDiffuseHex
+                        val trimHex = if (m1.isPhysicalMaterial()) (m1.physDiffuseHex ?: m1.stdDiffuseHex) else m1.stdDiffuseHex
                         if (trimHex != null) {
                             setProp("bevelColor", "color", trimHex, overrideExisting = true)
                         }
@@ -1629,11 +1636,18 @@ internal object NovaImporter {
         setProp("envTint", "color", "#ffffffff", overrideExisting = false)
 
         setProp("diffuseColor", "color", "#ffffffff", overrideExisting = false)
+        val resolvedIsPhys = resolvedEmsMat?.isPhysicalMaterial() ?: false
         val curMetallic = floatVal("metallic")
         if (!hasExplicitVal("metallic") && (curMetallic == null || curMetallic <= 0.05f)) {
-            val curRefl = floatVal("reflectivity") ?: resolvedEmsMat?.physReflectivity ?: resolvedEmsMat?.stdReflectivity ?: 0f
+            val curRefl = floatVal("reflectivity")
+                ?: (if (resolvedIsPhys) resolvedEmsMat?.physReflectivity else resolvedEmsMat?.stdReflectivity)
+                ?: 0f
             val curSpec = floatVal("specular") ?: resolvedEmsMat?.stdSpecular ?: 0f
-            val isReflectiveChrome = curRefl > 0.15f || curSpec > 0.25f || ambLayerId != null || resolvedEmsMat?.physActive == true
+            val isReflectiveChrome = if (resolvedEmsMat != null && !resolvedIsPhys) {
+                curRefl > 0.15f
+            } else {
+                curRefl > 0.15f || curSpec > 0.25f || ambLayerId != null || resolvedIsPhys
+            }
             if (isReflectiveChrome) {
                 setProp("metallic", "float", formatFloats(floatArrayOf(0.94f)), overrideExisting = true)
                 if (!hasExplicitVal("roughness") && floatVal("roughness") == null) {
