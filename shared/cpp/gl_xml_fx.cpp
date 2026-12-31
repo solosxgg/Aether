@@ -13717,28 +13717,20 @@ TexBuffer* RunNovaElement3d(
             if (outLightIdx >= 8) break;
             nova_fx::element3d::UboLight& ul = uLights.lights[outLightIdx];
             const nova_fx::element3d::Vec3 rPos = nova_fx::element3d::Mat4TransformPoint(lightRot, {le.pos[0], -le.pos[1], le.pos[2]});
-            const float dirZ = (le.type == 1 && le.pos[2] < 0.0f && le.dir[2] > 0.0f) ? -le.dir[2] : le.dir[2];
+            const float dirZ = (le.type == 1 && le.dir[2] > 0.0f) ? -le.dir[2] : le.dir[2];
             const nova_fx::element3d::Vec3 rDirTravel = nova_fx::element3d::Vec3Normalize(
                 nova_fx::element3d::Mat4TransformDir(lightRot, {le.dir[0], le.dir[1], dirZ}),
                 {0.48f, -0.72f, -0.50f});
             // fisico.frag / standard.frag expect direction pointing TOWARD directional lights
             const nova_fx::element3d::Vec3 toLightDir = nova_fx::element3d::Vec3Scale(rDirTravel, -1.0f);
             nova_fx::element3d::Vec3 pDir = nova_fx::element3d::Vec3Normalize(rPos, toLightDir);
-            if (le.type != 1 && std::fabs(pDir.z) > 0.45f) {
-                pDir = nova_fx::element3d::Vec3Normalize({pDir.x >= 0.0f ? 0.68f : -0.68f, pDir.y >= 0.0f ? 0.66f : -0.60f, 0.28f});
+            if (le.type != 1 && pDir.z < 0.22f) {
+                pDir = nova_fx::element3d::Vec3Normalize({pDir.x, pDir.y, std::max(0.28f, std::fabs(pDir.z))}, toLightDir);
             }
             const bool isLighting2BlueAccent = (lightingIdx == 2 && le.type == 2 && le.b > le.r * 2.0f);
-            if (lightingIdx == 2 && le.type == 2) {
-                if (isLighting2BlueAccent) {
-                    const nova_fx::element3d::Vec3 accentDir = nova_fx::element3d::Mat4TransformDir(lightRot, {-0.76f, -0.62f, 0.19f});
-                    pDir = nova_fx::element3d::Vec3Normalize(accentDir, pDir);
-                } else {
-                    const float xyLenSq = pDir.x * pDir.x + pDir.y * pDir.y;
-                    if (xyLenSq > 1e-4f && (pDir.z < 0.14f || pDir.z > 0.20f)) {
-                        const float xyScale = std::sqrt((1.0f - 0.17f * 0.17f) / xyLenSq);
-                        pDir = nova_fx::element3d::Vec3Normalize({pDir.x * xyScale, pDir.y * xyScale, 0.17f}, pDir);
-                    }
-                }
+            if (lightingIdx == 2 && le.type == 2 && isLighting2BlueAccent) {
+                const nova_fx::element3d::Vec3 accentDir = nova_fx::element3d::Mat4TransformDir(lightRot, {-0.58f, -0.48f, 0.66f});
+                pDir = nova_fx::element3d::Vec3Normalize(accentDir, pDir);
             }
             // Place lights at distant studio radius (42 units) so point lights create crisp bevel glints, never center blobs
             const nova_fx::element3d::Vec3 pScaled = nova_fx::element3d::Vec3Scale(pDir, 42.0f);
@@ -13761,16 +13753,12 @@ TexBuffer* RunNovaElement3d(
             ul.diffuse[1] = le.g * blueAccentScale * lightBright * lightTint[1];
             ul.diffuse[2] = le.b * blueAccentScale * lightBright * lightTint[2];
             ul.diffuse[3] = 1.0f;
-            if (isLighting2BlueAccent) {
-                const float accentPeak = std::max(ul.diffuse[0], std::max(ul.diffuse[1], ul.diffuse[2]));
-                ul.diffuse[0] = ul.diffuse[0] * 0.55f + accentPeak * 0.75f * 0.45f;
-                ul.diffuse[1] = ul.diffuse[1] * 0.55f + accentPeak * 0.84f * 0.45f;
-                ul.diffuse[2] = ul.diffuse[2] * 0.55f + accentPeak * 1.00f * 0.45f;
-            } else if (metallic > 0.5f && ul.diffuse[2] > ul.diffuse[0] * 1.2f) {
+            if (isLighting2BlueAccent || (metallic > 0.5f && ul.diffuse[2] > ul.diffuse[0] * 1.15f)) {
                 const float lum = 0.2126f * ul.diffuse[0] + 0.7152f * ul.diffuse[1] + 0.0722f * ul.diffuse[2];
-                ul.diffuse[0] = ul.diffuse[0] * 0.65f + lum * 0.35f;
-                ul.diffuse[1] = ul.diffuse[1] * 0.65f + lum * 0.35f;
-                ul.diffuse[2] = ul.diffuse[2] * 0.65f + lum * 0.35f;
+                const float neutralW = isLighting2BlueAccent ? 0.90f : 0.85f;
+                ul.diffuse[0] = ul.diffuse[0] * (1.0f - neutralW) + lum * neutralW;
+                ul.diffuse[1] = ul.diffuse[1] * (1.0f - neutralW) + lum * neutralW;
+                ul.diffuse[2] = ul.diffuse[2] * (1.0f - neutralW) + lum * neutralW;
             }
             // Exact shader light type mapping: 1=directional, 2=point, 3=spot (matches luzes.bin & fisico.frag)
             ul.type = nova_fx::element3d::ClampI(le.type, 1, 3);
@@ -13809,7 +13797,7 @@ TexBuffer* RunNovaElement3d(
         // Grazing neutral studio rim light so bevel edges catch crisp highlights without color cast
         nova_fx::element3d::UboLight& ul = uLights.lights[1];
         const nova_fx::element3d::Vec3 rimD = nova_fx::element3d::Vec3Normalize(
-            nova_fx::element3d::Mat4TransformDir(lightRot, {0.78f, -0.56f, 0.22f}), {0.78f, -0.56f, 0.22f});
+            nova_fx::element3d::Mat4TransformDir(lightRot, {0.62f, -0.45f, 0.64f}), {0.62f, -0.45f, 0.64f});
         ul.position[0] = rimD.x * 42.0f; ul.position[1] = rimD.y * 42.0f; ul.position[2] = rimD.z * 42.0f; ul.position[3] = 1.0f;
         ul.direction[0] = rimD.x; ul.direction[1] = rimD.y; ul.direction[2] = rimD.z; ul.direction[3] = 0.0f;
         ul.diffuse[0] = 0.68f * lightBright * lightTint[0];

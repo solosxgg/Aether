@@ -1010,7 +1010,8 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out f
 
 	float envLuma = clamp(dot(monoRaw, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
 	float domeGrad = clamp(0.5 + 0.5 * (dir.y * 0.75 - dir.x * 0.35), 0.0, 1.0);
-	vec3 studioDome = mix(vec3(0.025, 0.025, 0.028), vec3(0.055, 0.055, 0.060), domeGrad);
+	float frontFill = smoothstep(0.05, 0.85, dir.z) * (0.14 + 0.18 * domeGrad);
+	vec3 studioDome = mix(vec3(0.035, 0.035, 0.040), vec3(0.075, 0.075, 0.082), domeGrad) + vec3(frontFill);
 	vec3 monoEnv = max(studioDome, monoRaw * mix(0.75, 1.0, smoothstep(0.0, 0.85, envLuma)));
 	vec3 monoTinted = monoEnv * max(render.environmentTint.rgb, vec3(0.0));
 
@@ -1062,12 +1063,9 @@ vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
 	float grazingRim = pow(clamp(1.0 - abs(dir.z), 0.0, 1.0), mix(3.2, 1.6, rough));
 	float sideKeyA = pow(max(0.0, cos(az - 1.25)), mix(10.0, 3.5, rough)) * smoothstep(-0.20, 0.60, y);
 	float sideKeyB = pow(max(0.0, cos(az + 2.05)), mix(10.0, 3.5, rough)) * smoothstep(-0.25, 0.55, y);
-	float frontSoft = 0.0;
-	if (presetId <= 1) {
-		float frontMask = smoothstep(0.05, 0.85, dir.z);
-		float softGrad = 0.16 + 0.56 * smoothstep(-0.22, 0.42, dir.y * 0.72 + dir.x * 0.42);
-		frontSoft = frontMask * softGrad;
-	}
+	float frontMask = smoothstep(0.05, 0.85, dir.z);
+	float softGrad = 0.52 + 0.48 * smoothstep(-0.35, 0.65, dir.y * 0.65 + dir.x * 0.35);
+	float frontSoft = frontMask * softGrad * ((presetId <= 1) ? 0.92 : 0.65);
 
 	float skyGrad = smoothstep(-0.35, 0.85, y);
 	vec3 col = mix(darkBand, midBand, skyGrad);

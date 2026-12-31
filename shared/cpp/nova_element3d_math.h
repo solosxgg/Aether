@@ -963,8 +963,8 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
             const float wB = ClampF(sideB * 0.38f, 0.0f, 1.0f);
             const float wR = ClampF(backRim * 0.36f, 0.0f, 1.0f);
             const float bevelRing = std::exp(-dirZ * dirZ * 6.5f) * (0.72f + 0.28f * std::cos(lon * 2.0f - 0.9f));
-            const float frontSheen = SmoothStepF(0.25f, 0.85f, dirZ) *
-                (0.03f + 0.12f * (0.5f + 0.5f * std::sin((dirX * 0.65f + dirY * 0.76f) * 3.2f + 0.35f)));
+            const float frontSheen = SmoothStepF(0.05f, 0.85f, dirZ) *
+                (0.45f + 0.40f * SmoothStepF(-0.35f, 0.65f, dirY * 0.65f + dirX * 0.35f));
 
             float rgb[3]{};
             for (int c = 0; c < 3; ++c) {
@@ -972,7 +972,7 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
                 const float gndCol = gndHor[c] + (gndBot[c] - gndHor[c]) * gndT;
                 const float base = gndCol + (skyCol - gndCol) * upMask;
                 const float modulated = base * skyMod + horizBand * horizGlow * skyHor[c];
-                const float ringVal = (p < 2) ? (bevelRing * 0.45f + frontSheen) : 0.0f;
+                const float ringVal = (p < 2) ? (bevelRing * 0.45f + frontSheen) : (frontSheen * 0.65f);
                 rgb[c] = ClampF(modulated + boxA[c] * wA + boxB[c] * wB + rim[c] * wR + ringVal, 0.0f, 1.0f);
             }
             const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(sw) +

@@ -1603,7 +1603,7 @@ internal object NovaImporter {
                             1709 -> setProp("worldScale", "float", formatFloats(floatArrayOf(v0)))
                             1060 -> {
                                 if (!hasExplicitVal("lighting") && floatVal("lighting") == null) {
-                                    val parsed = (v0.roundToInt() - 1).coerceIn(0, 20)
+                                    val parsed = v0.roundToInt().coerceIn(0, 20)
                                     setProp("lighting", "float", "$parsed")
                                 }
                             }
