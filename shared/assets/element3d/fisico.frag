@@ -1008,15 +1008,15 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out f
 		monoRaw = mix(monoRaw, max(vec3(0.0), vec3(1.0) - monoRaw), render.environmentChannel.invert);
 	}
 
-	// Monochrome uEnvMap (e.g. S_TextureLoops ON): deep obsidian dome + silky broad curved reflection sweeps
+	// Monochrome uEnvMap (e.g. S_TextureLoops ON): deep neutral obsidian dome + silky broad curved reflection sweeps
 	float envLuma = clamp(dot(monoRaw, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
 	float bandCurve = safe_pow(smoothstep(0.18, 0.90, envLuma), 1.35);
 	vec3 shapedRaw = monoRaw * (bandCurve / max(envLuma, 1e-4));
 	float domeGrad = clamp(0.5 + 0.5 * (dir.y * 0.75 - dir.x * 0.35), 0.0, 1.0);
-	vec3 studioDome = mix(vec3(0.014, 0.018, 0.028), vec3(0.036, 0.044, 0.066), domeGrad);
+	vec3 studioDome = mix(vec3(0.018, 0.018, 0.020), vec3(0.044, 0.044, 0.048), domeGrad);
 	vec3 monoEnv = studioDome * (1.0 - 0.55 * clamp(bandCurve, 0.0, 1.0)) + shapedRaw * 0.44;
 
-	// Apply envTint subtly (~22-42% on mid-reflections & grazing angles) while keeping bright peaks neutral silver-white
+	// Apply envTint on mid-reflections & grazing angles while keeping bright peaks neutral silver-white
 	float tintMax = max(render.environmentTint.r, max(render.environmentTint.g, render.environmentTint.b));
 	float tintMin = min(render.environmentTint.r, min(render.environmentTint.g, render.environmentTint.b));
 	float tintSat = tintMax - tintMin;
@@ -1024,7 +1024,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out f
 	float grazing = pow(clamp(1.0 - ndv, 0.0, 1.0), 1.6);
 	float midBand = smoothstep(0.03, 0.28, bandCurve) * (1.0 - smoothstep(0.55, 0.92, bandCurve));
 	float peakKeep = 1.0 - smoothstep(0.55, 0.92, bandCurve);
-	float tintAmt = clamp(0.22 + 0.20 * max(grazing, midBand), 0.0, 0.42) * peakKeep * step(0.04, tintSat);
+	float tintAmt = clamp(0.32 + 0.33 * max(grazing, midBand), 0.0, 0.65) * peakKeep * step(0.04, tintSat);
 	vec3 monoTinted = monoEnv * mix(vec3(1.0), tintHue, tintAmt);
 
 	vec3 result = mix(coloredEnv, monoTinted, monoMask);
@@ -1041,16 +1041,16 @@ vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
 	float stripTilt = dir.y * 0.78 + dir.x * 0.48 - dir.z * 0.22;
 	float stripTiltB = dir.y * 0.76 - dir.x * 0.50 - dir.z * 0.24;
 
-	vec3 darkBand = vec3(0.055, 0.068, 0.098);
-	vec3 midBand = vec3(0.115, 0.140, 0.192);
-	vec3 stripHi = vec3(0.84, 0.88, 0.94);
-	vec3 rimAccent = vec3(0.14, 0.24, 0.48);
+	vec3 darkBand = vec3(0.065, 0.065, 0.068);
+	vec3 midBand = vec3(0.160, 0.160, 0.165);
+	vec3 stripHi = vec3(0.90, 0.90, 0.92);
+	vec3 rimAccent = vec3(0.28, 0.28, 0.30);
 
 	if (presetId == 1) {
-		darkBand = vec3(0.050, 0.062, 0.090);
-		midBand = vec3(0.120, 0.144, 0.196);
-		stripHi = vec3(0.88, 0.91, 0.96);
-		rimAccent = vec3(0.16, 0.25, 0.48);
+		darkBand = vec3(0.055, 0.055, 0.058);
+		midBand = vec3(0.155, 0.155, 0.162);
+		stripHi = vec3(0.94, 0.94, 0.96);
+		rimAccent = vec3(0.30, 0.30, 0.32);
 	} else if (presetId == 2) {
 		darkBand = vec3(0.024, 0.018, 0.065);
 		midBand = vec3(0.06, 0.14, 0.30);
@@ -1075,16 +1075,19 @@ vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
 	float grazingRim = pow(clamp(1.0 - abs(dir.z), 0.0, 1.0), mix(3.2, 1.6, rough));
 	float sideKeyA = pow(max(0.0, cos(az - 1.25)), mix(10.0, 3.5, rough)) * smoothstep(-0.20, 0.60, y);
 	float sideKeyB = pow(max(0.0, cos(az + 2.05)), mix(10.0, 3.5, rough)) * smoothstep(-0.25, 0.55, y);
+	float frontSoft = 0.0;
+	if (presetId <= 1) {
+		float frontMask = smoothstep(0.05, 0.85, dir.z);
+		float softGrad = 0.55 + 0.45 * smoothstep(-0.35, 0.75, dir.y * 0.75 - dir.x * 0.35);
+		frontSoft = frontMask * softGrad * 0.34;
+	}
 
 	float skyGrad = smoothstep(-0.35, 0.85, y);
 	vec3 col = mix(darkBand, midBand, skyGrad);
-	col += stripHi * (mainStrip * 0.85 + topStrip * 0.78 + sideKeyA * 0.68);
+	col += stripHi * (mainStrip * 0.85 + topStrip * 0.78 + sideKeyA * 0.68 + frontSoft);
 	col += rimAccent * (sideKeyB * 0.40 + lowSweep * 0.38 + grazingRim * 0.25);
 
-	float tintMax = max(render.environmentTint.r, max(render.environmentTint.g, render.environmentTint.b));
-	float tintMin = min(render.environmentTint.r, min(render.environmentTint.g, render.environmentTint.b));
-	vec3 tintHue = (tintMax > 1e-3) ? (render.environmentTint.rgb / tintMax) : vec3(1.0);
-	vec3 softEnvTint = mix(vec3(1.0), tintHue, 0.22 * step(0.04, tintMax - tintMin));
+	vec3 softEnvTint = max(render.environmentTint.rgb, vec3(0.0));
 	return max(col, vec3(0.0)) * render.environmentExposure * softEnvTint;
 }
 
@@ -1240,14 +1243,18 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 		pbrEnvColor = get_pbr_color(reflectDirection, pbrLod, false, dynamicReflection);
 	}
 
-	// Clean metallic F0: reflect colored uEnvMap directly; keep monochrome chrome silver-steel without R-channel crush
-	float customColored = (uHasCustomEnv != 0 && customIsMono < 0.5 && metParam > 0.5) ? 1.0 : 0.0;
-	vec3 neutralChrome = vec3(0.88, 0.90, 0.93);
-	float diffLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-	vec3 balancedDiff = mix(vec3(diffLuma), diffuseColor.rgb, 0.22);
-	float warmMat = clamp((max(diffuseColor.r, material.specularColor.r) - min(diffuseColor.b, material.specularColor.b)) * 1.2, 0.0, 1.0);
-	vec3 metalF0 = mix(neutralChrome, max(balancedDiff, vec3(0.68)), mix(0.18, 0.55, warmMat));
-	metalF0 = mix(metalF0, vec3(0.95), customColored);
+	// Preserve true metallic diffuseColor hue/saturation for colored metals (crimson, gold, etc.); fall back to neutral chrome only for near-black diffuse.
+	vec3 neutralChrome = vec3(0.90, 0.90, 0.91);
+	float diffMax = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+	float diffMin = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+	float diffSat = diffMax - diffMin;
+	float specMin = min(material.specularColor.r, min(material.specularColor.g, material.specularColor.b));
+	vec3 baseMetalF0 = (diffMax > 0.02) ? diffuseColor.rgb : neutralChrome;
+	if (specMin < 0.98) {
+		baseMetalF0 *= material.specularColor.rgb;
+	}
+	float customColoredNeutral = (uHasCustomEnv != 0 && customIsMono < 0.5 && metParam > 0.5 && diffSat < 0.08) ? 1.0 : 0.0;
+	vec3 metalF0 = mix(baseMetalF0, vec3(0.95), customColoredNeutral);
 	vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, metalF0, metParam);
 	vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
 	vec4 metallicAmount = vec4(fresnelTerm * clamp(reflectTexture.rgb * max(material.reflectAmount, metParam), vec3(0.0), vec3(1.0)), 1.0);

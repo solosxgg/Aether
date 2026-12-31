@@ -12768,7 +12768,7 @@ bool EnsureElement3dIbl(
             e.iblEnvH = customEnvH;
             e.iblEnvIsCustom = true;
         }
-        const bool isBgra = (customEnvFormat == kGlBgraExt || customEnvFormat == kGlBgra8Ext);
+        (void)customEnvFormat;
         if (e.pEnvCopySwizzle != 0u) {
             glBindFramebuffer(GL_FRAMEBUFFER, e.iblFbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e.iblEnvTex, 0);
@@ -12788,7 +12788,8 @@ bool EnsureElement3dIbl(
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             SetUniform1i(e.pEnvCopySwizzle, "uTex", 0);
-            SetUniform1i(e.pEnvCopySwizzle, "uSwapRB", isBgra ? 1 : 0);
+            // GL texture() already returns RGBA for GL_BGRA8_EXT/GL_BGRA_EXT textures; never double-swizzle R<->B.
+            SetUniform1i(e.pEnvCopySwizzle, "uSwapRB", 0);
             DrawElement3dFullscreenQuad(e.pEnvCopySwizzle, e.quadVao, e.quadVbo);
             glBindTexture(GL_TEXTURE_2D, 0);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
@@ -13689,11 +13690,11 @@ TexBuffer* RunNovaElement3d(
     // Build IBL cubemap (cached when procedural preset or static `ambiente` layer image is unchanged)
     const bool hasIbl = EnsureElement3dIbl(e, envPreset, customEnvTex, customEnvW, customEnvH, customEnvFormat, customEnvKey) && (envExposure > 0.001f);
 
-    // Setup Lights UBO (dark studio ambient so obsidian chrome stays deep and high-contrast)
+    // Setup Lights UBO (neutral dark studio ambient so colored metals stay true-to-hue without blue cast)
     nova_fx::element3d::UboLights uLights{};
     uLights.ambientLights[0] = 0.06f * ambientLevel;
     uLights.ambientLights[1] = 0.06f * ambientLevel;
-    uLights.ambientLights[2] = 0.07f * ambientLevel;
+    uLights.ambientLights[2] = 0.06f * ambientLevel;
     uLights.ambientLights[3] = 1.0f;
 
     const nova_fx::element3d::Mat4 lightRot = nova_fx::element3d::Mat4RotateY(lightAngleRad);
@@ -13791,9 +13792,9 @@ TexBuffer* RunNovaElement3d(
             nova_fx::element3d::Mat4TransformDir(lightRot, {-0.52f, 0.72f, 0.45f}), {0.0f, 0.7f, 0.7f});
         ul.position[0] = d.x * 42.0f; ul.position[1] = d.y * 42.0f; ul.position[2] = d.z * 42.0f; ul.position[3] = 1.0f;
         ul.direction[0] = d.x; ul.direction[1] = d.y; ul.direction[2] = d.z; ul.direction[3] = 0.0f;
-        ul.diffuse[0] = 0.92f * lightBright * lightTint[0];
+        ul.diffuse[0] = 0.94f * lightBright * lightTint[0];
         ul.diffuse[1] = 0.94f * lightBright * lightTint[1];
-        ul.diffuse[2] = 0.98f * lightBright * lightTint[2];
+        ul.diffuse[2] = 0.94f * lightBright * lightTint[2];
         ul.diffuse[3] = 1.0f;
         ul.type = 1; // directional
         ul.shadowId = 0;
@@ -13803,15 +13804,15 @@ TexBuffer* RunNovaElement3d(
         outLightIdx = 1;
     }
     if (outLightIdx == 1) {
-        // Grazing silver-cool studio rim light so bevel edges catch crisp highlights without frontal blobs
+        // Grazing neutral studio rim light so bevel edges catch crisp highlights without color cast
         nova_fx::element3d::UboLight& ul = uLights.lights[1];
         const nova_fx::element3d::Vec3 rimD = nova_fx::element3d::Vec3Normalize(
             nova_fx::element3d::Mat4TransformDir(lightRot, {0.78f, -0.56f, 0.22f}), {0.78f, -0.56f, 0.22f});
         ul.position[0] = rimD.x * 42.0f; ul.position[1] = rimD.y * 42.0f; ul.position[2] = rimD.z * 42.0f; ul.position[3] = 1.0f;
         ul.direction[0] = rimD.x; ul.direction[1] = rimD.y; ul.direction[2] = rimD.z; ul.direction[3] = 0.0f;
-        ul.diffuse[0] = 0.66f * lightBright * lightTint[0];
+        ul.diffuse[0] = 0.68f * lightBright * lightTint[0];
         ul.diffuse[1] = 0.68f * lightBright * lightTint[1];
-        ul.diffuse[2] = 0.72f * lightBright * lightTint[2];
+        ul.diffuse[2] = 0.68f * lightBright * lightTint[2];
         ul.diffuse[3] = 1.0f;
         ul.type = 1;
         ul.shadowId = -1;

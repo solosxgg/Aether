@@ -900,21 +900,21 @@ inline void BuildProceduralEnvEquirect(int w, int h, int preset, std::vector<flo
             const float dirX = cosLat * std::sin(lon);
             const float dirZ = cosLat * std::cos(lon);
 
-            // Preset 0: Studio Softbox (deep obsidian studio + neutral silver-white strips + subtle cool rim)
-            float skyTop[3]{0.014f, 0.016f, 0.022f};
-            float skyHor[3]{0.065f, 0.072f, 0.090f};
-            float gndHor[3]{0.014f, 0.016f, 0.022f};
-            float gndBot[3]{0.008f, 0.010f, 0.014f};
+            // Preset 0: Studio Softbox (neutral obsidian studio + neutral white softboxes)
+            float skyTop[3]{0.016f, 0.016f, 0.017f};
+            float skyHor[3]{0.072f, 0.072f, 0.075f};
+            float gndHor[3]{0.016f, 0.016f, 0.017f};
+            float gndBot[3]{0.010f, 0.010f, 0.011f};
             float boxA[3]{1.00f, 1.00f, 1.00f};
-            float boxB[3]{0.68f, 0.76f, 0.96f};
-            float rim[3]{0.92f, 0.95f, 1.00f};
+            float boxB[3]{0.82f, 0.82f, 0.84f};
+            float rim[3]{0.95f, 0.95f, 0.96f};
             float horizGlow = 0.12f;
 
-            if (p == 1) { // Chrome Horizon (obsidian studio + sharp neutral silver horizon band)
-                skyTop[0] = 0.008f; skyTop[1] = 0.010f; skyTop[2] = 0.018f;
-                skyHor[0] = 0.22f; skyHor[1] = 0.24f; skyHor[2] = 0.28f;
-                gndHor[0] = 0.008f; gndHor[1] = 0.010f; gndHor[2] = 0.016f;
-                gndBot[0] = 0.02f; gndBot[1] = 0.024f; gndBot[2] = 0.032f;
+            if (p == 1) { // Chrome Horizon (neutral studio + crisp neutral silver horizon band)
+                skyTop[0] = 0.010f; skyTop[1] = 0.010f; skyTop[2] = 0.012f;
+                skyHor[0] = 0.24f; skyHor[1] = 0.24f; skyHor[2] = 0.25f;
+                gndHor[0] = 0.010f; gndHor[1] = 0.010f; gndHor[2] = 0.011f;
+                gndBot[0] = 0.024f; gndBot[1] = 0.024f; gndBot[2] = 0.026f;
                 horizGlow = 0.24f;
             } else if (p == 2) { // Cyber Neon
                 skyTop[0] = 0.02f; skyTop[1] = 0.025f; skyTop[2] = 0.08f;
