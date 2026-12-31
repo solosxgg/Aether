@@ -1475,7 +1475,7 @@ internal object NovaImporter {
                             !inObjects && curMat == null -> {
                                 if (tag == 52 && len == 4) {
                                     val v = bb.getFloat(pos)
-                                    if (v.isFinite()) headerEnvExposure = v.coerceIn(0f, 5f)
+                                    if (v.isFinite() && v > 0.01f) headerEnvExposure = v.coerceIn(0f, 5f)
                                 } else if (tag == 63 && len == 12) {
                                     val r = (bb.getFloat(pos).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
                                     val g = (bb.getFloat(pos + 4).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
@@ -1526,8 +1526,13 @@ internal object NovaImporter {
 
                     slot0MatIdx?.let { materials.getOrNull(it) }?.let { m ->
                         resolvedEmsMat = m
+                        val stdNorm = m.stdDiffuseHex?.lowercase(Locale.ROOT)
                         val resolvedDiffuse = if (m.physActive) {
-                            m.physDiffuseHex ?: m.stdDiffuseHex
+                            when {
+                                stdNorm != null && stdNorm != "#ffffffff" -> m.stdDiffuseHex
+                                m.physDiffuseHex != null -> m.physDiffuseHex
+                                else -> m.stdDiffuseHex
+                            }
                         } else {
                             m.stdDiffuseHex
                         }
@@ -1541,11 +1546,17 @@ internal object NovaImporter {
                         m.stdShininess?.let { setProp("shininess", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 10f)))) }
                         m.illumination?.let { setProp("illumination", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 5f)))) }
                         if (m.physActive) {
-                            m.physGlossiness?.let { g ->
-                                setProp("roughness", "float", formatFloats(floatArrayOf((1f - g).coerceIn(0.04f, 1f))), overrideExisting = !hasExplicitVal("roughness"))
+                            m.physGlossiness?.let { rawG ->
+                                val g = if (rawG > 1.5f) rawG * 0.01f else rawG
+                                if (g > 0.01f) {
+                                    setProp("roughness", "float", formatFloats(floatArrayOf((1f - g).coerceIn(0.04f, 1f))), overrideExisting = !hasExplicitVal("roughness"))
+                                }
                             }
-                            m.physReflectivity?.let { r ->
-                                setProp("reflectivity", "float", formatFloats(floatArrayOf(r.coerceIn(0f, 2f))), overrideExisting = !hasExplicitVal("reflectivity"))
+                            m.physReflectivity?.let { rawR ->
+                                val r = if (rawR > 2.5f) rawR * 0.01f else rawR
+                                if (r > 0.01f || m.stdReflectivity == null) {
+                                    setProp("reflectivity", "float", formatFloats(floatArrayOf(r.coerceIn(0f, 2f))), overrideExisting = !hasExplicitVal("reflectivity"))
+                                }
                                 if (!hasExplicitVal("metallic") && r > 0.15f) {
                                     setProp("metallic", "float", formatFloats(floatArrayOf(r.coerceIn(0f, 1f))), overrideExisting = true)
                                 }

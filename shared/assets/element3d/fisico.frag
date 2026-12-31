@@ -912,7 +912,7 @@ void calculate_lights(vec3 normal, vec3 eyeDirection, float roughness, float spe
 			vec3 halfVector = normalize(lightDirection + eyeDirection);
 			float ndoth = max(0.0, dot(normal, halfVector));
 
-			float roughnessAdjusted = clamp(max(roughness, 0.04) * 0.68 + 0.16, 0.18, 0.92);
+			float roughnessAdjusted = clamp(max(roughness, 0.06), 0.06, 0.92);
 		
 			float alpha = roughnessAdjusted * roughnessAdjusted;
 			float alphaSqr = alpha * alpha;
@@ -987,7 +987,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out f
 	ivec2 envSz = textureSize(environmentSampler, 0);
 	float maxDim = float(max(envSz.x, envSz.y));
 	float maxLod = max(0.0, log2(max(maxDim, 1.0)) - 1.0);
-	float baseLod = clamp(1.55 + clamp(rough, 0.0, 1.0) * 4.2, 0.0, min(maxLod, 5.5));
+	float baseLod = clamp(0.25 + clamp(rough, 0.0, 1.0) * 4.5, 0.0, min(maxLod, 5.5));
 
 	vec3 rawCol = clamp(textureLod(environmentSampler, envUv, baseLod).rgb, vec3(0.0), vec3(4.0));
 	rawCol = mix(rawCol, max(vec3(0.0), vec3(1.0) - rawCol), render.environmentChannel.invert);
@@ -1028,16 +1028,16 @@ vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
 	float stripTilt = dir.y * 0.78 + dir.x * 0.48 - dir.z * 0.22;
 	float stripTiltB = dir.y * 0.76 - dir.x * 0.50 - dir.z * 0.24;
 
-	vec3 darkBand = vec3(0.065, 0.065, 0.068);
-	vec3 midBand = vec3(0.160, 0.160, 0.165);
-	vec3 stripHi = vec3(0.90, 0.90, 0.92);
-	vec3 rimAccent = vec3(0.28, 0.28, 0.30);
+	vec3 darkBand = vec3(0.045, 0.045, 0.048);
+	vec3 midBand = vec3(0.150, 0.150, 0.155);
+	vec3 stripHi = vec3(1.28, 1.28, 1.32);
+	vec3 rimAccent = vec3(0.32, 0.32, 0.35);
 
 	if (presetId == 1) {
-		darkBand = vec3(0.055, 0.055, 0.058);
-		midBand = vec3(0.155, 0.155, 0.162);
-		stripHi = vec3(0.94, 0.94, 0.96);
-		rimAccent = vec3(0.30, 0.30, 0.32);
+		darkBand = vec3(0.040, 0.040, 0.044);
+		midBand = vec3(0.145, 0.145, 0.152);
+		stripHi = vec3(1.36, 1.36, 1.40);
+		rimAccent = vec3(0.36, 0.36, 0.39);
 	} else if (presetId == 2) {
 		darkBand = vec3(0.024, 0.018, 0.065);
 		midBand = vec3(0.06, 0.14, 0.30);
@@ -1065,8 +1065,8 @@ vec3 sample_studio_env(vec3 rDir, float rough, int presetId)
 	float frontSoft = 0.0;
 	if (presetId <= 1) {
 		float frontMask = smoothstep(0.05, 0.85, dir.z);
-		float softGrad = 0.55 + 0.45 * smoothstep(-0.35, 0.75, dir.y * 0.75 - dir.x * 0.35);
-		frontSoft = frontMask * softGrad * 0.34;
+		float softGrad = 0.16 + 0.56 * smoothstep(-0.22, 0.42, dir.y * 0.72 + dir.x * 0.42);
+		frontSoft = frontMask * softGrad;
 	}
 
 	float skyGrad = smoothstep(-0.35, 0.85, y);
@@ -1241,16 +1241,15 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 
 	// Smooth consistent direct GGX specular across front faces and bevels, plus grazing silhouette edge anti-flicker
 	float monoOrStudio = max(customIsMono, float(uHasCustomEnv == 0 && uStudioProcedural != 0));
-	float specGrazingFade = mix(0.35, 1.0, smoothstep(0.02, 0.22, ndv));
-	float rimDamp = mix(1.0, 0.72, edgeAliasMask * (1.0 - smoothstep(0.08, 0.42, ndv)));
+	float rimDamp = mix(1.0, 0.78, edgeAliasMask * (1.0 - smoothstep(0.08, 0.42, ndv)));
 	float monoRimDamp = mix(1.0, rimDamp, monoOrStudio * metParam);
-	specularLight.rgb = specularLight.rgb / (vec3(1.0) + specularLight.rgb * 0.55);
-	specularLight.rgb *= mix(1.0, 0.48 * specGrazingFade * rimDamp, monoOrStudio * metParam);
+	specularLight.rgb = specularLight.rgb / (vec3(1.0) + specularLight.rgb * 0.25);
+	specularLight.rgb *= monoRimDamp;
 	specularLight += pbrEnvColor * (pbrCoeff.z * monoRimDamp);
 
 	float reflectionInfluence = mix(1.0, totalDiffuse, render.shadow.reflectionInfluence);
 
-	// Diffuse indirect contribution (single energy-conservation gate matching Nova fisico.frag)
+	// Diffuse indirect contribution
 	if (uHasCustomEnv != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
 		float dummyDiffMono = 0.0;
 		diffuseLight.rgb += sample_custom_env(normal * environmentMatrix, 0.85, 1.0, 0.0, dummyDiffMono) * 0.25 * material.environmentMultiplier * reflectionInfluence;
@@ -1271,8 +1270,12 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	specularLight *= reflectionInfluence;
 	dynamicReflection *= reflectionInfluence * metallicAmount;
 
-	vec3 energyConservation = material.energyConservation ? metallicAmount.rgb : vec3(dot(metallicAmount.rgb, vec3(1.0 / 3.0)));
-	vec3 diffWeight = max(vec3(0.0), vec3(1.0) - energyConservation);
+	// Scalar energy conservation + metallic diffuse suppression (never per-channel 1-R which shifts red to cyan)
+	float metalDiffSuppression = clamp(metParam * clamp(dot(metallicTexture.rgb, vec3(1.0 / 3.0)), 0.0, 1.0), 0.0, 1.0);
+	float specEnergy = material.energyConservation
+		? max(metallicAmount.r, max(metallicAmount.g, metallicAmount.b))
+		: dot(metallicAmount.rgb, vec3(1.0 / 3.0));
+	vec3 diffWeight = vec3(max(0.0, 1.0 - specEnergy) * (1.0 - metalDiffSuppression));
 	vec3 specOut = specularLight.rgb * metallicAmount.rgb;
 	vec3 combined = mix(diffuseLight.rgb * pbrCoeff.x, refractionLight.rgb * pbrCoeff.y, refractAmount.rgb) * diffWeight + specOut;
 
