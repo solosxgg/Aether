@@ -226,13 +226,11 @@ internal object NovaImporter {
             val allLayers = (0 until rawLayers.length()).mapNotNull { rawLayers.optJSONObject(it) }
             val uuidToId = HashMap<String, Long>(allLayers.size * 2)
             val takenIds = HashSet<Long>(allLayers.size * 2)
-            val layersByUuid = HashMap<String, JSONObject>(allLayers.size * 2)
             for (layer in allLayers) {
                 val uuid = layer.optStr("id")
                 val nid = generateSequence { Layer.newId() }.first { takenIds.add(it) }
                 if (uuid.isNotEmpty()) {
                     uuidToId[uuid] = nid
-                    layersByUuid[uuid] = layer
                 }
             }
             val groupUuids = allLayers.filter { it.optJSONObject("content")?.optStr("kind") == "group" }
@@ -335,7 +333,7 @@ internal object NovaImporter {
                         clampOvershoot = hasElement3d,
                     )
 
-                    val convertedEffects = convertEffects(rawEffects, durUs, importer.catalog, layersByUuid, uuidToId, startUs) { obj -> extractLut(obj) }
+                    val convertedEffects = convertEffects(rawEffects, durUs, importer.catalog, uuidToId, startUs) { obj -> extractLut(obj) }
 
                     val attrs = linkedMapOf(
                         "id" to "$layerId",
@@ -1273,7 +1271,6 @@ internal object NovaImporter {
         arr: JSONArray?,
         durUs: Long,
         catalog: app.absentmotion.effects.EffectCatalog?,
-        layersByUuid: Map<String, JSONObject> = emptyMap(),
         uuidToId: Map<String, Long> = emptyMap(),
         startUs: Long = 0L,
         extractLut: (JSONObject) -> String? = { null },
@@ -1341,7 +1338,7 @@ internal object NovaImporter {
             }
 
             if (mappedId == "nova.effect.aeelement") {
-                appendElement3dSceneProps(ef, layersByUuid, uuidToId, props, durUs, startUs)
+                appendElement3dSceneProps(ef, uuidToId, props, durUs, startUs)
             }
 
             out += XmlNode("effect", attrs, props)
@@ -1364,7 +1361,6 @@ internal object NovaImporter {
 
     private fun appendElement3dSceneProps(
         ef: JSONObject,
-        layersByUuid: Map<String, JSONObject>,
         uuidToId: Map<String, Long>,
         props: MutableList<XmlNode>,
         durUs: Long,
@@ -1428,7 +1424,6 @@ internal object NovaImporter {
         }
 
         var headerEnvExposure: Float? = null
-        var headerEnvTintHex: String? = null
         var resolvedEmsMat: EmsMaterial? = null
 
         val cenas = ef.optJSONObject("cenas")
@@ -1476,13 +1471,6 @@ internal object NovaImporter {
                                 if (tag == 52 && len == 4) {
                                     val v = bb.getFloat(pos)
                                     if (v.isFinite() && v > 0.01f) headerEnvExposure = v.coerceIn(0f, 5f)
-                                } else if (tag == 63 && len == 12) {
-                                    val r = (bb.getFloat(pos).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-                                    val g = (bb.getFloat(pos + 4).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-                                    val b = (bb.getFloat(pos + 8).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-                                    if (r > 0 || g > 0 || b > 0) {
-                                        headerEnvTintHex = formatColor((0xFF shl 24) or (r shl 16) or (g shl 8) or b)
-                                    }
                                 }
                             }
                             curMat != null -> {
@@ -1508,9 +1496,9 @@ internal object NovaImporter {
                                     when (tag) {
                                         160 -> if (len == 4) curBevelLayer = bb.getInt(pos)
                                         161 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Extrude = it }
-                                        163 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Depth = it }
                                         164 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Size = it }
-                                        165 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Curve = it }
+                                        165 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Depth = it }
+                                        166 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Curve = it }
                                         167 -> if (len == 4 && curBevelLayer == 0) bb.getFloat(pos).takeIf { it.isFinite() }?.let { bevel0Segments = it }
                                         200 -> if (len == 4) {
                                             val matIdx = bb.getInt(pos)
@@ -1638,16 +1626,7 @@ internal object NovaImporter {
         resolveLayerRefId("reflectMap", "customReflect", "reflectivityMap")?.let { setProp("reflectMap", "string", "$it", overrideExisting = true) }
         resolveLayerRefId("emissiveMap", "illuminationMap", "customIllumination")?.let { setProp("emissiveMap", "string", "$it", overrideExisting = true) }
         resolveLayerRefId("normalMap", "bumpMap", "customNormal")?.let { setProp("normalMap", "string", "$it", overrideExisting = true) }
-        val ambLayer = ambRefUuid.takeIf { it.isNotEmpty() }?.let { layersByUuid[it] }
-        val ambColorHex = ambLayer?.optJSONObject("content")?.let { c ->
-            novaColorHex(c.optJSONObject("color")?.optJSONArray("staticValue") ?: c.optJSONArray("color"))
-                ?: novaColorHex(c.optJSONObject("fill")?.optJSONArray("staticValue") ?: c.optJSONArray("fill"))
-        }
-        val resolvedEnvTint = when {
-            ambLayerId != null -> headerEnvTintHex ?: "#ffffffff"
-            else -> headerEnvTintHex ?: ambColorHex
-        }
-        resolvedEnvTint?.let { setProp("envTint", "color", it, overrideExisting = true) }
+        setProp("envTint", "color", "#ffffffff", overrideExisting = false)
 
         setProp("diffuseColor", "color", "#ffffffff", overrideExisting = false)
         val curMetallic = floatVal("metallic")
