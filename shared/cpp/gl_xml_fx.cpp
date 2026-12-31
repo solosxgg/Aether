@@ -13688,7 +13688,9 @@ TexBuffer* RunNovaElement3d(
     const bool hasCustomNorm = resolveFirstLayerGlTex(kNormNames, 3u, customNormTex);
 
     // Build IBL cubemap (cached when procedural preset or static `ambiente` layer image is unchanged)
-    const bool hasIbl = EnsureElement3dIbl(e, envPreset, customEnvTex, customEnvW, customEnvH, customEnvFormat, customEnvKey) && (envExposure > 0.001f);
+    const bool iblBuilt = EnsureElement3dIbl(e, envPreset, customEnvTex, customEnvW, customEnvH, customEnvFormat, customEnvKey);
+    const bool hasIbl = iblBuilt && (envExposure > 0.001f);
+    const bool hasEnv = (iblBuilt || !hasCustomEnv || customEnvTex != 0u) && (envExposure > 0.001f);
 
     // Setup Lights UBO (neutral dark studio ambient so colored metals stay true-to-hue without blue cast)
     nova_fx::element3d::UboLights uLights{};
@@ -13910,26 +13912,33 @@ TexBuffer* RunNovaElement3d(
         ? nova_fx::element3d::ClampF(1.0f - roughness, 0.0f, 1.0f)
         : nova_fx::element3d::ClampF(shininess * 0.5f, 0.05f, 1.0f);
     const float envMultScale = nova_fx::element3d::ClampF(0.85f + reflectivity * 0.35f, 0.75f, 1.45f);
-    const float dielRefl = nova_fx::element3d::ClampF(0.28f * reflectivity, 0.0f, 1.0f);
+    const float maxDiff = std::max({diffCol[0], diffCol[1], diffCol[2]});
+    const bool diffNonBlack = (maxDiff > 0.02f);
+    const float effMetallic = (!diffNonBlack && metallic < reflectivity)
+        ? nova_fx::element3d::ClampF(reflectivity, 0.0f, 1.0f)
+        : metallic;
+    const float dielRefl = nova_fx::element3d::ClampF(0.16f * reflectivity, 0.0f, 1.0f);
     const float metalRefl = nova_fx::element3d::ClampF(reflectivity * 1.8f, 0.0f, 1.0f);
     const float reflAmt = nova_fx::element3d::ClampF(
-        dielRefl * (1.0f - metallic) + metalRefl * metallic, 0.0f, 1.0f);
+        dielRefl * (1.0f - effMetallic) + metalRefl * effMetallic, 0.0f, 1.0f);
 
     nova_fx::element3d::UboMaterialProperties uMat{};
     std::memcpy(uMat.diffuseColor, diffCol, sizeof(diffCol));
     std::memcpy(uMat.specularColor, specCol, sizeof(specCol));
     uMat.emissiveColor[0] = diffCol[0]; uMat.emissiveColor[1] = diffCol[1]; uMat.emissiveColor[2] = diffCol[2]; uMat.emissiveColor[3] = 1.0f;
-    // Never double-square (diffCol * specCol): use non-white specCol directly; when specCol is white,
-    // tint reflections by mix(1.0, diffCol, metallic) unless diffCol is pure black (chrome/silver).
-    const bool specNonWhite = (std::min({specCol[0], specCol[1], specCol[2]}) < 0.98f);
-    const bool specCoolBlue = (metallic > 0.5f && specCol[2] > specCol[0] * 1.2f);
-    const float specLum = 0.2126f * specCol[0] + 0.7152f * specCol[1] + 0.0722f * specCol[2];
-    const bool diffNonBlack = (std::max({diffCol[0], diffCol[1], diffCol[2]}) > 0.02f);
+    // Match Nova v0.1130.0 material.reflectColor: colored specular drives black-diffuse chrome directly,
+    // white/gray specular scales with diffuseColor for colored metals without double-darkening.
+    const float specMin = std::min({specCol[0], specCol[1], specCol[2]});
+    const float specMax = std::max({specCol[0], specCol[1], specCol[2]});
+    const bool specNonWhite = (specMin < 0.98f);
+    const bool specNearNeutral = ((specMax - specMin) < 0.08f);
     for (int ci = 0; ci < 3; ++ci) {
         if (specNonWhite) {
-            uMat.reflectColor[ci] = specCoolBlue ? (specLum * 0.35f + specCol[ci] * 0.65f) : specCol[ci];
+            uMat.reflectColor[ci] = (specNearNeutral && diffNonBlack)
+                ? (specCol[ci] * ((1.0f - effMetallic) + diffCol[ci] * effMetallic))
+                : specCol[ci];
         } else if (diffNonBlack) {
-            uMat.reflectColor[ci] = (1.0f - metallic) + diffCol[ci] * metallic;
+            uMat.reflectColor[ci] = (1.0f - effMetallic) + diffCol[ci] * effMetallic;
         } else {
             uMat.reflectColor[ci] = specCol[ci];
         }
@@ -13943,7 +13952,7 @@ TexBuffer* RunNovaElement3d(
     uMat.specularShininess = specShininess;
     uMat.specularSize = roughness;
     // Note: render.environmentExposure is already applied inside fisico.frag:get_ibl_texture_color()
-    uMat.environmentMultiplier = hasIbl ? envMultScale : 0.0f;
+    uMat.environmentMultiplier = hasEnv ? envMultScale : 0.0f;
     uMat.environmentDirection = 1.0f;
     uMat.opacity = 1.0f;
     uMat.twoSided = 1.0f;
@@ -13959,7 +13968,7 @@ TexBuffer* RunNovaElement3d(
     uMat.ambientOcclusionAmount = 0.65f;
     uMat.alphaThreshold = useDiffuseMap ? 0.05f : 0.01f;
     uMat.receiveShadow = 1;
-    uMat.ignoreIbl = hasIbl ? 0 : 1;
+    uMat.ignoreIbl = hasEnv ? 0 : 1;
     uMat.energyConservation = 1;
     uMat.normal.simple = 1;
     uMat.normal.swapXY = 0;
@@ -14270,18 +14279,18 @@ TexBuffer* RunNovaElement3d(
     SetUniform1i(mainProg, "uHasCustomEnv", hasCustomEnv ? 1 : 0);
     SetUniform1i(mainProg, "uStudioProcedural", hasCustomEnv ? 0 : 1);
     SetUniform1i(mainProg, "uStudioPreset", envPreset);
-    SetUniform1f(mainProg, "uMaterialMetallic", metallic);
+    SetUniform1f(mainProg, "uMaterialMetallic", effMetallic);
     SetUniform1f(mainProg, "uMaterialRoughness", roughness);
 
     BindElement3dMeshAttribs(mainProg, e.renderVao, activeVbo, activeStride, &e.renderVaoCache);
     if (usePerObjDraw) {
         for (int oi = 0; oi < nObjs; ++oi) {
             if (objAlphas[static_cast<size_t>(oi)] <= 0.001f) continue;
-            uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], hasIbl, hasSsao, hasShadow);
+            uploadShaderState(objMats[static_cast<size_t>(oi)], oi, objAlphas[static_cast<size_t>(oi)], hasEnv, hasSsao, hasShadow);
             glDrawArrays(GL_TRIANGLES, activeMesh.objects[static_cast<size_t>(oi)].firstVertex, activeMesh.objects[static_cast<size_t>(oi)].vertexCount);
         }
     } else {
-        uploadShaderState(worldMat, 0, 1.0f, hasIbl, hasSsao, hasShadow);
+        uploadShaderState(worldMat, 0, 1.0f, hasEnv, hasSsao, hasShadow);
         glDrawArrays(GL_TRIANGLES, 0, vertCount);
     }
 

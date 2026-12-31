@@ -1357,11 +1357,9 @@ internal object NovaImporter {
         var illumination: Float? = null,
         var physActive: Boolean = false,
         var physDiffuseHex: String? = null,
-        var physSpecHex: String? = null,
-        var physRoughness: Float? = null,
+        var physReflectHex: String? = null,
         var physReflectivity: Float? = null,
-        var physMetallic: Float? = null,
-        var physTintHex: String? = null,
+        var physGlossiness: Float? = null,
     )
 
     private fun appendElement3dSceneProps(
@@ -1372,6 +1370,8 @@ internal object NovaImporter {
         durUs: Long,
         startUs: Long = 0L,
     ) {
+        fun hasExplicitVal(name: String): Boolean =
+            ef.optJSONObject("values")?.has(name) == true
         fun hasValKeys(name: String): Boolean =
             ef.optJSONObject("values")?.optJSONObject(name)?.optJSONArray("keys")?.let { it.length() > 0 } == true
         fun setProp(name: String, type: String, value: String, overrideExisting: Boolean = false) {
@@ -1480,23 +1480,23 @@ internal object NovaImporter {
                                     val r = (bb.getFloat(pos).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
                                     val g = (bb.getFloat(pos + 4).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
                                     val b = (bb.getFloat(pos + 8).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-                                    headerEnvTintHex = formatColor((0xFF shl 24) or (r shl 16) or (g shl 8) or b)
+                                    if (r > 0 || g > 0 || b > 0) {
+                                        headerEnvTintHex = formatColor((0xFF shl 24) or (r shl 16) or (g shl 8) or b)
+                                    }
                                 }
                             }
                             curMat != null -> {
                                 when (tag) {
+                                    503 -> if (len == 4) curMat.physActive = bb.getInt(pos) == 1 else if (len == 1) curMat.physActive = (raw[pos].toInt() and 0xFF) == 1
                                     510 -> if (len == 4) curMat.stdDiffuseHex = rgbaBytesToHex(raw, pos)
                                     513 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdSpecular = it }
                                     514 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdShininess = it }
                                     515 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.stdReflectivity = it }
                                     516 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.illumination = it }
-                                    650 -> if (len == 4) curMat.physActive = bb.getFloat(pos) > 0.5f else if (len == 1) curMat.physActive = (raw[pos].toInt() and 0xFF) != 0
                                     652 -> if (len == 4) curMat.physDiffuseHex = rgbaBytesToHex(raw, pos)
-                                    653 -> if (len == 4) curMat.physSpecHex = rgbaBytesToHex(raw, pos)
-                                    654 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.physRoughness = it }
-                                    655 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.physReflectivity = it }
-                                    656 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.physMetallic = it }
-                                    658 -> if (len == 4) curMat.physTintHex = rgbaBytesToHex(raw, pos)
+                                    653 -> if (len == 4) curMat.physReflectHex = rgbaBytesToHex(raw, pos)
+                                    654 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.physReflectivity = it }
+                                    655 -> if (len == 4) bb.getFloat(pos).takeIf { it.isFinite() }?.let { curMat.physGlossiness = it }
                                 }
                             }
                             inObjects -> {
@@ -1527,45 +1527,33 @@ internal object NovaImporter {
                     slot0MatIdx?.let { materials.getOrNull(it) }?.let { m ->
                         resolvedEmsMat = m
                         val resolvedDiffuse = if (m.physActive) {
-                            when {
-                                m.physTintHex != null && m.physTintHex != "#ffffffff" -> m.physTintHex
-                                m.physDiffuseHex != null -> m.physDiffuseHex
-                                else -> m.stdDiffuseHex
-                            }
+                            m.physDiffuseHex ?: m.stdDiffuseHex
                         } else {
                             m.stdDiffuseHex
                         }
-                        val curDiffProp = props.firstOrNull { it["name"] == "diffuseColor" }
-                        val curDiffVal = curDiffProp?.get("value")?.lowercase(Locale.ROOT)
-                        val hasExplicitDiff = curDiffProp != null &&
-                            (curDiffProp.children.isNotEmpty() || (curDiffVal != null && curDiffVal != "#ffffffff"))
-                        if (resolvedDiffuse != null && !hasExplicitDiff &&
-                            (curDiffProp == null || resolvedDiffuse.lowercase(Locale.ROOT) != "#ffffffff")
-                        ) {
+                        if (resolvedDiffuse != null && !hasExplicitVal("diffuseColor")) {
                             setProp("diffuseColor", "color", resolvedDiffuse, overrideExisting = true)
                         }
-                        val curSpecProp = props.firstOrNull { it["name"] == "specularColor" }
-                        val curSpecVal = curSpecProp?.get("value")?.lowercase(Locale.ROOT)
-                        val hasExplicitSpec = curSpecProp != null &&
-                            (curSpecProp.children.isNotEmpty() || (curSpecVal != null && curSpecVal != "#ffffffff"))
-                        m.physSpecHex?.let {
-                            if (!hasExplicitSpec) setProp("specularColor", "color", it, overrideExisting = true)
+                        m.physReflectHex?.let {
+                            if (!hasExplicitVal("specularColor")) setProp("specularColor", "color", it, overrideExisting = true)
                         }
                         m.stdSpecular?.let { setProp("specular", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 10f)))) }
                         m.stdShininess?.let { setProp("shininess", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 10f)))) }
                         m.illumination?.let { setProp("illumination", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 5f)))) }
                         if (m.physActive) {
-                            m.physMetallic?.let { setProp("metallic", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 1f))), overrideExisting = true) }
-                            m.physRoughness?.let { setProp("roughness", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 1f))), overrideExisting = true) }
-                            m.physReflectivity?.let { setProp("reflectivity", "float", formatFloats(floatArrayOf(it.coerceIn(0f, 2f))), overrideExisting = true) }
+                            m.physGlossiness?.let { g ->
+                                setProp("roughness", "float", formatFloats(floatArrayOf((1f - g).coerceIn(0.04f, 1f))), overrideExisting = !hasExplicitVal("roughness"))
+                            }
+                            m.physReflectivity?.let { r ->
+                                setProp("reflectivity", "float", formatFloats(floatArrayOf(r.coerceIn(0f, 2f))), overrideExisting = !hasExplicitVal("reflectivity"))
+                                if (!hasExplicitVal("metallic") && r > 0.15f) {
+                                    setProp("metallic", "float", formatFloats(floatArrayOf(r.coerceIn(0f, 1f))), overrideExisting = true)
+                                }
+                            }
                         }
                     }
                     slot1MatIdx?.takeIf { it != slot0MatIdx }?.let { materials.getOrNull(it) }?.let { m1 ->
-                        val trimHex = when {
-                            m1.physActive && m1.physDiffuseHex != null -> m1.physDiffuseHex
-                            m1.physActive && m1.physTintHex != null && m1.physTintHex != "#ffffffff" -> m1.physTintHex
-                            else -> m1.stdDiffuseHex
-                        }
+                        val trimHex = if (m1.physActive) (m1.physDiffuseHex ?: m1.stdDiffuseHex) else m1.stdDiffuseHex
                         if (trimHex != null) {
                             setProp("bevelColor", "color", trimHex, overrideExisting = true)
                         }
@@ -1602,11 +1590,13 @@ internal object NovaImporter {
                             1707 -> setProp("worldRotY", "float", formatFloats(floatArrayOf(v0)))
                             1708 -> setProp("worldRotZ", "float", formatFloats(floatArrayOf(v0)))
                             1709 -> setProp("worldScale", "float", formatFloats(floatArrayOf(v0)))
-                            1254 -> {
-                                val cur = floatVal("lighting")
-                                val parsed = v0.roundToInt().coerceIn(0, 20)
-                                if (cur == null && parsed > 0) setProp("lighting", "float", "$parsed")
+                            1060 -> {
+                                if (!hasExplicitVal("lighting") && floatVal("lighting") == null) {
+                                    val parsed = (v0.roundToInt() - 1).coerceIn(0, 20)
+                                    setProp("lighting", "float", "$parsed")
+                                }
                             }
+                            1068 -> setProp("lightBrightness", "float", formatFloats(floatArrayOf(v0)))
                             1257 -> setProp("lightBrightness", "float", formatFloats(floatArrayOf(v0)))
                             1268 -> setProp("compLights", "bool", (v0 >= 0.5f).toString())
                             1277 -> setProp("gamma", "float", formatFloats(floatArrayOf(v0)))
@@ -1649,13 +1639,14 @@ internal object NovaImporter {
         resolvedEnvTint?.let { setProp("envTint", "color", it, overrideExisting = true) }
 
         setProp("diffuseColor", "color", "#ffffffff", overrideExisting = false)
-        if (!hasValKeys("metallic") && floatVal("metallic") == null) {
+        val curMetallic = floatVal("metallic")
+        if (!hasExplicitVal("metallic") && (curMetallic == null || curMetallic <= 0.05f)) {
             val curRefl = floatVal("reflectivity") ?: resolvedEmsMat?.physReflectivity ?: resolvedEmsMat?.stdReflectivity ?: 0f
             val curSpec = floatVal("specular") ?: resolvedEmsMat?.stdSpecular ?: 0f
             val isReflectiveChrome = curRefl > 0.15f || curSpec > 0.25f || ambLayerId != null || resolvedEmsMat?.physActive == true
             if (isReflectiveChrome) {
                 setProp("metallic", "float", formatFloats(floatArrayOf(0.94f)), overrideExisting = true)
-                if (!hasValKeys("roughness") && floatVal("roughness") == null) {
+                if (!hasExplicitVal("roughness") && floatVal("roughness") == null) {
                     setProp("roughness", "float", formatFloats(floatArrayOf(0.14f)), overrideExisting = true)
                 }
             }

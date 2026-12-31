@@ -1000,7 +1000,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out f
 	// Colored uEnvMap (e.g. S_TextureLoops OFF -> solid blue): reflect live color directly
 	vec3 coloredEnv = rawCol * mix(vec3(1.0), render.environmentTint.rgb, 0.15);
 
-	// Monochrome uEnvMap (e.g. S_TextureLoops ON): push LOD higher on high-curvature bevel edges to prevent white-bead aliasing
+	// Preserve monochrome reflections accurately without crushing dark/midtones to black while keeping edge mip anti-aliasing
 	vec3 monoRaw = rawCol;
 	if (monoMask > 0.01 && edgeAlias > 0.001) {
 		float edgeLod = clamp(baseLod + edgeAlias * 1.4, 0.0, min(maxLod, 7.0));
@@ -1008,24 +1008,11 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out f
 		monoRaw = mix(monoRaw, max(vec3(0.0), vec3(1.0) - monoRaw), render.environmentChannel.invert);
 	}
 
-	// Monochrome uEnvMap (e.g. S_TextureLoops ON): deep neutral obsidian dome + silky broad curved reflection sweeps
 	float envLuma = clamp(dot(monoRaw, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
-	float bandCurve = safe_pow(smoothstep(0.18, 0.90, envLuma), 1.35);
-	vec3 shapedRaw = monoRaw * (bandCurve / max(envLuma, 1e-4));
 	float domeGrad = clamp(0.5 + 0.5 * (dir.y * 0.75 - dir.x * 0.35), 0.0, 1.0);
-	vec3 studioDome = mix(vec3(0.018, 0.018, 0.020), vec3(0.044, 0.044, 0.048), domeGrad);
-	vec3 monoEnv = studioDome * (1.0 - 0.55 * clamp(bandCurve, 0.0, 1.0)) + shapedRaw * 0.44;
-
-	// Apply envTint on mid-reflections & grazing angles while keeping bright peaks neutral silver-white
-	float tintMax = max(render.environmentTint.r, max(render.environmentTint.g, render.environmentTint.b));
-	float tintMin = min(render.environmentTint.r, min(render.environmentTint.g, render.environmentTint.b));
-	float tintSat = tintMax - tintMin;
-	vec3 tintHue = (tintMax > 1e-3) ? (render.environmentTint.rgb / tintMax) : vec3(1.0);
-	float grazing = pow(clamp(1.0 - ndv, 0.0, 1.0), 1.6);
-	float midBand = smoothstep(0.03, 0.28, bandCurve) * (1.0 - smoothstep(0.55, 0.92, bandCurve));
-	float peakKeep = 1.0 - smoothstep(0.55, 0.92, bandCurve);
-	float tintAmt = clamp(0.32 + 0.33 * max(grazing, midBand), 0.0, 0.65) * peakKeep * step(0.04, tintSat);
-	vec3 monoTinted = monoEnv * mix(vec3(1.0), tintHue, tintAmt);
+	vec3 studioDome = mix(vec3(0.025, 0.025, 0.028), vec3(0.055, 0.055, 0.060), domeGrad);
+	vec3 monoEnv = max(studioDome, monoRaw * mix(0.75, 1.0, smoothstep(0.0, 0.85, envLuma)));
+	vec3 monoTinted = monoEnv * max(render.environmentTint.rgb, vec3(0.0));
 
 	vec3 result = mix(coloredEnv, monoTinted, monoMask);
 	return max(result, vec3(0.0)) * render.environmentExposure;
@@ -1209,7 +1196,7 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	vec4 diffuseLight, specularLight;
 	calculate_lights(normal, eyeDirection, aaRoughness, 1.0, 1.0, totalShadow, diffuseLight, specularLight);
 
-	vec4 ambientLight = ambientLights * render.mixer.ambient * material.ambientAmount * nonMetal;
+	vec4 ambientLight = ambientLights * render.mixer.ambient * material.ambientAmount;
 
 	float totalDiffuse = clamp(dot(diffuseLight.xyz, vec3(1.0 / 3.0)), 0.0, 1.0);
 
@@ -1218,7 +1205,7 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	totalShadow = (numLights == 0) ? 0.0 : clamp(totalShadow / float(numLights) - ambientLightInfluence, 0.0, 1.0);
 
 	specularLight *= render.mixer.specular * material.specularAmount * pbrCoeff.w;
-	diffuseLight = diffuseLight * nonMetal + ambientLight;
+	diffuseLight += ambientLight * (1.0 - 0.5 * metParam);
 
 	// True 3D spherical reflection with gentle perspective view-ray variation
 	float metallicAmountSqrt = sqrt(clamp(length(reflectTexture.xyz), 0.0, 1.0));
@@ -1243,21 +1230,14 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 		pbrEnvColor = get_pbr_color(reflectDirection, pbrLod, false, dynamicReflection);
 	}
 
-	// Preserve true metallic diffuseColor hue/saturation for colored metals (crimson, gold, etc.); fall back to neutral chrome only for near-black diffuse.
-	vec3 neutralChrome = vec3(0.90, 0.90, 0.91);
-	float diffMax = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-	float diffMin = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
-	float diffSat = diffMax - diffMin;
-	float specMin = min(material.specularColor.r, min(material.specularColor.g, material.specularColor.b));
-	vec3 baseMetalF0 = (diffMax > 0.02) ? diffuseColor.rgb : neutralChrome;
-	if (specMin < 0.98) {
-		baseMetalF0 *= material.specularColor.rgb;
-	}
-	float customColoredNeutral = (uHasCustomEnv != 0 && customIsMono < 0.5 && metParam > 0.5 && diffSat < 0.08) ? 1.0 : 0.0;
-	vec3 metalF0 = mix(baseMetalF0, vec3(0.95), customColoredNeutral);
-	vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, metalF0, metParam);
-	vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
-	vec4 metallicAmount = vec4(fresnelTerm * clamp(reflectTexture.rgb * max(material.reflectAmount, metParam), vec3(0.0), vec3(1.0)), 1.0);
+	// Exact Nova v0.1130.0 fisico.frag metallicTexture / reflectColor / Schlick Fresnel
+	float effReflScale = max(material.reflectAmount, metParam * step(0.001, material.reflectAmount));
+	vec4 metallicTexture = min(vec4(1.0), reflectTexture * effReflScale * render.mixer.reflect);
+	float roughnessFresnel = mix(1.0 - aaRoughness * 0.6, 1.0, clamp(dot(metallicTexture.rgb, vec3(1.0 / 3.0)), 0.0, 1.0));
+	float minimumDiffuseReflection = mix(0.04, 0.01, metParam);
+	vec3 metallicBase = clamp(metallicTexture.rgb * material.reflectColor.rgb * (1.0 - minimumDiffuseReflection) + vec3(minimumDiffuseReflection), vec3(0.0), vec3(1.0));
+	vec3 fresnelTerm = mix(vec3(fresnelPow * roughnessFresnel), vec3(1.0), metallicBase);
+	vec4 metallicAmount = vec4(fresnelTerm, 1.0);
 
 	// Smooth consistent direct GGX specular across front faces and bevels, plus grazing silhouette edge anti-flicker
 	float monoOrStudio = max(customIsMono, float(uHasCustomEnv == 0 && uStudioProcedural != 0));
@@ -1270,16 +1250,16 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 
 	float reflectionInfluence = mix(1.0, totalDiffuse, render.shadow.reflectionInfluence);
 
-	// Diffuse component strictly obeys metallic energy conservation: baseColor * (1.0 - metallic)
+	// Diffuse indirect contribution (single energy-conservation gate matching Nova fisico.frag)
 	if (uHasCustomEnv != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
 		float dummyDiffMono = 0.0;
-		diffuseLight.rgb += sample_custom_env(normal * environmentMatrix, 0.85, 1.0, 0.0, dummyDiffMono) * 0.25 * nonMetal * material.environmentMultiplier * reflectionInfluence;
+		diffuseLight.rgb += sample_custom_env(normal * environmentMatrix, 0.85, 1.0, 0.0, dummyDiffMono) * 0.25 * material.environmentMultiplier * reflectionInfluence;
 	} else if (uStudioProcedural != 0 && renderState.globalEnvironment && !material.ignoreIbl) {
-		diffuseLight.rgb += sample_studio_env(normal * environmentMatrix, 0.85, uStudioPreset) * 0.16 * nonMetal * material.environmentMultiplier * reflectionInfluence;
+		diffuseLight.rgb += sample_studio_env(normal * environmentMatrix, 0.85, uStudioPreset) * 0.22 * material.environmentMultiplier * reflectionInfluence;
 	} else {
-		diffuseLight += get_ibl_texture_color(normal * environmentMatrix, 6.0) * 0.25 * nonMetal * material.environmentMultiplier * reflectionInfluence;
+		diffuseLight += get_ibl_texture_color(normal * environmentMatrix, 6.0) * 0.25 * material.environmentMultiplier * reflectionInfluence;
 	}
-	diffuseLight.rgb *= diffuseColor.rgb * nonMetal;
+	diffuseLight.rgb *= diffuseColor.rgb;
 	diffuseLight *= get_occlusion_texture_color();
 
 	// Refraction component
@@ -1291,7 +1271,8 @@ vec4 calculate_pbr(vec4 diffuseColor, vec3 normal, vec3 eyeDirection, out float 
 	specularLight *= reflectionInfluence;
 	dynamicReflection *= reflectionInfluence * metallicAmount;
 
-	vec3 diffWeight = max(vec3(0.0), vec3(1.0) - fresnelTerm) * nonMetal;
+	vec3 energyConservation = material.energyConservation ? metallicAmount.rgb : vec3(dot(metallicAmount.rgb, vec3(1.0 / 3.0)));
+	vec3 diffWeight = max(vec3(0.0), vec3(1.0) - energyConservation);
 	vec3 specOut = specularLight.rgb * metallicAmount.rgb;
 	vec3 combined = mix(diffuseLight.rgb * pbrCoeff.x, refractionLight.rgb * pbrCoeff.y, refractAmount.rgb) * diffWeight + specOut;
 

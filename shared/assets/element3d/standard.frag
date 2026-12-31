@@ -1000,7 +1000,7 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out f
 	// Colored uEnvMap (e.g. S_TextureLoops OFF -> solid blue): reflect live color directly
 	vec3 coloredEnv = rawCol * mix(vec3(1.0), render.environmentTint.rgb, 0.15);
 
-	// Monochrome uEnvMap (e.g. S_TextureLoops ON): push LOD higher on high-curvature bevel edges to prevent white-bead aliasing
+	// Preserve monochrome reflections accurately without crushing dark/midtones to black while keeping edge mip anti-aliasing
 	vec3 monoRaw = rawCol;
 	if (monoMask > 0.01 && edgeAlias > 0.001) {
 		float edgeLod = clamp(baseLod + edgeAlias * 1.4, 0.0, min(maxLod, 7.0));
@@ -1008,24 +1008,11 @@ vec3 sample_custom_env(vec3 rDir, float rough, float ndv, float edgeAlias, out f
 		monoRaw = mix(monoRaw, max(vec3(0.0), vec3(1.0) - monoRaw), render.environmentChannel.invert);
 	}
 
-	// Monochrome uEnvMap (e.g. S_TextureLoops ON): deep neutral obsidian dome + silky broad curved reflection sweeps
 	float envLuma = clamp(dot(monoRaw, vec3(0.2126, 0.7152, 0.0722)), 0.0, 2.0);
-	float bandCurve = safe_pow(smoothstep(0.18, 0.90, envLuma), 1.35);
-	vec3 shapedRaw = monoRaw * (bandCurve / max(envLuma, 1e-4));
 	float domeGrad = clamp(0.5 + 0.5 * (dir.y * 0.75 - dir.x * 0.35), 0.0, 1.0);
-	vec3 studioDome = mix(vec3(0.018, 0.018, 0.020), vec3(0.044, 0.044, 0.048), domeGrad);
-	vec3 monoEnv = studioDome * (1.0 - 0.55 * clamp(bandCurve, 0.0, 1.0)) + shapedRaw * 0.44;
-
-	// Apply envTint on mid-reflections & grazing angles while keeping bright peaks neutral silver-white
-	float tintMax = max(render.environmentTint.r, max(render.environmentTint.g, render.environmentTint.b));
-	float tintMin = min(render.environmentTint.r, min(render.environmentTint.g, render.environmentTint.b));
-	float tintSat = tintMax - tintMin;
-	vec3 tintHue = (tintMax > 1e-3) ? (render.environmentTint.rgb / tintMax) : vec3(1.0);
-	float grazing = pow(clamp(1.0 - ndv, 0.0, 1.0), 1.6);
-	float midBand = smoothstep(0.03, 0.28, bandCurve) * (1.0 - smoothstep(0.55, 0.92, bandCurve));
-	float peakKeep = 1.0 - smoothstep(0.55, 0.92, bandCurve);
-	float tintAmt = clamp(0.32 + 0.33 * max(grazing, midBand), 0.0, 0.65) * peakKeep * step(0.04, tintSat);
-	vec3 monoTinted = monoEnv * mix(vec3(1.0), tintHue, tintAmt);
+	vec3 studioDome = mix(vec3(0.025, 0.025, 0.028), vec3(0.055, 0.055, 0.060), domeGrad);
+	vec3 monoEnv = max(studioDome, monoRaw * mix(0.75, 1.0, smoothstep(0.0, 0.85, envLuma)));
+	vec3 monoTinted = monoEnv * max(render.environmentTint.rgb, vec3(0.0));
 
 	vec3 result = mix(coloredEnv, monoTinted, monoMask);
 	return max(result, vec3(0.0)) * render.environmentExposure;
@@ -1387,9 +1374,8 @@ void main()
 	vec4 diffuseColor = diffuseTexture * material.diffuseColor * modelColor;
 
 	float metParam = clamp(uMaterialMetallic, 0.0, 1.0);
-	float nonMetal = 1.0 - metParam;
 
-	vec4 diffuseCoeff = (ambientLight + diffuseLight) * diffuseColor * nonMetal * occlusionTexture;
+	vec4 diffuseCoeff = (ambientLight * (1.0 - 0.5 * metParam) + diffuseLight) * diffuseColor * occlusionTexture;
 	vec4 specularCoeff = specularLight * material.specularColor * specularTexture * occlusionTexture;
 	vec4 emissiveCoeff = get_emissive_color(incident, diffuseColor);
 
@@ -1409,7 +1395,7 @@ void main()
 		float aaRoughness = sqrt(clamp(effRough * effRough + kernelRoughness2, 0.0016, 1.0));
 		float edgeAliasMask = smoothstep(0.06, 0.35, normalVar);
 
-		float fresnelPow = pow(clamp(1.0 - incident, 0.0, 1.0), 5.0);
+		float fresnelPow = safe_pow(clamp(1.0 - incident, 0.0, 1.0), 5.0);
 
 		float pbrShadow = 0.0;
 		vec4 pbrDiffLight, pbrSpecLight;
@@ -1426,20 +1412,13 @@ void main()
 			? (sample_custom_env(rotR, aaRoughness, incident, edgeAliasMask, customIsMono) * material.environmentMultiplier)
 			: (sample_studio_env(rotR, aaRoughness, uStudioPreset) * material.environmentMultiplier);
 
-		vec3 neutralChrome = vec3(0.90, 0.90, 0.91);
-		float diffMax = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-		float diffMin = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
-		float diffSat = diffMax - diffMin;
-		float specMin = min(material.specularColor.r, min(material.specularColor.g, material.specularColor.b));
-		vec3 baseMetalF0 = (diffMax > 0.02) ? diffuseColor.rgb : neutralChrome;
-		if (specMin < 0.98) {
-			baseMetalF0 *= material.specularColor.rgb;
-		}
-		float customColoredNeutral = (useCustomChrome && customIsMono < 0.5 && metParam > 0.5 && diffSat < 0.08) ? 1.0 : 0.0;
-		vec3 metalF0 = mix(baseMetalF0, vec3(0.95), customColoredNeutral);
-		vec3 F0 = mix(vec3(0.04) * material.specularColor.rgb, metalF0, metParam);
-		vec3 fresnelTerm = F0 + (vec3(1.0) - F0) * fresnelPow;
-		vec3 metallicAmt = fresnelTerm * clamp(get_reflect_texture_color().rgb * max(material.reflectAmount, metParam), vec3(0.0), vec3(1.0));
+		vec4 reflectTexture = min(vec4(1.0), get_reflect_texture_color());
+		float effReflScale = max(material.reflectAmount, metParam * step(0.001, material.reflectAmount));
+		vec4 metallicTexture = min(vec4(1.0), reflectTexture * effReflScale * render.mixer.reflect);
+		float roughnessFresnel = mix(1.0 - aaRoughness * 0.6, 1.0, clamp(dot(metallicTexture.rgb, vec3(1.0 / 3.0)), 0.0, 1.0));
+		float minimumDiffuseReflection = mix(0.04, 0.01, metParam);
+		vec3 metallicBase = clamp(metallicTexture.rgb * material.reflectColor.rgb * (1.0 - minimumDiffuseReflection) + vec3(minimumDiffuseReflection), vec3(0.0), vec3(1.0));
+		vec3 metallicAmt = mix(vec3(fresnelPow * roughnessFresnel), vec3(1.0), metallicBase);
 
 		float monoOrStudio = max(customIsMono, float(useStudioChrome));
 		float specGrazingFade = mix(0.35, 1.0, smoothstep(0.02, 0.22, incident));
@@ -1449,9 +1428,10 @@ void main()
 		envCol *= monoRimDamp;
 		float dummyDiffMono = 0.0;
 		vec3 envDiffuse = useCustomChrome
-			? (sample_custom_env(normal * environmentMatrix, 0.85, 1.0, 0.0, dummyDiffMono) * 0.25 * diffuseColor.rgb * nonMetal * material.environmentMultiplier)
-			: (sample_studio_env(normal * environmentMatrix, 0.85, uStudioPreset) * 0.16 * diffuseColor.rgb * nonMetal * material.environmentMultiplier);
-		baseLit.rgb = (diffuseCoeff.rgb + envDiffuse * occlusionTexture.rgb) * max(vec3(0.0), vec3(1.0) - fresnelTerm)
+			? (sample_custom_env(normal * environmentMatrix, 0.85, 1.0, 0.0, dummyDiffMono) * 0.25 * diffuseColor.rgb * material.environmentMultiplier)
+			: (sample_studio_env(normal * environmentMatrix, 0.85, uStudioPreset) * 0.22 * diffuseColor.rgb * material.environmentMultiplier);
+		vec3 energyCons = material.energyConservation ? metallicAmt : vec3(dot(metallicAmt, vec3(1.0 / 3.0)));
+		baseLit.rgb = (diffuseCoeff.rgb + envDiffuse * occlusionTexture.rgb) * max(vec3(0.0), vec3(1.0) - energyCons)
 		            + (pbrSpecLight.rgb + envCol) * metallicAmt * occlusionTexture.rgb
 		            + emissiveCoeff.rgb;
 	}
