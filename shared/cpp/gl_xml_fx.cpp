@@ -12715,8 +12715,6 @@ bool EnsureElement3dIbl(
     constexpr int kSamples = nova_fx::element3d::kIblSamples;
     constexpr int kEnvW = 256;
     constexpr int kEnvH = 128;
-    constexpr GLenum kGlBgraExt = 0x80E1u;
-    constexpr GLenum kGlBgra8Ext = 0x93A1u;
 
     if (!e.iblFbo) glGenFramebuffers(1, &e.iblFbo);
 
