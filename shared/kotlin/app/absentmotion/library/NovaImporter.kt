@@ -1640,7 +1640,7 @@ internal object NovaImporter {
         val curMetallic = floatVal("metallic")
         if (!hasExplicitVal("metallic") && (curMetallic == null || curMetallic <= 0.05f)) {
             val curRefl = floatVal("reflectivity")
-                ?: (if (resolvedIsPhys) resolvedEmsMat?.physReflectivity else resolvedEmsMat?.stdReflectivity)
+                ?: (if (resolvedIsPhys) resolvedEmsMat.physReflectivity else resolvedEmsMat?.stdReflectivity)
                 ?: 0f
             val curSpec = floatVal("specular") ?: resolvedEmsMat?.stdSpecular ?: 0f
             val isReflectiveChrome = if (resolvedEmsMat != null && !resolvedIsPhys) {
