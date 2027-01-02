@@ -141,7 +141,7 @@ internal fun McpEditorOverlay(
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 expanded = false
-                                onOpenAiCopilot?.invoke()
+                                onOpenAiCopilot()
                             },
                         )
                     }

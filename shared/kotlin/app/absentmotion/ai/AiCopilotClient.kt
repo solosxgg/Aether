@@ -604,13 +604,15 @@ class HttpAiLlmClient(
                     if (name.isEmpty()) continue
                     val callId = tc.optString("id").takeIf { it.isNotBlank() } ?: "call_${i}_$name"
                     val rawArgs = fn.opt("arguments")
-                    val args = when (rawArgs) {
-                        is JSONObject -> rawArgs
-                        is String -> runCatching {
+                    val args = if (rawArgs is JSONObject) {
+                        rawArgs
+                    } else if (rawArgs is String) {
+                        runCatching {
                             val trimmed = rawArgs.trim()
                             if (trimmed.isEmpty()) JSONObject() else JSONObject(trimmed)
                         }.getOrElse { JSONObject() }
-                        else -> JSONObject()
+                    } else {
+                        JSONObject()
                     }
                     calls.add(AiToolCall(id = callId, name = name, arguments = args))
                 }
