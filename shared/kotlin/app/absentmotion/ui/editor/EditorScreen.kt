@@ -117,7 +117,10 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
             }
         }) {
             EditorBody(state, onExit)
-            if (!state.lookOnly) ToolTicks(state)
+            if (!state.lookOnly) {
+                ToolTicks(state)
+                McpEditorOverlay(Modifier.align(Alignment.TopCenter).padding(top = 48.dp, start = 12.dp, end = 12.dp))
+            }
             state.enhanceCompare?.let { images ->
                 app.absentmotion.ui.editor.panels.NativeOverlayLayer {
                     app.absentmotion.ui.home.ToolSheet(stringResource(R.string.ai_compare), { state.enhanceCompare = null }, bottom = {

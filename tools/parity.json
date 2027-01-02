@@ -491,6 +491,16 @@
       "note": "model rows appear once a model is downloaded; not checked by a test yet"
     },
     {
+      "id": "ai.mcp_server",
+      "name": "Aether MCP Server: local SSE and Streamable HTTP server with LAN PIN pairing, atomic batch editing, lyrics/beat sync, and frame QA",
+      "where": "mcp/McpServer.kt, mcp/McpProtocol.kt, mcp/McpToolRegistry.kt, mcp/McpSceneExecutor.kt, mcp/McpAudioLyrics.kt, mcp/McpManager.kt, ui/editor/McpEditorOverlay.kt",
+      "android": "works",
+      "macos": "works",
+      "windows": "untested",
+      "linux": "untested",
+      "note": "pure JVM ServerSocket + coroutine transport; zero proprietary dependencies"
+    },
+    {
       "id": "menu.layer",
       "name": "Layer menu: save to assets, flip, crop, fit/fill/stretch, clipping mask, convert to outline, extract audio, mark beats, media info, label colour",
       "where": "EditorMenus.kt LayerMenu",
@@ -1589,6 +1599,16 @@
       "windows": "untested",
       "linux": "untested",
       "note": "all compiled into the desktop library except interpolation and model upload"
+    },
+    {
+      "id": "fx.selective_text_fill",
+      "name": "Selective Text Fill: manual per-word and per-letter color slots on text layers",
+      "where": "shared/assets/effects/selective_text_fill.json, shared/kotlin/app/absentmotion/model/SelectiveTextFill.kt, shared/kotlin/app/absentmotion/ui/editor/panels/SelectiveTextFillPanel.kt, shared/cpp/text.cpp, shared/cpp/textanim.cpp",
+      "android": "untested",
+      "macos": "untested",
+      "windows": "untested",
+      "linux": "untested",
+      "note": "Shared Kotlin UI and C++ Skia text glyph-fill pipeline across Android and desktop"
     },
     {
       "id": "plat.audio_playback",

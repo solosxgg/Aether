@@ -302,10 +302,15 @@ fun NewProjectSheet(
     opening: Int,
     onClose: () -> Unit,
     onOpen: (String) -> Unit,
+    initialAspect: String? = null,
 ) {
     BackHandler(onBack = onClose)
     val context = LocalContext.current
-    val form = remember(opening) { Form(settings.newProject, existingTitles, DefaultNames(context), initialElement) }
+    val form = remember(opening) {
+        val base = settings.newProject
+        val seeded = if (initialAspect != null) base.copy(aspect = initialAspect) else base
+        Form(seeded, existingTitles, DefaultNames(context), initialElement)
+    }
     val scope = rememberCoroutineScope()
     var creating by remember { mutableStateOf(false) }
     val card = app.absentmotion.ui.editor.LocalTablet.current

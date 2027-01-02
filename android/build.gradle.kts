@@ -22,6 +22,10 @@ val giphyApiKey = (providers.gradleProperty("GIPHY_API_KEY").orNull
     ?: localProps.getProperty("GIPHY_API_KEY")
     ?: providers.environmentVariable("GIPHY_API_KEY").orNull
     ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+val googleOauthClientId = (providers.gradleProperty("GOOGLE_OAUTH_CLIENT_ID").orNull
+    ?: localProps.getProperty("GOOGLE_OAUTH_CLIENT_ID")
+    ?: providers.environmentVariable("GOOGLE_OAUTH_CLIENT_ID").orNull
+    ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
 if (toolVerificationOff && gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) || it.contains("bundle", ignoreCase = true) || it == "build" || it == "assemble" }) {
     throw GradleException("toolVerificationOff is for debug builds only: release builds always check tool signatures")
 }
@@ -51,6 +55,7 @@ android {
         buildConfigField("boolean", "COMPATIBLE", "false")
         buildConfigField("boolean", "TOOL_VERIFY_OFF", "false")
         buildConfigField("String", "GIPHY_API_KEY", "\"$giphyApiKey\"")
+        buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"$googleOauthClientId\"")
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_static") }
         }

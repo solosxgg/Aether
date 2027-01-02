@@ -262,7 +262,10 @@ internal fun ToolsTab(modifier: Modifier, store: ProjectStore, settings: AppSett
                 ToolsCustomizeButton({ onCustomizing(true) })
             }
         } else {
-            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.home_tab_tools), color = Am.Navy, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                ToolsCustomizeButton({ onCustomizing(true) })
+            }
         }
         if (PlatformFeatures.desktop || LocalWide.current || app.absentmotion.ui.editor.LocalTablet.current) ToolGrid(order, cardFor)
         else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

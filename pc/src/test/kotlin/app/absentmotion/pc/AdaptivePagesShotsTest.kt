@@ -323,7 +323,7 @@ class AdaptivePagesShotsTest {
                     "stretch" -> onNodeWithText("Stretch Timing").assertExists()
                     "voice" -> onNodeWithText("Text to Speech").assertExists()
                     "captions" -> onNodeWithText("Generate").assertExists()
-                    "presets" -> onNodeWithText("Try a Preset").assertExists()
+                    "presets" -> onNodeWithText("Saved Presets").assertExists()
                     "effects" -> onNodeWithText("Effects Library").assertExists()
                     "colour" -> onNodeWithContentDescription("Color sliders").assertExists()
                     "fonts" -> onNodeWithText("All Fonts").assertExists()

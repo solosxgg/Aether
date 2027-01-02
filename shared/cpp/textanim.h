@@ -53,4 +53,28 @@ float WigglyWeight(int unitIndex, int channel, uint64_t seed, float timeSec, flo
 uint32_t ShiftCharacterCodepoint(uint32_t cp, int64_t offset, int charRange);
 uint32_t OverrideCharacterCodepoint(uint32_t cp, int64_t target, float weight, int charRange);
 
+struct SelectiveFillSlot {
+    std::string id;
+    bool isLetter = false;
+    int wordIndex = 0;
+    int startGrapheme = 0;
+    int endGrapheme = 0;
+    uint32_t colorArgb = 0xFFFFFFFFu;
+    bool enabled = true;
+};
+
+struct SelectiveColorRun {
+    int startByte = 0;
+    int endByte = 0;
+    uint32_t colorArgb = 0xFFFFFFFFu;
+};
+
+std::vector<SelectiveFillSlot> ParseSelectiveFillSlots(const std::string& json);
+std::vector<int> ResolveSelectiveFillSlots(const std::string& utf8,
+                                           const std::vector<SelectiveFillSlot>& slots,
+                                           const std::vector<int>& wordBreaks = {});
+std::vector<SelectiveColorRun> ResolveSelectiveFillRuns(const std::string& utf8,
+                                                        const std::vector<SelectiveFillSlot>& slots,
+                                                        const std::vector<int>& wordBreaks = {});
+
 }

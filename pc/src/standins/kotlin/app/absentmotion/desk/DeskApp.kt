@@ -154,6 +154,17 @@ class DeskAppState {
     val templates = TemplateStore(context)
     val recovery = Recovery(File(context.filesDir, "recovery"))
     val engine by lazy { EngineThread(background = Am.PreviewBg.toArgb(), context = context) { false } }
+    val mcpManager by lazy {
+        app.absentmotion.mcp.McpManager(
+            context = context,
+            storeProvider = { store },
+            presetStoreProvider = { PresetStore(context) },
+            engineProvider = { engine },
+            editorProvider = { editor },
+            openProjectInUi = { id -> background.launch { openNow(id) } },
+            onProjectsChanged = { background.launch { projectsChanged++ } },
+        )
+    }
     internal val addedEffects = AddedEffectImport(context) { engine }
     var editor by mutableStateOf<EditorState?>(null)
     var exportingFromList by mutableStateOf<Scene?>(null)
@@ -375,6 +386,7 @@ class DeskAppState {
     }
 
     suspend fun shutdown(timeoutMs: Long = 4000): Boolean {
+        mcpManager.shutdown()
         val closing = background.launch { closeEditor() }
         val finished = withTimeoutOrNull(timeoutMs) { closing.join(); true } ?: false
         return finished && !saveFailed
@@ -667,6 +679,7 @@ private fun DeskContent(app: DeskAppState, scale: Float) {
             LocalConfiguration provides config,
             LocalIndication provides if (open == null) homePress else editorPress,
             LocalWide provides wideEditor(config.smallestScreenWidthDp, config.screenWidthDp),
+            LocalMcpStatusProvider provides app.mcpManager,
         ) {
             val first = firstRun
             if (open == null && first != null) {

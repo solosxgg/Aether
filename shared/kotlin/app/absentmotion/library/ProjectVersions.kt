@@ -9,12 +9,28 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 
-class ProjectVersions(private val root: File, private val now: () -> Long = System::currentTimeMillis, private val zone: () -> ZoneId = ZoneId::systemDefault) {
+class ProjectVersions private constructor(
+    private val rootProvider: () -> File,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+) {
+    constructor(root: File, now: () -> Long = System::currentTimeMillis, zone: () -> ZoneId = ZoneId::systemDefault) :
+        this({ root }, now, zone)
+
+    internal constructor(rootProvider: () -> File) : this(rootProvider, System::currentTimeMillis, ZoneId::systemDefault)
+
+    private val root: File get() = rootProvider()
+
     data class Version(val file: File, val time: Long) {
         val thumbnail: File get() = File(file.parentFile, "$time.png")
     }
 
     fun dir(id: String) = root.child(id)
+
+    @Synchronized
+    internal fun clearCache() {
+        written.clear()
+    }
 
     fun list(id: String): List<Version> = dir(id).listFiles { f -> f.extension == "xml" }.orEmpty()
         .mapNotNull { f -> f.nameWithoutExtension.toLongOrNull()?.let { Version(f, it) } }

@@ -5,7 +5,7 @@ import java.io.File
 
 data class RecoveryOffer(val id: String, val title: String, internal val scene: Scene)
 
-class Recovery(private val dir: File) {
+class Recovery(private var dir: File) {
     fun file(id: String) = dir.child("$id.xml")
 
     @Synchronized
@@ -17,6 +17,11 @@ class Recovery(private val dir: File) {
     @Synchronized
     fun clear(id: String) {
         file(id).delete()
+    }
+
+    @Synchronized
+    fun setDir(next: File) {
+        dir = next
     }
 
     fun pending(store: ProjectStore): RecoveryOffer? {

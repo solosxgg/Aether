@@ -243,6 +243,7 @@
  "textpath",
  "ransomnote",
  "textexplosion",
+ "selective_text_fill",
  "drawingprogress",
  "stroketaper",
  "strokecolor",

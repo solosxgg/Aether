@@ -12,6 +12,9 @@ import app.absentmotion.model.mapMediaUris
 import app.absentmotion.model.mediaUris
 import app.absentmotion.model.withCopiedLayerIds
 import app.absentmotion.model.writeUtf8
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.OutputStream
 import java.io.Writer
 import java.io.File
@@ -32,23 +35,114 @@ data class ProjectInfo(
     val damaged: Boolean = false,
 )
 
-class ProjectStore(private val root: File, private val dropProxies: (Collection<String>, (String) -> Boolean) -> Unit = { _, _ -> }) {
-    constructor(context: Context) : this(context.filesDir, proxyDropper(context.applicationContext))
+class ProjectStore private constructor(
+    private val baseRoot: File,
+    private val dropProxies: (Collection<String>, (String) -> Boolean) -> Unit,
+    initialNamespace: String,
+    private val followActiveWorkspace: Boolean,
+) {
+    @JvmOverloads
+    constructor(
+        root: File,
+        dropProxies: (Collection<String>, (String) -> Boolean) -> Unit = { _, _ -> },
+        workspaceNamespace: String = LOCAL_GUEST_ACCOUNT_ID,
+    ) : this(
+        baseRoot = root,
+        dropProxies = dropProxies,
+        initialNamespace = workspaceNamespace,
+        followActiveWorkspace = false,
+    )
 
-    private val dir = File(root, "projects").apply { mkdirs() }
+    constructor(context: Context) : this(
+        baseRoot = context.applicationContext.filesDir,
+        dropProxies = proxyDropper(context.applicationContext),
+        initialNamespace = AccountWorkspace.currentNamespace,
+        followActiveWorkspace = true,
+    )
+
+    constructor(context: Context, workspaceNamespace: String) : this(
+        baseRoot = context.applicationContext.filesDir,
+        dropProxies = proxyDropper(context.applicationContext),
+        initialNamespace = workspaceNamespace,
+        followActiveWorkspace = false,
+    )
+
+    private val mutableNamespace = MutableStateFlow(WorkspacePaths.normalizeNamespace(initialNamespace))
+    val workspaceNamespace: StateFlow<String> = mutableNamespace.asStateFlow()
+
+    @Volatile private var root = WorkspacePaths.projectRoot(baseRoot, mutableNamespace.value)
+    @Volatile private var dir = File(root, "projects").apply { mkdirs() }
 
     private val listed = ConcurrentHashMap<String, ProjectInfo>()
 
-    val versions = ProjectVersions(File(dir, "versions"))
+    val versions = ProjectVersions {
+        syncWorkspaceIfNeeded()
+        File(dir, "versions")
+    }
 
-    private val index = File(root, "projects.index")
+    @Volatile private var index = File(root, "projects.index")
     private var indexRead = false
     private class LinkScan(val modified: Long, val length: Long, val links: Set<String>)
     private val linkScans = HashMap<String, LinkScan>()
     private val linkScanLock = Any()
-    private val linkIndex = File(root, "links.index")
+    @Volatile private var linkIndex = File(root, "links.index")
     private var linkIndexRead = false
     private var linkDirty = false
+
+    val workspaceRoot: File
+        get() {
+            syncWorkspaceIfNeeded()
+            return root
+        }
+
+    val recoveryDir: File
+        get() = File(workspaceRoot, "recovery")
+
+    private fun syncWorkspaceIfNeeded() {
+        if (followActiveWorkspace) {
+            val active = AccountWorkspace.currentNamespace
+            if (active != mutableNamespace.value) {
+                setWorkspaceNamespace(active)
+            }
+        }
+    }
+
+    /**
+     * Switches the active workspace directory and invalidates all in-memory index/link/media caches.
+     */
+    @Synchronized
+    fun setWorkspaceNamespace(namespace: String) {
+        val normalized = WorkspacePaths.normalizeNamespace(namespace)
+        if (normalized == mutableNamespace.value) return
+        val nextRoot = WorkspacePaths.projectRoot(baseRoot, normalized)
+        val nextDir = File(nextRoot, "projects").apply { mkdirs() }
+        root = nextRoot
+        dir = nextDir
+        index = File(nextRoot, "projects.index")
+        linkIndex = File(nextRoot, "links.index")
+        clearCaches()
+        mutableNamespace.value = normalized
+    }
+
+    /**
+     * Clears in-memory project, media, link, and version caches so external file restores take effect immediately.
+     */
+    @Synchronized
+    fun invalidateCaches() {
+        clearCaches()
+    }
+
+    private fun clearCaches() {
+        listed.clear()
+        indexRead = false
+        mediaBytes.clear()
+        synchronized(linkScanLock) {
+            linkScans.clear()
+            linkIndexRead = false
+            linkDirty = false
+        }
+        versions.clearCache()
+    }
 
     @Synchronized private fun readIndex() {
         if (indexRead) return
@@ -69,9 +163,13 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
         runCatching { writeAtomically(index, all.toString(), sync = false) }
     }
 
-    fun folderStamp(): Long = dir.lastModified()
+    fun folderStamp(): Long {
+        syncWorkspaceIfNeeded()
+        return dir.lastModified()
+    }
 
     fun list(includeDamaged: Boolean = false): List<ProjectInfo> {
+        syncWorkspaceIfNeeded()
         readIndex()
         val files = dir.listFiles { f -> f.extension == "xml" && safeSegment(f.nameWithoutExtension) }.orEmpty()
         var parsed = false
@@ -131,9 +229,12 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
         recoveryFile(id).delete()
     }
 
-    private fun recoveryFile(id: String) = File(root, "recovery").child("$id.xml")
+    private fun recoveryFile(id: String) = File(workspaceRoot, "recovery").child("$id.xml")
 
-    fun load(id: String): Scene? = read(id)?.let { withLinkedElements(it, id) }?.withSlowestSpeeds()
+    fun load(id: String): Scene? {
+        syncWorkspaceIfNeeded()
+        return read(id)?.let { withLinkedElements(it, id) }?.withSlowestSpeeds()
+    }
 
     private fun read(id: String): Scene? = sceneFile(id).projectScene(report = true)
 
@@ -217,6 +318,7 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
     fun linkedBy(id: String): List<String> = linkedBy(listOf(id)).toList()
 
     fun linkedBy(ids: Collection<String>): Set<String> {
+        syncWorkspaceIfNeeded()
         val requested = ids.toSet()
         if (requested.isEmpty()) return emptySet()
         readLinkIndex()
@@ -231,7 +333,10 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
     }
 
     @Synchronized
-    fun save(id: String, scene: Scene) = writeAtomically(sceneFile(id), write = scene::writeXml)
+    fun save(id: String, scene: Scene) {
+        syncWorkspaceIfNeeded()
+        writeAtomically(sceneFile(id), write = scene::writeXml)
+    }
 
     @Synchronized
     internal fun snapshot(id: String) = versions.snapshotFile(id, sceneFile(id))
@@ -241,13 +346,17 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
     }.getOrNull()
 
     @Synchronized
-    fun save(id: String, xml: String) = writeAtomically(sceneFile(id), xml)
+    fun save(id: String, xml: String) {
+        syncWorkspaceIfNeeded()
+        writeAtomically(sceneFile(id), xml)
+    }
 
     fun text(id: String): String? = runCatching { sceneFile(id).readText() }.getOrNull()
 
     fun exists(id: String): Boolean = runCatching { sceneFile(id).exists() }.getOrDefault(false)
 
     fun newId(taken: Collection<String> = emptyList()): String {
+        syncWorkspaceIfNeeded()
         var n = System.currentTimeMillis()
         synchronized(reservedIds) {
             while (sceneFile("p$n").exists() || "p$n" in taken || "p$n" in reservedIds) n++
@@ -258,12 +367,22 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
 
     fun create(scene: Scene): String = newId().also { save(it, scene) }
 
-    fun mediaDir(id: String) = File(root, "media").child(id)
+    fun mediaDir(id: String) = File(workspaceRoot, "media").child(id)
 
     fun createElement(scene: Scene): String {
         val id = UUID.randomUUID().toString()
         save(id, scene)
         return id
+    }
+
+    @Synchronized
+    fun rename(id: String, title: String): Boolean {
+        val clean = title.trim()
+        if (clean.isEmpty()) return false
+        val scene = read(id) ?: return false
+        save(id, scene.withTitle(clean))
+        listed.remove(id)
+        return true
     }
 
     fun duplicate(id: String): String? {
@@ -318,6 +437,7 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
     fun delete(id: String, aiDir: File? = null) = delete(listOf(id), aiDir)
 
     fun delete(all: Collection<String>, aiDir: File? = null) {
+        syncWorkspaceIfNeeded()
         val ids = all.toSet()
         val ownUris = LinkedHashSet<String>()
         for (id in ids) {
@@ -335,7 +455,7 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
         val damaged = ArrayList<String>()
         var unreadable = false
         val others by lazy {
-            (dir.listFiles { f -> f.extension == "xml" }.orEmpty().toList() + File(root, "templates").listFiles { f -> f.isDirectory }.orEmpty().map { File(it, "scene.xml") }.filter { it.exists() })
+            (dir.listFiles { f -> f.extension == "xml" }.orEmpty().toList() + File(baseRoot, "templates").listFiles { f -> f.isDirectory }.orEmpty().map { File(it, "scene.xml") }.filter { it.exists() })
                 .flatMapTo(HashSet()) { f ->
                     if (unreadable) return@flatMapTo emptyList()
                     val text = try { f.readText() } catch (e: Exception) { unreadable = true; return@flatMapTo emptyList() } catch (e: OutOfMemoryError) { unreadable = true; return@flatMapTo emptyList() }
@@ -379,15 +499,21 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
 
     fun inMediaFolder(uri: String): Boolean = ownerOf(uri) != null
 
-    fun mentions(part: String): Boolean = (dir.listFiles { f -> f.extension == "xml" }.orEmpty().toList() + File(root, "templates").listFiles { f -> f.isDirectory }.orEmpty().map { File(it, "scene.xml") })
-        .any { f -> f.exists() && runCatching { f.readText().contains(part) }.getOrDefault(true) }
+    fun mentions(part: String): Boolean {
+        syncWorkspaceIfNeeded()
+        return (dir.listFiles { f -> f.extension == "xml" }.orEmpty().toList() + File(baseRoot, "templates").listFiles { f -> f.isDirectory }.orEmpty().map { File(it, "scene.xml") })
+            .any { f -> f.exists() && runCatching { f.readText().contains(part) }.getOrDefault(true) }
+    }
 
     private fun ownerOf(uri: String): String? {
-        val media = folderUri(File(root, "media"))
+        val media = folderUri(File(workspaceRoot, "media"))
         return fileForm(uri).takeIf { it.startsWith(media) }?.removePrefix(media)?.substringBefore('/')?.takeIf(::safeSegment)
     }
 
-    fun thumbnailFile(id: String) = dir.child("$id.png")
+    fun thumbnailFile(id: String): File {
+        syncWorkspaceIfNeeded()
+        return dir.child("$id.png")
+    }
 
     private fun folderUri(dir: File) = dir.toURI().toString().trimEnd('/') + "/"
 
@@ -395,7 +521,10 @@ class ProjectStore(private val root: File, private val dropProxies: (Collection<
 
     private fun otherFileForm(uri: String) = if (uri.startsWith("file:/") && !uri.startsWith("file://")) "file://" + uri.removePrefix("file:") else uri
 
-    internal fun sceneFile(id: String) = dir.child("$id.xml")
+    internal fun sceneFile(id: String): File {
+        syncWorkspaceIfNeeded()
+        return dir.child("$id.xml")
+    }
 
     private companion object {
         val reservedIds = HashSet<String>()

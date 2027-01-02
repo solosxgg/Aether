@@ -60,13 +60,18 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
         ?: localProps.getProperty("GIPHY_API_KEY")
         ?: System.getenv("GIPHY_API_KEY")
         ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+    val googleOauthClientId = (findProperty("GOOGLE_OAUTH_CLIENT_ID")?.toString()
+        ?: localProps.getProperty("GOOGLE_OAUTH_CLIENT_ID")
+        ?: System.getenv("GOOGLE_OAUTH_CLIENT_ID")
+        ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
     inputs.property("version", version.toString())
     inputs.property("versionName", findProperty("amVersionName")?.toString() ?: version["versionName"].orEmpty())
     inputs.property("toolVerificationOff", toolVerificationOff)
     inputs.property("giphyApiKey", giphyApiKey)
+    inputs.property("googleOauthClientId", googleOauthClientId)
     outputs.file(out)
     doLast {
-        out.get().asFile.apply { parentFile.mkdirs(); writeText("package app.absentmotion\n\nobject BuildConfig {\n    const val APPLICATION_ID = \"app.absentmotion\"\n    const val FLAVOR = \"desktop\"\n    const val DEBUG = false\n    const val COMPATIBLE = false\n    const val TOOL_VERIFY_OFF = $toolVerificationOff\n    const val GIPHY_API_KEY = \"$giphyApiKey\"\n    const val VERSION_NAME = \"${findProperty("amVersionName") ?: version["versionName"]}\"\n    const val VERSION_CODE = ${version["versionCode"] ?: "500"}\n}\n") }
+        out.get().asFile.apply { parentFile.mkdirs(); writeText("package app.absentmotion\n\nobject BuildConfig {\n    const val APPLICATION_ID = \"app.absentmotion\"\n    const val FLAVOR = \"desktop\"\n    const val DEBUG = false\n    const val COMPATIBLE = false\n    const val TOOL_VERIFY_OFF = $toolVerificationOff\n    const val GIPHY_API_KEY = \"$giphyApiKey\"\n    const val GOOGLE_OAUTH_CLIENT_ID = \"$googleOauthClientId\"\n    const val VERSION_NAME = \"${findProperty("amVersionName") ?: version["versionName"]}\"\n    const val VERSION_CODE = ${version["versionCode"] ?: "500"}\n}\n") }
     }
 }
 tasks.matching { it.name == "compileKotlin" }.configureEach { dependsOn(generateBuildConfig) }

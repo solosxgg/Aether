@@ -232,6 +232,12 @@ class AppSettings(private val context: Context) {
         get() = androidEmojiState
         set(value) { androidEmojiState = value; prefs.edit().putBoolean(app.absentmotion.fonts.FontLibrary.ANDROID_EMOJI, value).apply() }
 
+    private var presetAutoSortState by mutableStateOf(prefs.getBoolean("presetAutoSort", true))
+
+    var presetAutoSort: Boolean
+        get() = presetAutoSortState
+        set(value) { presetAutoSortState = value; prefs.edit().putBoolean("presetAutoSort", value).apply() }
+
     private var previewCopiesState by mutableStateOf(prefs.getBoolean(app.absentmotion.media.VideoProxies.SETTING, true))
 
     var previewCopies: Boolean

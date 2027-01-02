@@ -8,10 +8,10 @@ class BarSlideTest {
     private fun at(x: Float, tools: Boolean = true, rtl: Boolean = false) = BarSlide.tab(x, 456f, 56f, tools, rtl)
 
     @Test fun eachQuarterMapsToItsTabInBarOrder() {
-        assertEquals(0, at(50f))
-        assertEquals(3, at(150f))
-        assertEquals(1, at(306f))
-        assertEquals(2, at(406f))
+        assertEquals(HomePage.Home, at(50f))
+        assertEquals(HomePage.Projects, at(150f))
+        assertEquals(HomePage.Presets, at(306f))
+        assertEquals(HomePage.Tools, at(406f))
     }
 
     @Test fun thePlusInTheMiddleIsNeverATarget() {
@@ -21,20 +21,20 @@ class BarSlideTest {
     }
 
     @Test fun slidingPastTheEndsKeepsTheEdgeTab() {
-        assertEquals(0, at(-80f))
-        assertEquals(2, at(900f))
+        assertEquals(HomePage.Home, at(-80f))
+        assertEquals(HomePage.Tools, at(900f))
     }
 
     @Test fun withoutToolsTheLastSlotIsEmpty() {
         assertNull(at(406f, tools = false))
-        assertEquals(1, at(306f, tools = false))
+        assertEquals(HomePage.Presets, at(306f, tools = false))
     }
 
     @Test fun rightToLeftMirrorsTheBar() {
-        assertEquals(0, at(406f, rtl = true))
-        assertEquals(3, at(306f, rtl = true))
-        assertEquals(1, at(150f, rtl = true))
-        assertEquals(2, at(50f, rtl = true))
+        assertEquals(HomePage.Home, at(406f, rtl = true))
+        assertEquals(HomePage.Projects, at(306f, rtl = true))
+        assertEquals(HomePage.Presets, at(150f, rtl = true))
+        assertEquals(HomePage.Tools, at(50f, rtl = true))
     }
 
     @Test fun aBarTooNarrowForTabsPicksNothing() {

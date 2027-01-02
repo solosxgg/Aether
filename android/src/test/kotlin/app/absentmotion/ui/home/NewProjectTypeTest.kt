@@ -6,9 +6,11 @@ import org.junit.Test
 
 class NewProjectTypeTest {
     @Test fun newProjectFollowsTheVisibleLibraryTab() {
-        assertFalse(newProjectIsAsset(0, 0))
-        assertTrue(newProjectIsAsset(0, 1))
-        assertFalse(newProjectIsAsset(1, 1))
-        assertFalse(newProjectIsAsset(2, 1))
+        assertFalse(newProjectIsAsset(HomePage.Home, 2))
+        assertFalse(newProjectIsAsset(HomePage.Projects, 0))
+        assertFalse(newProjectIsAsset(HomePage.Projects, 1))
+        assertTrue(newProjectIsAsset(HomePage.Projects, 2))
+        assertFalse(newProjectIsAsset(HomePage.Presets, 2))
+        assertFalse(newProjectIsAsset(HomePage.Tools, 2))
     }
 }

@@ -108,7 +108,10 @@ internal fun EffectsPanel(state: EditorState, modifier: Modifier) {
     val definition = instance?.let { catalog.find(it["id"] ?: "") }
     LaunchedEffect(instance == null) { if (instance == null && index >= 0) state.effectIndex = -1 }
     var active by remember(layer.id, index, definition?.id) { mutableStateOf(definition?.params?.firstOrNull { it.kind != "color" && it.kind != "switch" && it.kind != "choice" && it.kind != "text" && definition.shown(it, instance, layer.t) && EffectSections.isOpen(definition.key, it.section) }) }
-    LaunchedEffect(definition) { active = definition?.params?.firstOrNull { it.id == active?.id } }
+    LaunchedEffect(definition) {
+        active = active?.takeIf { definition?.key == "selective_text_fill" && it.id.startsWith("slotColor_") }
+            ?: definition?.params?.firstOrNull { it.id == active?.id }
+    }
     var menu by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     val usable = instance != null && definition?.available == true

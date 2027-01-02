@@ -23,7 +23,7 @@ bool Extends(uint32_t c) {
     if (Indic(c)) {
         const uint32_t b = c & 0x7F;
         return b <= 0x03 || b == 0x3C || Between(b, 0x3E, 0x4F) || Between(b, 0x51, 0x57) || b == 0x62 || b == 0x63 ||
-               c == 0x093A || c == 0x093B;
+               c == 0x093A || c == 0x093B || c == 0x0A70 || c == 0x0A71 || c == 0x0A75;
     }
     return Between(c, 0x0300, 0x036F) || Between(c, 0x0483, 0x0489) || Between(c, 0x0591, 0x05BD) || c == 0x05BF ||
            c == 0x05C1 || c == 0x05C2 || c == 0x05C4 || c == 0x05C5 || c == 0x05C7 || Between(c, 0x0610, 0x061A) ||
@@ -597,6 +597,274 @@ uint32_t OverrideCharacterCodepoint(uint32_t cp, int64_t target, float weight, i
         return cp;
     }
     return SanitizePrintable(interpolated);
+}
+
+namespace {
+void SkipJsonWs(const std::string& s, size_t& i) {
+    while (i < s.size()) {
+        const char c = s[i];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') i++;
+        else break;
+    }
+}
+
+bool ParseJsonString(const std::string& s, size_t& i, std::string* out) {
+    SkipJsonWs(s, i);
+    if (i >= s.size() || s[i] != '"') return false;
+    i++;
+    std::string res;
+    while (i < s.size()) {
+        const char c = s[i++];
+        if (c == '"') {
+            if (out) *out = std::move(res);
+            return true;
+        }
+        if (c == '\\') {
+            if (i >= s.size()) return false;
+            const char esc = s[i++];
+            switch (esc) {
+                case '"': res += '"'; break;
+                case '\\': res += '\\'; break;
+                case '/': res += '/'; break;
+                case 'b': res += '\b'; break;
+                case 'f': res += '\f'; break;
+                case 'n': res += '\n'; break;
+                case 'r': res += '\r'; break;
+                case 't': res += '\t'; break;
+                case 'u': {
+                    if (i + 4 > s.size()) return false;
+                    uint32_t cp = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        const char h = s[i + k];
+                        cp <<= 4;
+                        if (h >= '0' && h <= '9') cp |= (uint32_t)(h - '0');
+                        else if (h >= 'a' && h <= 'f') cp |= (uint32_t)(h - 'a' + 10);
+                        else if (h >= 'A' && h <= 'F') cp |= (uint32_t)(h - 'A' + 10);
+                        else return false;
+                    }
+                    i += 4;
+                    if (cp >= 0xD800 && cp <= 0xDBFF && i + 6 <= s.size() && s[i] == '\\' && s[i + 1] == 'u') {
+                        uint32_t lo = 0;
+                        bool ok = true;
+                        for (int k = 0; k < 4; ++k) {
+                            const char h = s[i + 2 + k];
+                            lo <<= 4;
+                            if (h >= '0' && h <= '9') lo |= (uint32_t)(h - '0');
+                            else if (h >= 'a' && h <= 'f') lo |= (uint32_t)(h - 'a' + 10);
+                            else if (h >= 'A' && h <= 'F') lo |= (uint32_t)(h - 'A' + 10);
+                            else ok = false;
+                        }
+                        if (ok && lo >= 0xDC00 && lo <= 0xDFFF) {
+                            i += 6;
+                            cp = 0x10000 + (((cp - 0xD800) << 10) | (lo - 0xDC00));
+                        }
+                    }
+                    res += Utf8(cp);
+                    break;
+                }
+                default: res += esc; break;
+            }
+        } else {
+            res += c;
+        }
+    }
+    return false;
+}
+
+bool SkipJsonValue(const std::string& s, size_t& i) {
+    SkipJsonWs(s, i);
+    if (i >= s.size()) return false;
+    const char c = s[i];
+    if (c == '"') return ParseJsonString(s, i, nullptr);
+    if (c == '{' || c == '[') {
+        const char open = c;
+        const char close = open == '{' ? '}' : ']';
+        int depth = 1;
+        i++;
+        while (i < s.size() && depth > 0) {
+            if (s[i] == '"') {
+                if (!ParseJsonString(s, i, nullptr)) return false;
+            } else if (s[i] == open) {
+                depth++;
+                i++;
+            } else if (s[i] == close) {
+                depth--;
+                i++;
+            } else {
+                i++;
+            }
+        }
+        return depth == 0;
+    }
+    while (i < s.size()) {
+        const char d = s[i];
+        if (d == ',' || d == '}' || d == ']' || d == ' ' || d == '\t' || d == '\n' || d == '\r') break;
+        i++;
+    }
+    return true;
+}
+
+bool ParseHexColorString(const std::string& str, uint32_t* out) {
+    if (str.empty() || str[0] != '#') return false;
+    const size_t digits = str.size() - 1;
+    if (digits != 6 && digits != 8) return false;
+    uint32_t v = 0;
+    for (size_t k = 1; k < str.size(); ++k) {
+        const char h = str[k];
+        v <<= 4;
+        if (h >= '0' && h <= '9') v |= (uint32_t)(h - '0');
+        else if (h >= 'a' && h <= 'f') v |= (uint32_t)(h - 'a' + 10);
+        else if (h >= 'A' && h <= 'F') v |= (uint32_t)(h - 'A' + 10);
+        else return false;
+    }
+    *out = digits == 6 ? (0xFF000000u | v) : v;
+    return true;
+}
+}
+
+std::vector<SelectiveFillSlot> ParseSelectiveFillSlots(const std::string& json) {
+    std::vector<SelectiveFillSlot> out;
+    size_t i = 0;
+    SkipJsonWs(json, i);
+    if (i >= json.size() || json[i] != '[') return out;
+    i++;
+    while (i < json.size()) {
+        SkipJsonWs(json, i);
+        if (i >= json.size() || json[i] == ']') break;
+        if (json[i] == ',') {
+            i++;
+            continue;
+        }
+        if (json[i] != '{') break;
+        i++;
+        SelectiveFillSlot slot;
+        bool hasHexColor = false;
+        while (i < json.size()) {
+            SkipJsonWs(json, i);
+            if (i >= json.size() || json[i] == '}') {
+                if (i < json.size()) i++;
+                break;
+            }
+            if (json[i] == ',') {
+                i++;
+                continue;
+            }
+            std::string key;
+            if (!ParseJsonString(json, i, &key)) return out;
+            SkipJsonWs(json, i);
+            if (i >= json.size() || json[i] != ':') return out;
+            i++;
+            SkipJsonWs(json, i);
+            if (i >= json.size()) return out;
+            if (json[i] == '"') {
+                std::string val;
+                if (!ParseJsonString(json, i, &val)) return out;
+                if (key == "id") {
+                    slot.id = std::move(val);
+                } else if (key == "mode") {
+                    slot.isLetter = (val == "LETTER" || val == "letter");
+                } else if (key == "color") {
+                    uint32_t argb = 0;
+                    if (ParseHexColorString(val, &argb)) {
+                        slot.colorArgb = argb;
+                        hasHexColor = true;
+                    }
+                }
+            } else if (json.compare(i, 4, "true") == 0) {
+                i += 4;
+                if (key == "enabled") slot.enabled = true;
+            } else if (json.compare(i, 5, "false") == 0) {
+                i += 5;
+                if (key == "enabled") slot.enabled = false;
+            } else if (json.compare(i, 4, "null") == 0) {
+                i += 4;
+            } else if (json[i] == '-' || (json[i] >= '0' && json[i] <= '9')) {
+                char* endPtr = nullptr;
+                const long long num = std::strtoll(json.c_str() + i, &endPtr, 10);
+                if (endPtr == json.c_str() + i) return out;
+                i = static_cast<size_t>(endPtr - json.c_str());
+                if (i < json.size() && (json[i] == '.' || json[i] == 'e' || json[i] == 'E')) {
+                    while (i < json.size()) {
+                        const char d = json[i];
+                        if (d == ',' || d == '}' || d == ']' || d == ' ' || d == '\t' || d == '\n' || d == '\r') break;
+                        i++;
+                    }
+                }
+                if (key == "wordIndex") slot.wordIndex = static_cast<int>(num);
+                else if (key == "startGrapheme") slot.startGrapheme = static_cast<int>(num);
+                else if (key == "endGrapheme") slot.endGrapheme = static_cast<int>(num);
+                else if (key == "colorArgb" && !hasHexColor) slot.colorArgb = static_cast<uint32_t>(static_cast<int32_t>(num));
+            } else {
+                if (!SkipJsonValue(json, i)) return out;
+            }
+        }
+        out.push_back(std::move(slot));
+    }
+    return out;
+}
+
+std::vector<int> ResolveSelectiveFillSlots(const std::string& utf8,
+                                           const std::vector<SelectiveFillSlot>& slots,
+                                           const std::vector<int>& wordBreaks) {
+    if (utf8.empty() || slots.empty()) return {};
+    const bool anyEnabled = std::any_of(slots.begin(), slots.end(), [](const SelectiveFillSlot& s) { return s.enabled; });
+    if (!anyEnabled) return {};
+    const Segments seg = Split(utf8, wordBreaks);
+    if (seg.characters <= 0) return {};
+    std::vector<int> wordSlot(static_cast<size_t>(std::max(0, seg.words)), -1);
+    std::vector<int> graphemeSlot(static_cast<size_t>(seg.characters), -1);
+    for (size_t si = 0; si < slots.size(); ++si) {
+        const SelectiveFillSlot& slot = slots[si];
+        if (!slot.enabled || slot.isLetter) continue;
+        if (slot.wordIndex >= 0 && slot.wordIndex < seg.words) {
+            wordSlot[static_cast<size_t>(slot.wordIndex)] = static_cast<int>(si);
+        }
+    }
+    for (size_t si = 0; si < slots.size(); ++si) {
+        const SelectiveFillSlot& slot = slots[si];
+        if (!slot.enabled || !slot.isLetter) continue;
+        const int lo = std::max(0, slot.startGrapheme);
+        const int hi = std::min(seg.characters, slot.endGrapheme);
+        for (int g = lo; g < hi; ++g) {
+            graphemeSlot[static_cast<size_t>(g)] = static_cast<int>(si);
+        }
+    }
+    std::vector<int> byteSlot(utf8.size(), -1);
+    for (size_t b = 0; b < utf8.size(); ++b) {
+        const int gi = seg.character[b];
+        if (gi >= 0 && gi < seg.characters && graphemeSlot[static_cast<size_t>(gi)] >= 0) {
+            byteSlot[b] = graphemeSlot[static_cast<size_t>(gi)];
+            continue;
+        }
+        const int wi = seg.word[b];
+        if (wi >= 0 && wi < seg.words && wordSlot[static_cast<size_t>(wi)] >= 0) {
+            byteSlot[b] = wordSlot[static_cast<size_t>(wi)];
+        }
+    }
+    return byteSlot;
+}
+
+std::vector<SelectiveColorRun> ResolveSelectiveFillRuns(const std::string& utf8,
+                                                        const std::vector<SelectiveFillSlot>& slots,
+                                                        const std::vector<int>& wordBreaks) {
+    const std::vector<int> byteSlot = ResolveSelectiveFillSlots(utf8, slots, wordBreaks);
+    std::vector<SelectiveColorRun> runs;
+    if (byteSlot.empty()) return runs;
+    for (size_t b = 0; b < byteSlot.size();) {
+        const int si = byteSlot[b];
+        if (si < 0) {
+            b++;
+            continue;
+        }
+        const uint32_t color = slots[static_cast<size_t>(si)].colorArgb;
+        const size_t start = b;
+        b++;
+        while (b < byteSlot.size() && byteSlot[b] >= 0 && slots[static_cast<size_t>(byteSlot[b])].colorArgb == color) {
+            b++;
+        }
+        runs.push_back({static_cast<int>(start), static_cast<int>(b), color});
+    }
+    return runs;
 }
 
 }

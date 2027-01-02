@@ -335,6 +335,35 @@ int main() {
         check(OverrideCharacterCodepoint('A', 'Z', 1.0f, kPreserveCaseDigits) == 'Z', "character value overrides at weight 1");
         check(OverrideCharacterCodepoint('A', 'Z', 0.0f, kPreserveCaseDigits) == 'A', "character value preserves at weight 0");
     }
+    {
+        const std::string punjabi = "ਪੰਜਾਬੀ ਗੀਤ ਦਿਲ";
+        const Segments ps = Split(punjabi);
+        const auto pw = pieces(punjabi, ps.word);
+        const auto pc = pieces(punjabi, ps.character);
+        check(ps.words == 3 && pw.size() == 3 && pw[0] == "ਪੰਜਾਬੀ" && pw[1] == "ਗੀਤ" && pw[2] == "ਦਿਲ", "gurmukhi words split cleanly");
+        check(ps.characters == 9 && pc[0] == "ਪੰ" && pc[1] == "ਜਾ" && pc[2] == "ਬੀ" && pc[7] == "ਦਿ" && pc[8] == "ਲ", "gurmukhi tippi and matras stay attached");
+
+        check(ParseSelectiveFillSlots("").empty() && ParseSelectiveFillSlots("[]").empty(), "empty selective fill JSON produces no slots");
+        const auto bad = ParseSelectiveFillSlots("{broken");
+        check(bad.empty(), "malformed selective fill JSON safely yields empty");
+
+        const std::string json = R"([{"id":"s1","mode":"WORD","wordIndex":2,"color":"#ffff0000","enabled":true},{"id":"s2","mode":"LETTER","startGrapheme":9,"endGrapheme":10,"color":"#ff00ff00","enabled":true},{"id":"s3","mode":"WORD","wordIndex":99,"color":"#ff0000ff","enabled":true}])";
+        const auto parsed = ParseSelectiveFillSlots(json);
+        check(parsed.size() == 3 && parsed[0].id == "s1" && !parsed[0].isLetter && parsed[0].wordIndex == 2 && parsed[0].colorArgb == 0xFFFF0000u, "word slot parsed");
+        check(parsed[1].isLetter && parsed[1].startGrapheme == 9 && parsed[1].endGrapheme == 10 && parsed[1].colorArgb == 0xFF00FF00u, "letter slot parsed");
+
+        const std::string dup = "dil mere dil da";
+        const auto dupRuns = ResolveSelectiveFillRuns(dup, parsed);
+        check(dupRuns.size() == 2, "duplicate word only colors chosen index and letter override splits run");
+        check(dupRuns[0].startByte == 9 && dupRuns[0].endByte == 10 && dupRuns[0].colorArgb == 0xFF00FF00u, "letter slot overrides word slot");
+        check(dupRuns[1].startByte == 10 && dupRuns[1].endByte == 12 && dupRuns[1].colorArgb == 0xFFFF0000u, "remaining word bytes keep word slot color");
+
+        const auto gurmukhiSlots = ParseSelectiveFillSlots(R"([{"id":"g1","mode":"WORD","wordIndex":0,"color":"#ff112233","enabled":true},{"id":"g2","mode":"LETTER","startGrapheme":7,"endGrapheme":8,"color":"#ff445566","enabled":true}])");
+        const auto gurmukhiRuns = ResolveSelectiveFillRuns(punjabi, gurmukhiSlots);
+        check(gurmukhiRuns.size() == 2, "gurmukhi runs cover whole word and single matra-bearing letter");
+        check(punjabi.substr(gurmukhiRuns[0].startByte, gurmukhiRuns[0].endByte - gurmukhiRuns[0].startByte) == "ਪੰਜਾਬੀ", "gurmukhi word run matches exact utf8 bytes");
+        check(punjabi.substr(gurmukhiRuns[1].startByte, gurmukhiRuns[1].endByte - gurmukhiRuns[1].startByte) == "ਦਿ", "gurmukhi letter run keeps consonant+sihaari intact");
+    }
     if (failures) return 1;
     printf("textanim: all checks passed\n");
     return 0;

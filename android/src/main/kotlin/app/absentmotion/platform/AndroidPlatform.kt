@@ -51,6 +51,7 @@ fun BackHandler(enabled: Boolean = true, onBack: () -> Unit) = androidx.activity
 object ActivityResultContracts {
     fun OpenDocument() = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     fun OpenMultipleDocuments() = androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    fun CreateDocument(mimeType: String = "*/*") = androidx.activity.result.contract.ActivityResultContracts.CreateDocument(mimeType)
 }
 @androidx.compose.runtime.Composable
 fun <I, O> rememberLauncherForActivityResult(contract: androidx.activity.result.contract.ActivityResultContract<I, O>, onResult: (O) -> Unit) =
@@ -843,4 +844,110 @@ internal fun encodeFrames(context: android.content.Context, out: java.io.File, w
         encoder.finish(0L)
     }
     return true
+}
+
+fun createAccountCipher(context: Context): app.absentmotion.account.AccountCipher =
+    AndroidKeystoreAccountCipher(alias = "${context.packageName}.account_session_aes_v1")
+
+private class AndroidKeystoreAccountCipher(
+    private val alias: String,
+) : app.absentmotion.account.AccountCipher {
+    override fun encrypt(plaintext: ByteArray): ByteArray = synchronized(this) {
+        try {
+            encryptWithKey(getOrCreateKey(regenerate = false), plaintext)
+        } catch (_: Exception) {
+            encryptWithKey(getOrCreateKey(regenerate = true), plaintext)
+        }
+    }
+
+    override fun decrypt(ciphertext: ByteArray): ByteArray? = synchronized(this) {
+        runCatching {
+            if (ciphertext.size < 4 || ciphertext[0] != app.absentmotion.account.AesGcmAccountCipher.ENVELOPE_VERSION) return@runCatching null
+            val ivLen = ciphertext[1].toInt() and 0xFF
+            if (ivLen !in 12..16 || ciphertext.size <= 2 + ivLen) return@runCatching null
+            val iv = ciphertext.copyOfRange(2, 2 + ivLen)
+            val encrypted = ciphertext.copyOfRange(2 + ivLen, ciphertext.size)
+            val key = loadKey() ?: return@runCatching null
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, iv))
+            cipher.doFinal(encrypted)
+        }.getOrNull()
+    }
+
+    private fun encryptWithKey(key: javax.crypto.SecretKey, plaintext: ByteArray): ByteArray {
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plaintext)
+        return ByteArray(2 + iv.size + encrypted.size).apply {
+            this[0] = app.absentmotion.account.AesGcmAccountCipher.ENVELOPE_VERSION
+            this[1] = iv.size.toByte()
+            System.arraycopy(iv, 0, this, 2, iv.size)
+            System.arraycopy(encrypted, 0, this, 2 + iv.size, encrypted.size)
+        }
+    }
+
+    private fun loadKey(): javax.crypto.SecretKey? {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val entry = ks.getEntry(alias, null) as? java.security.KeyStore.SecretKeyEntry
+        return entry?.secretKey
+    }
+
+    private fun getOrCreateKey(regenerate: Boolean): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (regenerate && ks.containsAlias(alias)) {
+            ks.deleteEntry(alias)
+        } else {
+            val existing = (ks.getEntry(alias, null) as? java.security.KeyStore.SecretKeyEntry)?.secretKey
+            if (existing != null) return existing
+        }
+        val generator = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore",
+        )
+        val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+            alias,
+            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+}
+
+fun launchOAuthBrowser(context: Context, url: String): Boolean = runCatching {
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+        putExtras(android.os.Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+        if (context !is android.app.Activity) {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+    context.startActivity(intent)
+    true
+}.getOrDefault(false)
+
+fun isOnUnmeteredWifi(context: Context): Boolean = runCatching {
+    val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+    val network = manager.activeNetwork ?: return false
+    val caps = manager.getNetworkCapabilities(network) ?: return false
+    val hasWifiOrEthernet = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+    val unmetered = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    hasWifiOrEthernet && unmetered
+}.getOrDefault(false)
+
+fun localLanIpv4Address(context: Context): String? {
+    runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val link = cm?.getLinkProperties(cm.activeNetwork)
+        val addr = link?.linkAddresses
+            ?.mapNotNull { it.address }
+            ?.firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress && it.isSiteLocalAddress }
+            ?.hostAddress
+        if (!addr.isNullOrBlank()) return addr
+    }
+    return app.absentmotion.library.lanHosts().firstOrNull()
 }

@@ -1,0 +1,27 @@
+{
+ "id": "selective_text_fill",
+ "name": "Selective Text Fill",
+ "category": "text",
+ "also": [
+  "color"
+ ],
+ "since": "5.6.3",
+ "native": true,
+ "description": "Manually color individual words or letters in a text layer using unlimited custom color slots.",
+ "aliases": [
+  "word color",
+  "letter color",
+  "selective fill",
+  "multi color",
+  "highlight",
+  "lyrics"
+ ],
+ "params": [
+  {
+   "id": "slots",
+   "label": "Color Slots",
+   "type": "text",
+   "default": "[]"
+  }
+ ]
+}

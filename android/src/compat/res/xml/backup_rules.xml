@@ -15,6 +15,10 @@
     <exclude domain="file" path="templates" />
     <exclude domain="external" path="ai" />
     <exclude domain="file" path="crashlogs" />
+    <exclude domain="file" path="accounts_session.enc" />
+    <exclude domain="file" path="accounts_pending.enc" />
+    <exclude domain="file" path="cloud_drives" />
+    <exclude domain="file" path="cloud_drives_pending.enc" />
     <exclude domain="sharedpref" path="crashlogs.xml" />
     <exclude domain="sharedpref" path="ai_gpu.xml" />
     <exclude domain="sharedpref" path="media.xml" />

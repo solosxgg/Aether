@@ -63,6 +63,7 @@ struct TextLine {
     float baseline = 0, wordSpacing = 0;
     bool rtl = false, split = false;
     long start = -1;
+    int sourceByteStart = -1;
     std::unique_ptr<Paragraph> paragraph;
 };
 struct TextLayout {
@@ -322,7 +323,7 @@ bool RightToLeft(const std::string& s, size_t from, size_t to) {
     }
     return false;
 }
-bool Rewrapped(TextLayout& text, const std::string& src, size_t from, size_t to, bool rtl, std::vector<TextLine>* made, std::vector<Span>* spans) {
+bool Rewrapped(TextLayout& text, const std::string& src, size_t from, size_t to, bool rtl, bool fromSource, std::vector<TextLine>* made, std::vector<Span>* spans) {
     const size_t close = Unbroken(src, from, to);
     if (close <= from) return false;
     auto p = paragraph(text, src.substr(from, close - from), rtl, 0, false);
@@ -337,13 +338,14 @@ bool Rewrapped(TextLayout& text, const std::string& src, size_t from, size_t to,
         line.content = Visible(src.substr(start, next - start));
         line.rtl = rtl;
         line.split = true;
+        line.sourceByteStart = fromSource ? (int)start : -1;
         line.wordSpacing = text.align == "justify" && j + 1 < count ? Spread(text, line.content, rtl) : 0;
         made->push_back(std::move(line));
         spans->push_back({start, next});
     }
     return true;
 }
-void Respace(TextLayout& text, const std::string& src, std::vector<TextLine>& lines, std::vector<Span>& spans) {
+void Respace(TextLayout& text, const std::string& src, std::vector<TextLine>& lines, std::vector<Span>& spans, bool fromSource) {
     const auto hard = [&](size_t i) { return i + 1 == lines.size() || Broken(src, spans[i]); };
     for (size_t i = 0; i < lines.size();) {
         const Span s = spans[i];
@@ -380,11 +382,12 @@ void Respace(TextLayout& text, const std::string& src, std::vector<TextLine>& li
             part.content = src.substr(cut[r], cut[r + 1] - cut[r]);
             part.rtl = rtl;
             part.split = true;
+            part.sourceByteStart = fromSource ? (int)cut[r] : -1;
             part.wordSpacing = text.align == "justify" && (soft || r + 1 < keep) ? Spread(text, part.content, rtl) : 0;
             made.push_back(std::move(part));
             placed.push_back({cut[r], r + 1 < keep || soft ? cut[r + 1] : s.to});
         }
-        const bool merged = soft && Rewrapped(text, src, cut[keep], spans[last].to, rtl, &made, &placed);
+        const bool merged = soft && Rewrapped(text, src, cut[keep], spans[last].to, rtl, fromSource, &made, &placed);
         if (soft && !merged) {
             made.resize(keep);
             placed.resize(keep);
@@ -393,6 +396,7 @@ void Respace(TextLayout& text, const std::string& src, std::vector<TextLine>& li
             rest.content = src.substr(cut[keep], end - cut[keep]);
             rest.rtl = rtl;
             rest.split = true;
+            rest.sourceByteStart = fromSource ? (int)cut[keep] : -1;
             made.push_back(std::move(rest));
             placed.push_back({cut[keep], s.to});
         }
@@ -408,7 +412,7 @@ bool Located(TextLayout& text, std::vector<Span>* spans) {
     const std::string& src = text.content;
     size_t byte = 0;
     long unit = 0;
-    for (const TextLine& line : text.lines) {
+    for (TextLine& line : text.lines) {
         if (line.start < unit) return false;
         while (unit < line.start && byte < src.size()) {
             const unsigned char c = src[byte];
@@ -417,6 +421,7 @@ bool Located(TextLayout& text, std::vector<Span>* spans) {
             byte += length;
         }
         if (unit != line.start || byte > src.size() || src.compare(byte, line.content.size(), line.content) != 0) return false;
+        line.sourceByteStart = (int)byte;
         if (!spans->empty()) spans->back().to = byte;
         spans->push_back({byte, src.size()});
     }
@@ -425,7 +430,7 @@ bool Located(TextLayout& text, std::vector<Span>* spans) {
 void Unhang(TextLayout& text) {
     std::vector<Span> spans;
     if (Located(text, &spans)) {
-        Respace(text, text.content, text.lines, spans);
+        Respace(text, text.content, text.lines, spans, true);
         return;
     }
     std::string joined;
@@ -434,7 +439,7 @@ void Unhang(TextLayout& text) {
         spans.push_back({joined.size(), joined.size() + line.content.size() + 1});
         joined += line.content + "\n";
     }
-    Respace(text, joined, text.lines, spans);
+    Respace(text, joined, text.lines, spans, false);
 }
 void SplitParagraph(TextLayout& text, Paragraph& p) {
     const int count = (int)p.lineNumber();
@@ -449,12 +454,13 @@ void SplitParagraph(TextLayout& text, Paragraph& p) {
         if (i == 0 || Broken(src, spans[i - 1])) rtl = RightToLeft(src, from, std::min(src.find('\n', from), src.size()));
         lines[i].content = Visible(src.substr(from, to - from));
         lines[i].rtl = rtl;
+        lines[i].sourceByteStart = (int)from;
         spans[i] = {from, to};
     }
     for (int i = 0; i + 1 < count && text.align == "justify"; i++) {
         if (!Broken(src, spans[i])) lines[i].wordSpacing = Spread(text, lines[i].content, lines[i].rtl);
     }
-    if (text.wrap) Respace(text, src, lines, spans);
+    if (text.wrap) Respace(text, src, lines, spans, true);
     text.lines = std::move(lines);
 }
 float Rounded(double v) { return v >= 0 ? (float)std::floor(v + 0.5) : -(float)std::floor(-v + 0.5); }
@@ -757,7 +763,7 @@ const SkRect& InkBounds(TextLayout& text) {
 namespace {
 const char* const kTextIds[] = {"absent.textprogress", "absent.textpresets", "absent.texttransform", "absent.textrandomizer", "absent.countupdown",
                                 "absent.timecode", "absent.textpath", "absent.textshake", "absent.textblips", "absent.fontweight", "absent.textspacing",
-                                "absent.ransomnote", "absent.textexplosion", "nova.effect.aetextevo"};
+                                "absent.ransomnote", "absent.textexplosion", "absent.selective_text_fill", "nova.effect.aetextevo"};
 
 const LayerEffect* TextEvoEffect(const Layer& l) {
     const LayerEffect* found = nullptr;
@@ -790,6 +796,7 @@ struct Piece {
     Paragraph* paragraph;
     float x, y;
     int base, line;
+    int sourceBase = -1;
 };
 
 struct Glyph {
@@ -798,6 +805,7 @@ struct Glyph {
     SkPoint at;
     SkRect bounds;
     int offset, line;
+    int sourceOffset = -1;
     SkMatrix matrix = SkMatrix::I();
     float alpha = 1, blur = 0, blurX = 0, blurY = 0;
     SkColor4f tint = {0, 0, 0, 0};
@@ -882,7 +890,8 @@ std::vector<Piece> PiecesFrom(TextLayout& text, const Layer& l, float t, const s
     for (size_t i = 0; i < text.lines.size() && base <= content.size(); i++) {
         const size_t end = std::min(content.find('\n', base), content.size());
         Paragraph* p = Laid(text, (int)i, content.substr(base, end - base), tabular, lsOverride);
-        pieces.push_back({p, LineX(text, text.lines[i], *p, lsOverride), text.lines[i].baseline - text.height / 2 - Baseline(text, *p), (int)base, (int)i});
+        pieces.push_back({p, LineX(text, text.lines[i], *p, lsOverride), text.lines[i].baseline - text.height / 2 - Baseline(text, *p), (int)base, (int)i,
+                          text.lines[i].sourceByteStart});
         base = end + 1;
     }
     return pieces;
@@ -900,7 +909,8 @@ std::vector<Glyph> Collect(const std::vector<Piece>& pieces) {
             for (int i = 0; i < info->count; i++) {
                 const SkPoint at = {piece.x + info->origin.fX + info->positions[i].fX, piece.y + info->origin.fY + info->positions[i].fY};
                 glyphs.push_back({info->font, info->glyphs[i], at, bounds[i].makeOffset(at.fX, at.fY), piece.base + (int)info->utf8Starts[i],
-                                  piece.line >= 0 ? piece.line : line});
+                                  piece.line >= 0 ? piece.line : line,
+                                  piece.sourceBase >= 0 ? piece.sourceBase + (int)info->utf8Starts[i] : -1});
                 glyphs.back().advance = widths[i];
                 glyphs.back().font.setBaselineSnap(false);
                 glyphs.back().font.setSubpixel(true);
@@ -1521,7 +1531,7 @@ void ApplyTextAnimators(const Layer& l, float t, float seconds, const textanim::
     ResolveBaseStroke(l, t, &baseStrokeW, &baseStrokeCol);
 
     for (Glyph& g : *glyphs) {
-        g.fillRgb = baseFillRgb;
+        if (!g.fillModified) g.fillRgb = baseFillRgb;
         g.strokeWidth = baseStrokeW;
         g.strokeRgb = baseStrokeCol;
         g.strokeAlpha = baseStrokeCol.fA;
@@ -2577,6 +2587,59 @@ void ApplyTextPresets(const Layer& l, const LayerEffect& e, float t, float secon
     }
 }
 
+std::vector<int> WordBreaks(const std::string& text);
+
+bool HasActiveSelectiveFill(const LayerEffect& e) {
+    if (e.hidden || e.id != "absent.selective_text_fill") return false;
+    const Property* p = e.prop("slots");
+    if (!p || p->text.empty() || p->text == "[]") return false;
+    const std::vector<textanim::SelectiveFillSlot> slots = textanim::ParseSelectiveFillSlots(p->text);
+    return std::any_of(slots.begin(), slots.end(), [](const textanim::SelectiveFillSlot& s) { return s.enabled; });
+}
+
+void ApplySelectiveTextFill(const Layer& l, const LayerEffect& e, float t, const std::string& shown, std::vector<Glyph>* glyphs) {
+    if (!glyphs || glyphs->empty()) return;
+    const Property* p = e.prop("slots");
+    if (!p || p->text.empty() || p->text == "[]") return;
+    const std::vector<textanim::SelectiveFillSlot> slots = textanim::ParseSelectiveFillSlots(p->text);
+    if (slots.empty()) return;
+    const bool canUseSource = l.text && !l.text->content.empty() &&
+        std::all_of(glyphs->begin(), glyphs->end(), [](const Glyph& g) { return g.sourceOffset >= 0; });
+    const std::string& target = canUseSource ? l.text->content : shown;
+    const std::vector<int> byteSlot = textanim::ResolveSelectiveFillSlots(target, slots, WordBreaks(target));
+    if (byteSlot.empty()) return;
+    std::vector<SkColor4f> slotColors(slots.size(), {1.0f, 1.0f, 1.0f, 1.0f});
+    for (size_t i = 0; i < slots.size(); ++i) {
+        const uint32_t argb = slots[i].colorArgb;
+        SkColor4f c = {
+            static_cast<float>((argb >> 16) & 0xFF) / 255.0f,
+            static_cast<float>((argb >> 8) & 0xFF) / 255.0f,
+            static_cast<float>(argb & 0xFF) / 255.0f,
+            static_cast<float>((argb >> 24) & 0xFF) / 255.0f,
+        };
+        const std::string propName = "slotColor_" + slots[i].id;
+        if (const Property* cp = e.prop(propName.c_str())) {
+            c = {
+                std::clamp(cp->anim.get(1, t, c.fR), 0.0f, 1.0f),
+                std::clamp(cp->anim.get(2, t, c.fG), 0.0f, 1.0f),
+                std::clamp(cp->anim.get(3, t, c.fB), 0.0f, 1.0f),
+                std::clamp(cp->anim.get(0, t, c.fA), 0.0f, 1.0f),
+            };
+        }
+        slotColors[i] = c;
+    }
+    for (Glyph& g : *glyphs) {
+        const int off = canUseSource ? g.sourceOffset : g.offset;
+        if (off < 0 || off >= static_cast<int>(byteSlot.size())) continue;
+        const int si = byteSlot[static_cast<size_t>(off)];
+        if (si < 0 || si >= static_cast<int>(slotColors.size())) continue;
+        const SkColor4f& c = slotColors[static_cast<size_t>(si)];
+        g.fillModified = true;
+        g.fillRgb = {c.fR, c.fG, c.fB, 1.0f};
+        g.fillAlpha *= std::clamp(c.fA, 0.0f, 1.0f);
+    }
+}
+
 void Apply(const Layer& l, float t, float seconds, int fps, const std::string& shown, const textanim::Segments& seg, std::vector<Glyph>* glyphs) {
     const LayerEffect* blips = nullptr;
     for (const LayerEffect& e : l.effects) {
@@ -2585,6 +2648,10 @@ void Apply(const Layer& l, float t, float seconds, int fps, const std::string& s
     for (const LayerEffect& e : l.effects) {
         if (&e == blips) {
             Type(e, t, seconds, shown, seg, glyphs);
+            continue;
+        }
+        if (!e.hidden && e.id == "absent.selective_text_fill") {
+            ApplySelectiveTextFill(l, e, t, shown, glyphs);
             continue;
         }
         if (!e.hidden && e.id == "absent.textexplosion") {
@@ -2883,6 +2950,9 @@ std::vector<Glyph> Animate(const Layer& l, float t, int fps, std::string* shownO
     int charAlign = 0;
     std::string shown = ApplyCharacterAnimators(l, t, seconds, fps, baseShown, WordBreaks(baseShown), &charAlign);
     std::vector<Glyph> glyphs = Collect(PiecesFrom(*l.text, l, t, shown, tabular));
+    if (shown != all) {
+        for (Glyph& g : glyphs) g.sourceOffset = -1;
+    }
     if (charAlign != 0 && shown != baseShown) {
         const std::vector<Glyph> baseGlyphs = Collect(PiecesFrom(*l.text, l, t, baseShown, tabular));
         const textanim::Segments baseSeg = textanim::Split(baseShown, WordBreaks(baseShown));
@@ -3322,7 +3392,7 @@ void DrawGlyphs(SkCanvas* canvas, const std::vector<Glyph>& glyphs, SkColor4f co
             paint.setColor4f(color);
             if (g.tint.fA > 0) paint.setColorFilter(SkColorFilters::Blend(g.tint, nullptr, SkBlendMode::kSrcATop));
         } else if (g.fillModified) {
-            SkColor4f fc = g.fillRgb;
+            SkColor4f fc = g.tint.fA > 0 ? Blend(g.fillRgb, g.tint) : g.fillRgb;
             fc.fA = 1.0f;
             paint.setColorFilter(SkColorFilters::Blend(fc, nullptr, SkBlendMode::kSrcIn));
         } else if (g.tint.fA > 0) {
@@ -3470,7 +3540,10 @@ bool TextAnimated(const Layer& layer) {
         return true;
     }
     return std::any_of(layer.effects.begin(), layer.effects.end(), [](const LayerEffect& e) {
-        return !e.hidden && TextEffect(e.id) && e.id != "absent.fontweight" && e.id != "absent.textspacing";
+        if (e.hidden || !TextEffect(e.id)) return false;
+        if (e.id == "absent.fontweight" || e.id == "absent.textspacing") return false;
+        if (e.id == "absent.selective_text_fill") return HasActiveSelectiveFill(e);
+        return true;
     });
 }
 bool TextAnimatorHandlesStroke(const Layer& layer) {

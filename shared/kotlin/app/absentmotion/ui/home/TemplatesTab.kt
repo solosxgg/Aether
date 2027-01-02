@@ -82,18 +82,18 @@ private val Grey get() = Am.HomeDim
 private val FactText get() = Am.HomeDim
 
 @Composable
-fun TemplatesTab(version: Int, onTemplate: (String) -> Unit, onProject: (Scene) -> Unit, modifier: Modifier = Modifier, query: String = "", engine: (() -> app.absentmotion.engine.EngineThread)? = null) {
+fun TemplatesTab(version: Int, onTemplate: (String) -> Unit, onProject: (Scene) -> Unit, modifier: Modifier = Modifier, query: String = "", engine: (() -> app.absentmotion.engine.EngineThread)? = null, initialSub: Int = 0, workspaceNamespace: String = app.absentmotion.library.AccountWorkspace.currentNamespace) {
     val context = LocalContext.current
     val templates = remember { TemplateStore(context) }
-    val presets = remember { PresetStore(context) }
+    val presets = remember(workspaceNamespace) { PresetStore(context, workspaceNamespace) }
     val scope = rememberCoroutineScope()
-    var sub by rememberSaveable { mutableIntStateOf(0) }
+    var sub by rememberSaveable(initialSub) { mutableIntStateOf(initialSub) }
     var rev by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirm by remember { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
     val savedTemplates by produceState(emptyList<SavedTemplate>(), version, rev) { value = withContext(Dispatchers.IO) { templates.list() } }
-    val savedPresets by produceState(emptyList<SavedPreset>(), version, rev, app.absentmotion.ui.export.PresetSharing.revision) { value = withContext(Dispatchers.IO) { presets.list() } }
+    val savedPresets by produceState(emptyList<SavedPreset>(), version, rev, workspaceNamespace, app.absentmotion.ui.export.PresetSharing.revision) { value = withContext(Dispatchers.IO) { presets.list() } }
     val shownTemplates = remember(savedTemplates, query) { savedTemplates.filter { matchesSearch(query, it.title) } }
     val shownPresets = remember(savedPresets, query) { savedPresets.filter { matchesSearch(query, it.title) } }
     val wide = LocalWide.current || LocalTablet.current

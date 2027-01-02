@@ -140,6 +140,7 @@ suspend fun slotPicture(context: Context, uri: String, video: Boolean): ImageBit
 object ActivityResultContracts {
     fun OpenDocument() = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     fun OpenMultipleDocuments() = androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    fun CreateDocument(mimeType: String = "*/*") = androidx.activity.result.contract.ActivityResultContracts.CreateDocument(mimeType)
 }
 
 @Composable
@@ -600,3 +601,31 @@ internal fun encodeFrames(context: android.content.Context, out: java.io.File, w
 }
 
 fun <T> withAutoReleasePool(block: () -> T): T = block()
+
+fun createAccountCipher(context: Context): app.absentmotion.account.AccountCipher {
+    val keyFile = java.io.File(context.noBackupFilesDir, "accounts_key.bin")
+    val keyBytes = if (keyFile.isFile && keyFile.length() == 32L) {
+        keyFile.readBytes()
+    } else {
+        ByteArray(32).also { bytes ->
+            java.security.SecureRandom().nextBytes(bytes)
+            keyFile.parentFile?.mkdirs()
+            keyFile.writeBytes(bytes)
+        }
+    }
+    return app.absentmotion.account.AesGcmAccountCipher(javax.crypto.spec.SecretKeySpec(keyBytes, "AES"))
+}
+
+@Suppress("UNUSED_PARAMETER")
+fun launchOAuthBrowser(context: Context, url: String): Boolean = runCatching {
+    if (!java.awt.Desktop.isDesktopSupported()) return false
+    java.awt.Desktop.getDesktop().browse(java.net.URI(url))
+    true
+}.getOrDefault(false)
+
+@Suppress("UNUSED_PARAMETER")
+fun isOnUnmeteredWifi(context: Context): Boolean = true
+
+@Suppress("UNUSED_PARAMETER")
+fun localLanIpv4Address(context: Context): String? =
+    app.absentmotion.library.lanHosts().firstOrNull()

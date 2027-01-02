@@ -148,6 +148,10 @@ class MainActivity : ComponentActivity() {
     private val projectPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) importUris(it) }
     internal lateinit var store: ProjectStore
     internal lateinit var settings: AppSettings
+    private lateinit var accountManager: app.absentmotion.account.AccountManager
+    private lateinit var cloudDriveManager: app.absentmotion.cloud.CloudDriveManager
+    private lateinit var mcpManager: app.absentmotion.mcp.McpManager
+    private var handlingOAuthRedirect = false
     private lateinit var templates: TemplateStore
     internal val engine by lazy { EngineThread(background = Am.PreviewBg.toArgb(), context = applicationContext) { settings.openGl } }
     private val addedEffects by lazy { AddedEffectImport(applicationContext) { engine } }
@@ -230,14 +234,67 @@ class MainActivity : ComponentActivity() {
         effectLanguage = app.absentmotion.i18n.currentLanguage(this).tag
         app.absentmotion.platform.Peripherals.refresh(this)
         getSystemService(android.hardware.input.InputManager::class.java)?.registerInputDeviceListener(devices, null)
+        val oauthConfig = app.absentmotion.account.AccountOAuthConfig.fromBuildConfig()
+        val cipher = app.absentmotion.platform.createAccountCipher(applicationContext)
+        val accountRepo = app.absentmotion.account.AccountRepository(
+            sessionFile = File(filesDir, "accounts_session.enc"),
+            cipher = cipher,
+            pendingFile = File(filesDir, "accounts_pending.enc"),
+        )
+        accountManager = app.absentmotion.account.AccountManager(
+            baseFilesDir = filesDir,
+            repository = accountRepo,
+            oauthConfig = oauthConfig,
+            launchAuthUrl = { url -> app.absentmotion.platform.launchOAuthBrowser(this, url) },
+            onWorkspaceChanged = { ns ->
+                if (::store.isInitialized) {
+                    store.setWorkspaceNamespace(ns)
+                    if (::recovery.isInitialized) recovery.setDir(store.recoveryDir)
+                }
+                if (::cloudDriveManager.isInitialized) {
+                    cloudDriveManager.setWorkspaceNamespace(
+                        ns,
+                        accountDisplayName = accountManager.state.value.activeAccount?.displayName,
+                    )
+                }
+                projectsChanged++
+            },
+            scope = lifecycleScope,
+        )
+        accountManager.restoreSession()
+        cloudDriveManager = app.absentmotion.cloud.CloudDriveManager(
+            baseFilesDir = filesDir,
+            repository = app.absentmotion.cloud.CloudDriveRepository(filesDir, cipher),
+            oauthConfig = oauthConfig,
+            launchAuthUrl = { url -> app.absentmotion.platform.launchOAuthBrowser(this, url) },
+            isUnmeteredNetwork = { app.absentmotion.platform.isOnUnmeteredWifi(applicationContext) },
+            onWorkspaceRestored = {
+                if (::store.isInitialized) store.invalidateCaches()
+                projectsChanged++
+            },
+            scope = lifecycleScope,
+        )
+        cloudDriveManager.restoreSession(
+            workspaceNamespace = accountManager.activeWorkspaceNamespace.value,
+            accountDisplayName = accountManager.state.value.activeAccount?.displayName,
+        )
         store = ProjectStore(this)
+        mcpManager = app.absentmotion.mcp.McpManager(
+            context = applicationContext,
+            storeProvider = { store },
+            presetStoreProvider = { app.absentmotion.library.PresetStore(applicationContext) },
+            engineProvider = { engine },
+            editorProvider = { editor },
+            openProjectInUi = { id -> runOnUiThread { open(id) } },
+            onProjectsChanged = { runOnUiThread { projectsChanged++ } },
+        )
         app.absentmotion.ui.theme.Themes.device = app.absentmotion.ui.theme.Themes.deviceFor(false, resources.configuration.smallestScreenWidthDp)
         settings = AppSettings(this)
         followScreenSize(resources.configuration)
         if (BuildConfig.DEBUG) app.absentmotion.platform.DeskDetect.forced = intent.getBooleanExtra("desklayout", false)
         app.absentmotion.platform.DeskDetect.refresh(this)
         templates = TemplateStore(this)
-        recovery = Recovery(File(filesDir, "recovery"))
+        recovery = Recovery(store.recoveryDir)
         CrashLogs.install(this)
         app.absentmotion.library.StallWatch.start(this)
         crashSaver = RecoveryHandler.install(recovery) { editor?.let { it.projectId to it.sceneForSave(it.project) } }
@@ -264,6 +321,7 @@ class MainActivity : ComponentActivity() {
             kotlinx.coroutines.delay(15_000)
             while (editor != null || opening || editingTemplate != null || exportingFromList != null || firstRun != null || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) kotlinx.coroutines.delay(30_000)
             autoBackupIfDue(applicationContext, settings)
+            cloudDriveManager.triggerAutoBackupIfEnabled()
             app.absentmotion.library.sweepStorageDaily(applicationContext)
         }
         lifecycleScope.launch(Dispatchers.IO) { ShapeCatalog.load(applicationContext) }
@@ -302,7 +360,11 @@ class MainActivity : ComponentActivity() {
         whatsNew = app.absentmotion.ui.home.WhatsNewNotes.pending(this, settings)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Am.HomeBg.toArgb()))
         importShared()
-        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) receiveAlightLink(intent)
+        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            receiveOAuthRedirect(intent)
+            receiveAlightLink(intent)
+        }
+        lifecycleScope.launch(Dispatchers.IO) { accountManager.refreshActiveSessionNow() }
         setContent {
             app.absentmotion.ui.theme.ThemeFadeHost { app.absentmotion.ui.theme.UiFontHost(settings) {
             app.absentmotion.ui.theme.FollowSystemTheme(settings)
@@ -320,7 +382,7 @@ class MainActivity : ComponentActivity() {
             val homePress = remember(Am.PressHome, softPress) { PressIndication(Am.PressHome, soft = softPress) }
             val systemHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
             val haptics = remember(systemHaptics) { app.absentmotion.platform.AppHaptics(applicationContext, systemHaptics) { settings.vibration } }
-            CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides haptics, LocalIndication provides if (open == null) homePress else editorPress, LocalDensity provides remember(density, fontScale) { Density(density, fontScale.coerceAtMost(UI_FONT_LIMIT)) }) {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides haptics, LocalIndication provides if (open == null) homePress else editorPress, LocalDensity provides remember(density, fontScale) { Density(density, fontScale.coerceAtMost(UI_FONT_LIMIT)) }, app.absentmotion.ui.home.LocalMcpStatusProvider provides mcpManager) {
                 val first = firstRun
                 val outdated = outdatedNow(settings)
                 val screen = when {
@@ -365,6 +427,9 @@ class MainActivity : ComponentActivity() {
                                 onHistory = { historyFor = Triple(it.id, it.title, it.damaged) }, onCollect = ::collectMedia, changes = projectsChanged, engine = { engine },
                                 onImportLink = { if (!opening && !openingProject) projectLinkInput = "" },
                                 dropEnabled = projectLinkInput == null && editingTemplate == null && exportingFromList == null && !opening,
+                                mcpStatusProvider = mcpManager,
+                                cloudSyncState = cloudDriveManager,
+                                accountState = accountManager,
                             )
                         }
                         editingTemplate?.let { id ->
@@ -519,6 +584,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateVisible() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+
+    private fun receiveOAuthRedirect(intent: Intent): Boolean {
+        if (intent.action != Intent.ACTION_VIEW) return false
+        val uri = intent.data ?: return false
+        val oauthConfig = app.absentmotion.account.AccountOAuthConfig.fromBuildConfig()
+        val parsed = app.absentmotion.account.AccountOAuthPkce.parseRedirectUri(uri.toString(), oauthConfig.redirectUri)
+            ?: return false
+        handlingOAuthRedirect = true
+        lifecycleScope.launch {
+            try {
+                app.absentmotion.account.OAuthRedirectDispatcher.dispatch(
+                    rawUri = uri.toString(),
+                    expectedRedirectUri = oauthConfig.redirectUri,
+                    accountManager = accountManager,
+                    cloudDriveManager = cloudDriveManager,
+                )
+            } finally {
+                handlingOAuthRedirect = false
+            }
+        }
+        return parsed.code != null || parsed.error != null || parsed.state != null
+    }
 
     private fun receiveAlightLink(intent: Intent) {
         val text = when (intent.action) {
@@ -962,6 +1049,7 @@ class MainActivity : ComponentActivity() {
                 if (withContext(Dispatchers.IO) { (drawn && saved != null && store.revision(id)?.let {
                     it.fileKey() == saved.fileKey() && it.lastModifiedTime() == saved.lastModifiedTime() && it.size() == saved.size()
                 } == true && temp.renameTo(thumbnail)).also { temp.delete() } }) projectsChanged++
+                cloudDriveManager.triggerAutoBackupIfEnabled()
             } finally {
                 if (editor == null) engine.closeProject()
             }
@@ -1023,6 +1111,7 @@ class MainActivity : ComponentActivity() {
             app.absentmotion.platform.DeskDetect.refresh(this)
         }
         importShared()
+        receiveOAuthRedirect(intent)
         receiveAlightLink(intent)
         TestHooks.newIntent(this, intent)
     }
@@ -1058,6 +1147,7 @@ class MainActivity : ComponentActivity() {
         app.absentmotion.platform.LinkedMediaTrees.release(this)
         crashSaver?.current = { null }
         if (Updater.calm == ::updateCalm) Updater.calm = { false }
+        if (::mcpManager.isInitialized) mcpManager.shutdown()
         app.absentmotion.export.ExportEngine.release(engine)
     }
 
@@ -1114,6 +1204,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ownSharedHooks()
+        if (!handlingOAuthRedirect) {
+            accountManager.cancelPendingSignInIfActive()
+            accountManager.refreshWorkspaceFacts()
+            cloudDriveManager.cancelPendingLinkIfActive()
+        }
         Updater.resumed(this)
         androidx.core.app.NotificationManagerCompat.from(this).cancel(app.absentmotion.ui.home.UPDATED_NOTIFICATION_ID)
         engine.refreshMedia()

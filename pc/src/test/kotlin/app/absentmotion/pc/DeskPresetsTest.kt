@@ -131,16 +131,16 @@ class DeskPresetsTest {
             onAllNodesWithText(Strings.get(R.string.presets), substring = false).onLast().performClick()
             settle(800)
             shot("preset-screen-open")
-            onAllNodesWithText(Strings.get(R.string.menu_save_preset), substring = false).onLast().performClick()
-            waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(Strings.get(R.string.preset_stored)).fetchSemanticsNodes().isNotEmpty() }
-            shot("preset-pill-saved")
-            onAllNodesWithText(Strings.get(R.string.action_close), substring = false).onLast().performClick()
+            onAllNodesWithText(Strings.get(R.string.preset_save_pill), substring = false).onLast().performClick()
+            waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(Strings.get(R.string.preset_save_confirm)).fetchSemanticsNodes().isNotEmpty() }
+            shot("preset-save-dialog")
+            onAllNodesWithText(Strings.get(R.string.preset_save_confirm), substring = false).onLast().performClick()
             settle()
             assertEquals(2, PresetStore(app.context).list().size)
             onAllNodesWithText(saved.single().title, substring = false).onLast().performClick()
             settle(1500)
             shot("preset-screen")
-            onAllNodesWithText(Strings.get(R.string.apply), substring = false).onFirst().performClick()
+            onAllNodesWithText(Strings.get(R.string.preset_apply_cta), substring = false).onLast().performClick()
             settle(800)
             runOnIdle {
                 val words = editor.scene.layer(1)!!

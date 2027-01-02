@@ -79,6 +79,18 @@ internal object HomeIcons {
     val Download = icon("Download", stroke = "M12 15L12 3M21 15L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 15M7 10L12 15L17 10", width = 1.8f)
     val TemplatesTab = icon("TemplatesTab", stroke ="M4 3L20 3A1 1 0 0 1 21 4L21 9A1 1 0 0 1 20 10L4 10A1 1 0 0 1 3 9L3 4A1 1 0 0 1 4 3ZM4 14L11 14A1 1 0 0 1 12 15L12 20A1 1 0 0 1 11 21L4 21" +
             "A1 1 0 0 1 3 20L3 15A1 1 0 0 1 4 14ZM17 14L20 14A1 1 0 0 1 21 15L21 20A1 1 0 0 1 20 21L17 21A1 1 0 0 1 16 20L16 15A1 1 0 0 1 17 14Z", width = 1.8f)
+    val HomeTab = icon("HomeTab", stroke = "M3 10.5L12 3L21 10.5M5 9.5V20A1 1 0 0 0 6 21H10V15A1 1 0 0 1 11 14H13A1 1 0 0 1 14 15V21H18A1 1 0 0 0 19 20V9.5", width = 1.8f)
+    val HomeTabOn = icon("HomeTabOn", stroke = "M3 10.5L12 3L21 10.5", fill = "M5 9.5L12 3.8L19 9.5V20A1 1 0 0 1 18 21H14V15A1 1 0 0 0 13 14H11A1 1 0 0 0 10 15V21H6A1 1 0 0 1 5 20Z", width = 1.8f)
+    val PresetsTab = icon("PresetsTab", stroke = "M4 6H20M4 12H20M4 18H20M8 4V8M15 10V14M10 16V20", width = 1.8f)
+    val PresetsTabOn = icon("PresetsTabOn", stroke = "M4 6H20M4 12H20M4 18H20", fill = "M6 4H10V8H6ZM13 10H17V14H13ZM8 16H12V20H8Z", width = 1.8f)
+    val Cloud = icon("Cloud", stroke = "M6.5 19H17.5A4.5 4.5 0 0 0 18.6 10.14A6 6 0 0 0 7.1 8.5A4 4 0 0 0 6.5 19Z", width = 1.7f)
+    val Bell = icon("Bell", stroke = "M6 8A6 6 0 0 1 18 8C18 15 21 17 21 17H3C3 17 6 15 6 8ZM10.3 21A1.94 1.94 0 0 0 13.7 21", width = 1.7f)
+    val McpLink = icon("McpLink", stroke = "M4 5L20 5A1.5 1.5 0 0 1 21.5 6.5V15.5A1.5 1.5 0 0 1 20 17H4A1.5 1.5 0 0 1 2.5 15.5V6.5A1.5 1.5 0 0 1 4 5ZM8 21H16M12 17V21M8 9.5L10.5 11.5L8 13.5M12.5 13.5H16", width = 1.7f)
+    val Cube3d = icon("Cube3d", stroke = "M12 2.5L20.5 7.25V16.75L12 21.5L3.5 16.75V7.25ZM12 12L20.5 7.25M12 12V21.5M12 12L3.5 7.25", width = 1.7f)
+    val Bolt = icon("Bolt", stroke = "M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5Z", width = 1.7f)
+    val User = icon("User", stroke = "M12 11A4 4 0 1 0 12 3A4 4 0 1 0 12 11ZM5 21V19A5 5 0 0 1 10 14H14A5 5 0 0 1 19 19V21", width = 1.7f)
+    val GridView = icon("GridView", stroke = "M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z", width = 1.7f)
+    val ListView = icon("ListView", stroke = "M8 6H21M8 12H21M8 18H21M3 6H3.5M3 12H3.5M3 18H3.5", width = 1.8f)
 }
 
 private const val WRENCH = "M14.7 6.3A1 1 0 0 0 14.7 7.7L16.3 9.3A1 1 0 0 0 17.7 9.3L20.806 6.195C21.126 5.873 21.669 5.975 21.789 6.413A6 6 0 0 1 13.53 13.47L5.62 21.38" +
