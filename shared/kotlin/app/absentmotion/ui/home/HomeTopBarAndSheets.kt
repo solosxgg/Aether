@@ -1247,7 +1247,7 @@ internal fun AccountBottomSheet(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        if (!isGuest && active != null) active.displayName else stringResource(R.string.home_account_local_workspace),
+                        if (!isGuest) active.displayName else stringResource(R.string.home_account_local_workspace),
                         color = Am.Navy,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -1272,14 +1272,14 @@ internal fun AccountBottomSheet(
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    if (!isGuest && active?.email != null) active.email else stringResource(R.string.home_account_local_subtitle),
+                    if (!isGuest && active.email != null) active.email else stringResource(R.string.home_account_local_subtitle),
                     color = Am.HomeDim,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (!isGuest && active != null) {
+            if (!isGuest) {
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier
