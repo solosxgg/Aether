@@ -409,6 +409,7 @@ internal fun McpStatusSheet(
                         fill = Am.HomePanel,
                         ink = Am.Navy,
                         onClick = {
+                            @Suppress("DEPRECATION")
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(primaryUrl))
                             app.absentmotion.platform.Toast.makeText(context, context.getString(R.string.mcp_copied_toast), app.absentmotion.platform.Toast.LENGTH_SHORT).show()
                         },
@@ -418,6 +419,7 @@ internal fun McpStatusSheet(
                         modifier = Modifier.weight(1f),
                         primary = true,
                         onClick = {
+                            @Suppress("DEPRECATION")
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(onBuildConfigJson()))
                             app.absentmotion.platform.Toast.makeText(context, context.getString(R.string.mcp_copied_toast), app.absentmotion.platform.Toast.LENGTH_SHORT).show()
                         },

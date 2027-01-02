@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -33,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,7 +42,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,7 +59,6 @@ import app.absentmotion.editor.KeyTarget
 import app.absentmotion.effects.EffectDefinition
 import app.absentmotion.effects.EffectParam
 import app.absentmotion.model.Layer
-import app.absentmotion.model.PropRef
 import app.absentmotion.model.SelectionMode
 import app.absentmotion.model.SelectiveFillSlot
 import app.absentmotion.model.SelectiveTextFill
@@ -70,6 +66,9 @@ import app.absentmotion.model.TokenizedText
 import app.absentmotion.model.XmlNode
 import app.absentmotion.model.addLetterSlot
 import app.absentmotion.model.addWordSlot
+import app.absentmotion.model.content
+import app.absentmotion.model.effectProperty
+import app.absentmotion.model.effects
 import app.absentmotion.model.formatColor
 import app.absentmotion.model.isKeyframed
 import app.absentmotion.model.removeSelectiveSlot

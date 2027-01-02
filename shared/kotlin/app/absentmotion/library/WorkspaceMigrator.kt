@@ -90,7 +90,6 @@ object WorkspaceMigrator {
             }
         }
 
-        val guestPresetStore = PresetStore.forRoot(baseFilesDir, LOCAL_GUEST_ACCOUNT_ID)
         val targetPresetStore = PresetStore.forRoot(baseFilesDir, targetNamespace)
         val guestPresetDir = WorkspacePaths.presetDir(baseFilesDir, LOCAL_GUEST_ACCOUNT_ID)
         val targetPresetDir = WorkspacePaths.presetDir(baseFilesDir, targetNamespace).apply { mkdirs() }
