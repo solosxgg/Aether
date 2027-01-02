@@ -81,6 +81,7 @@ import app.absentmotion.ai.AiCopilotConfig
 import app.absentmotion.ai.AiCopilotEngine
 import app.absentmotion.ai.AiMessageRole
 import app.absentmotion.ai.AiProvider
+import app.absentmotion.ai.AiThinkingMode
 import app.absentmotion.ai.AiToolEvent
 import app.absentmotion.ai.LocalAiCopilot
 import app.absentmotion.platform.BackHandler
@@ -138,6 +139,11 @@ internal object AiCopilotIcons {
         name = "AiTrash",
         stroke = "M4 7H20M10 11V17M14 11V17M6 7L7 19A2 2 0 0 0 9 21H15A2 2 0 0 0 17 19L18 7M9 7V4A1 1 0 0 1 10 3H14A1 1 0 0 1 15 4V7",
         width = 1.6f,
+    )
+    val Retry = vectorIcon(
+        name = "AiRetry",
+        stroke = "M20 12A8 8 0 1 1 17.66 6.34M20 3.5V8H15.5",
+        width = 1.7f,
     )
 
     private fun vectorIcon(
@@ -335,6 +341,7 @@ internal fun AiCopilotSheet(
                             },
                             onStop = { engine.stopGeneration() },
                             onUndoTurn = { msgId -> engine.undoTurn(msgId) },
+                            onRetry = { msgId -> engine.retryMessage(msgId) },
                             onPreviewImage = { bytes -> zoomedImage = bytes },
                         )
                     }
@@ -480,6 +487,7 @@ private fun CopilotSettingsPanel(
     var apiKey by remember(currentConfig) { mutableStateOf(currentConfig.apiKey) }
     var modelId by remember(currentConfig) { mutableStateOf(currentConfig.modelId) }
     var customBaseUrl by remember(currentConfig) { mutableStateOf(currentConfig.customBaseUrl) }
+    var thinkingMode by remember(currentConfig) { mutableStateOf(currentConfig.thinkingMode) }
     var autoVisualQa by remember(currentConfig) { mutableStateOf(currentConfig.autoVisualQa) }
     var showKey by remember { mutableStateOf(false) }
     val uiScope = rememberCoroutineScope()
@@ -491,6 +499,7 @@ private fun CopilotSettingsPanel(
         customBaseUrl = if (provider == AiProvider.OPENAI_COMPATIBLE) customBaseUrl.trim() else "",
         maxToolSteps = currentConfig.maxToolSteps,
         autoVisualQa = autoVisualQa,
+        thinkingMode = thinkingMode,
     )
 
     Column(
@@ -735,6 +744,53 @@ private fun CopilotSettingsPanel(
             }
         }
 
+        // Thinking speed chips for Gemini
+        if (provider == AiProvider.GEMINI) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(R.string.ai_copilot_thinking_label),
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AiThinkingMode.entries.forEach { mode ->
+                        val chosen = thinkingMode == mode
+                        val labelRes = when (mode) {
+                            AiThinkingMode.FAST -> R.string.ai_copilot_thinking_fast
+                            AiThinkingMode.BALANCED -> R.string.ai_copilot_thinking_balanced
+                            AiThinkingMode.DEEP -> R.string.ai_copilot_thinking_deep
+                            AiThinkingMode.OFF -> R.string.ai_copilot_thinking_off
+                        }
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (chosen) Am.Accent.copy(alpha = 0.22f) else CopilotCard)
+                                .border(1.dp, if (chosen) Am.Accent else CopilotBorder, CircleShape)
+                                .clickable(role = Role.Button) { thinkingMode = mode }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                stringResource(labelRes),
+                                color = if (chosen) Am.Accent else Color.White.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.ai_copilot_thinking_desc),
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                )
+            }
+        }
+
         // Auto Visual QA toggle
         Row(
             Modifier
@@ -892,6 +948,7 @@ private fun CopilotChatContent(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     onUndoTurn: (Long) -> Unit,
+    onRetry: (Long) -> Unit,
     onPreviewImage: (ByteArray) -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -919,7 +976,9 @@ private fun CopilotChatContent(
                     items(messages, key = { it.id }) { msg ->
                         ChatMessageBubble(
                             message = msg,
+                            isGenerating = isGenerating,
                             onUndoTurn = { onUndoTurn(msg.id) },
+                            onRetry = { onRetry(msg.id) },
                             onPreviewImage = onPreviewImage,
                         )
                     }
@@ -1090,7 +1149,9 @@ private fun EmptyCopilotState(
 @Composable
 private fun ChatMessageBubble(
     message: AiChatMessage,
+    isGenerating: Boolean,
     onUndoTurn: () -> Unit,
+    onRetry: () -> Unit,
     onPreviewImage: (ByteArray) -> Unit,
 ) {
     val isUser = message.role == AiMessageRole.USER
@@ -1178,34 +1239,58 @@ private fun ChatMessageBubble(
                 )
             }
 
-            if (message.didMutateScene) {
+            val showRetry = isError && !message.retryPrompt.isNullOrBlank()
+            if (showRetry || message.didMutateScene) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (message.isUndone) {
-                        Text(
-                            stringResource(R.string.ai_copilot_undone),
-                            color = Color.White.copy(alpha = 0.50f),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    } else {
+                    if (message.didMutateScene) {
+                        if (message.isUndone) {
+                            Text(
+                                stringResource(R.string.ai_copilot_undone),
+                                color = Color.White.copy(alpha = 0.50f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        } else {
+                            Row(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(Am.Accent.copy(alpha = 0.16f))
+                                    .border(1.dp, Am.Accent.copy(alpha = 0.45f), CircleShape)
+                                    .clickable(role = Role.Button, onClick = onUndoTurn)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(ChromeIcons.Undo, null, Modifier.size(12.dp), tint = Am.Accent)
+                                Text(
+                                    stringResource(R.string.ai_copilot_undo_turn),
+                                    color = Am.Accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                    if (showRetry) {
                         Row(
                             Modifier
+                                .alpha(if (isGenerating) 0.45f else 1f)
                                 .clip(CircleShape)
-                                .background(Am.Accent.copy(alpha = 0.16f))
-                                .border(1.dp, Am.Accent.copy(alpha = 0.45f), CircleShape)
-                                .clickable(role = Role.Button, onClick = onUndoTurn)
+                                .background(Am.Warning.copy(alpha = 0.18f))
+                                .border(1.dp, Am.Warning.copy(alpha = 0.55f), CircleShape)
+                                .clickable(enabled = !isGenerating, role = Role.Button, onClick = onRetry)
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(ChromeIcons.Undo, null, Modifier.size(12.dp), tint = Am.Accent)
+                            Icon(AiCopilotIcons.Retry, null, Modifier.size(12.dp), tint = Am.Warning)
                             Text(
-                                stringResource(R.string.ai_copilot_undo_turn),
-                                color = Am.Accent,
+                                stringResource(R.string.ai_copilot_retry),
+                                color = Am.Warning,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )

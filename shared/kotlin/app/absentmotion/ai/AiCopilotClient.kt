@@ -5,14 +5,20 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.StringReader
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 data class AiToolCall(
     val id: String,
@@ -57,6 +63,7 @@ class AiClientException(
     val statusCode: Int?,
     message: String,
     cause: Throwable? = null,
+    val rawErrorBody: String? = null,
 ) : Exception(message, cause)
 
 interface AiLlmClient {
@@ -68,13 +75,22 @@ interface AiLlmClient {
         onCancelHook: ((() -> Unit) -> Unit)? = null,
     ): AiLlmResponse
 
+    fun generateTurn(
+        config: AiCopilotConfig,
+        systemPrompt: String,
+        messages: List<AiLlmMessage>,
+        tools: List<McpToolSpec>,
+        onCancelHook: ((() -> Unit) -> Unit)?,
+        onStatusUpdate: ((String) -> Unit)?,
+    ): AiLlmResponse = generateTurn(config, systemPrompt, messages, tools, onCancelHook)
+
     fun testConnection(
         config: AiCopilotConfig,
         onCancelHook: ((() -> Unit) -> Unit)? = null,
     ): AiLlmResponse = generateTurn(
         config = config,
-        systemPrompt = "You are verifying connectivity. Reply briefly with OK.",
-        messages = listOf(AiLlmMessage.User("Reply with OK.")),
+        systemPrompt = "",
+        messages = listOf(AiLlmMessage.User("Reply OK")),
         tools = emptyList(),
         onCancelHook = onCancelHook,
     )
@@ -210,9 +226,32 @@ class HttpAiLlmClient(
         messages: List<AiLlmMessage>,
         tools: List<McpToolSpec>,
         onCancelHook: ((() -> Unit) -> Unit)?,
+    ): AiLlmResponse = generateTurn(config, systemPrompt, messages, tools, onCancelHook, null)
+
+    override fun generateTurn(
+        config: AiCopilotConfig,
+        systemPrompt: String,
+        messages: List<AiLlmMessage>,
+        tools: List<McpToolSpec>,
+        onCancelHook: ((() -> Unit) -> Unit)?,
+        onStatusUpdate: ((String) -> Unit)?,
     ): AiLlmResponse = when (config.provider) {
-        AiProvider.GEMINI -> callGeminiStream(config, systemPrompt, messages, tools, onCancelHook)
-        AiProvider.OPENAI_COMPATIBLE -> callOpenAi(config, systemPrompt, messages, tools, onCancelHook, readTimeoutMs)
+        AiProvider.GEMINI -> callGeminiStream(
+            config = config,
+            systemPrompt = systemPrompt,
+            messages = messages,
+            tools = tools,
+            onCancelHook = onCancelHook,
+            onStatusUpdate = onStatusUpdate,
+        )
+        AiProvider.OPENAI_COMPATIBLE -> callOpenAi(
+            config = config,
+            systemPrompt = systemPrompt,
+            messages = messages,
+            tools = tools,
+            onCancelHook = onCancelHook,
+            effectiveReadTimeoutMs = readTimeoutMs,
+        )
     }
 
     override fun testConnection(
@@ -221,19 +260,21 @@ class HttpAiLlmClient(
     ): AiLlmResponse = when (config.provider) {
         AiProvider.GEMINI -> callGeminiUnary(
             config = config,
-            systemPrompt = "You are verifying connectivity. Reply briefly with OK.",
-            messages = listOf(AiLlmMessage.User("Reply with OK.")),
+            systemPrompt = "",
+            messages = listOf(AiLlmMessage.User("Reply OK")),
             tools = emptyList(),
             onCancelHook = onCancelHook,
             effectiveReadTimeoutMs = TEST_READ_TIMEOUT_MS,
+            maxOutputTokens = TEST_MAX_OUTPUT_TOKENS,
         )
         AiProvider.OPENAI_COMPATIBLE -> callOpenAi(
             config = config,
-            systemPrompt = "You are verifying connectivity. Reply briefly with OK.",
-            messages = listOf(AiLlmMessage.User("Reply with OK.")),
+            systemPrompt = "",
+            messages = listOf(AiLlmMessage.User("Reply OK")),
             tools = emptyList(),
             onCancelHook = onCancelHook,
             effectiveReadTimeoutMs = TEST_READ_TIMEOUT_MS,
+            maxOutputTokens = TEST_MAX_OUTPUT_TOKENS,
         )
     }
 
@@ -288,10 +329,52 @@ class HttpAiLlmClient(
         messages: List<AiLlmMessage>,
         tools: List<McpToolSpec>,
         onCancelHook: ((() -> Unit) -> Unit)?,
+        onStatusUpdate: ((String) -> Unit)?,
+    ): AiLlmResponse {
+        return try {
+            executeGeminiStream(
+                config = config,
+                systemPrompt = systemPrompt,
+                messages = messages,
+                tools = tools,
+                thinkingMode = config.thinkingMode,
+                onCancelHook = onCancelHook,
+                onStatusUpdate = onStatusUpdate,
+            )
+        } catch (e: AiClientException) {
+            if (isThinkingConfigError(e)) {
+                executeGeminiStream(
+                    config = config,
+                    systemPrompt = systemPrompt,
+                    messages = messages,
+                    tools = tools,
+                    thinkingMode = null,
+                    onCancelHook = onCancelHook,
+                    onStatusUpdate = onStatusUpdate,
+                )
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private fun executeGeminiStream(
+        config: AiCopilotConfig,
+        systemPrompt: String,
+        messages: List<AiLlmMessage>,
+        tools: List<McpToolSpec>,
+        thinkingMode: AiThinkingMode?,
+        onCancelHook: ((() -> Unit) -> Unit)?,
+        onStatusUpdate: ((String) -> Unit)?,
     ): AiLlmResponse {
         val modelSegment = geminiModelSegment(config)
         val endpoint = "${config.effectiveBaseUrl}/models/$modelSegment:streamGenerateContent?alt=sse"
-        val payload = buildGeminiRequestBody(systemPrompt, messages, tools)
+        val payload = buildGeminiRequestBody(
+            systemPrompt = systemPrompt,
+            messages = messages,
+            tools = tools,
+            thinkingMode = thinkingMode,
+        )
         val headers = LinkedHashMap<String, String>().apply {
             put("Content-Type", "application/json; charset=utf-8")
             put("Accept", "text/event-stream")
@@ -304,6 +387,7 @@ class HttpAiLlmClient(
             provider = config.provider,
             onCancelHook = onCancelHook,
             effectiveReadTimeoutMs = readTimeoutMs,
+            onStatusUpdate = onStatusUpdate,
         )
     }
 
@@ -314,10 +398,56 @@ class HttpAiLlmClient(
         tools: List<McpToolSpec>,
         onCancelHook: ((() -> Unit) -> Unit)?,
         effectiveReadTimeoutMs: Int,
+        maxOutputTokens: Int? = null,
+    ): AiLlmResponse {
+        return try {
+            executeGeminiUnary(
+                config = config,
+                systemPrompt = systemPrompt,
+                messages = messages,
+                tools = tools,
+                thinkingMode = AiThinkingMode.OFF,
+                maxOutputTokens = maxOutputTokens,
+                onCancelHook = onCancelHook,
+                effectiveReadTimeoutMs = effectiveReadTimeoutMs,
+            )
+        } catch (e: AiClientException) {
+            if (isThinkingConfigError(e)) {
+                executeGeminiUnary(
+                    config = config,
+                    systemPrompt = systemPrompt,
+                    messages = messages,
+                    tools = tools,
+                    thinkingMode = null,
+                    maxOutputTokens = maxOutputTokens,
+                    onCancelHook = onCancelHook,
+                    effectiveReadTimeoutMs = effectiveReadTimeoutMs,
+                )
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private fun executeGeminiUnary(
+        config: AiCopilotConfig,
+        systemPrompt: String,
+        messages: List<AiLlmMessage>,
+        tools: List<McpToolSpec>,
+        thinkingMode: AiThinkingMode?,
+        maxOutputTokens: Int?,
+        onCancelHook: ((() -> Unit) -> Unit)?,
+        effectiveReadTimeoutMs: Int,
     ): AiLlmResponse {
         val modelSegment = geminiModelSegment(config)
         val endpoint = "${config.effectiveBaseUrl}/models/$modelSegment:generateContent"
-        val payload = buildGeminiRequestBody(systemPrompt, messages, tools)
+        val payload = buildGeminiRequestBody(
+            systemPrompt = systemPrompt,
+            messages = messages,
+            tools = tools,
+            thinkingMode = thinkingMode,
+            maxOutputTokens = maxOutputTokens,
+        )
         val headers = LinkedHashMap<String, String>().apply {
             put("Content-Type", "application/json; charset=utf-8")
             put("x-goog-api-key", config.apiKey.trim())
@@ -341,10 +471,17 @@ class HttpAiLlmClient(
         tools: List<McpToolSpec>,
         onCancelHook: ((() -> Unit) -> Unit)?,
         effectiveReadTimeoutMs: Int,
+        maxOutputTokens: Int? = null,
     ): AiLlmResponse {
         val endpoint = "${config.effectiveBaseUrl}/chat/completions"
         val cleanModel = AiCopilotConfig.normalizeModelId(config.effectiveModelId)
-        val payload = buildOpenAiRequestBody(cleanModel, systemPrompt, messages, tools)
+        val payload = buildOpenAiRequestBody(
+            modelId = cleanModel,
+            systemPrompt = systemPrompt,
+            messages = messages,
+            tools = tools,
+            maxOutputTokens = maxOutputTokens,
+        )
         val headers = LinkedHashMap<String, String>().apply {
             put("Content-Type", "application/json; charset=utf-8")
             val key = config.apiKey.trim()
@@ -380,8 +517,7 @@ class HttpAiLlmClient(
         provider = provider,
         onCancelHook = onCancelHook,
         effectiveReadTimeoutMs = effectiveReadTimeoutMs,
-    ) { connection, status ->
-        val stream: InputStream? = connection.inputStream
+    ) { stream, status ->
         val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
         runCatching { JSONObject(raw) }.getOrElse { ex ->
             throw AiClientException(status, "Invalid JSON response from ${provider.displayName}.", ex)
@@ -395,6 +531,7 @@ class HttpAiLlmClient(
         provider: AiProvider,
         onCancelHook: ((() -> Unit) -> Unit)?,
         effectiveReadTimeoutMs: Int,
+        onStatusUpdate: ((String) -> Unit)?,
     ): AiLlmResponse = executeHttpRequest(
         url = url,
         method = "POST",
@@ -403,12 +540,11 @@ class HttpAiLlmClient(
         provider = provider,
         onCancelHook = onCancelHook,
         effectiveReadTimeoutMs = effectiveReadTimeoutMs,
-    ) { connection, _ ->
-        val stream: InputStream? = connection.inputStream
+    ) { stream, _ ->
         val safeStream = stream
             ?: throw AiClientException(null, "Empty response stream from ${provider.displayName}.")
         safeStream.bufferedReader(Charsets.UTF_8).use { reader ->
-            parseGeminiStream(reader)
+            parseGeminiStream(reader, onPhaseChange = onStatusUpdate)
         }
     }
 
@@ -420,63 +556,215 @@ class HttpAiLlmClient(
         provider: AiProvider,
         onCancelHook: ((() -> Unit) -> Unit)?,
         effectiveReadTimeoutMs: Int,
-        onSuccess: (HttpURLConnection, Int) -> T,
+        onSuccess: (InputStream?, Int) -> T,
     ): T {
-        var conn: HttpURLConnection? = null
+        val cancelled = AtomicBoolean(false)
+        val currentConn = AtomicReference<HttpURLConnection?>(null)
+        val backoffLatch = CountDownLatch(1)
+        onCancelHook?.invoke {
+            cancelled.set(true)
+            backoffLatch.countDown()
+            runCatching { currentConn.get()?.disconnect() }
+        }
+
         try {
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                connectTimeout = connectTimeoutMs
-                readTimeout = effectiveReadTimeoutMs
-                if (body != null) {
-                    doOutput = true
+            for (attempt in 0..1) {
+                if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                    throw CancellationException("Request cancelled")
                 }
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            }
-            conn = connection
-            onCancelHook?.invoke { runCatching { connection.disconnect() } }
+                val receivedAnyBytes = AtomicBoolean(false)
+                val attemptStartNs = System.nanoTime()
+                var stage = "connecting to ${provider.displayName}"
+                var conn: HttpURLConnection? = null
+                var shouldRetry = false
+                try {
+                    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                        requestMethod = method
+                        connectTimeout = connectTimeoutMs
+                        readTimeout = effectiveReadTimeoutMs
+                        useCaches = false
+                        setRequestProperty("Connection", "close")
+                        if (body != null) {
+                            doOutput = true
+                        }
+                        headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                    }
+                    conn = connection
+                    currentConn.set(connection)
+                    if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                        throw CancellationException("Request cancelled")
+                    }
 
-            if (body != null) {
-                connection.outputStream.use { out ->
-                    out.write(body.toByteArray(Charsets.UTF_8))
+                    connection.connect()
+
+                    if (body != null) {
+                        stage = "sending request"
+                        connection.outputStream.use { out ->
+                            out.write(body.toByteArray(Charsets.UTF_8))
+                        }
+                    }
+
+                    stage = "waiting for response"
+                    val status = connection.responseCode
+                    if (status !in 200..299) {
+                        val rawErr = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        throw AiClientException(status, mapHttpError(status, rawErr, provider), rawErrorBody = rawErr)
+                    }
+
+                    stage = "reading response"
+                    val rawStream: InputStream? = connection.inputStream
+                    val trackedStream = rawStream?.let { stream ->
+                        TrackingInputStream(stream) {
+                            receivedAnyBytes.set(true)
+                        }
+                    }
+                    return onSuccess(trackedStream, status)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: AiClientException) {
+                    throw e
+                } catch (e: UnknownHostException) {
+                    throw AiClientException(null, "Network offline or host unreachable (${provider.displayName}).", e)
+                } catch (e: SocketTimeoutException) {
+                    if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                        throw CancellationException("Request cancelled")
+                    }
+                    if (attempt == 0 && !receivedAnyBytes.get()) {
+                        shouldRetry = true
+                    } else {
+                        throw AiClientException(null, formatTimeoutError(attemptStartNs, stage, e), e)
+                    }
+                } catch (e: ConnectException) {
+                    if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                        throw CancellationException("Request cancelled")
+                    }
+                    if (attempt == 0 && !receivedAnyBytes.get()) {
+                        shouldRetry = true
+                    } else {
+                        throw AiClientException(
+                            null,
+                            "Connection failed (${provider.displayName}) while $stage: ${e.message ?: "connect failed"}",
+                            e,
+                        )
+                    }
+                } catch (e: EOFException) {
+                    if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                        throw CancellationException("Request cancelled")
+                    }
+                    if (attempt == 0 && !receivedAnyBytes.get()) {
+                        shouldRetry = true
+                    } else {
+                        throw AiClientException(
+                            null,
+                            "Connection closed prematurely (${provider.displayName}) while $stage.",
+                            e,
+                        )
+                    }
+                } catch (e: IOException) {
+                    if (cancelled.get() || Thread.currentThread().isInterrupted) {
+                        throw CancellationException("Request cancelled")
+                    }
+                    throw AiClientException(
+                        null,
+                        "Network error (${provider.displayName}) while $stage: ${e.message ?: "connection failed"}",
+                        e,
+                    )
+                } finally {
+                    currentConn.compareAndSet(conn, null)
+                    runCatching { conn?.disconnect() }
+                }
+
+                if (shouldRetry && !waitRetryBackoff(backoffLatch, cancelled)) {
+                    throw CancellationException("Request cancelled")
                 }
             }
-
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                val rawErr = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                throw AiClientException(status, mapHttpError(status, rawErr, provider))
-            }
-
-            return onSuccess(connection, status)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: AiClientException) {
-            throw e
-        } catch (e: UnknownHostException) {
-            throw AiClientException(null, "Network offline or host unreachable (${provider.displayName}).", e)
-        } catch (e: SocketTimeoutException) {
-            throw AiClientException(null, "Request timed out waiting for ${provider.displayName}.", e)
-        } catch (e: IOException) {
-            if (Thread.currentThread().isInterrupted) {
-                throw CancellationException("Request cancelled")
-            }
-            throw AiClientException(null, "Network error (${provider.displayName}): ${e.message ?: "connection failed"}", e)
+            throw AiClientException(null, "Request failed (${provider.displayName}).")
         } finally {
             onCancelHook?.invoke {}
-            runCatching { conn?.disconnect() }
         }
+    }
+
+    private fun waitRetryBackoff(latch: CountDownLatch, cancelled: AtomicBoolean): Boolean {
+        if (cancelled.get() || Thread.currentThread().isInterrupted) return false
+        return try {
+            val wokenEarly = latch.await(RETRY_BACKOFF_MS, TimeUnit.MILLISECONDS)
+            !wokenEarly && !cancelled.get() && !Thread.currentThread().isInterrupted
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    private class TrackingInputStream(
+        private val delegate: InputStream,
+        private val onFirstByte: () -> Unit,
+    ) : InputStream() {
+        private var marked = false
+
+        override fun read(): Int {
+            val b = delegate.read()
+            if (b >= 0 && !marked) {
+                marked = true
+                onFirstByte()
+            }
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val count = delegate.read(b, off, len)
+            if (count > 0 && !marked) {
+                marked = true
+                onFirstByte()
+            }
+            return count
+        }
+
+        override fun available(): Int = delegate.available()
+
+        override fun close() = delegate.close()
     }
 
     companion object {
         const val DEFAULT_CONNECT_TIMEOUT_MS = 25_000
         const val DEFAULT_READ_TIMEOUT_MS = 180_000
-        const val TEST_READ_TIMEOUT_MS = 30_000
+        const val TEST_READ_TIMEOUT_MS = 45_000
+        const val TEST_MAX_OUTPUT_TOKENS = 16
+        const val RETRY_BACKOFF_MS = 600L
+
+        private val NON_CHAT_GEMINI_MODEL_MARKERS = listOf(
+            "lyria",
+            "tts",
+            "transcribe",
+            "embedding",
+            "imagen",
+            "veo",
+            "aqa",
+            "robotics",
+            "computer-use",
+        )
+
+        fun formatTimeoutError(startNs: Long, stage: String, cause: Throwable): String {
+            val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000L).coerceAtLeast(1L)
+            return "Timed out after ${elapsedSec}s $stage (${cause.javaClass.simpleName})"
+        }
+
+        fun isThinkingConfigError(e: AiClientException): Boolean {
+            if (e.statusCode != 400) return false
+            val combined = "${e.message.orEmpty()}\n${e.rawErrorBody.orEmpty()}".lowercase()
+            return combined.contains("thinkingconfig") ||
+                combined.contains("thinking_config") ||
+                combined.contains("thinkingbudget") ||
+                combined.contains("thinking_budget") ||
+                combined.contains("includethoughts") ||
+                combined.contains("include_thoughts")
+        }
 
         fun buildGeminiRequestBody(
             systemPrompt: String,
             messages: List<AiLlmMessage>,
             tools: List<McpToolSpec>,
+            thinkingMode: AiThinkingMode? = null,
+            maxOutputTokens: Int? = null,
         ): JSONObject {
             val contents = JSONArray()
             for (msg in messages) {
@@ -581,6 +869,23 @@ class HttpAiLlmClient(
                     }
                     put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
                 }
+                if (thinkingMode != null || maxOutputTokens != null) {
+                    val genConfig = JSONObject()
+                    if (maxOutputTokens != null) {
+                        genConfig.put("maxOutputTokens", maxOutputTokens)
+                    }
+                    if (thinkingMode != null) {
+                        val thinkingCfg = JSONObject()
+                        if (thinkingMode.includeThoughts) {
+                            thinkingCfg.put("includeThoughts", true)
+                        }
+                        thinkingMode.thinkingBudget?.let { budget ->
+                            thinkingCfg.put("thinkingBudget", budget)
+                        }
+                        genConfig.put("thinkingConfig", thinkingCfg)
+                    }
+                    put("generationConfig", genConfig)
+                }
             }
         }
 
@@ -638,11 +943,18 @@ class HttpAiLlmClient(
             )
         }
 
-        fun parseGeminiSseResponse(rawBody: String): AiLlmResponse =
-            BufferedReader(StringReader(rawBody)).use { parseGeminiStream(it) }
+        fun parseGeminiSseResponse(
+            rawBody: String,
+            onPhaseChange: ((String) -> Unit)? = null,
+        ): AiLlmResponse = BufferedReader(StringReader(rawBody)).use {
+            parseGeminiStream(it, onPhaseChange = onPhaseChange)
+        }
 
-        fun parseGeminiStream(reader: BufferedReader): AiLlmResponse {
-            val acc = GeminiStreamAccumulator()
+        fun parseGeminiStream(
+            reader: BufferedReader,
+            onPhaseChange: ((String) -> Unit)? = null,
+        ): AiLlmResponse {
+            val acc = GeminiStreamAccumulator(onPhaseChange = onPhaseChange)
             val eventData = StringBuilder()
             val fallbackBody = StringBuilder()
             var sawSseData = false
@@ -696,7 +1008,7 @@ class HttpAiLlmClient(
                 }
                 if (root.has("error")) {
                     val code = root.optJSONObject("error")?.optInt("code", 0)?.takeIf { it > 0 }
-                    throw AiClientException(code, mapHttpError(code ?: 400, raw, AiProvider.GEMINI))
+                    throw AiClientException(code, mapHttpError(code ?: 400, raw, AiProvider.GEMINI), rawErrorBody = raw)
                 }
                 return parseGeminiResponse(root)
             }
@@ -730,11 +1042,22 @@ class HttpAiLlmClient(
                 }
                 if (!supportsGenerate) continue
                 val clean = AiCopilotConfig.normalizeModelId(item.optString("name"))
-                if (clean.isNotEmpty()) {
+                val lower = clean.lowercase()
+                if (clean.isNotEmpty() && NON_CHAT_GEMINI_MODEL_MARKERS.none { lower.contains(it) }) {
                     out.add(clean)
                 }
             }
-            return out.toList()
+            return out.sortedWith(compareBy { geminiModelPriority(it) })
+        }
+
+        private fun geminiModelPriority(modelId: String): Int {
+            val lower = modelId.lowercase()
+            return when {
+                lower.startsWith("gemini-4") -> 0
+                lower.contains("flash") -> 1
+                lower.startsWith("gemini-") -> 2
+                else -> 3
+            }
         }
 
         fun parseOpenAiModelsResponse(root: JSONObject): List<String> {
@@ -760,18 +1083,30 @@ class HttpAiLlmClient(
             return true
         }
 
-        private class GeminiStreamAccumulator {
+        private class GeminiStreamAccumulator(
+            private val onPhaseChange: ((String) -> Unit)? = null,
+        ) {
             private val rawParts = ArrayList<JSONObject>()
             private val textBuilder = StringBuilder()
             private val calls = ArrayList<AiToolCall>()
             private var finishReason: String? = null
             private var sawCandidate = false
             private var blockReason: String? = null
+            private var phase: String? = null
+
+            private fun updatePhase(next: String) {
+                if (phase == "Drafting edit…" && next == "Thinking…") return
+                if (phase != next) {
+                    phase = next
+                    onPhaseChange?.invoke(next)
+                }
+            }
 
             fun acceptChunk(root: JSONObject) {
                 if (root.has("error")) {
                     val code = root.optJSONObject("error")?.optInt("code", 0)?.takeIf { it > 0 }
-                    throw AiClientException(code, mapHttpError(code ?: 400, root.toString(), AiProvider.GEMINI))
+                    val rawErr = root.toString()
+                    throw AiClientException(code, mapHttpError(code ?: 400, rawErr, AiProvider.GEMINI), rawErrorBody = rawErr)
                 }
                 root.optJSONObject("promptFeedback")?.optString("blockReason")?.takeIf { it.isNotBlank() }?.let {
                     blockReason = it
@@ -787,6 +1122,7 @@ class HttpAiLlmClient(
                     val part = parts.optJSONObject(i) ?: continue
                     val partCopy = JSONObject(part.toString())
                     if (partCopy.has("functionCall")) {
+                        updatePhase("Drafting edit…")
                         rawParts.add(partCopy)
                         val fc = partCopy.optJSONObject("functionCall") ?: continue
                         val name = fc.optString("name").trim()
@@ -806,7 +1142,10 @@ class HttpAiLlmClient(
                     } else if (partCopy.has("text")) {
                         val isThought = partCopy.optBoolean("thought", false)
                         val chunkText = partCopy.optString("text")
-                        if (!isThought && chunkText.isNotEmpty()) {
+                        if (isThought) {
+                            updatePhase("Thinking…")
+                        } else if (chunkText.isNotEmpty()) {
+                            updatePhase("Drafting edit…")
                             textBuilder.append(chunkText)
                         }
                         val prev = rawParts.lastOrNull()
@@ -856,6 +1195,7 @@ class HttpAiLlmClient(
             systemPrompt: String,
             messages: List<AiLlmMessage>,
             tools: List<McpToolSpec>,
+            maxOutputTokens: Int? = null,
         ): JSONObject {
             val outMessages = JSONArray()
             if (systemPrompt.isNotBlank()) {
@@ -967,6 +1307,9 @@ class HttpAiLlmClient(
                         )
                     }
                     put("tools", toolDefs)
+                }
+                if (maxOutputTokens != null) {
+                    put("max_tokens", maxOutputTokens)
                 }
             }
         }

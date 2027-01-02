@@ -4137,6 +4137,12 @@
     <string name="ai_copilot_model_placeholder">Custom model ID…</string>
     <string name="ai_copilot_base_url_label">Base URL</string>
     <string name="ai_copilot_base_url_placeholder">https://api.openai.com/v1</string>
+    <string name="ai_copilot_thinking_label">Thinking Speed</string>
+    <string name="ai_copilot_thinking_fast">Fast</string>
+    <string name="ai_copilot_thinking_balanced">Balanced</string>
+    <string name="ai_copilot_thinking_deep">Deep</string>
+    <string name="ai_copilot_thinking_off">Off</string>
+    <string name="ai_copilot_thinking_desc">Fast streams brief reasoning over SSE to prevent mobile timeouts; Deep removes the thinking cap.</string>
     <string name="ai_copilot_visual_qa_title">Auto Visual QA</string>
     <string name="ai_copilot_visual_qa_desc">Render frame &amp; inspect visuals after major edits</string>
     <string name="ai_copilot_test_and_save">Test &amp; Save</string>
@@ -4154,6 +4160,7 @@
     <string name="ai_copilot_stop">Stop</string>
     <string name="ai_copilot_undo_turn">Undo</string>
     <string name="ai_copilot_undone">Undone</string>
+    <string name="ai_copilot_retry">Retry</string>
     <string name="ai_copilot_rendered_frame">Rendered Frame QA</string>
     <string name="ai_copilot_home_cta">In-App AI Copilot (No PC)</string>
     <string name="ai_copilot_home_cta_configured">Ready • %1$s</string>

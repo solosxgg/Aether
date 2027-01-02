@@ -3,6 +3,7 @@ package app.absentmotion.ai
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.absentmotion.mcp.McpContent
 import app.absentmotion.mcp.McpToolRegistry
+import app.absentmotion.mcp.McpToolResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +20,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 enum class AiMessageRole {
     USER,
@@ -62,6 +64,7 @@ data class AiChatMessage(
     val didMutateScene: Boolean = false,
     val undoStepCount: Int = 0,
     val isUndone: Boolean = false,
+    val retryPrompt: String? = null,
     val timestampMs: Long = System.currentTimeMillis(),
 )
 
@@ -256,13 +259,47 @@ class AiCopilotEngine(
             return null
         }
 
+        return startGeneration(prompt, current.messages)
+    }
+
+    fun retryMessage(errorMessageId: Long): Job? {
+        val current = mutableState.value
+        if (current.isGenerating) return null
+        val target = current.messages.firstOrNull {
+            it.id == errorMessageId && it.role == AiMessageRole.ERROR
+        } ?: return null
+        val prompt = target.retryPrompt?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (!current.config.isConfigured) {
+            appendMessage(
+                AiChatMessage(
+                    id = messageIdGen.incrementAndGet(),
+                    role = AiMessageRole.ERROR,
+                    text = "Configure your ${current.config.provider.displayName} API key first.",
+                ),
+            )
+            return null
+        }
+
+        val withoutError = current.messages.filterNot { it.id == errorMessageId }
+        val cleanedPrior = if (withoutError.lastOrNull()?.let { it.role == AiMessageRole.USER && it.text == prompt } == true) {
+            withoutError.dropLast(1)
+        } else {
+            withoutError
+        }
+        return startGeneration(prompt, cleanedPrior)
+    }
+
+    private fun startGeneration(
+        prompt: String,
+        priorMessages: List<AiChatMessage>,
+    ): Job {
+        val config = mutableState.value.config
         val userMsg = AiChatMessage(
             id = messageIdGen.incrementAndGet(),
             role = AiMessageRole.USER,
             text = prompt,
         )
-        val priorMessages = current.messages
-        mutableState.value = current.copy(
+        mutableState.value = mutableState.value.copy(
             messages = priorMessages + userMsg,
             isGenerating = true,
             statusText = "Thinking…",
@@ -281,13 +318,14 @@ class AiCopilotEngine(
                 for (step in 0 until maxSteps) {
                     if (!isActive) throw CancellationException("Cancelled")
                     val turnLabel = if (step == 0) "Thinking…" else "Reviewing tool results…"
-                    val response = withLiveElapsedStatus(turnLabel) {
+                    val response = withLiveElapsedStatus(turnLabel) { updateLabel ->
                         llmClient.generateTurn(
                             config = config,
                             systemPrompt = systemPrompt,
                             messages = llmHistory,
                             tools = tools,
                             onCancelHook = { hook -> activeCancelHook = hook },
+                            onStatusUpdate = updateLabel,
                         )
                     }
                     activeCancelHook = null
@@ -312,7 +350,7 @@ class AiCopilotEngine(
                         if (!isActive) throw CancellationException("Cancelled")
                         val beforeNode = toolRegistry.sceneExecutor.sceneSession.currentScene.node
                         val startNs = System.nanoTime()
-                        val toolResult = withLiveElapsedStatus("Running ${call.name}…") {
+                        val toolResult = withLiveElapsedStatus("Running ${call.name}…") { _ ->
                             toolRegistry.callTool(call.name, call.arguments, COPILOT_CLIENT_NAME)
                         }
                         val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
@@ -327,14 +365,7 @@ class AiCopilotEngine(
                             runCatching { Base64.getDecoder().decode(b64) }.getOrNull()
                         }
 
-                        val resultJson = toolResult.structuredData?.let { JSONObject(it.toString()) } ?: run {
-                            val combinedText = toolResult.content
-                                .filterIsInstance<McpContent.Text>()
-                                .joinToString("\n") { it.text }
-                            JSONObject()
-                                .put("isError", toolResult.isError)
-                                .put("output", combinedText)
-                        }
+                        val resultJson = compactToolResultJson(toolResult)
 
                         collectedEvents.add(
                             AiToolEvent(
@@ -360,13 +391,14 @@ class AiCopilotEngine(
                 }
 
                 if (finalReply == null) {
-                    val wrapUp = withLiveElapsedStatus("Summarizing changes…") {
+                    val wrapUp = withLiveElapsedStatus("Summarizing changes…") { updateLabel ->
                         llmClient.generateTurn(
                             config = config,
                             systemPrompt = systemPrompt,
                             messages = llmHistory + AiLlmMessage.User("Summarize the edits you completed."),
                             tools = emptyList(),
                             onCancelHook = { hook -> activeCancelHook = hook },
+                            onStatusUpdate = updateLabel,
                         )
                     }
                     activeCancelHook = null
@@ -405,6 +437,7 @@ class AiCopilotEngine(
                         toolEvents = collectedEvents,
                         didMutateScene = undoStepCount > 0,
                         undoStepCount = undoStepCount,
+                        retryPrompt = prompt,
                     ),
                 )
             }
@@ -470,19 +503,25 @@ class AiCopilotEngine(
 
     private suspend fun <T> withLiveElapsedStatus(
         baseLabel: String,
-        block: suspend () -> T,
+        block: suspend (updateLabel: (String) -> Unit) -> T,
     ): T = coroutineScope {
         val startMs = System.currentTimeMillis()
+        val labelRef = AtomicReference(baseLabel)
         updateStatus(baseLabel)
         val ticker = launch {
             while (isActive) {
                 delay(1_000L)
                 val elapsedSec = ((System.currentTimeMillis() - startMs) / 1_000L).coerceAtLeast(1L)
-                updateStatus("$baseLabel ${elapsedSec}s")
+                updateStatus("${labelRef.get()} ${elapsedSec}s")
             }
         }
+        val onLabelUpdate: (String) -> Unit = { next ->
+            labelRef.set(next)
+            val elapsedSec = (System.currentTimeMillis() - startMs) / 1_000L
+            updateStatus(if (elapsedSec >= 1L) "$next ${elapsedSec}s" else next)
+        }
         try {
-            block()
+            block(onLabelUpdate)
         } finally {
             ticker.cancel()
         }
@@ -531,7 +570,46 @@ class AiCopilotEngine(
 
     companion object {
         const val COPILOT_CLIENT_NAME = "Aether In-App AI"
+        const val MAX_TOOL_OUTPUT_CHARS = 24_000
         private const val MAX_HISTORY_TURNS = 12
+
+        fun compactToolResultJson(
+            toolResult: McpToolResult,
+            maxChars: Int = MAX_TOOL_OUTPUT_CHARS,
+        ): JSONObject {
+            val rawJson = toolResult.structuredData?.let { JSONObject(it.toString()) } ?: run {
+                val combinedText = toolResult.content
+                    .filterIsInstance<McpContent.Text>()
+                    .joinToString("\n") { it.text }
+                JSONObject()
+                    .put("isError", toolResult.isError)
+                    .put("output", combinedText)
+            }
+            val serialized = rawJson.toString()
+            if (serialized.length <= maxChars) return rawJson
+
+            val sourceText = if (toolResult.structuredData == null) {
+                rawJson.optString("output")
+            } else {
+                serialized
+            }
+            val hint = "\n...[truncated from ${sourceText.length} chars to keep payload under $maxChars chars; call get_layer_details on specific layerId if needed]"
+            var keep = (maxChars - hint.length - 128).coerceAtLeast(0)
+            var compacted = JSONObject()
+                .put("isError", toolResult.isError)
+                .put("truncated", true)
+                .put("originalChars", sourceText.length)
+                .put("output", sourceText.take(keep) + hint)
+            while (compacted.toString().length > maxChars && keep > 0) {
+                keep = (keep * 0.85).toInt()
+                compacted = JSONObject()
+                    .put("isError", toolResult.isError)
+                    .put("truncated", true)
+                    .put("originalChars", sourceText.length)
+                    .put("output", sourceText.take(keep) + hint)
+            }
+            return compacted
+        }
 
         fun buildSystemPrompt(config: AiCopilotConfig): String = buildString {
             appendLine("You are Aether AI, the built-in motion graphics copilot inside AbsentMotion / Aether.")

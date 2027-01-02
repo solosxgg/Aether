@@ -2,14 +2,17 @@ package app.absentmotion.ai
 
 import app.absentmotion.account.AccountCipher
 import app.absentmotion.account.AesGcmAccountCipher
+import app.absentmotion.mcp.McpContent
 import app.absentmotion.mcp.McpHeadlessSession
 import app.absentmotion.mcp.McpSceneExecutor
 import app.absentmotion.mcp.McpToolRegistry
+import app.absentmotion.mcp.McpToolResult
 import app.absentmotion.mcp.McpToolSpec
 import app.absentmotion.model.Scene
 import app.absentmotion.model.SelectionMode
 import app.absentmotion.model.content
 import app.absentmotion.model.selectiveFillSlots
+import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -24,8 +27,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.KeyGenerator
 
 class AiCopilotTest {
@@ -65,6 +71,16 @@ class AiCopilotTest {
         assertEquals(AiProvider.GEMINI, initial.provider)
         assertFalse(initial.isConfigured)
         assertEquals("gemini-2.5-flash", initial.effectiveModelId)
+        assertEquals(AiThinkingMode.FAST, initial.thinkingMode)
+
+        // Legacy JSON without thinkingMode defaults cleanly to FAST
+        val legacyParsed = AiCopilotConfig.fromJson(
+            JSONObject()
+                .put("provider", "gemini")
+                .put("apiKey", "legacy-key")
+                .put("modelId", "gemini-4-hydrogen"),
+        )
+        assertEquals(AiThinkingMode.FAST, legacyParsed.thinkingMode)
 
         // Gemini round-trip
         val geminiCfg = AiCopilotConfig(
@@ -73,6 +89,7 @@ class AiCopilotTest {
             modelId = "gemini-2.5-pro",
             maxToolSteps = 15,
             autoVisualQa = false,
+            thinkingMode = AiThinkingMode.BALANCED,
         )
         storage.save(geminiCfg)
         val loadedGemini = storage.load()
@@ -561,6 +578,11 @@ class AiCopilotTest {
             JSONArray()
                 .put(
                     JSONObject()
+                        .put("name", "models/gemini-2.5-pro")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                )
+                .put(
+                    JSONObject()
                         .put("name", "models/gemini-4-hydrogen")
                         .put("supportedGenerationMethods", JSONArray().put("generateContent").put("countTokens")),
                 )
@@ -571,12 +593,52 @@ class AiCopilotTest {
                 )
                 .put(
                     JSONObject()
+                        .put("name", "models/gemini-2.5-flash-tts")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "models/lyria-realtime-exp")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "models/gemini-2.5-computer-use-preview")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "models/imagen-3.0-generate-002")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "models/veo-2.0-generate-001")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "models/aqa")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "models/gemini-robotics-er-1.5-preview")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "models/gemini-transcribe")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                )
+                .put(
+                    JSONObject()
                         .put("name", "models/gemini-2.5-flash")
                         .put("supportedGenerationMethods", JSONArray().put("generateContent")),
                 ),
         )
         assertEquals(
-            listOf("gemini-4-hydrogen", "gemini-2.5-flash"),
+            listOf("gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-pro"),
             HttpAiLlmClient.parseGeminiModelsResponse(geminiModelsJson),
         )
 
@@ -615,5 +677,258 @@ class AiCopilotTest {
         assertTrue(err403.contains("API key not valid"))
         assertTrue(err404.contains("models/unknown is not found"))
         assertTrue(err429.contains("Quota exceeded for metric"))
+    }
+
+    @Test
+    fun thinkingConfigBudgetsAndHttp400FallbackWorkForStreamAndTestConnection() {
+        val fastBody = HttpAiLlmClient.buildGeminiRequestBody(
+            systemPrompt = "sys",
+            messages = listOf(AiLlmMessage.User("hi")),
+            tools = emptyList(),
+            thinkingMode = AiThinkingMode.FAST,
+        )
+        val fastThinking = fastBody.getJSONObject("generationConfig").getJSONObject("thinkingConfig")
+        assertTrue(fastThinking.getBoolean("includeThoughts"))
+        assertEquals(1024, fastThinking.getInt("thinkingBudget"))
+
+        val balancedBody = HttpAiLlmClient.buildGeminiRequestBody(
+            systemPrompt = "sys",
+            messages = listOf(AiLlmMessage.User("hi")),
+            tools = emptyList(),
+            thinkingMode = AiThinkingMode.BALANCED,
+        )
+        val balancedThinking = balancedBody.getJSONObject("generationConfig").getJSONObject("thinkingConfig")
+        assertTrue(balancedThinking.getBoolean("includeThoughts"))
+        assertEquals(4096, balancedThinking.getInt("thinkingBudget"))
+
+        val deepBody = HttpAiLlmClient.buildGeminiRequestBody(
+            systemPrompt = "sys",
+            messages = listOf(AiLlmMessage.User("hi")),
+            tools = emptyList(),
+            thinkingMode = AiThinkingMode.DEEP,
+        )
+        val deepThinking = deepBody.getJSONObject("generationConfig").getJSONObject("thinkingConfig")
+        assertTrue(deepThinking.getBoolean("includeThoughts"))
+        assertFalse(deepThinking.has("thinkingBudget"))
+
+        val offBody = HttpAiLlmClient.buildGeminiRequestBody(
+            systemPrompt = "sys",
+            messages = listOf(AiLlmMessage.User("hi")),
+            tools = emptyList(),
+            thinkingMode = AiThinkingMode.OFF,
+            maxOutputTokens = 16,
+        )
+        val offGen = offBody.getJSONObject("generationConfig")
+        assertEquals(16, offGen.getInt("maxOutputTokens"))
+        val offThinking = offGen.getJSONObject("thinkingConfig")
+        assertFalse(offThinking.optBoolean("includeThoughts", false))
+        assertEquals(0, offThinking.getInt("thinkingBudget"))
+
+        val streamAttempts = AtomicInteger(0)
+        val testAttempts = AtomicInteger(0)
+        val observedConnectionHeaders = ArrayList<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            server.createContext("/v1beta/models/gemini-4-hydrogen:streamGenerateContent") { ex ->
+                observedConnectionHeaders.add(ex.requestHeaders.getFirst("Connection").orEmpty())
+                val reqBody = ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+                val reqJson = JSONObject(reqBody)
+                val attempt = streamAttempts.incrementAndGet()
+                if (attempt == 1) {
+                    assertTrue(reqJson.getJSONObject("generationConfig").has("thinkingConfig"))
+                    val err = "{\"error\":{\"code\":400,\"message\":\"Unknown name \\\"thinkingConfig\\\" at 'generation_config'\"}}".toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(400, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                } else {
+                    assertFalse(reqJson.has("generationConfig"))
+                    val sse = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Fallback OK\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n".toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "text/event-stream")
+                    ex.sendResponseHeaders(200, sse.size.toLong())
+                    ex.responseBody.use { it.write(sse) }
+                }
+            }
+            server.createContext("/v1beta/models/gemini-4-hydrogen:generateContent") { ex ->
+                val reqBody = ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+                val reqJson = JSONObject(reqBody)
+                val attempt = testAttempts.incrementAndGet()
+                assertEquals(16, reqJson.getJSONObject("generationConfig").getInt("maxOutputTokens"))
+                if (attempt == 1) {
+                    assertTrue(reqJson.getJSONObject("generationConfig").has("thinkingConfig"))
+                    val err = "{\"error\":{\"code\":400,\"message\":\"thinkingBudget is not supported\"}}".toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(400, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                } else {
+                    assertFalse(reqJson.getJSONObject("generationConfig").has("thinkingConfig"))
+                    val ok = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"OK\"}]},\"finishReason\":\"STOP\"}]}".toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(200, ok.size.toLong())
+                    ex.responseBody.use { it.write(ok) }
+                }
+            }
+            server.start()
+
+            val cfg = AiCopilotConfig(
+                provider = AiProvider.GEMINI,
+                apiKey = "test-key",
+                modelId = "gemini-4-hydrogen",
+                customBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta",
+                thinkingMode = AiThinkingMode.FAST,
+            )
+            val client = HttpAiLlmClient(connectTimeoutMs = 2_000, readTimeoutMs = 5_000)
+
+            val streamResp = client.generateTurn(cfg, "sys", listOf(AiLlmMessage.User("Edit")), emptyList())
+            assertEquals("Fallback OK", streamResp.text)
+            assertEquals(2, streamAttempts.get())
+            assertTrue(observedConnectionHeaders.all { it.equals("close", ignoreCase = true) })
+
+            val testResp = client.testConnection(cfg)
+            assertEquals("OK", testResp.text)
+            assertEquals(2, testAttempts.get())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun ssePhaseUpdatesTimeoutDiagnosticsRetryBeforeFirstByteAndCompactToolOutputs() = runBlocking {
+        val phases = ArrayList<String>()
+        val sse = buildString {
+            appendLine("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Inspecting\",\"thought\":true}]}}]}")
+            appendLine()
+            appendLine("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Done!\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}")
+            appendLine()
+        }
+        val parsed = HttpAiLlmClient.parseGeminiSseResponse(sse) { phases.add(it) }
+        assertEquals("Done!", parsed.text)
+        assertEquals(listOf("Thinking…", "Drafting edit…"), phases)
+
+        // Timeout before first byte retries once and reports stage + elapsed seconds
+        val timeoutAttempts = AtomicInteger(0)
+        ServerSocket(0).use { rawServer ->
+            val acceptThread = Thread {
+                repeat(2) {
+                    runCatching {
+                        rawServer.accept().use { sock ->
+                            timeoutAttempts.incrementAndGet()
+                            sock.getInputStream().read()
+                            Thread.sleep(500)
+                        }
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+
+            val client = HttpAiLlmClient(connectTimeoutMs = 1_500, readTimeoutMs = 120)
+            val cfg = AiCopilotConfig(
+                provider = AiProvider.OPENAI_COMPATIBLE,
+                apiKey = "k",
+                modelId = "gpt-4o-mini",
+                customBaseUrl = "http://127.0.0.1:${rawServer.localPort}/v1",
+            )
+            var thrown: AiClientException? = null
+            try {
+                client.generateTurn(cfg, "sys", listOf(AiLlmMessage.User("hi")), emptyList())
+            } catch (e: AiClientException) {
+                thrown = e
+            }
+            acceptThread.join(2_000)
+            assertNotNull(thrown)
+            assertEquals(2, timeoutAttempts.get())
+            val timeoutMsg = thrown?.message.orEmpty()
+            assertTrue(timeoutMsg.contains("Timed out after "))
+            assertTrue(timeoutMsg.contains("waiting for response"))
+            assertTrue(timeoutMsg.contains("SocketTimeoutException"))
+        }
+
+        // Timeout after partial SSE bytes must NOT retry
+        val partialAttempts = AtomicInteger(0)
+        ServerSocket(0).use { partialServer ->
+            val acceptThread = Thread {
+                runCatching {
+                    partialServer.accept().use { sock ->
+                        partialAttempts.incrementAndGet()
+                        sock.getInputStream().read()
+                        val out = sock.getOutputStream()
+                        val header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n" +
+                            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Thinking\",\"thought\":true}]}}]}\n\n"
+                        out.write(header.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                        Thread.sleep(500)
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+
+            val client = HttpAiLlmClient(connectTimeoutMs = 1_500, readTimeoutMs = 120)
+            val cfg = AiCopilotConfig(
+                provider = AiProvider.GEMINI,
+                apiKey = "k",
+                modelId = "gemini-4-hydrogen",
+                customBaseUrl = "http://127.0.0.1:${partialServer.localPort}/v1beta",
+            )
+            var thrown: AiClientException? = null
+            try {
+                client.generateTurn(cfg, "sys", listOf(AiLlmMessage.User("hi")), emptyList())
+            } catch (e: AiClientException) {
+                thrown = e
+            }
+            acceptThread.join(2_000)
+            assertNotNull(thrown)
+            assertEquals(1, partialAttempts.get())
+            val partialMsg = thrown?.message.orEmpty()
+            assertTrue(partialMsg.contains("reading response"))
+            assertTrue(partialMsg.contains("SocketTimeoutException"))
+        }
+
+        // Oversized tool output compaction (both structured JSON and plain text)
+        val hugeStructured = JSONObject().put("layers", JSONArray().apply {
+            for (i in 0 until 800) {
+                put(JSONObject().put("id", i).put("label", "Layer_$i").put("payload", "x".repeat(40)))
+            }
+        })
+        val compactedStructured = AiCopilotEngine.compactToolResultJson(McpToolResult.jsonText(hugeStructured))
+        assertTrue(compactedStructured.toString().length <= AiCopilotEngine.MAX_TOOL_OUTPUT_CHARS)
+        assertTrue(compactedStructured.getBoolean("truncated"))
+        assertTrue(compactedStructured.getString("output").contains("truncated"))
+
+        val hugePlain = McpToolResult(listOf(McpContent.Text("A".repeat(32_000))))
+        val compactedPlain = AiCopilotEngine.compactToolResultJson(hugePlain)
+        assertTrue(compactedPlain.toString().length <= AiCopilotEngine.MAX_TOOL_OUTPUT_CHARS)
+        assertTrue(compactedPlain.getBoolean("truncated"))
+        assertEquals(32_000, compactedPlain.getInt("originalChars"))
+
+        // Retry button flow via AiCopilotEngine.retryMessage
+        val dir = tmp.newFolder("copilot_retry")
+        val storage = AiCopilotStorage.inDir(dir, testCipher())
+        storage.save(AiCopilotConfig(provider = AiProvider.GEMINI, apiKey = "retry-key"))
+        val callCount = AtomicInteger(0)
+        val retryClient = object : AiLlmClient {
+            override fun generateTurn(
+                config: AiCopilotConfig,
+                systemPrompt: String,
+                messages: List<AiLlmMessage>,
+                tools: List<McpToolSpec>,
+                onCancelHook: ((() -> Unit) -> Unit)?,
+            ): AiLlmResponse {
+                if (callCount.incrementAndGet() == 1) {
+                    throw AiClientException(null, "Timed out after 30s waiting for response (SocketTimeoutException)")
+                }
+                return AiLlmResponse(text = "Recovered on retry!", toolCalls = emptyList())
+            }
+        }
+        val (_, retryEngine) = createEngine(retryClient, storage)
+        try {
+            retryEngine.sendMessage("Apply glow")!!.join()
+            val errorMsg = retryEngine.state.value.messages.last()
+            assertEquals(AiMessageRole.ERROR, errorMsg.role)
+            assertEquals("Apply glow", errorMsg.retryPrompt)
+
+            retryEngine.retryMessage(errorMsg.id)!!.join()
+            val msgs = retryEngine.state.value.messages
+            assertEquals(2, msgs.size)
+            assertEquals(AiMessageRole.USER, msgs[0].role)
+            assertEquals("Apply glow", msgs[0].text)
+            assertEquals(AiMessageRole.ASSISTANT, msgs[1].role)
+            assertEquals("Recovered on retry!", msgs[1].text)
+        } finally {
+            retryEngine.shutdown()
+        }
     }
 }

@@ -34,6 +34,31 @@ enum class AiProvider(
 }
 
 /**
+ * Thinking budget presets for Gemini reasoning models.
+ * Non-[OFF] modes enable `includeThoughts` so SSE streams thought chunks continuously
+ * and prevents mobile sockets from stalling before tool calls or text output.
+ */
+enum class AiThinkingMode(
+    val id: String,
+    val thinkingBudget: Int?,
+) {
+    FAST(id = "fast", thinkingBudget = 1024),
+    BALANCED(id = "balanced", thinkingBudget = 4096),
+    DEEP(id = "deep", thinkingBudget = null),
+    OFF(id = "off", thinkingBudget = 0);
+
+    val includeThoughts: Boolean
+        get() = this != OFF
+
+    companion object {
+        fun fromId(raw: String?): AiThinkingMode = entries.firstOrNull {
+            it.id.equals(raw?.trim(), ignoreCase = true) ||
+                it.name.equals(raw?.trim(), ignoreCase = true)
+        } ?: FAST
+    }
+}
+
+/**
  * Encrypted user configuration for the in-app Aether AI Copilot.
  * Zero API keys are ever hardcoded.
  */
@@ -44,6 +69,7 @@ data class AiCopilotConfig(
     val customBaseUrl: String = "",
     val maxToolSteps: Int = DEFAULT_MAX_TOOL_STEPS,
     val autoVisualQa: Boolean = true,
+    val thinkingMode: AiThinkingMode = AiThinkingMode.FAST,
 ) {
     val effectiveModelId: String
         get() = normalizeModelId(modelId).ifBlank { provider.defaultModelId }
@@ -61,6 +87,7 @@ data class AiCopilotConfig(
         .put("customBaseUrl", customBaseUrl)
         .put("maxToolSteps", maxToolSteps.coerceIn(1, MAX_ALLOWED_TOOL_STEPS))
         .put("autoVisualQa", autoVisualQa)
+        .put("thinkingMode", thinkingMode.id)
 
     companion object {
         const val DEFAULT_MAX_TOOL_STEPS = 12
@@ -81,6 +108,7 @@ data class AiCopilotConfig(
             val maxToolSteps = obj.optInt("maxToolSteps", DEFAULT_MAX_TOOL_STEPS)
                 .coerceIn(1, MAX_ALLOWED_TOOL_STEPS)
             val autoVisualQa = obj.optBoolean("autoVisualQa", true)
+            val thinkingMode = AiThinkingMode.fromId(obj.nullableString("thinkingMode"))
             return AiCopilotConfig(
                 provider = provider,
                 apiKey = apiKey,
@@ -88,6 +116,7 @@ data class AiCopilotConfig(
                 customBaseUrl = customBaseUrl,
                 maxToolSteps = maxToolSteps,
                 autoVisualQa = autoVisualQa,
+                thinkingMode = thinkingMode,
             )
         }
     }
