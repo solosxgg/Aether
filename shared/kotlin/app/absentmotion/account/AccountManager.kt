@@ -230,19 +230,18 @@ class AccountManager(
 
     override fun signOutAccount(accountId: String) {
         if (accountId == LOCAL_GUEST_ACCOUNT_ID) return
-        val removed: StoredAccountRecord?
-        val activeChanged: Boolean
-        synchronized(this) {
+        val (removed, activeChanged) = synchronized(this) {
             val idx = records.indexOfFirst { it.profile.id == accountId }
             if (idx < 0) return
-            removed = records.removeAt(idx)
-            if (currentActiveId == accountId) {
+            val gone = records.removeAt(idx)
+            val changed = if (currentActiveId == accountId) {
                 currentActiveId = records.firstOrNull()?.profile?.id ?: LOCAL_GUEST_ACCOUNT_ID
-                activeChanged = true
+                true
             } else {
-                activeChanged = false
+                false
             }
             repository.saveSession(StoredAccountSession(currentActiveId, records.toList()))
+            gone to changed
         }
         publishState(
             lastError = null,

@@ -4024,6 +4024,7 @@
     <string name="home_account_copy_local">Copy Local Projects to This Account</string>
     <string name="home_account_cloud_title">Cloud Storage (Google Drive)</string>
     <string name="home_account_cloud_subtitle">Back up &amp; restore projects across Google Drives</string>
+    <string name="home_account_cloud_connected">%1$s • %2$s</string>
     <string name="home_account_setup_title">OAuth Setup Required</string>
     <string name="home_account_dismiss">Dismiss</string>
     <string name="home_account_signout_account">Sign out of %1$s</string>

@@ -53,7 +53,7 @@ class DriveException(
     val isQuotaExceeded: Boolean
         get() = statusCode == 507 ||
             reason in QUOTA_REASONS ||
-            (statusCode == 403 && message.contains("storageQuotaExceeded", ignoreCase = true))
+            (statusCode == 403 && message?.contains("storageQuotaExceeded", ignoreCase = true) == true)
 
     companion object {
         private val QUOTA_REASONS = setOf("storageQuotaExceeded", "teamDriveFileLimitExceeded")
