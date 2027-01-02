@@ -46,7 +46,7 @@ data class AiCopilotConfig(
     val autoVisualQa: Boolean = true,
 ) {
     val effectiveModelId: String
-        get() = modelId.trim().ifBlank { provider.defaultModelId }
+        get() = normalizeModelId(modelId).ifBlank { provider.defaultModelId }
 
     val effectiveBaseUrl: String
         get() = customBaseUrl.trim().trimEnd('/').ifBlank { provider.defaultBaseUrl }
@@ -66,8 +66,10 @@ data class AiCopilotConfig(
         const val DEFAULT_MAX_TOOL_STEPS = 12
         const val MAX_ALLOWED_TOOL_STEPS = 30
 
-        val GEMINI_MODEL_PRESETS = listOf("gemini-2.5-flash", "gemini-2.5-pro")
+        val GEMINI_MODEL_PRESETS = listOf("gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-pro")
         val OPENAI_MODEL_PRESETS = listOf("gpt-4o-mini", "gpt-4o")
+
+        fun normalizeModelId(raw: String): String = raw.trim().removePrefix("models/")
 
         fun fromJson(obj: JSONObject): AiCopilotConfig {
             val provider = AiProvider.fromId(obj.nullableString("provider"))

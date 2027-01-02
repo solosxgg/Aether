@@ -400,4 +400,220 @@ class AiCopilotTest {
             errEngine.shutdown()
         }
     }
+
+    @Test
+    fun sseStreamingParsesChunksSkipsThoughtsAndPreservesThoughtSignature() {
+        val ssePayload = buildString {
+            appendLine("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Thinking step 1 \",\"thought\":true}],\"role\":\"model\"}}]}")
+            appendLine()
+            appendLine("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"step 2\",\"thought\":true,\"thoughtSignature\":\"sig-thought\"}],\"role\":\"model\"}}]}")
+            appendLine()
+            appendLine("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hello \"}],\"role\":\"model\"}}]}")
+            appendLine()
+            appendLine("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"world!\"}],\"role\":\"model\"}}]}")
+            appendLine()
+            appendLine("data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"get_project_state\",\"args\":{}},\"thoughtSignature\":\"sig-fc-1\"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}")
+            appendLine()
+            appendLine("data: {\"usageMetadata\":{\"totalTokenCount\":42}}")
+            appendLine()
+        }
+
+        val parsed = HttpAiLlmClient.parseGeminiSseResponse(ssePayload)
+        assertEquals("Hello world!", parsed.text)
+        assertEquals("STOP", parsed.finishReason)
+        assertEquals(1, parsed.toolCalls.size)
+        assertEquals("get_project_state", parsed.toolCalls[0].name)
+        assertEquals("sig-fc-1", parsed.toolCalls[0].thoughtSignature)
+        assertNotNull(parsed.rawModelPartsJson)
+
+        val rebuiltBody = HttpAiLlmClient.buildGeminiRequestBody(
+            systemPrompt = "sys",
+            messages = listOf(
+                AiLlmMessage.User("Inspect scene"),
+                AiLlmMessage.Assistant(parsed.text, parsed.toolCalls, parsed.rawModelPartsJson),
+                AiLlmMessage.ToolResults(
+                    listOf(
+                        AiToolExecutionResult(
+                            callId = parsed.toolCalls[0].id,
+                            name = "get_project_state",
+                            resultJson = JSONObject().put("ok", true),
+                        ),
+                    ),
+                ),
+            ),
+            tools = emptyList(),
+        )
+        val modelParts = rebuiltBody.getJSONArray("contents").getJSONObject(1).getJSONArray("parts")
+        assertEquals(3, modelParts.length())
+        assertTrue(modelParts.getJSONObject(0).optBoolean("thought", false))
+        assertEquals("Thinking step 1 step 2", modelParts.getJSONObject(0).getString("text"))
+        assertEquals("sig-thought", modelParts.getJSONObject(0).getString("thoughtSignature"))
+        assertEquals("Hello world!", modelParts.getJSONObject(1).getString("text"))
+        assertEquals("sig-fc-1", modelParts.getJSONObject(2).getString("thoughtSignature"))
+
+        // Non-SSE JSON object fallback
+        val plainJson = JSONObject().put(
+            "candidates",
+            JSONArray().put(
+                JSONObject()
+                    .put("finishReason", "STOP")
+                    .put(
+                        "content",
+                        JSONObject().put(
+                            "parts",
+                            JSONArray()
+                                .put(JSONObject().put("text", "internal").put("thought", true))
+                                .put(
+                                    JSONObject()
+                                        .put("functionCall", JSONObject().put("name", "undo").put("args", JSONObject()))
+                                        .put("thoughtSignature", "sig-unary"),
+                                ),
+                        ),
+                    ),
+            ),
+        ).toString()
+        val unaryParsed = HttpAiLlmClient.parseGeminiSseResponse(plainJson)
+        assertEquals("", unaryParsed.text)
+        assertEquals(1, unaryParsed.toolCalls.size)
+        assertEquals("sig-unary", unaryParsed.toolCalls[0].thoughtSignature)
+        assertNotNull(unaryParsed.rawModelPartsJson)
+
+        // Non-SSE JSON array fallback
+        val arrayFallback = JSONArray()
+            .put(
+                JSONObject().put(
+                    "candidates",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "content",
+                            JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Part A "))),
+                        ),
+                    ),
+                ),
+            )
+            .put(
+                JSONObject().put(
+                    "candidates",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("finishReason", "STOP")
+                            .put(
+                                "content",
+                                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Part B"))),
+                            ),
+                    ),
+                ),
+            )
+            .toString()
+        val arrayParsed = HttpAiLlmClient.parseGeminiSseResponse(arrayFallback)
+        assertEquals("Part A Part B", arrayParsed.text)
+    }
+
+    @Test
+    fun multiStepToolLoopPreservesRawPartsAndThoughtSignatureAcrossTurns() = runBlocking {
+        val dir = tmp.newFolder("copilot_sig")
+        val storage = AiCopilotStorage.inDir(dir, testCipher())
+        storage.save(AiCopilotConfig(provider = AiProvider.GEMINI, apiKey = "test-key", modelId = "models/gemini-4-hydrogen"))
+        assertEquals("gemini-4-hydrogen", storage.load().effectiveModelId)
+
+        val observedMessages = ArrayList<List<AiLlmMessage>>()
+        var turn = 0
+        val fakeClient = object : AiLlmClient {
+            override fun generateTurn(
+                config: AiCopilotConfig,
+                systemPrompt: String,
+                messages: List<AiLlmMessage>,
+                tools: List<McpToolSpec>,
+                onCancelHook: ((() -> Unit) -> Unit)?,
+            ): AiLlmResponse {
+                observedMessages.add(messages.toList())
+                turn++
+                return if (turn == 1) {
+                    val sse = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"plan\",\"thought\":true,\"thoughtSignature\":\"sig-plan\"},{\"functionCall\":{\"name\":\"get_project_state\",\"args\":{}},\"thoughtSignature\":\"sig-call-1\"}]},\"finishReason\":\"STOP\"}]}\n\n"
+                    HttpAiLlmClient.parseGeminiSseResponse(sse)
+                } else {
+                    AiLlmResponse(text = "Scene inspected.", toolCalls = emptyList())
+                }
+            }
+        }
+
+        val (_, engine) = createEngine(fakeClient, storage)
+        try {
+            engine.sendMessage("Check scene")!!.join()
+            assertEquals(2, observedMessages.size)
+            val assistantTurn = observedMessages[1].filterIsInstance<AiLlmMessage.Assistant>().single()
+            assertNotNull(assistantTurn.rawModelPartsJson)
+            val reqBody = HttpAiLlmClient.buildGeminiRequestBody("sys", observedMessages[1], emptyList())
+            val modelParts = reqBody.getJSONArray("contents").getJSONObject(1).getJSONArray("parts")
+            assertEquals("sig-plan", modelParts.getJSONObject(0).getString("thoughtSignature"))
+            assertEquals("sig-call-1", modelParts.getJSONObject(1).getString("thoughtSignature"))
+        } finally {
+            engine.shutdown()
+        }
+    }
+
+    @Test
+    fun listModelsParsingAndHttpErrorDetailFormatting() {
+        assertEquals("gemini-4-hydrogen", AiCopilotConfig.normalizeModelId("  models/gemini-4-hydrogen "))
+
+        val geminiModelsJson = JSONObject().put(
+            "models",
+            JSONArray()
+                .put(
+                    JSONObject()
+                        .put("name", "models/gemini-4-hydrogen")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent").put("countTokens")),
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "models/text-embedding-004")
+                        .put("supportedGenerationMethods", JSONArray().put("embedContent")),
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "models/gemini-2.5-flash")
+                        .put("supportedGenerationMethods", JSONArray().put("generateContent")),
+                ),
+        )
+        assertEquals(
+            listOf("gemini-4-hydrogen", "gemini-2.5-flash"),
+            HttpAiLlmClient.parseGeminiModelsResponse(geminiModelsJson),
+        )
+
+        val openAiModelsJson = JSONObject().put(
+            "data",
+            JSONArray()
+                .put(JSONObject().put("id", "gpt-4o-mini"))
+                .put(JSONObject().put("id", "gpt-4o")),
+        )
+        assertEquals(
+            listOf("gpt-4o-mini", "gpt-4o"),
+            HttpAiLlmClient.parseOpenAiModelsResponse(openAiModelsJson),
+        )
+
+        val err400 = HttpAiLlmClient.mapHttpError(
+            400,
+            "{\"error\":{\"code\":400,\"message\":\"Function call is missing a thought_signature.\"}}",
+            AiProvider.GEMINI,
+        )
+        val err403 = HttpAiLlmClient.mapHttpError(
+            403,
+            "{\"error\":{\"message\":\"API key not valid\"}}",
+            AiProvider.GEMINI,
+        )
+        val err404 = HttpAiLlmClient.mapHttpError(
+            404,
+            "{\"error\":{\"message\":\"models/unknown is not found\"}}",
+            AiProvider.GEMINI,
+        )
+        val err429 = HttpAiLlmClient.mapHttpError(
+            429,
+            "{\"error\":{\"message\":\"Quota exceeded for metric\"}}",
+            AiProvider.GEMINI,
+        )
+        assertTrue(err400.contains("thought_signature"))
+        assertTrue(err403.contains("API key not valid"))
+        assertTrue(err404.contains("models/unknown is not found"))
+        assertTrue(err429.contains("Quota exceeded for metric"))
+    }
 }

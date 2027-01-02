@@ -4132,6 +4132,8 @@
     <string name="ai_copilot_show_key">Show API key</string>
     <string name="ai_copilot_hide_key">Hide API key</string>
     <string name="ai_copilot_model_label">Model</string>
+    <string name="ai_copilot_fetch_models">Fetch Models</string>
+    <string name="ai_copilot_fetching_models">Fetching…</string>
     <string name="ai_copilot_model_placeholder">Custom model ID…</string>
     <string name="ai_copilot_base_url_label">Base URL</string>
     <string name="ai_copilot_base_url_placeholder">https://api.openai.com/v1</string>

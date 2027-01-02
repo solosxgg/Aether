@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +74,9 @@ data class AiCopilotUiState(
     val testResultMessage: String? = null,
     val testResultSuccess: Boolean? = null,
     val canUndoScene: Boolean = false,
+    val availableModels: List<String> = emptyList(),
+    val isFetchingModels: Boolean = false,
+    val fetchModelsError: String? = null,
 )
 
 val LocalAiCopilot = staticCompositionLocalOf<AiCopilotEngine?> { null }
@@ -109,13 +114,19 @@ class AiCopilotEngine(
         mutableState.value = mutableState.value.copy(config = loaded)
     }
 
-    fun updateConfig(config: AiCopilotConfig) {
-        val normalized = config.copy(
+    private fun normalizeConfig(config: AiCopilotConfig): AiCopilotConfig {
+        val cleanModel = AiCopilotConfig.normalizeModelId(config.modelId)
+            .ifBlank { config.provider.defaultModelId }
+        return config.copy(
             apiKey = config.apiKey.trim(),
-            modelId = config.modelId.trim().ifBlank { config.provider.defaultModelId },
+            modelId = cleanModel,
             customBaseUrl = config.customBaseUrl.trim().trimEnd('/'),
             maxToolSteps = config.maxToolSteps.coerceIn(1, AiCopilotConfig.MAX_ALLOWED_TOOL_STEPS),
         )
+    }
+
+    fun updateConfig(config: AiCopilotConfig) {
+        val normalized = normalizeConfig(config)
         mutableState.value = mutableState.value.copy(
             config = normalized,
             testResultMessage = null,
@@ -133,17 +144,55 @@ class AiCopilotEngine(
         )
     }
 
+    fun clearFetchedModels() {
+        mutableState.value = mutableState.value.copy(
+            availableModels = emptyList(),
+            isFetchingModels = false,
+            fetchModelsError = null,
+        )
+    }
+
+    fun fetchModels(
+        candidateConfig: AiCopilotConfig = mutableState.value.config,
+    ): Job {
+        val normalized = normalizeConfig(candidateConfig)
+        if (normalized.provider == AiProvider.GEMINI && normalized.apiKey.isBlank()) {
+            mutableState.value = mutableState.value.copy(
+                isFetchingModels = false,
+                fetchModelsError = "Enter an API key first.",
+            )
+            return Job().apply { complete() }
+        }
+        mutableState.value = mutableState.value.copy(
+            isFetchingModels = true,
+            fetchModelsError = null,
+        )
+        return scope.launch(ioDispatcher) {
+            try {
+                val models = llmClient.listModels(normalized)
+                mutableState.value = mutableState.value.copy(
+                    availableModels = models,
+                    isFetchingModels = false,
+                    fetchModelsError = if (models.isEmpty()) "No compatible models found." else null,
+                )
+            } catch (e: CancellationException) {
+                mutableState.value = mutableState.value.copy(isFetchingModels = false)
+                throw e
+            } catch (e: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    isFetchingModels = false,
+                    fetchModelsError = e.message ?: "Failed to fetch models.",
+                )
+            }
+        }
+    }
+
     fun testConnection(
         candidateConfig: AiCopilotConfig = mutableState.value.config,
         saveOnSuccess: Boolean = true,
         onComplete: ((Boolean, String) -> Unit)? = null,
     ): Job {
-        val normalized = candidateConfig.copy(
-            apiKey = candidateConfig.apiKey.trim(),
-            modelId = candidateConfig.modelId.trim().ifBlank { candidateConfig.provider.defaultModelId },
-            customBaseUrl = candidateConfig.customBaseUrl.trim().trimEnd('/'),
-            maxToolSteps = candidateConfig.maxToolSteps.coerceIn(1, AiCopilotConfig.MAX_ALLOWED_TOOL_STEPS),
-        )
+        val normalized = normalizeConfig(candidateConfig)
         if (normalized.provider == AiProvider.GEMINI && normalized.apiKey.isBlank()) {
             val msg = "Enter an API key first."
             mutableState.value = mutableState.value.copy(
@@ -161,12 +210,7 @@ class AiCopilotEngine(
         )
         return scope.launch(ioDispatcher) {
             try {
-                val reply = llmClient.generateTurn(
-                    config = normalized,
-                    systemPrompt = "You are verifying connectivity. Reply briefly with OK.",
-                    messages = listOf(AiLlmMessage.User("Reply with OK.")),
-                    tools = emptyList(),
-                )
+                val reply = llmClient.testConnection(config = normalized)
                 if (saveOnSuccess) {
                     runCatching { storage?.save(normalized) }
                 }
@@ -236,15 +280,16 @@ class AiCopilotEngine(
 
                 for (step in 0 until maxSteps) {
                     if (!isActive) throw CancellationException("Cancelled")
-                    updateStatus(if (step == 0) "Thinking…" else "Reviewing tool results…")
-
-                    val response = llmClient.generateTurn(
-                        config = config,
-                        systemPrompt = systemPrompt,
-                        messages = llmHistory,
-                        tools = tools,
-                        onCancelHook = { hook -> activeCancelHook = hook },
-                    )
+                    val turnLabel = if (step == 0) "Thinking…" else "Reviewing tool results…"
+                    val response = withLiveElapsedStatus(turnLabel) {
+                        llmClient.generateTurn(
+                            config = config,
+                            systemPrompt = systemPrompt,
+                            messages = llmHistory,
+                            tools = tools,
+                            onCancelHook = { hook -> activeCancelHook = hook },
+                        )
+                    }
                     activeCancelHook = null
 
                     if (response.toolCalls.isEmpty()) {
@@ -254,16 +299,22 @@ class AiCopilotEngine(
                         break
                     }
 
-                    llmHistory.add(AiLlmMessage.Assistant(response.text, response.toolCalls))
+                    llmHistory.add(
+                        AiLlmMessage.Assistant(
+                            text = response.text,
+                            toolCalls = response.toolCalls,
+                            rawModelPartsJson = response.rawModelPartsJson,
+                        ),
+                    )
                     val turnResults = ArrayList<AiToolExecutionResult>(response.toolCalls.size)
 
                     for (call in response.toolCalls) {
                         if (!isActive) throw CancellationException("Cancelled")
-                        updateStatus("Running ${call.name}…")
-
                         val beforeNode = toolRegistry.sceneExecutor.sceneSession.currentScene.node
                         val startNs = System.nanoTime()
-                        val toolResult = toolRegistry.callTool(call.name, call.arguments, COPILOT_CLIENT_NAME)
+                        val toolResult = withLiveElapsedStatus("Running ${call.name}…") {
+                            toolRegistry.callTool(call.name, call.arguments, COPILOT_CLIENT_NAME)
+                        }
                         val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
                         val afterNode = toolRegistry.sceneExecutor.sceneSession.currentScene.node
 
@@ -309,14 +360,15 @@ class AiCopilotEngine(
                 }
 
                 if (finalReply == null) {
-                    updateStatus("Summarizing changes…")
-                    val wrapUp = llmClient.generateTurn(
-                        config = config,
-                        systemPrompt = systemPrompt,
-                        messages = llmHistory + AiLlmMessage.User("Summarize the edits you completed."),
-                        tools = emptyList(),
-                        onCancelHook = { hook -> activeCancelHook = hook },
-                    )
+                    val wrapUp = withLiveElapsedStatus("Summarizing changes…") {
+                        llmClient.generateTurn(
+                            config = config,
+                            systemPrompt = systemPrompt,
+                            messages = llmHistory + AiLlmMessage.User("Summarize the edits you completed."),
+                            tools = emptyList(),
+                            onCancelHook = { hook -> activeCancelHook = hook },
+                        )
+                    }
                     activeCancelHook = null
                     finalReply = wrapUp.text.ifBlank { "Completed ${collectedEvents.size} tool operation(s)." }
                 }
@@ -413,6 +465,26 @@ class AiCopilotEngine(
         stopGeneration()
         if (ownsScope) {
             scope.coroutineContext[Job]?.cancel()
+        }
+    }
+
+    private suspend fun <T> withLiveElapsedStatus(
+        baseLabel: String,
+        block: suspend () -> T,
+    ): T = coroutineScope {
+        val startMs = System.currentTimeMillis()
+        updateStatus(baseLabel)
+        val ticker = launch {
+            while (isActive) {
+                delay(1_000L)
+                val elapsedSec = ((System.currentTimeMillis() - startMs) / 1_000L).coerceAtLeast(1L)
+                updateStatus("$baseLabel ${elapsedSec}s")
+            }
+        }
+        try {
+            block()
+        } finally {
+            ticker.cancel()
         }
     }
 

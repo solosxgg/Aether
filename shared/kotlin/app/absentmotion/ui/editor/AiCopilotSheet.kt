@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -249,85 +250,95 @@ internal fun AiCopilotSheet(
                 .pointerInput(Unit) { detectTapGestures { onClose() } },
         )
 
-        Column(
+        Box(
             Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = 640.dp)
-                .fillMaxWidth()
-                .fillMaxHeight(heightFraction)
-                .imePadding()
+                .fillMaxSize()
                 .navigationBarsPadding()
-                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .background(CopilotSurface)
-                .border(
-                    1.dp,
-                    CopilotBorder,
-                    RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                )
-                .pointerInput(Unit) { detectTapGestures { } },
+                .imePadding(),
+            contentAlignment = Alignment.BottomCenter,
         ) {
-            // Drag handle bar
-            Box(
+            Column(
                 Modifier
+                    .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 4.dp),
-                contentAlignment = Alignment.Center,
+                    .fillMaxHeight(heightFraction)
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .background(CopilotSurface)
+                    .border(
+                        1.dp,
+                        CopilotBorder,
+                        RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                    )
+                    .pointerInput(Unit) { detectTapGestures { } },
             ) {
+                // Drag handle bar
                 Box(
                     Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f)),
-                )
-            }
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f)),
+                    )
+                }
 
-            CopilotHeader(
-                config = uiState.config,
-                expanded = expanded,
-                settingsOpen = settingsOpen,
-                hasMessages = uiState.messages.isNotEmpty(),
-                onToggleExpand = { expanded = !expanded },
-                onClearChat = { engine.clearChat() },
-                onToggleSettings = {
-                    engine.clearTestBanner()
-                    settingsOpen = !settingsOpen
-                },
-                onClose = onClose,
-            )
-
-            Box(Modifier.fillMaxWidth().height(1.dp).background(CopilotBorder))
-
-            if (settingsOpen || !uiState.config.isConfigured) {
-                CopilotSettingsPanel(
-                    engine = engine,
-                    currentConfig = uiState.config,
-                    isTesting = uiState.isTestingConnection,
-                    testMessage = uiState.testResultMessage,
-                    testSuccess = uiState.testResultSuccess,
-                    homeBridgeMode = homeBridgeMode,
-                    canReturnToChat = uiState.config.isConfigured && !homeBridgeMode,
-                    onBackToChat = { settingsOpen = false },
-                    onSavedClose = {
-                        if (homeBridgeMode) onClose() else settingsOpen = false
+                CopilotHeader(
+                    config = uiState.config,
+                    expanded = expanded,
+                    settingsOpen = settingsOpen,
+                    hasMessages = uiState.messages.isNotEmpty(),
+                    onToggleExpand = { expanded = !expanded },
+                    onClearChat = { engine.clearChat() },
+                    onToggleSettings = {
+                        engine.clearTestBanner()
+                        settingsOpen = !settingsOpen
                     },
+                    onClose = onClose,
                 )
-            } else {
-                CopilotChatContent(
-                    isConfigured = uiState.config.isConfigured,
-                    messages = uiState.messages,
-                    isGenerating = uiState.isGenerating,
-                    statusText = uiState.statusText,
-                    promptText = promptText,
-                    onPromptChange = { promptText = it },
-                    onSend = { text ->
-                        promptText = ""
-                        engine.sendMessage(text)
-                    },
-                    onStop = { engine.stopGeneration() },
-                    onUndoTurn = { msgId -> engine.undoTurn(msgId) },
-                    onPreviewImage = { bytes -> zoomedImage = bytes },
-                )
+
+                Box(Modifier.fillMaxWidth().height(1.dp).background(CopilotBorder))
+
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    if (settingsOpen || !uiState.config.isConfigured) {
+                        CopilotSettingsPanel(
+                            engine = engine,
+                            currentConfig = uiState.config,
+                            isTesting = uiState.isTestingConnection,
+                            testMessage = uiState.testResultMessage,
+                            testSuccess = uiState.testResultSuccess,
+                            availableModels = uiState.availableModels,
+                            isFetchingModels = uiState.isFetchingModels,
+                            fetchModelsError = uiState.fetchModelsError,
+                            homeBridgeMode = homeBridgeMode,
+                            canReturnToChat = uiState.config.isConfigured && !homeBridgeMode,
+                            onBackToChat = { settingsOpen = false },
+                            onSavedClose = {
+                                if (homeBridgeMode) onClose() else settingsOpen = false
+                            },
+                        )
+                    } else {
+                        CopilotChatContent(
+                            isConfigured = uiState.config.isConfigured,
+                            messages = uiState.messages,
+                            isGenerating = uiState.isGenerating,
+                            statusText = uiState.statusText,
+                            promptText = promptText,
+                            onPromptChange = { promptText = it },
+                            onSend = { text ->
+                                promptText = ""
+                                engine.sendMessage(text)
+                            },
+                            onStop = { engine.stopGeneration() },
+                            onUndoTurn = { msgId -> engine.undoTurn(msgId) },
+                            onPreviewImage = { bytes -> zoomedImage = bytes },
+                        )
+                    }
+                }
             }
         }
 
@@ -457,6 +468,9 @@ private fun CopilotSettingsPanel(
     isTesting: Boolean,
     testMessage: String?,
     testSuccess: Boolean?,
+    availableModels: List<String>,
+    isFetchingModels: Boolean,
+    fetchModelsError: String?,
     homeBridgeMode: Boolean,
     canReturnToChat: Boolean,
     onBackToChat: () -> Unit,
@@ -473,7 +487,7 @@ private fun CopilotSettingsPanel(
     fun buildDraft(): AiCopilotConfig = AiCopilotConfig(
         provider = provider,
         apiKey = apiKey.trim(),
-        modelId = modelId.trim().ifBlank { provider.defaultModelId },
+        modelId = AiCopilotConfig.normalizeModelId(modelId).ifBlank { provider.defaultModelId },
         customBaseUrl = if (provider == AiProvider.OPENAI_COMPATIBLE) customBaseUrl.trim() else "",
         maxToolSteps = currentConfig.maxToolSteps,
         autoVisualQa = autoVisualQa,
@@ -482,19 +496,22 @@ private fun CopilotSettingsPanel(
     Column(
         Modifier
             .fillMaxSize()
+            .clipToBounds()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Provider tabs
         Row(
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = 40.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(CopilotCard)
                 .border(1.dp, CopilotBorder, RoundedCornerShape(12.dp))
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             AiProvider.entries.forEach { item ->
                 val selected = item == provider
@@ -505,16 +522,19 @@ private fun CopilotSettingsPanel(
                 Box(
                     Modifier
                         .weight(1f)
+                        .heightIn(min = 32.dp)
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (selected) Am.Accent else Color.Transparent)
                         .clickable(role = Role.Tab) {
                             if (provider != item) {
                                 provider = item
                                 val prevPresets = if (item == AiProvider.GEMINI) AiCopilotConfig.OPENAI_MODEL_PRESETS else AiCopilotConfig.GEMINI_MODEL_PRESETS
-                                if (modelId.isBlank() || modelId in prevPresets) {
+                                val cleanModel = AiCopilotConfig.normalizeModelId(modelId)
+                                if (cleanModel.isBlank() || cleanModel in prevPresets) {
                                     modelId = item.defaultModelId
                                 }
                                 engine.clearTestBanner()
+                                engine.clearFetchedModels()
                             }
                         }
                         .padding(vertical = 8.dp),
@@ -617,25 +637,63 @@ private fun CopilotSettingsPanel(
             }
         }
 
-        // Model presets + custom input
+        // Model presets + live fetched models + custom input
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(R.string.ai_copilot_model_label),
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    stringResource(R.string.ai_copilot_model_label),
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(if (isFetchingModels) Am.Accent.copy(alpha = 0.12f) else CopilotCard)
+                        .border(1.dp, Am.Accent.copy(alpha = if (isFetchingModels) 0.30f else 0.55f), CircleShape)
+                        .clickable(enabled = !isFetchingModels, role = Role.Button) {
+                            engine.fetchModels(buildDraft())
+                        }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        stringResource(
+                            if (isFetchingModels) R.string.ai_copilot_fetching_models
+                            else R.string.ai_copilot_fetch_models,
+                        ),
+                        color = Am.Accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (!fetchModelsError.isNullOrBlank()) {
+                Text(
+                    fetchModelsError,
+                    color = Am.Warning,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                )
+            }
             val presets = if (provider == AiProvider.GEMINI) {
                 AiCopilotConfig.GEMINI_MODEL_PRESETS
             } else {
                 AiCopilotConfig.OPENAI_MODEL_PRESETS
             }
+            val modelChips = remember(provider, availableModels) {
+                (presets + availableModels).distinct()
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                presets.forEach { preset ->
-                    val chosen = modelId.trim() == preset
+                modelChips.forEach { preset ->
+                    val chosen = AiCopilotConfig.normalizeModelId(modelId) == preset
                     Box(
                         Modifier
                             .clip(CircleShape)
