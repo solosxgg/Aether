@@ -86,6 +86,7 @@ jobs:
       - name: Build compatDebug APK
         env:
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
         run: ./gradlew :app:assembleCompatDebug --no-daemon
       - name: Verify APK signing certificate
         run: |
