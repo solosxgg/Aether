@@ -501,6 +501,16 @@
       "note": "pure JVM ServerSocket + coroutine transport; zero proprietary dependencies"
     },
     {
+      "id": "ai.in_app_copilot",
+      "name": "In-App Aether AI Copilot: direct Gemini and OpenAI-compatible MCP tool calling, multimodal render_frame visual QA, and encrypted API key storage",
+      "where": "ai/AiCopilotConfig.kt, ai/AiCopilotStorage.kt, ai/AiCopilotClient.kt, ai/AiCopilotEngine.kt, ui/editor/AiCopilotSheet.kt",
+      "android": "works",
+      "macos": "works",
+      "windows": "untested",
+      "linux": "untested",
+      "note": "pure JVM HttpURLConnection + AccountCipher; zero proprietary SDK dependencies"
+    },
+    {
       "id": "menu.layer",
       "name": "Layer menu: save to assets, flip, crop, fit/fill/stretch, clipping mask, convert to outline, extract audio, mark beats, media info, label colour",
       "where": "EditorMenus.kt LayerMenu",

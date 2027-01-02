@@ -115,6 +115,9 @@ import app.absentmotion.ui.home.PackUpdateAlert
 import app.absentmotion.ui.home.OpeningOverlay
 import app.absentmotion.library.ProjectLinkImportFailure
 import app.absentmotion.ui.home.LocalImportLink
+import app.absentmotion.ai.AiCopilotEngine
+import app.absentmotion.ai.AiCopilotStorage
+import app.absentmotion.ai.LocalAiCopilot
 import app.absentmotion.ui.home.LocalMcpStatusProvider
 import app.absentmotion.library.stoppableImport
 import app.absentmotion.ui.home.ProjectLinkDialog
@@ -165,6 +168,13 @@ class DeskAppState {
             editorProvider = { editor },
             openProjectInUi = { id -> background.launch { openNow(id) } },
             onProjectsChanged = { background.launch { projectsChanged++ } },
+        )
+    }
+    val aiCopilot by lazy {
+        val cipher = app.absentmotion.platform.createAccountCipher(context)
+        AiCopilotEngine(
+            toolRegistry = mcpManager.toolRegistry,
+            storage = AiCopilotStorage.inDir(context.filesDir, cipher),
         )
     }
     internal val addedEffects = AddedEffectImport(context) { engine }
@@ -388,6 +398,7 @@ class DeskAppState {
     }
 
     suspend fun shutdown(timeoutMs: Long = 4000): Boolean {
+        aiCopilot.shutdown()
         mcpManager.shutdown()
         val closing = background.launch { closeEditor() }
         val finished = withTimeoutOrNull(timeoutMs) { closing.join(); true } ?: false
@@ -682,6 +693,7 @@ private fun DeskContent(app: DeskAppState, scale: Float) {
             LocalIndication provides if (open == null) homePress else editorPress,
             LocalWide provides wideEditor(config.smallestScreenWidthDp, config.screenWidthDp),
             LocalMcpStatusProvider provides app.mcpManager,
+            LocalAiCopilot provides app.aiCopilot,
         ) {
             val first = firstRun
             if (open == null && first != null) {

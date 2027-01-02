@@ -125,6 +125,12 @@ internal fun WideEditorBody(state: EditorState, onExit: () -> Unit, addLibrary: 
                 (state.drawing as? app.absentmotion.editor.PointMode)?.let { PointOverlay(state, it, Modifier.fillMaxSize().padding(end = reserve), reserve) }
                 MasterMeter(state, reserve)
                 Box(Modifier.fillMaxSize().padding(end = reserve)) {
+                    if (!state.lookOnly && state.drawing == null) {
+                        AiCopilotPillButton(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp)) {
+                            state.playing = false
+                            state.aiCopilotOpen = true
+                        }
+                    }
                     Presence(state.previewPanelOpen) { PreviewModePanel(state, Modifier.align(Alignment.CenterEnd).presence(slideX = 0.4f).tutorialGuard(any = true)) }
                     AnimateButton(state, Modifier.align(Alignment.BottomEnd))
                     if (state.settings.transitionInPreview) TransitionButton(state, Modifier.align(Alignment.BottomStart).padding(12.dp).tutorialTarget("transition"))
@@ -255,6 +261,12 @@ private fun RailEditorBody(state: EditorState, onExit: () -> Unit, addLibrary: A
                         Preview(state, Modifier.fillMaxSize().tutorialTarget("preview"))
                         (state.drawing as? app.absentmotion.editor.PointMode)?.let { PointOverlay(state, it, Modifier.fillMaxSize()) }
                         if (dock == null) MasterMeter(state, 0.dp)
+                        if (!state.lookOnly && state.drawing == null) {
+                            AiCopilotPillButton(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp)) {
+                                state.playing = false
+                                state.aiCopilotOpen = true
+                            }
+                        }
                         AnimateButton(state, Modifier.align(Alignment.BottomEnd))
                         if (state.settings.transitionInPreview) TransitionButton(state, Modifier.align(Alignment.BottomStart).padding(12.dp).tutorialTarget("transition"))
                         HistoryNotes(state, Modifier.align(Alignment.BottomCenter))

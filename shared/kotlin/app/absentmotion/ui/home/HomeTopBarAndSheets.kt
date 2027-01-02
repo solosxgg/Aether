@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.absentmotion.R
 import app.absentmotion.account.AccountAvatarCache
+import app.absentmotion.ai.LocalAiCopilot
 import app.absentmotion.export.formatBytes
 import app.absentmotion.library.LOCAL_GUEST_ACCOUNT_ID
 import app.absentmotion.platform.BackHandler
@@ -65,6 +67,7 @@ import app.absentmotion.ui.AppDialog
 import app.absentmotion.ui.HoldName
 import app.absentmotion.ui.adaptive.AppLogo
 import app.absentmotion.ui.adaptive.scrimTap
+import app.absentmotion.ui.editor.AiCopilotIcons
 import app.absentmotion.ui.editor.ChromeIcons
 import app.absentmotion.ui.editor.LocalTablet
 import app.absentmotion.ui.editor.PanelIcons
@@ -331,9 +334,11 @@ internal fun McpStatusSheet(
     onDisconnectClient: (String) -> Unit = {},
     onUndoLastBatch: () -> Unit = {},
     onBuildConfigJson: () -> String = { "" },
+    onOpenAiCopilot: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val aiCopilot = LocalAiCopilot.current
     @Suppress("DEPRECATION")
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val running = status.phase.isRunning
@@ -347,6 +352,47 @@ internal fun McpStatusSheet(
             McpConnectionPhase.Error -> status.lastError ?: stringResource(R.string.home_mcp_error)
         }
         SheetInfoCard(HomeIcons.McpLink, statusText, stringResource(R.string.home_mcp_sheet_subtitle))
+
+        if (aiCopilot != null) {
+            val aiState by aiCopilot.state.collectAsState()
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Am.Card)
+                    .border(1.dp, Am.Accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button, onClick = onOpenAiCopilot)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(36.dp).background(Am.Accent.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(AiCopilotIcons.Sparkle, null, Modifier.size(18.dp), tint = Am.HomeAccent)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.ai_copilot_home_cta),
+                        color = Am.Navy,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val desc = if (aiState.config.isConfigured) {
+                        stringResource(R.string.ai_copilot_home_cta_configured, aiState.config.effectiveModelId)
+                    } else {
+                        stringResource(R.string.ai_copilot_home_cta_unconfigured)
+                    }
+                    Text(desc, color = Am.HomeDim, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(HomeIcons.ChevronRight, null, Modifier.size(16.dp), tint = Am.HomeDim)
+            }
+        }
 
         // 1. Server Start / Stop + Localhost vs LAN Paired PC Toggle
         Spacer(Modifier.height(12.dp))

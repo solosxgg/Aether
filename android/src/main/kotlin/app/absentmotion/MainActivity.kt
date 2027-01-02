@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var accountManager: app.absentmotion.account.AccountManager
     private lateinit var cloudDriveManager: app.absentmotion.cloud.CloudDriveManager
     private lateinit var mcpManager: app.absentmotion.mcp.McpManager
+    private lateinit var aiCopilot: app.absentmotion.ai.AiCopilotEngine
     private var handlingOAuthRedirect = false
     private lateinit var templates: TemplateStore
     internal val engine by lazy { EngineThread(background = Am.PreviewBg.toArgb(), context = applicationContext) { settings.openGl } }
@@ -288,6 +289,11 @@ class MainActivity : ComponentActivity() {
             openProjectInUi = { id -> runOnUiThread { open(id) } },
             onProjectsChanged = { runOnUiThread { projectsChanged++ } },
         )
+        aiCopilot = app.absentmotion.ai.AiCopilotEngine(
+            toolRegistry = mcpManager.toolRegistry,
+            storage = app.absentmotion.ai.AiCopilotStorage.inDir(filesDir, cipher),
+            parentScope = lifecycleScope,
+        )
         app.absentmotion.ui.theme.Themes.device = app.absentmotion.ui.theme.Themes.deviceFor(false, resources.configuration.smallestScreenWidthDp)
         settings = AppSettings(this)
         followScreenSize(resources.configuration)
@@ -382,7 +388,7 @@ class MainActivity : ComponentActivity() {
             val homePress = remember(Am.PressHome, softPress) { PressIndication(Am.PressHome, soft = softPress) }
             val systemHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
             val haptics = remember(systemHaptics) { app.absentmotion.platform.AppHaptics(applicationContext, systemHaptics) { settings.vibration } }
-            CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides haptics, LocalIndication provides if (open == null) homePress else editorPress, LocalDensity provides remember(density, fontScale) { Density(density, fontScale.coerceAtMost(UI_FONT_LIMIT)) }, app.absentmotion.ui.home.LocalMcpStatusProvider provides mcpManager) {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides haptics, LocalIndication provides if (open == null) homePress else editorPress, LocalDensity provides remember(density, fontScale) { Density(density, fontScale.coerceAtMost(UI_FONT_LIMIT)) }, app.absentmotion.ui.home.LocalMcpStatusProvider provides mcpManager, app.absentmotion.ai.LocalAiCopilot provides aiCopilot) {
                 val first = firstRun
                 val outdated = outdatedNow(settings)
                 val screen = when {
@@ -1148,6 +1154,7 @@ class MainActivity : ComponentActivity() {
         crashSaver?.current = { null }
         if (Updater.calm == ::updateCalm) Updater.calm = { false }
         if (::mcpManager.isInitialized) mcpManager.shutdown()
+        if (::aiCopilot.isInitialized) aiCopilot.shutdown()
         app.absentmotion.export.ExportEngine.release(engine)
     }
 

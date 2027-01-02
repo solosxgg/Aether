@@ -9,6 +9,8 @@ class McpToolRegistry(
     private val onClientActivity: (clientName: String?) -> Unit = {},
 ) : McpProtocolDelegate {
 
+    internal val sceneExecutor: McpSceneExecutor get() = executor
+
     private val tools: List<McpToolSpec> = buildToolSpecs()
     private val resources: List<McpResourceSpec> = listOf(
         McpResourceSpec(

@@ -48,11 +48,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.absentmotion.R
+import app.absentmotion.ai.LocalAiCopilot
 import app.absentmotion.engine.EngineThread
 import app.absentmotion.library.PresetStore
 import app.absentmotion.library.ProjectInfo
 import app.absentmotion.library.SavedPreset
 import app.absentmotion.platform.LocalContext
+import app.absentmotion.ui.editor.AiCopilotIcons
 import app.absentmotion.ui.editor.scrollShade
 import app.absentmotion.ui.theme.Am
 import app.absentmotion.ui.theme.pressScale
@@ -87,6 +89,7 @@ internal fun HomeLandingTab(
     onOpenProject: (ProjectInfo) -> Unit,
     onConnectMcp: () -> Unit,
     onOpenMcpSheet: () -> Unit,
+    onOpenAiCopilot: () -> Unit = {},
     onOpenLyrics: () -> Unit,
     onGoProjects: () -> Unit,
     onGoPresets: () -> Unit,
@@ -147,6 +150,7 @@ internal fun HomeLandingTab(
             modifier = Modifier.padding(horizontal = 16.dp),
             onConnect = onConnectMcp,
             onOpenSheet = onOpenMcpSheet,
+            onOpenAiCopilot = onOpenAiCopilot,
         )
 
         SmartShortcutsRow(
@@ -281,7 +285,9 @@ private fun McpLiveEditBar(
     modifier: Modifier = Modifier,
     onConnect: () -> Unit,
     onOpenSheet: () -> Unit,
+    onOpenAiCopilot: () -> Unit = {},
 ) {
+    val aiCopilot = LocalAiCopilot.current
     val running = status.phase.isRunning
     val dotColor = when (status.phase) {
         McpConnectionPhase.Connected -> Color(0xFF22C55E)
@@ -297,42 +303,85 @@ private fun McpLiveEditBar(
         McpConnectionPhase.Error -> status.lastError ?: stringResource(R.string.home_mcp_error)
     }
     val shape = RoundedCornerShape(14.dp)
-    Row(
+    Column(
         modifier
             .fillMaxWidth()
             .clip(shape)
             .background(Am.Card)
-            .border(1.dp, Am.HomeLine, shape)
-            .clickable(role = Role.Button, onClick = onOpenSheet)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .border(1.dp, Am.HomeLine, shape),
     ) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Am.HomePanel), contentAlignment = Alignment.Center) {
-            Icon(HomeIcons.McpLink, null, Modifier.size(19.dp), tint = Am.Navy)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(7.dp).background(dotColor, CircleShape))
-                Text(stringResource(R.string.home_mcp_title), color = Am.Navy, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            }
-            Text(subtitle, color = Am.HomeDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.width(10.dp))
-        Box(
+        Row(
             Modifier
-                .clip(CircleShape)
-                .background(if (running) Am.HomePanel else Am.Accent.copy(alpha = 0.16f))
-                .border(1.dp, if (running) Am.HomeLine else Am.Accent.copy(alpha = 0.45f), CircleShape)
-                .clickable(role = Role.Button, onClick = onConnect)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onOpenSheet)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                stringResource(if (running) R.string.home_mcp_disconnect else R.string.home_mcp_connect),
-                color = if (running) Am.Navy else Am.HomeAccent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Am.HomePanel), contentAlignment = Alignment.Center) {
+                Icon(HomeIcons.McpLink, null, Modifier.size(19.dp), tint = Am.Navy)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(7.dp).background(dotColor, CircleShape))
+                    Text(stringResource(R.string.home_mcp_title), color = Am.Navy, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                Text(subtitle, color = Am.HomeDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(if (running) Am.HomePanel else Am.Accent.copy(alpha = 0.16f))
+                    .border(1.dp, if (running) Am.HomeLine else Am.Accent.copy(alpha = 0.45f), CircleShape)
+                    .clickable(role = Role.Button, onClick = onConnect)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    stringResource(if (running) R.string.home_mcp_disconnect else R.string.home_mcp_connect),
+                    color = if (running) Am.Navy else Am.HomeAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        if (aiCopilot != null) {
+            val aiState by aiCopilot.state.collectAsState()
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Am.HomeLine))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpenAiCopilot)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(AiCopilotIcons.Sparkle, null, Modifier.size(15.dp), tint = Am.HomeAccent)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.ai_copilot_home_cta),
+                    Modifier.weight(1f),
+                    color = Am.Navy,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val badge = if (aiState.config.isConfigured) {
+                    stringResource(R.string.ai_copilot_home_cta_configured, aiState.config.effectiveModelId)
+                } else {
+                    stringResource(R.string.ai_copilot_setup_needed)
+                }
+                Text(
+                    badge,
+                    color = if (aiState.config.isConfigured) Am.HomeAccent else Am.HomeDim,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(HomeIcons.ChevronRight, null, Modifier.size(14.dp), tint = Am.HomeDim)
+            }
         }
     }
 }

@@ -107,6 +107,8 @@ class McpManager(
         },
     )
 
+    internal val toolRegistry: McpToolRegistry get() = registry
+
     private val server = McpServer(
         delegate = registry,
         activeProjectNameProvider = {

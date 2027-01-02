@@ -223,6 +223,7 @@ fun HomeScreen(
     val newProject = { startProject(null, newProjectIsAsset(page, tab)) }
     var duplicating by remember { mutableStateOf(false) }
     var mcpSheetOpen by remember { mutableStateOf(false) }
+    var aiCopilotSetupOpen by remember { mutableStateOf(false) }
     var cloudSheetOpen by remember { mutableStateOf(false) }
     var notificationsSheetOpen by remember { mutableStateOf(false) }
     var accountSheetOpen by remember { mutableStateOf(false) }
@@ -318,7 +319,7 @@ fun HomeScreen(
     ) {
         Box(
             Modifier.fillMaxSize().background(Am.HomeBg).toolBackdrop().swipeOpens(
-                !creating && !settingsOpen && !mcpSheetOpen && !cloudSheetOpen && !notificationsSheetOpen && !accountSheetOpen && !lyricsOpen,
+                !creating && !settingsOpen && !mcpSheetOpen && !aiCopilotSetupOpen && !cloudSheetOpen && !notificationsSheetOpen && !accountSheetOpen && !lyricsOpen,
                 rtl,
             ) { scope.launch { drawer.open() } },
         ) {
@@ -395,6 +396,7 @@ fun HomeScreen(
                                 }
                             },
                             onOpenMcpSheet = { mcpSheetOpen = true },
+                            onOpenAiCopilot = { aiCopilotSetupOpen = true },
                             onOpenLyrics = { lyricsOpen = true },
                             onGoProjects = { goPage(HomePage.Projects) },
                             onGoPresets = { goPage(HomePage.Presets) },
@@ -405,7 +407,7 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(if (HomeChrome.systemBar) navInset + 72.dp else BarHeight + navInset))
             }
-            val covered = settingsOpen || creating || drawer.isOpen || drawer.targetValue == DrawerValue.Open || chosen.isNotEmpty() || deletingMany != null || toReport.isNotEmpty() || customizingTools || mcpSheetOpen || cloudSheetOpen || notificationsSheetOpen || accountSheetOpen || lyricsOpen
+            val covered = settingsOpen || creating || drawer.isOpen || drawer.targetValue == DrawerValue.Open || chosen.isNotEmpty() || deletingMany != null || toReport.isNotEmpty() || customizingTools || mcpSheetOpen || aiCopilotSetupOpen || cloudSheetOpen || notificationsSheetOpen || accountSheetOpen || lyricsOpen
             DisposableEffect(covered) { HomeChrome.covered = covered; onDispose { HomeChrome.covered = false } }
             LaunchedEffect(HomeChrome.newAsked) { if (HomeChrome.newAsked) { HomeChrome.newAsked = false; newProject() } }
             LaunchedEffect(HomeChrome.settingsAsked) {
@@ -451,7 +453,18 @@ fun HomeScreen(
                     onDisconnectClient = activeMcp::disconnectClient,
                     onUndoLastBatch = activeMcp::undoLastBatch,
                     onBuildConfigJson = activeMcp::buildClientConfigJson,
+                    onOpenAiCopilot = {
+                        mcpSheetOpen = false
+                        aiCopilotSetupOpen = true
+                    },
                     onClose = { mcpSheetOpen = false },
+                )
+            }
+            Presence(aiCopilotSetupOpen) {
+                app.absentmotion.ui.editor.AiCopilotSheet(
+                    onClose = { aiCopilotSetupOpen = false },
+                    startInSettings = true,
+                    homeBridgeMode = true,
                 )
             }
             Presence(cloudSheetOpen) {

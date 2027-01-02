@@ -36,14 +36,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.absentmotion.R
+import app.absentmotion.ai.LocalAiCopilot
 import app.absentmotion.ui.home.HomeIcons
 import app.absentmotion.ui.home.LocalMcpStatusProvider
 import app.absentmotion.ui.home.McpConnectionPhase
 import app.absentmotion.ui.theme.Am
 
 @Composable
-internal fun McpEditorOverlay(modifier: Modifier = Modifier) {
+internal fun McpEditorOverlay(
+    modifier: Modifier = Modifier,
+    onOpenAiCopilot: (() -> Unit)? = null,
+) {
     val provider = LocalMcpStatusProvider.current ?: return
+    val hasAiCopilot = LocalAiCopilot.current != null && onOpenAiCopilot != null
     val status by provider.status.collectAsState()
     if (status.phase != McpConnectionPhase.Connected && status.phase != McpConnectionPhase.Listening) {
         return
@@ -128,6 +133,18 @@ internal fun McpEditorOverlay(modifier: Modifier = Modifier) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (hasAiCopilot) {
+                        OverlayChip(
+                            label = "✨ ${stringResource(R.string.ai_copilot_pill_label)}",
+                            bg = Am.Cool.copy(alpha = 0.22f),
+                            fg = Am.OnDark,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                expanded = false
+                                onOpenAiCopilot?.invoke()
+                            },
+                        )
+                    }
                     if (status.canUndoLastBatch) {
                         OverlayChip(
                             label = stringResource(R.string.mcp_undo_batch),

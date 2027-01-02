@@ -119,7 +119,13 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
             EditorBody(state, onExit)
             if (!state.lookOnly) {
                 ToolTicks(state)
-                McpEditorOverlay(Modifier.align(Alignment.TopCenter).padding(top = 48.dp, start = 12.dp, end = 12.dp))
+                McpEditorOverlay(
+                    Modifier.align(Alignment.TopCenter).padding(top = 48.dp, start = 12.dp, end = 12.dp),
+                    onOpenAiCopilot = {
+                        state.playing = false
+                        state.aiCopilotOpen = true
+                    },
+                )
             }
             state.enhanceCompare?.let { images ->
                 app.absentmotion.ui.editor.panels.NativeOverlayLayer {
@@ -138,6 +144,7 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
             if (state.clipLibraryOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { ClipLibrarySheet(state) { state.clipLibraryOpen = false } }
             state.saveClipLayerId?.let { layerId -> app.absentmotion.ui.editor.panels.NativeOverlayLayer { SaveClipToLibraryDialog(state, layerId) { state.saveClipLayerId = null } } }
             if (state.recordOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { RecordSheet(state, { state.recordOpen = false }) }
+            if (state.aiCopilotOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { AiCopilotSheet(onClose = { state.aiCopilotOpen = false }) }
             if (deskLayout) SourcePickBar(state, Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 560.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
         }
     }
@@ -332,6 +339,12 @@ private fun PhoneEditorBody(state: EditorState, onExit: () -> Unit, addLibrary: 
                 Box(Modifier.fillMaxWidth().weight(1f).tutorialTarget("preview")) {
                     Preview(state, Modifier.fillMaxSize())
                     (state.drawing as? app.absentmotion.editor.PointMode)?.let { PointOverlay(state, it, Modifier.fillMaxSize()) }
+                    if (!state.lookOnly && state.drawing == null) {
+                        AiCopilotPillButton(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp)) {
+                            state.playing = false
+                            state.aiCopilotOpen = true
+                        }
+                    }
                     Presence(state.previewPanelOpen) { PreviewModePanel(state, Modifier.align(Alignment.CenterEnd).presence(slideX = 0.4f).tutorialGuard(any = true)) }
                     AnimateButton(state, Modifier.align(Alignment.BottomEnd))
                     if (state.settings.transitionInPreview) TransitionButton(state, Modifier.align(Alignment.BottomStart).padding(12.dp).tutorialTarget("transition"))

@@ -18,6 +18,7 @@
         <exclude domain="file" path="crashlogs" />
         <exclude domain="file" path="accounts_session.enc" />
         <exclude domain="file" path="accounts_pending.enc" />
+        <exclude domain="file" path="ai_copilot_config.enc" />
         <exclude domain="file" path="cloud_drives" />
         <exclude domain="file" path="cloud_drives_pending.enc" />
         <exclude domain="sharedpref" path="crashlogs.xml" />
@@ -41,6 +42,7 @@
         <exclude domain="file" path="crashlogs" />
         <exclude domain="file" path="accounts_session.enc" />
         <exclude domain="file" path="accounts_pending.enc" />
+        <exclude domain="file" path="ai_copilot_config.enc" />
         <exclude domain="file" path="cloud_drives" />
         <exclude domain="file" path="cloud_drives_pending.enc" />
         <exclude domain="sharedpref" path="crashlogs.xml" />

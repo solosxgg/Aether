@@ -527,6 +527,8 @@ class McpSceneExecutor(
     private val localTranscriber: LocalTranscriber = NoOpLocalTranscriber(),
     private val assetsFallbackDir: File? = null,
 ) {
+    internal val sceneSession: McpSceneSession get() = session
+
     private class TxState(
         var scene: Scene,
         var selectedId: Long?,

@@ -1,0 +1,92 @@
+package app.absentmotion.ai
+
+import app.absentmotion.account.nullableString
+import org.json.JSONObject
+
+/**
+ * Supported LLM providers for the built-in in-app Aether AI Copilot.
+ */
+enum class AiProvider(
+    val id: String,
+    val displayName: String,
+    val defaultModelId: String,
+    val defaultBaseUrl: String,
+) {
+    GEMINI(
+        id = "gemini",
+        displayName = "Gemini",
+        defaultModelId = "gemini-2.5-flash",
+        defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
+    ),
+    OPENAI_COMPATIBLE(
+        id = "openai_compatible",
+        displayName = "OpenAI-Compatible",
+        defaultModelId = "gpt-4o-mini",
+        defaultBaseUrl = "https://api.openai.com/v1",
+    );
+
+    companion object {
+        fun fromId(raw: String?): AiProvider = entries.firstOrNull {
+            it.id.equals(raw?.trim(), ignoreCase = true) ||
+                it.name.equals(raw?.trim(), ignoreCase = true)
+        } ?: GEMINI
+    }
+}
+
+/**
+ * Encrypted user configuration for the in-app Aether AI Copilot.
+ * Zero API keys are ever hardcoded.
+ */
+data class AiCopilotConfig(
+    val provider: AiProvider = AiProvider.GEMINI,
+    val apiKey: String = "",
+    val modelId: String = provider.defaultModelId,
+    val customBaseUrl: String = "",
+    val maxToolSteps: Int = DEFAULT_MAX_TOOL_STEPS,
+    val autoVisualQa: Boolean = true,
+) {
+    val effectiveModelId: String
+        get() = modelId.trim().ifBlank { provider.defaultModelId }
+
+    val effectiveBaseUrl: String
+        get() = customBaseUrl.trim().trimEnd('/').ifBlank { provider.defaultBaseUrl }
+
+    val isConfigured: Boolean
+        get() = apiKey.isNotBlank() && effectiveModelId.isNotBlank()
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("provider", provider.id)
+        .put("apiKey", apiKey)
+        .put("modelId", modelId)
+        .put("customBaseUrl", customBaseUrl)
+        .put("maxToolSteps", maxToolSteps.coerceIn(1, MAX_ALLOWED_TOOL_STEPS))
+        .put("autoVisualQa", autoVisualQa)
+
+    companion object {
+        const val DEFAULT_MAX_TOOL_STEPS = 12
+        const val MAX_ALLOWED_TOOL_STEPS = 30
+
+        val GEMINI_MODEL_PRESETS = listOf("gemini-2.5-flash", "gemini-2.5-pro")
+        val OPENAI_MODEL_PRESETS = listOf("gpt-4o-mini", "gpt-4o")
+
+        fun fromJson(obj: JSONObject): AiCopilotConfig {
+            val provider = AiProvider.fromId(obj.nullableString("provider"))
+            val apiKey = obj.nullableString("apiKey").orEmpty()
+            val modelId = obj.nullableString("modelId")
+                ?.takeIf { it.isNotBlank() }
+                ?: provider.defaultModelId
+            val customBaseUrl = obj.nullableString("customBaseUrl").orEmpty()
+            val maxToolSteps = obj.optInt("maxToolSteps", DEFAULT_MAX_TOOL_STEPS)
+                .coerceIn(1, MAX_ALLOWED_TOOL_STEPS)
+            val autoVisualQa = obj.optBoolean("autoVisualQa", true)
+            return AiCopilotConfig(
+                provider = provider,
+                apiKey = apiKey,
+                modelId = modelId,
+                customBaseUrl = customBaseUrl,
+                maxToolSteps = maxToolSteps,
+                autoVisualQa = autoVisualQa,
+            )
+        }
+    }
+}

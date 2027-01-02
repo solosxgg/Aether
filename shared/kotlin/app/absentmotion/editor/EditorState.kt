@@ -300,6 +300,7 @@ class EditorState(
     var captionsOpen by mutableStateOf(false)
     var stickersOpen by mutableStateOf(false)
     var clipLibraryOpen by mutableStateOf(false)
+    var aiCopilotOpen by mutableStateOf(false)
     var saveClipLayerId by mutableStateOf<Long?>(null)
     internal var recordOpen by mutableStateOf(false)
     var bodyShown = false
